@@ -907,10 +907,6 @@ func (s *MemoryStore) DoorStats(_ context.Context, eventID uuid.UUID) (DoorStats
 		if at.After(m.LastAt) {
 			m.LastAt = at
 		}
-		if by != nil && kind == KindEntry {
-			l := at.In(istanbul)
-			hours[hourKey{*by, time.Date(l.Year(), l.Month(), l.Day(), l.Hour(), 0, 0, 0, istanbul)}]++
-		}
 	}
 	at := func(created time.Time, scanned *time.Time) time.Time {
 		if scanned != nil {
@@ -918,17 +914,44 @@ func (s *MemoryStore) DoorStats(_ context.Context, eventID uuid.UUID) (DoorStats
 		}
 		return created
 	}
+	// The people each door staff let in, each once, by their first entry
+	// (PostgresStore's doorPeopleSQL; no Walk-ins here).
+	type personKey struct{ by, ticket uuid.UUID }
+	first := map[personKey]VenueEntry{}
 	for _, e := range s.entries {
 		if e.EventID == eventID {
 			add(e.ByUserID, KindEntry, string(e.Source), at(e.CreatedAt, e.ScannedAt))
+			if e.ByUserID == nil || e.Source == EntryAttendance {
+				continue
+			}
+			k := personKey{*e.ByUserID, e.TicketID}
+			if f, ok := first[k]; !ok || at(e.CreatedAt, e.ScannedAt).Before(at(f.CreatedAt, f.ScannedAt)) {
+				first[k] = e
+			}
 		}
+	}
+	people := map[uuid.UUID]DoorPeopleCounts{}
+	for k, e := range first {
+		c := people[k.by]
+		switch e.Source {
+		case EntryScan:
+			c.Scan++
+		case EntryDesk:
+			c.Desk++
+		default:
+			c.WalkIn++
+		}
+		c.Total++
+		people[k.by] = c
+		l := at(e.CreatedAt, e.ScannedAt).In(istanbul)
+		hours[hourKey{k.by, time.Date(l.Year(), l.Month(), l.Day(), l.Hour(), 0, 0, 0, istanbul)}]++
 	}
 	for _, c := range s.checkIns {
 		if s.byID[c.TicketID].EventID == eventID {
 			add(c.ByUserID, KindCheckIn, string(c.Source), at(c.CreatedAt, c.ScannedAt))
 		}
 	}
-	out := DoorStatsData{Hours: map[uuid.UUID][]DoorHour{}, WalkIns: []DoorPersonCount{}}
+	out := DoorStatsData{People: people, Hours: map[uuid.UUID][]DoorHour{}, WalkIns: []DoorPersonCount{}}
 	for _, m := range marks {
 		out.Marks = append(out.Marks, *m)
 	}

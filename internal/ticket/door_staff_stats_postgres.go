@@ -26,6 +26,31 @@ const doorMarksSQL = `
 	LEFT JOIN venue_entries ve ON ve.check_in_id = c.id AND ve.created_at = c.created_at
 	WHERE t.event_id = $1`
 
+// doorPeopleSQL is the people each door staff let in at Event $1, each
+// once, as (by, ticket_id, how, at) (docs/door-staff-stats.md "People, not
+// marks"): a Ticket with a standing Venue entry the door staff wrote (not
+// the person's own, attendance), by the source and moment of their first
+// one; and a Ticket the door staff wrote with a Walk-in (the Team audit
+// record) that has no standing entry by any door staff, as walk_in at the
+// Walk-in's moment. Whoever wrote a Ticket's entry let the person in; a
+// Walk-in without one is its writer's.
+const doorPeopleSQL = `
+	(SELECT DISTINCT ON (v.by_user_id, v.ticket_id) v.by_user_id AS by, v.ticket_id,
+		v.source AS how, COALESCE(v.scanned_at, v.created_at) AS at
+	FROM venue_entries v
+	WHERE v.event_id = $1 AND v.by_user_id IS NOT NULL AND v.source <> 'attendance'
+	ORDER BY v.by_user_id, v.ticket_id, COALESCE(v.scanned_at, v.created_at))
+	UNION ALL
+	(SELECT DISTINCT ON (a.actor_id, t.id) a.actor_id, t.id, 'walk_in', a.occurred_at
+	FROM team_audit_records a
+	JOIN tickets t ON t.id::text = a.after->>'ticketId' AND t.event_id = $1
+	WHERE a.action = 'ticket.walk_in' AND a.outcome = 'ok' AND a.after->>'eventId' = $1::text
+	  AND NOT EXISTS (
+		SELECT 1 FROM venue_entries v
+		WHERE v.ticket_id = t.id AND v.by_user_id IS NOT NULL AND v.source <> 'attendance'
+	  )
+	ORDER BY a.actor_id, t.id, a.occurred_at)`
+
 func (s *PostgresStore) DoorStats(ctx context.Context, eventID uuid.UUID) (DoorStatsData, error) {
 	out := DoorStatsData{Hours: map[uuid.UUID][]DoorHour{}}
 	rows, err := s.pool.Query(ctx, `
@@ -48,28 +73,44 @@ func (s *PostgresStore) DoorStats(ctx context.Context, eventID uuid.UUID) (DoorS
 		return DoorStatsData{}, err
 	}
 
-	// The people each named writer let in by Istanbul hour, in order: the
-	// Venue entries alone, so that a scan that wrote a Check-in and the
-	// day's entry is one person (docs/door-staff-stats.md "People, not
-	// marks"). The people's own carry no writer.
+	// The people each door staff let in, each once, with how and when
+	// (docs/door-staff-stats.md "People, not marks"), and by Istanbul hour.
+	out.People = map[uuid.UUID]DoorPeopleCounts{}
 	rows, err = s.pool.Query(ctx, `
-		WITH marks AS (`+doorMarksSQL+`)
-		SELECT by, date_trunc('hour', at AT TIME ZONE 'Europe/Istanbul') AS hour, count(*)
-		FROM marks WHERE by IS NOT NULL AND kind = 'entry'
-		GROUP BY by, hour ORDER BY by, hour`, eventID)
+		WITH people AS (`+doorPeopleSQL+`)
+		SELECT by, how, date_trunc('hour', at AT TIME ZONE 'Europe/Istanbul') AS hour, count(*)
+		FROM people GROUP BY by, how, hour ORDER BY by, hour`, eventID)
 	if err != nil {
 		return DoorStatsData{}, err
 	}
 	for rows.Next() {
 		var by uuid.UUID
+		var how string
 		var wall time.Time
 		var n int
-		if err := rows.Scan(&by, &wall, &n); err != nil {
+		if err := rows.Scan(&by, &how, &wall, &n); err != nil {
 			rows.Close()
 			return DoorStatsData{}, err
 		}
+		people := out.People[by]
+		switch EntrySource(how) {
+		case EntryScan:
+			people.Scan += n
+		case EntryDesk:
+			people.Desk += n
+		default:
+			people.WalkIn += n
+		}
+		people.Total += n
+		out.People[by] = people
 		hour := time.Date(wall.Year(), wall.Month(), wall.Day(), wall.Hour(), 0, 0, 0, istanbul)
-		out.Hours[by] = append(out.Hours[by], DoorHour{Hour: hour, Count: n})
+		hours := out.Hours[by]
+		if last := len(hours) - 1; last >= 0 && hours[last].Hour.Equal(hour) {
+			hours[last].Count += n
+		} else {
+			hours = append(hours, DoorHour{Hour: hour, Count: n})
+		}
+		out.Hours[by] = hours
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {

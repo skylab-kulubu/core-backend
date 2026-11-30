@@ -8,9 +8,10 @@ The same counts download as the attendee export's `door_staff` report
 
 ## Who
 
-- A reader of the Event's Tickets (`ticket.read`: the Privileged and
-  Privileged readers, the organizer teams' Leaders, who may edit the Event,
-  a Co-organizer person), as the attendee export: every row, and `others`.
+- A reader of the Event's Tickets (`ticket.read`: the Privileged and the
+  Privileged readers, DK among them; in each organizer team a Leader, who
+  may edit the Event, or a member with the `certificate:issue` role; a
+  Co-organizer person), as the attendee export: every row, and `others`.
 - Who may only take check-ins at its door (its door staff, team door
   scan): their own row alone (`scope: "self"`, `others: null`). The door
   staff already read the door's counts and lists
@@ -25,6 +26,7 @@ The same counts download as the attendee export's `door_staff` report
   "scope": "all",
   "staff": [{
     "userId": "…", "name": "Elif Kaya",
+    "people": {"scan": 58, "desk": 3, "walkIn": 12, "total": 73},
     "entries": {"scan": 60, "desk": 4, "walkIn": 12, "total": 76},
     "checkIns": {"scan": 0, "desk": 3, "total": 3},
     "walkIns": 12, "undone": 1, "undid": 0,
@@ -40,8 +42,8 @@ The same counts download as the attendee export's `door_staff` report
   `ticket.walk_in` rows that wrote a Ticket) or of a mark taken back.
   `name` is the account's first and last name, never an e-mail;
   "Silinmiş kullanıcı" for an erased account, `""` for an account without
-  a name. Rows are ordered by the people they let in (below), most
-  first.
+  a name. Rows are ordered by `people.total`, most first.
+- `people`: the people the person let in, each once (below), by how.
 - `entries` and `checkIns` count what stands: a mark taken back is not in
   them. `entries.walkIn` is the entries written with a Walk-in (venue
   Entry mode); `walkIns` the Tickets the person wrote at the door, in
@@ -51,9 +53,9 @@ The same counts download as the attendee export's `door_staff` report
   went live).
 - `firstAt`, `lastAt`: the first and last of the person's marks and
   Walk-ins, by when the door took them (an offline scan's `scannedAt`).
-- `hours`: the people the person let in (their Venue entries) by
-  Istanbul hour, `hour` its start, in order; hours without one are left
-  out.
+- `hours`: the person's `people` by Istanbul hour (each at the moment it
+  was first theirs), `hour` its start, in order; hours without one are
+  left out. They add up to `people.total`.
 - `others`: the marks no door staff is named on: the people's own
   (`selfEntries`: entries written by an attendance QR Check-in;
   `selfCheckIns`: the attendance QR, `check-in/me`, `check-in/guest`), and
@@ -64,13 +66,23 @@ The same counts download as the attendee export's `door_staff` report
 
 The door counts people: a person let in is one, however many marks it
 wrote. In the per-Session Entry mode a scan writes the Session's Check-in
-and, the first time that day, the day's Venue entry: one person, its entry;
-its Check-in is attendance, in `checkIns` apart. In the venue mode a Walk-in
-writes its Ticket and the day's entry: one person, its entry. A person row's
-people are `entries.total + walkIns - entries.walkIn` (the Walk-ins of the
-per-Session mode write no entry); rows are ordered by it and `hours` counts
-only entries. The panel's chart stacks entries by how and Walk-ins without
-an entry; Check-ins are a column of their own.
+and, the first time that day, the day's Venue entry; in the venue mode a
+Walk-in writes its Ticket and the day's entry. `people` counts Tickets,
+each once per door staff:
+
+- a Ticket with a standing Venue entry the person wrote (not the people's
+  own, `attendance`), by the source of their first one: `scan`, `desk`, or
+  `walkIn` for a Walk-in's entry;
+- a Ticket the person wrote with a Walk-in that has no standing entry by
+  any door staff (the per-Session mode's, or one taken back and not
+  written again), as `walkIn`.
+
+Whoever wrote a Ticket's entry let the person in: a Walk-in another door
+staff then checked in is theirs, and a Walk-in whose entry was taken back
+and written again by its writer is still one person. A Ticket with entries
+by two door staff (two days) is one person for each. Check-ins are
+attendance, in `checkIns` apart. The panel's table and chart and the
+export's Kişi column read `people`.
 
 ## Before migration `20261128120000` went live
 

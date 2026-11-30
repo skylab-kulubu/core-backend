@@ -487,11 +487,14 @@ func (b *builder) certificates() Table {
 
 // doorStaff is the door staff statistics: a row per person who wrote at the
 // door, by name (never an e-mail), then the marks no door staff is named
-// on. The counts are what stands; Geri alınan is the person's marks taken
-// back, Geri aldığı the marks they took back.
+// on. Kişi is the people the person let in, each once (docs/door-staff-
+// stats.md "People, not marks"); the other counts are marks that stand;
+// Geri alınan is the person's marks taken back, Geri aldığı the marks they
+// took back.
 func doorStaff(stats *ticket.DoorStaffStats) Table {
 	cols := []Column{
 		{Header: "Görevli", Width: 24},
+		{Header: "Kişi", Kind: Number, Width: 9},
 		{Header: "Alana giriş", Kind: Number, Width: 11},
 		{Header: "Giriş: tarama", Kind: Number, Width: 11},
 		{Header: "Giriş: masa", Kind: Number, Width: 11},
@@ -516,24 +519,24 @@ func doorStaff(stats *ticket.DoorStaffStats) Table {
 			name = "Adsız hesap"
 		}
 		rows = append(rows, []any{
-			name, r.Entries.Total, r.Entries.Scan, r.Entries.Desk, r.Entries.WalkIn,
+			name, r.People.Total, r.Entries.Total, r.Entries.Scan, r.Entries.Desk, r.Entries.WalkIn,
 			r.CheckIns.Total, r.CheckIns.Scan, r.CheckIns.Desk, r.WalkIns, r.Undone, r.Undid,
 			r.FirstAt, r.LastAt, peakHour(r.Hours),
 		})
 	}
 	if o := stats.Others; o != nil {
 		if o.SelfEntries+o.SelfCheckIns > 0 {
-			rows = append(rows, []any{"Katılımcının kendisi (oturum QR)", o.SelfEntries, 0, 0, 0, o.SelfCheckIns, 0, 0, 0, 0, 0, (*time.Time)(nil), (*time.Time)(nil), ""})
+			rows = append(rows, []any{"Katılımcının kendisi (oturum QR)", 0, o.SelfEntries, 0, 0, 0, o.SelfCheckIns, 0, 0, 0, 0, 0, (*time.Time)(nil), (*time.Time)(nil), ""})
 		}
 		if o.UnattributedEntries+o.UnattributedCheckIns > 0 {
-			rows = append(rows, []any{"Yazanı bilinmeyen", o.UnattributedEntries, 0, 0, 0, o.UnattributedCheckIns, 0, 0, 0, 0, 0, (*time.Time)(nil), (*time.Time)(nil), ""})
+			rows = append(rows, []any{"Yazanı bilinmeyen", 0, o.UnattributedEntries, 0, 0, 0, o.UnattributedCheckIns, 0, 0, 0, 0, 0, (*time.Time)(nil), (*time.Time)(nil), ""})
 		}
 	}
 	return Table{Sheet: reportNames[ticket.ExportDoorStaff], Columns: cols, Rows: rows}
 }
 
-// peakHour is the hour with the most marks, as "27.11.2026 10:00 (34)";
-// the earliest of a tie; "" for none.
+// peakHour is the hour the person let the most people in, as
+// "27.11.2026 10:00 (34)"; the earliest of a tie; "" for none.
 func peakHour(hours []ticket.DoorHour) string {
 	best := -1
 	for i, h := range hours {

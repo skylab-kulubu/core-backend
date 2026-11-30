@@ -500,10 +500,10 @@ func TestAttendeeExportDoorStaff(t *testing.T) {
 	got := f.call(t, a, map[string]any{"report": "door_staff", "format": "csv"})
 	body := string(got.body)
 	if got.status != fiber.StatusOK || !strings.Contains(got.header["Content-Disposition"], "kapi-gorevlileri") ||
-		!strings.Contains(body, "Görevli;Alana giriş;Giriş: tarama;Giriş: masa") ||
-		!strings.Contains(body, "Silinmiş kullanıcı;1;0;1;0;0;0;0;0;0;0;") ||
-		!strings.Contains(body, "Yazanı bilinmeyen;1;0;0;0;4;") ||
-		!strings.Contains(body, "Katılımcının kendisi (oturum QR);1;") || strings.Contains(body, "@") {
+		!strings.Contains(body, "Görevli;Kişi;Alana giriş;Giriş: tarama;Giriş: masa") ||
+		!strings.Contains(body, "Silinmiş kullanıcı;1;1;0;1;0;0;0;0;0;0;0;") ||
+		!strings.Contains(body, "Yazanı bilinmeyen;0;1;0;0;0;4;") ||
+		!strings.Contains(body, "Katılımcının kendisi (oturum QR);0;1;") || strings.Contains(body, "@") {
 		t.Fatalf("door staff %d %s", got.status, body)
 	}
 	rows := f.audit.Rows()
