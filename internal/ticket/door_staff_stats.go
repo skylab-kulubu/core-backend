@@ -48,9 +48,9 @@ type DoorHour struct {
 // DoorStaffRow is one person's work at the Event's door. Entries and
 // CheckIns count what stands (a mark taken back is in Undone); WalkIns the
 // Tickets they wrote at the door ("Kapıda kayıt"); Undone their marks
-// taken back since the door kept them (2026-11-28), Undid the marks they
-// took back. FirstAt and LastAt span their marks and Walk-ins; Hours their
-// marks (entries and Check-ins) by hour.
+// taken back since the door kept them (migration 20261128120000), Undid
+// the marks they took back. FirstAt and LastAt span their marks and
+// Walk-ins; Hours their Venue entries (the people they let in) by hour.
 type DoorStaffRow struct {
 	UserID   uuid.UUID         `json:"userId"`
 	Name     string            `json:"name"`
@@ -248,7 +248,7 @@ func (s *service) doorStaffStats(ctx context.Context, ev event.Event, scope stri
 		out.Staff = append(out.Staff, *r)
 	}
 	slices.SortFunc(out.Staff, func(a, b DoorStaffRow) int {
-		if x, y := doorMarks(a), doorMarks(b); x != y {
+		if x, y := DoorPeople(a), DoorPeople(b); x != y {
 			return y - x
 		}
 		if c := strings.Compare(a.Name, b.Name); c != 0 {
@@ -259,9 +259,13 @@ func (s *service) doorStaffStats(ctx context.Context, ev event.Event, scope stri
 	return out, nil
 }
 
-// doorMarks is what a row wrote at the door: its marks and Walk-ins.
-func doorMarks(r DoorStaffRow) int {
-	return r.Entries.Total + r.CheckIns.Total + r.WalkIns
+// DoorPeople is the people a row let in at the door: its Venue entries,
+// and its Walk-ins that wrote no entry (the per-Session mode's). A scan
+// that wrote a Check-in and the day's entry is one person, so is a
+// Walk-in with its entry; Check-ins are counted apart, as attendance
+// (docs/door-staff-stats.md "People, not marks").
+func DoorPeople(r DoorStaffRow) int {
+	return r.Entries.Total + r.WalkIns - r.Entries.WalkIn
 }
 
 // nameDoorStaff names each row by the account's name (never its e-mail);

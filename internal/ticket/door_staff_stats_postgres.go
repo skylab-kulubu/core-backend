@@ -48,12 +48,14 @@ func (s *PostgresStore) DoorStats(ctx context.Context, eventID uuid.UUID) (DoorS
 		return DoorStatsData{}, err
 	}
 
-	// The marks of each named writer by Istanbul hour, in order. The
-	// people's own carry no writer.
+	// The people each named writer let in by Istanbul hour, in order: the
+	// Venue entries alone, so that a scan that wrote a Check-in and the
+	// day's entry is one person (docs/door-staff-stats.md "People, not
+	// marks"). The people's own carry no writer.
 	rows, err = s.pool.Query(ctx, `
 		WITH marks AS (`+doorMarksSQL+`)
 		SELECT by, date_trunc('hour', at AT TIME ZONE 'Europe/Istanbul') AS hour, count(*)
-		FROM marks WHERE by IS NOT NULL
+		FROM marks WHERE by IS NOT NULL AND kind = 'entry'
 		GROUP BY by, hour ORDER BY by, hour`, eventID)
 	if err != nil {
 		return DoorStatsData{}, err

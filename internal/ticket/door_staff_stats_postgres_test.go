@@ -158,3 +158,95 @@ func TestDoorStaffStatsOnPostgres(t *testing.T) {
 		t.Fatalf("other member: %v", err)
 	}
 }
+
+// The door counts people, not marks (docs/door-staff-stats.md "People, not
+// marks"): in the per-Session mode a scan that writes the Session's
+// Check-in and the day's entry is one person, and a Walk-in (no entry) is
+// one; in the venue mode a Walk-in with its entry is one. Hours count the
+// same people; the Check-in stays in its own column.
+func TestDoorStaffStatsCountPeopleOnPostgres(t *testing.T) {
+	f := startFormResponsePostgres(t)
+	ctx := context.Background()
+	store := ticket.NewPostgresStore(f.pool)
+	artlab := identity.Group{ID: uuid.NewString(), Name: "ARTLAB", Path: "/UYELER/SANAT/ARTLAB"}
+	f.dir.PutGroup(artlab)
+	svc := ticket.NewService(store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), f.users, f.dir, teamaudit.NewPostgres(f.pool))
+	named := func(email, first, last string) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		if _, _, err := user.NewService(f.users).Ensure(ctx, id, user.Profile{Email: email, FirstName: first, LastName: last}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	aID := named("elif@example.com", "Elif", "Kaya")
+	memberID := named("uye@example.com", "Deniz", "Su")
+	lead := authz.Principal{ID: named("lider@example.com", "Selin", "Ak").String(), Groups: []string{"/UYELER/SANAT/ARTLAB/LIDERLER"}}
+	a := authz.Principal{ID: aID.String()}
+	as := teamaudit.WithActor(ctx, teamaudit.Actor{ID: aID, Client: "core-frontend", CorrelationID: "req-people"})
+	start := time.Now().Add(-2 * time.Hour)
+	end := time.Now().Add(8 * time.Hour)
+	stats := func(eventID uuid.UUID) ticket.DoorStaffRow {
+		t.Helper()
+		all, err := svc.DoorStaffStats(ctx, lead, eventID)
+		if err != nil || len(all.Staff) != 1 || all.Staff[0].UserID != aID {
+			t.Fatalf("stats %+v %v", all, err)
+		}
+		return all.Staff[0]
+	}
+	hours := func(r ticket.DoorStaffRow) int {
+		n := 0
+		for _, h := range r.Hours {
+			n += h.Count
+		}
+		return n
+	}
+
+	perSession := event.EntryPerSession
+	sessions, err := f.events.Create(ctx, event.Event{Name: "Oturumlu", Location: "YTÜ", OwnerTeam: "ARTLAB",
+		StartDate: &start, EndDate: &end, DoorStaffIDs: []uuid.UUID{aID}, EntryMode: &perSession})
+	if err != nil {
+		t.Fatal(err)
+	}
+	day, err := f.events.CreateDay(ctx, event.Day{EventID: sessions.ID, Name: "1. gün", StartDate: &start})
+	if err != nil {
+		t.Fatal(err)
+	}
+	talk := seedSession(t, f.events, day.ID, "Konuşma")
+	if _, err := store.Create(ctx, ticket.Ticket{EventID: sessions.ID, TicketType: ticket.Registered, OwnerID: &memberID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CheckInUser(ctx, a, talk.ID, memberID); err != nil {
+		t.Fatal(err)
+	}
+	r := stats(sessions.ID)
+	if r.Entries != (ticket.DoorEntryCounts{Scan: 1, Total: 1}) || r.CheckIns != (ticket.DoorCheckInCounts{Scan: 1, Total: 1}) {
+		t.Fatalf("scan's marks %+v %+v", r.Entries, r.CheckIns)
+	}
+	if ticket.DoorPeople(r) != 1 || hours(r) != 1 {
+		t.Fatalf("a scan is one person: %d, hours %d", ticket.DoorPeople(r), hours(r))
+	}
+	if _, err := svc.WalkIn(as, a, sessions.ID, ticket.WalkIn{FirstName: "Ayşe", LastName: "Yılmaz", Email: "ayse@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if r = stats(sessions.ID); r.WalkIns != 1 || r.Entries.Total != 1 || ticket.DoorPeople(r) != 2 {
+		t.Fatalf("a per-Session Walk-in is one more person: %+v", r)
+	}
+
+	venue := event.EntryVenue
+	venueEv, err := f.events.Create(ctx, event.Event{Name: "Alanlı", Location: "YTÜ", OwnerTeam: "ARTLAB",
+		StartDate: &start, EndDate: &end, DoorStaffIDs: []uuid.UUID{aID}, EntryMode: &venue})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.WalkIn(as, a, venueEv.ID, ticket.WalkIn{FirstName: "Can", LastName: "Demir", Email: "can@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	r = stats(venueEv.ID)
+	if r.WalkIns != 1 || r.Entries != (ticket.DoorEntryCounts{WalkIn: 1, Total: 1}) {
+		t.Fatalf("venue Walk-in %+v", r)
+	}
+	if ticket.DoorPeople(r) != 1 || hours(r) != 1 {
+		t.Fatalf("a venue Walk-in is one person: %d, hours %d", ticket.DoorPeople(r), hours(r))
+	}
+}

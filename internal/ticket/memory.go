@@ -907,7 +907,7 @@ func (s *MemoryStore) DoorStats(_ context.Context, eventID uuid.UUID) (DoorStats
 		if at.After(m.LastAt) {
 			m.LastAt = at
 		}
-		if by != nil {
+		if by != nil && kind == KindEntry {
 			l := at.In(istanbul)
 			hours[hourKey{*by, time.Date(l.Year(), l.Month(), l.Day(), l.Hour(), 0, 0, 0, istanbul)}]++
 		}

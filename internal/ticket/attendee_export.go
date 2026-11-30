@@ -150,22 +150,25 @@ func (s *service) BeginExport(ctx context.Context, p authz.Principal, eventID uu
 	if !found {
 		return nil, ErrNotFound
 	}
-	store, err := s.statusStore()
-	if err != nil {
-		return nil, err
-	}
-	if out.Tickets, err = store.ListByEventStatus(ctx, eventID, nil); err != nil {
-		return nil, err
-	}
-	if req.Selected {
-		wanted := make(map[uuid.UUID]bool, len(req.TicketIDs))
-		for _, id := range req.TicketIDs {
-			wanted[id] = true
+	// The door staff report is about the door staff: it reads no Ticket.
+	if req.Report != ExportDoorStaff {
+		store, err := s.statusStore()
+		if err != nil {
+			return nil, err
 		}
-		out.Tickets = slices.DeleteFunc(out.Tickets, func(t Ticket) bool { return !wanted[t.ID] })
-	}
-	if err := s.exportPeople(ctx, out); err != nil {
-		return nil, err
+		if out.Tickets, err = store.ListByEventStatus(ctx, eventID, nil); err != nil {
+			return nil, err
+		}
+		if req.Selected {
+			wanted := make(map[uuid.UUID]bool, len(req.TicketIDs))
+			for _, id := range req.TicketIDs {
+				wanted[id] = true
+			}
+			out.Tickets = slices.DeleteFunc(out.Tickets, func(t Ticket) bool { return !wanted[t.ID] })
+		}
+		if err := s.exportPeople(ctx, out); err != nil {
+			return nil, err
+		}
 	}
 	if req.Report == ExportEntries || req.Report == ExportAttendees {
 		days, err := s.tickets.VenueEntryDays(ctx, eventID)
