@@ -728,6 +728,16 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE management_membership_terms SET granted_by = NULL WHERE granted_by = $1`,
 		// The team page notice's ledger (docs/team-page-consent.md).
 		`DELETE FROM team_page_notices WHERE user_id = $1`,
+		// The team workspace (docs/team-workspace.md, ADR 0096 karar 15):
+		// every record forgets the person as the one who wrote it
+		// ("Silinmiş kullanıcı").
+		`UPDATE team_meeting_series SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_meeting_series SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_meeting_series SET archived_by = NULL WHERE archived_by = $1`,
+		`UPDATE team_meetings SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_meetings SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_meetings SET cancelled_by = NULL WHERE cancelled_by = $1`,
+		`UPDATE team_meetings SET archived_by = NULL WHERE archived_by = $1`,
 	}
 	for _, statement := range statements {
 		if _, err := tx.Exec(ctx, statement, id); err != nil {

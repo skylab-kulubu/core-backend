@@ -231,7 +231,10 @@ Migration `20261201120000_team_workspace_meetings`: `team_meeting_series`,
 `team_meetings_occurrence_idx`), `team_meeting_scope`. Ids only: who
 created, changed, cancelled or archived a row is an account id. Its down
 refuses while a series or a meeting is kept; a code rollback needs no down
-(the release before neither reads nor writes these tables).
+(the release before neither reads nor writes these tables). Account erasure
+(`anonymize_core`) empties every row's `created_by`, `updated_by`,
+`cancelled_by` and `archived_by` of the person (the panel shows "Silinmiş
+kullanıcı").
 
 ## Industry practice
 
