@@ -76,8 +76,15 @@ func (s *PostgresStore) VenueEntryOn(ctx context.Context, ticketID uuid.UUID, da
 	return e, err
 }
 
-func (s *PostgresStore) RemoveVenueEntry(ctx context.Context, id uuid.UUID) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM venue_entries WHERE id = $1`, id)
+// RemoveVenueEntry takes the entry out of venue_entries and keeps it in
+// door_undos, in one statement (docs/venue-entry.md "Taking back").
+func (s *PostgresStore) RemoveVenueEntry(ctx context.Context, id uuid.UUID, undoneBy *uuid.UUID) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `
+		WITH gone AS (
+			DELETE FROM venue_entries WHERE id = $1
+			RETURNING *
+		)
+		`+undoEntrySQL("$2"), id, undoneBy)
 	if err != nil {
 		return false, err
 	}
@@ -112,7 +119,7 @@ func (s *PostgresStore) VenueEntryDays(ctx context.Context, eventID uuid.UUID) (
 	rows, err := s.pool.Query(ctx, `
 		SELECT v.entry_date::text, (array_agg(v.event_day_id) FILTER (WHERE v.event_day_id IS NOT NULL))[1],
 			count(*), count(*) FILTER (WHERE v.source = 'scan'), count(*) FILTER (WHERE v.source = 'desk'),
-			count(*) FILTER (WHERE v.source = 'attendance')
+			count(*) FILTER (WHERE v.source = 'attendance'), count(*) FILTER (WHERE v.source = 'walk_in')
 		FROM venue_entries v
 		WHERE v.event_id = $1
 		GROUP BY v.entry_date
@@ -125,12 +132,12 @@ func (s *PostgresStore) VenueEntryDays(ctx context.Context, eventID uuid.UUID) (
 	out := make([]EntryDay, 0)
 	for rows.Next() {
 		var day EntryDay
-		var scan, desk, attendance int
-		if err := rows.Scan(&day.Date, &day.EventDayID, &day.Total, &scan, &desk, &attendance); err != nil {
+		var scan, desk, attendance, walkIn int
+		if err := rows.Scan(&day.Date, &day.EventDayID, &day.Total, &scan, &desk, &attendance, &walkIn); err != nil {
 			return nil, err
 		}
 		day.BySource = map[string]int{
-			string(EntryScan): scan, string(EntryDesk): desk, string(EntryAttendance): attendance,
+			string(EntryScan): scan, string(EntryDesk): desk, string(EntryAttendance): attendance, string(EntryWalkIn): walkIn,
 		}
 		out = append(out, day)
 	}
