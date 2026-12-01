@@ -184,7 +184,7 @@ type Report struct {
 	Sent, Dropped, Rejected, Expired, Retried, Uncertain int
 	// PDFSkipped: while the PDF goes along, a mail sent (or tried) without
 	// it: Gotenberg failed or took longer than PDFTimeout, the PDF was over
-	// SkyNotify's 512 KB, or SkyNotify refused the body with it.
+	// SkyNotify's 2 MB, or SkyNotify refused the body with it.
 	PDFSkipped int
 }
 
@@ -408,7 +408,7 @@ func (s *Service) deliver(ctx context.Context, q Queued, pdf *bool, report *Repo
 // it again; SkyNotify keeps the first try's file under the same key), or nil
 // when the mail goes without it: Gotenberg failed or took longer than
 // PDFTimeout (and then *pdf turns off for the rest of the pass), or the
-// file is over SkyNotify's 512 KB. The log names the Event, never the holder.
+// file is over SkyNotify's 2 MB. The log names the Event, never the holder.
 // An error only when ctx ends: core is stopping.
 func (s *Service) attachment(ctx context.Context, t ticket.Ticket, ev event.Event, pdf *bool) ([]mail.Attachment, error) {
 	if !*pdf {

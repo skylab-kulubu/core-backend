@@ -64,8 +64,8 @@ func (m *mailPDFMetrics) prometheus() string {
 // mailAttachments is c's PDF as its mail's attachment, or nil when the mail
 // goes without it: the PDF is off, the sender takes no files, the PDF could
 // not be read within MailPDFTimeout, or it is over SkyNotify's
-// mail.MaxAttachmentBytes (512 KB decoded; base64 makes it about 683 KB of
-// the request, far under Graph's 4 MB). Each try reads it again from
+// mail.MaxAttachmentBytes (2 MB decoded; base64 makes it about 2.8 MB of
+// the request, under Graph's 4 MB). Each try reads it again from
 // storage, the same bytes; SkyNotify keeps files out of the Idempotency-Key's
 // digest, so a try without it is the same mail. The log names the mail's
 // row, never the person.

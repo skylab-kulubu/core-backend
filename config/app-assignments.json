@@ -3,14 +3,14 @@
   "apps": [
     {
       "client": "forms",
-      "name": "SkyForms",
+      "name": "Forms",
       "assignmentRequired": true,
       "roles": ["skyforms:access", "skyforms:form:manage", "skyforms:response:manage", "skyforms:feedback:manage"],
       "suggestedRoles": ["skyforms:access"]
     },
     {
       "client": "skynotify",
-      "name": "SkyNotify",
+      "name": "Notify",
       "assignmentRequired": true,
       "roles": ["skynotify:access", "skynotify:templates:read"],
       "suggestedRoles": ["skynotify:access", "skynotify:templates:read"]
