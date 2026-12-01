@@ -45,6 +45,11 @@ const (
 	// is decided as a write: a Privileged reader (DK) and global:read do
 	// not read it; Keycloak maps it to ADMIN and YK alone.
 	RoleSubjectRequestManage = "subject-request:manage"
+	// RoleWorkspaceManage: every Team's workspace (docs/team-workspace.md,
+	// ADR taslağı 0096 karar 11): its meetings, series and attendance, as
+	// the Team's own Leaders manage theirs. Keycloak maps it to ADMIN and
+	// YK; DK reads through global:read and is never given it.
+	RoleWorkspaceManage = "workspace:manage"
 	// RoleGlobalRead: every read a Privileged check stands for, and no
 	// write (grup-yonetimi GY1; Entra's Global Reader). Keycloak maps it to
 	// DK. The Team audit record is audit:read's alone.
@@ -75,6 +80,7 @@ var permissionRoles = []struct {
 	{RoleGroupsManage, false},
 	{RoleGithubActivityRead, false},
 	{RoleSubjectRequestManage, false},
+	{RoleWorkspaceManage, false},
 	{RoleGlobalRead, false},
 	{RoleURLModerator, true},
 	{RoleURLAccess, true},

@@ -13,6 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/editablesites"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
+	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
 
 // EditableSitesSource answers the sites a person may edit in the CMS and
@@ -39,7 +40,15 @@ type CapabilitiesHandler struct {
 	teams      ManagedTeamsSource
 	expired    ExpiredMembershipsSource
 	attendance AttendanceMailSource
+	workspace  WorkspaceCapabilitiesSource
 	logger     *log.Logger
+}
+
+// WithWorkspace answers the workspace field from source
+// (docs/team-workspace.md); without it the workspace reads off.
+func (h *CapabilitiesHandler) WithWorkspace(source WorkspaceCapabilitiesSource) *CapabilitiesHandler {
+	h.workspace = source
+	return h
 }
 
 // AttendanceMailSource answers which of the door's mails a scan queues now
@@ -116,6 +125,11 @@ type capabilitiesAnswer struct {
 	// Features are what core sends now whatever an Event asks for
 	// (capabilityFeatures).
 	Features capabilityFeatures `json:"features"`
+	// Workspace is the team workspace's switch, the caller's workspaces
+	// with their role, and whether they see the club overview
+	// (docs/team-workspace.md): the panel's "Benim işlerim" and "Ekibim"
+	// menu. A hint: every request is decided again.
+	Workspace workspace.Capabilities `json:"workspace"`
 }
 
 // Get answers GET /v1/users/me/capabilities. It is the caller's own answer,
@@ -131,8 +145,24 @@ func (h *CapabilitiesHandler) Get(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	return c.JSON(capabilitiesAnswer{
 		Capabilities: h.az.Capabilities(p), EditableSites: h.editableSites(c, p), ManagedTeams: h.managedTeams(c, p),
-		ExpiredManagementMemberships: h.expiredMemberships(c, p), Features: h.features(),
+		ExpiredManagementMemberships: h.expiredMemberships(c, p), Features: h.features(), Workspace: h.workspaceOf(c, p),
 	})
+}
+
+// workspaceOf never fails the answer: Teams that cannot be read answer
+// none, and the read is logged.
+func (h *CapabilitiesHandler) workspaceOf(c fiber.Ctx, p authz.Principal) workspace.Capabilities {
+	if h.workspace == nil {
+		return workspace.Capabilities{Mode: workspace.ModeOff, Teams: []workspace.WorkTeam{}}
+	}
+	got, err := h.workspace.CapabilitiesFor(c.Context(), p)
+	if got.Teams == nil {
+		got.Teams = []workspace.WorkTeam{}
+	}
+	if err != nil {
+		h.logRead(c, "workspace_teams", "teams", len(got.Teams), err)
+	}
+	return got
 }
 
 // features reads the door's mails' state; without a source both are off.

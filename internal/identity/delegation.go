@@ -212,6 +212,10 @@ type TeamDelegation struct {
 	writes  map[uuid.UUID]writeWindow
 	finds   map[uuid.UUID]writeWindow
 	running map[uuid.UUID]bool
+	// The team workspace's reads (workspace.go): Groups by id and people's
+	// direct Groups.
+	workspaceGroups      map[string]workspaceGroupEntry
+	workspaceMemberships map[uuid.UUID]workspaceMembershipEntry
 	// canaryUntil is when the last canary that passed stops counting.
 	canaryUntil time.Time
 	// generation counts Forget and ForgetAll: a read keeps its answer only
@@ -303,6 +307,9 @@ func NewTeamDelegation(policy authz.Policy, dir Directory, reads TeamReads, opti
 		finds:   map[uuid.UUID]writeWindow{},
 		running: map[uuid.UUID]bool{},
 
+		workspaceGroups:      map[string]workspaceGroupEntry{},
+		workspaceMemberships: map[uuid.UUID]workspaceMembershipEntry{},
+
 		unclassified: map[string]uint64{},
 	}
 }
@@ -359,6 +366,7 @@ func (d *TeamDelegation) Forget(userID uuid.UUID) {
 	defer d.mu.Unlock()
 	delete(d.callers, userID)
 	delete(d.teams, userID)
+	delete(d.workspaceMemberships, userID)
 	clear(d.trees)
 	clear(d.people)
 	d.generation++
@@ -376,6 +384,8 @@ func (d *TeamDelegation) ForgetAll() {
 	clear(d.teams)
 	clear(d.trees)
 	clear(d.people)
+	clear(d.workspaceGroups)
+	clear(d.workspaceMemberships)
 	d.names = namesEntry{}
 	d.generation++
 }

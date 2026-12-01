@@ -587,6 +587,7 @@ Code: `internal/identity/person_teams.go` (`PersonTeams`), the route
 | a managed tree | 60 s | every core membership write |
 | a person's Teams (`/internal/v1/users/{sub}/teams`) | 60 s (a failure is not kept) | every core membership write, renames, role mapping writes |
 | the realm's Groups (Owner team inheritance, Team settings) | 60 s (a failure 10 s) | core's renames, attribute writes and Team settings writes |
+| a Group by id with its chain, a person's direct Groups (the team workspace, [team-workspace.md](team-workspace.md#who)) | 60 s (a failure is not kept) | core's membership writes of that person, renames, role mapping writes |
 
 Writes never use a kept caller, target or protection: they read all three
 fresh.
