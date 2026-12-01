@@ -146,13 +146,13 @@ func TestPDFOverSkyNotifysBoundGoesWithoutAndLogsNoPerson(t *testing.T) {
 		t.Fatalf("report %+v", r)
 	}
 	if e.mail.calls[0].attachments != nil || e.mail.calls[1].attachments != nil {
-		t.Fatal("a PDF over 512 KB was sent")
+		t.Fatal("a PDF over 2 MB was sent")
 	}
 	if len(pdf.keys) != 2 {
 		t.Fatalf("PDF drawn %d times: a size is no Gotenberg failure, the next Ticket's is drawn", len(pdf.keys))
 	}
 	line := logs.String()
-	if !strings.Contains(line, "over SkyNotify's 512 KB") || strings.Contains(line, "can@example.com") || strings.Contains(line, "Can") {
+	if !strings.Contains(line, "over SkyNotify's 2048 KB") || strings.Contains(line, "can@example.com") || strings.Contains(line, "Can") {
 		t.Fatalf("log %q", line)
 	}
 }

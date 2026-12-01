@@ -121,8 +121,9 @@ type Attachment struct {
 }
 
 // MaxAttachmentBytes is SkyNotify's bound on a mail's attachments, decoded
-// and together: 512 KB.
-const MaxAttachmentBytes = 512 << 10
+// and together: 2 MB (skynotify-backend #155; 512 KB before it, which most
+// certificate PDFs with a background image ran over).
+const MaxAttachmentBytes = 2 << 20
 
 // PDFAttachment is data as a PDF attachment named filename.
 func PDFAttachment(filename string, data []byte) Attachment {
