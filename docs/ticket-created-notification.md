@@ -144,10 +144,10 @@ with the e-mail as a Mail attachment, to a member and a guest alike:
   pass (10 seconds later) tries Gotenberg again. The PDF waits for one of
   the ticket page's two render slots for at most 20 seconds, like the
   public route.
-- **Over 512 KB** (SkyNotify's bound; the PDF is made to stay under it): the
+- **Over 2 MB** (SkyNotify's bound; the PDF is made to stay under 512 KB): the
   mail goes without it and the log has one line naming the Event, never
-  the holder: `ticket notification: the PDF of event <id> is 530 KB, over
-  SkyNotify's 512 KB; the mail goes without it`.
+  the holder: `ticket notification: the PDF of event <id> is 2100 KB, over
+  SkyNotify's 2048 KB; the mail goes without it`.
 - **SkyNotify refusing the body with the file** (`400 attachment.*`, or any
   `400`/`422`): the same mail goes again at once without it, under the same
   key (a refused request leaves no key at SkyNotify).

@@ -12,8 +12,9 @@ import (
 )
 
 // Revoked, then "Yeniden ver": the new certificate's mail carries the new
-// PDF under the new serial, as the first issue's did; a new PDF over
-// SkyNotify's bound goes without it (too_large), as on the first issue.
+// PDF under the new serial, as the first issue's did, a 1 MB one with a
+// background image too (SkyNotify's bound is 2 MB); a new PDF over the bound
+// goes without it (too_large), as on the first issue.
 func TestReissueMailCarriesTheNewPDF(t *testing.T) {
 	t.Parallel()
 	big := append([]byte("%PDF-1.4 "), bytes.Repeat([]byte("x"), mail.MaxAttachmentBytes)...)
@@ -23,6 +24,8 @@ func TestReissueMailCarriesTheNewPDF(t *testing.T) {
 		attached bool
 	}{
 		{name: "fits", reissued: []byte("%PDF-1.4 artlab yeni"), attached: true},
+		// A background image's PDF over the former 512 KB goes along now.
+		{name: "a background over 512 KB", reissued: append([]byte("%PDF-1.4 "), bytes.Repeat([]byte("x"), 1<<20)...), attached: true},
 		{name: "over the bound", reissued: big, attached: false},
 	}
 	for _, tc := range cases {
