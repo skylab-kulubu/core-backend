@@ -342,6 +342,10 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	want["linked_guest_details"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	// door_undos_age has its own test (door_undos_postgres_test.go).
 	want["door_undos_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	// The team workspace's rules have their own test (team_workspace_postgres_test.go).
+	for _, name := range []string{"team_absence_notes", "team_attendance_changes_age", "team_attendance_people"} {
+		want[name] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	}
 	check(t, "dry run", dry, want)
 
 	apply, err := s.Run(ctx, retention.RunOptions{Mode: retention.ModeApply, Trigger: retention.TriggerSchedule})
@@ -372,6 +376,9 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	applied["form_respondents"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["linked_guest_details"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["door_undos_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	for _, name := range []string{"team_absence_notes", "team_attendance_changes_age", "team_attendance_people"} {
+		applied[name] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	}
 	check(t, "apply", apply, applied)
 	for name, r := range results(dry) {
 		if r.Rule.Kind == retention.KindSweep && results(apply)[name].Changed != r.Matched {
@@ -464,8 +471,8 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 			t.Errorf("row id %s reached a record or a log line", id)
 		}
 	}
-	// Three runs of the 25 rules.
-	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 75 {
+	// Three runs of the 28 rules.
+	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 84 {
 		t.Fatalf("rule records %d", got)
 	}
 	if got := scalar[string](t, pool, `SELECT string_agg(mode || ':' || status || ':' || triggered_by, ',' ORDER BY started_at, mode DESC) FROM retention_runs`); got != "dry-run:ok:schedule,apply:ok:schedule,apply:ok:schedule" {

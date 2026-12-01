@@ -94,6 +94,11 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 			t.Fatal(err)
 		}
 	}
+	// YK maps core's roles: the protection canary delegated writes check
+	// (the Team settings).
+	if err := e.dir.SetGroupClientRoles(ctx, e.ids["/UYELER/YK"], []identity.ClientRole{{ClientID: "core", Role: authz.RoleGroupsManage}}); err != nil {
+		t.Fatal(err)
+	}
 	// DK is also a member of NLP: their own work stays theirs.
 	if err := e.dir.AddMember(ctx, e.ids["/UYELER/ARGE/AIRLAB/NLP"], e.people["dk"]); err != nil {
 		t.Fatal(err)
@@ -126,6 +131,7 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: teamaudit.NewMemory(), Delegation: delegation}
 	deps := memoryDepsDecidedBy(e.dir, options, az)
 	deps.Users = user.NewService(users)
+	deps.Identity = identity.NewServiceWithOptions(identity.AuditedDirectory(e.dir, options.TeamAudit, nil), users, az, options)
 	deps.ParseToken = e.keys.Parse()
 	deps.ManagedTeams = delegation
 	deps.Workspace = e.svc

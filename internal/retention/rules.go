@@ -75,6 +75,18 @@ const (
 	// back, as the Team audit record: it records an operator's action at the
 	// door.
 	DoorUndoPeriod = 3 * 365 * day
+	// TeamAbsenceNoticePeriod: a member's absence notice before a team
+	// meeting (team_absence_notices, docs/team-workspace.md), 30 days after
+	// the meeting (ADR 0096 karar 15; ADR-0062's addendum of 2026-12-01);
+	// the row goes, the attendance it made stays.
+	TeamAbsenceNoticePeriod = 30 * day
+	// TeamAttendanceChangePeriod: a manager's change of a team meeting's
+	// attendance row (team_meeting_attendance_changes), a year after it.
+	TeamAttendanceChangePeriod = 365 * day
+	// TeamAttendancePeopleSlack: a person's team meeting attendance loses
+	// the person once two Seasons after the meeting's have ended (ADR 0096
+	// karar 15); the rule's cutoff is a day past that Season's last day.
+	TeamAttendancePeopleSlack = day
 )
 
 // Schema is what a run reads from the database before it builds the rules.
@@ -104,6 +116,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, formRespondentRules()...)
 	rules = append(rules, linkedGuestRules()...)
 	rules = append(rules, doorUndoRules()...)
+	rules = append(rules, teamWorkspaceRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -393,6 +406,40 @@ func doorUndoRules() []Rule {
 		Name: "door_undos_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "door_undos", alias: "du", key: "id", Period: DoorUndoPeriod,
 		where: `du.undone_at < $1`,
+	}}
+}
+
+// teamWorkspaceRules are the team workspace's (docs/team-workspace.md, ADR
+// 0096 karar 15 and ADR-0062's addendum of 2026-12-01):
+//   - team_absence_notes: a member's absence notice goes 30 days after its
+//     meeting's start; the status it made (Excused) stays.
+//   - team_attendance_changes_age: a manager's change of an attendance row
+//     goes a year after it.
+//   - team_attendance_people: a person's attendance row loses the person
+//     (and who marked it) once two Seasons that began after the meeting's
+//     Season (its end; a meeting without one, its start) have both ended;
+//     the row stays, as a count. The Seasons are the clock: its period is
+//     a day of slack past the second Season's last day (the cutoff), and
+//     a Season without an end or a start, or archived, counts for nothing.
+func teamWorkspaceRules() []Rule {
+	return []Rule{{
+		Name: "team_absence_notes", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_absence_notices", alias: "an", key: "ctid", Period: TeamAbsenceNoticePeriod,
+		where: `(SELECT tm.starts_at FROM team_meetings tm WHERE tm.id = an.meeting_id) < $1`,
+	}, {
+		Name: "team_attendance_changes_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_meeting_attendance_changes", alias: "tc", key: "id", Period: TeamAttendanceChangePeriod,
+		where: `tc.changed_at < $1`,
+	}, {
+		Name: "team_attendance_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "team_meeting_attendance", alias: "ta", key: "id", Period: TeamAttendancePeopleSlack,
+		where: `ta.user_id IS NOT NULL AND (
+			SELECT count(*) FROM seasons ls
+			WHERE ls.archived_at IS NULL AND ls.end_date IS NOT NULL AND ls.end_date + interval '1 day' <= $1
+			  AND ls.start_date > (SELECT COALESCE(ms.end_date, tm.starts_at) FROM team_meetings tm
+				LEFT JOIN seasons ms ON ms.id = tm.season_id WHERE tm.id = ta.meeting_id)
+		) >= 2`,
+		set: `user_id = NULL, marked_by = NULL`,
 	}}
 }
 

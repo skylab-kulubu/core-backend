@@ -216,6 +216,7 @@ type TeamDelegation struct {
 	// direct Groups.
 	workspaceGroups      map[string]workspaceGroupEntry
 	workspaceMemberships map[uuid.UUID]workspaceMembershipEntry
+	workspaceScopes      map[string]workspaceScopeEntry
 	// canaryUntil is when the last canary that passed stops counting.
 	canaryUntil time.Time
 	// generation counts Forget and ForgetAll: a read keeps its answer only
@@ -309,6 +310,7 @@ func NewTeamDelegation(policy authz.Policy, dir Directory, reads TeamReads, opti
 
 		workspaceGroups:      map[string]workspaceGroupEntry{},
 		workspaceMemberships: map[uuid.UUID]workspaceMembershipEntry{},
+		workspaceScopes:      map[string]workspaceScopeEntry{},
 
 		unclassified: map[string]uint64{},
 	}
@@ -367,6 +369,7 @@ func (d *TeamDelegation) Forget(userID uuid.UUID) {
 	delete(d.callers, userID)
 	delete(d.teams, userID)
 	delete(d.workspaceMemberships, userID)
+	clear(d.workspaceScopes)
 	clear(d.trees)
 	clear(d.people)
 	d.generation++
@@ -386,6 +389,7 @@ func (d *TeamDelegation) ForgetAll() {
 	clear(d.people)
 	clear(d.workspaceGroups)
 	clear(d.workspaceMemberships)
+	clear(d.workspaceScopes)
 	d.names = namesEntry{}
 	d.generation++
 }

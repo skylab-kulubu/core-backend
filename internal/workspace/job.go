@@ -10,9 +10,11 @@ import (
 
 // JobInterval is how often the workspace job runs: every series' meetings
 // of the next eight weeks are made (spec "Seri": the night's job; it runs
-// more often, so a Season's new end is seen the same day). A run inserts
-// only the days that have no meeting yet: replicas running it at once
-// insert nothing twice.
+// more often, so a Season's new end is seen the same day), the attendances
+// left open two hours past their end are closed, and the wrong code
+// records an hour old go. A run inserts only the days that have no meeting
+// yet and closes only what is still open: replicas running it at once
+// change nothing twice.
 const JobInterval = 15 * time.Minute
 
 // Maintain runs the job at once and every interval until ctx ends; the
@@ -60,6 +62,12 @@ func (s *Service) RunOnce(ctx context.Context) {
 	}
 	if made > 0 {
 		s.logf("team workspace: series job made %d meetings", made)
+	}
+	if closed := s.closeDue(ctx); closed > 0 {
+		s.logf("team workspace: closed %d attendances left open two hours past their end", closed)
+	}
+	if err := s.store.PruneFailures(ctx, s.now().UTC().Add(-time.Hour)); err != nil {
+		s.logf("team workspace: wrong code record cleanup: %v", err)
 	}
 }
 

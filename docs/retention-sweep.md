@@ -45,7 +45,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v15)
+## Rules (rule set v16)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` (ADR-0062). For `guest_identity`, an Event with none of them
@@ -182,6 +182,14 @@ The door's taken-back marks ([`venue-entry.md`](venue-entry.md#taking-back); rul
 | Rule | Selects | Period | Action |
 |---|---|---|---|
 | `door_undos_age` | a `door_undos` row: a Check-in or Venue entry the door took back | `DoorUndoPeriod`, 3 years after `undone_at`, as the Team audit record (it records an operator's action at the door) | row deleted; the Check-ins and Venue entries that stand live with their Ticket |
+
+The team workspace ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule set v16, ADR 0096 karar 15 and ADR-0062's addendum of 2026-12-01):
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `team_absence_notes` | a `team_absence_notices` row | `TeamAbsenceNoticePeriod`, 30 days after its meeting's start | row deleted; the Excused it made stays |
+| `team_attendance_changes_age` | a `team_meeting_attendance_changes` row | `TeamAttendanceChangePeriod`, a year after `changed_at` | row deleted |
+| `team_attendance_people` | a `team_meeting_attendance` row that still names a person | once two Seasons that began after the meeting's Season (its end; a meeting without one: its start) have both ended, a day after the second's last day (`TeamAttendancePeopleSlack`); a Season without a start or an end, or archived, counts for nothing | `user_id` and `marked_by` emptied; the row stays as a count |
 
 ## Schedule, lock and periods
 

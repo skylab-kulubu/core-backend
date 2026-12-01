@@ -36,15 +36,22 @@ func scanSeries(row pgx.Row) (Series, error) {
 const meetingColumns = `m.id, m.team_group_id, m.series_id, to_char(m.occurrence_date, 'YYYY-MM-DD'), m.season_id, m.title,
 	m.starts_at, m.ends_at, m.location, m.online_url, m.agenda, m.status, m.late_after_minutes, m.leaders_included, m.detached,
 	COALESCE((SELECT array_agg(sc.group_id::text ORDER BY sc.group_id) FROM team_meeting_scope sc WHERE sc.meeting_id = m.id), '{}'),
-	m.created_by, m.created_at, m.updated_at, m.cancelled_at, m.archived_at`
+	m.created_by, m.created_at, m.updated_at, m.cancelled_at, m.archived_at, m.opened_at, m.closed_at, m.code_secret`
 
 func scanMeeting(row pgx.Row) (Meeting, error) {
 	var m Meeting
 	err := row.Scan(&m.ID, &m.TeamGroupID, &m.SeriesID, &m.OccurrenceDate, &m.SeasonID, &m.Title,
 		&m.StartsAt, &m.EndsAt, &m.Location, &m.OnlineURL, &m.Agenda, &m.Status, &m.LateAfterMinutes, &m.LeadersIncluded, &m.Detached,
-		&m.Scope, &m.CreatedBy, &m.CreatedAt, &m.UpdatedAt, &m.CancelledAt, &m.ArchivedAt)
+		&m.Scope, &m.CreatedBy, &m.CreatedAt, &m.UpdatedAt, &m.CancelledAt, &m.ArchivedAt, &m.OpenedAt, &m.ClosedAt, &m.codeSecret)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Meeting{}, ErrNotFound
+	}
+	m.StartsAt, m.EndsAt, m.CreatedAt, m.UpdatedAt = m.StartsAt.UTC(), m.EndsAt.UTC(), m.CreatedAt.UTC(), m.UpdatedAt.UTC()
+	for _, t := range []**time.Time{&m.CancelledAt, &m.ArchivedAt, &m.OpenedAt, &m.ClosedAt} {
+		if *t != nil {
+			u := (*t).UTC()
+			*t = &u
+		}
 	}
 	return m, err
 }

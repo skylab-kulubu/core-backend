@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -18,6 +19,40 @@ type TeamSettings struct {
 	// 2026-10-12 and 2026-10-31): CompetitionManagersLeaders, the default,
 	// or CompetitionManagersMembers.
 	CompetitionManagers string `json:"competitionManagers"`
+	// MeetingLateMinutes is how many minutes after a team meeting's start
+	// a check-in counts as Late (TeamAttrMeetingLateMinutes,
+	// docs/team-workspace.md): 0 to 240, 10 by default.
+	MeetingLateMinutes int `json:"meetingLateMinutes"`
+	// AbsenceNoticeExcused is whether an absence notice counts as Excused
+	// at a team meeting's close (TeamAttrAbsenceNoticeExcused): on by
+	// default; off, the Leader decides each one.
+	AbsenceNoticeExcused bool `json:"absenceNoticeExcused"`
+}
+
+// The team workspace's Team settings (docs/team-workspace.md "Team
+// settings"; ADR 0096 karar 4 and 11), as the Team Group's attributes.
+const (
+	TeamAttrMeetingLateMinutes   = "team_meeting_late_minutes"
+	TeamAttrAbsenceNoticeExcused = "team_absence_notice_excused"
+	// DefaultMeetingLateMinutes and MaxMeetingLateMinutes bound the late
+	// setting.
+	DefaultMeetingLateMinutes = 10
+	MaxMeetingLateMinutes     = 240
+)
+
+// MeetingLateMinutesOf reads the late setting from attrs: the default when
+// unset or not a number in range.
+func MeetingLateMinutesOf(attrs map[string]string) int {
+	if n, err := strconv.Atoi(strings.TrimSpace(attrs[TeamAttrMeetingLateMinutes])); err == nil && n >= 0 && n <= MaxMeetingLateMinutes {
+		return n
+	}
+	return DefaultMeetingLateMinutes
+}
+
+// AbsenceNoticeExcusedOf reads the notice setting from attrs: only "false"
+// (case and blanks aside) turns it off.
+func AbsenceNoticeExcusedOf(attrs map[string]string) bool {
+	return !strings.EqualFold(strings.TrimSpace(attrs[TeamAttrAbsenceNoticeExcused]), "false")
 }
 
 // The values of TeamSettings.CompetitionManagers.
@@ -31,7 +66,9 @@ const (
 // 2026-11-23: only who may edit the Event or manage its Competitions writes
 // someone else's competitor) is neither read nor written.
 type TeamSettingsChange struct {
-	CompetitionManagers *string
+	CompetitionManagers  *string
+	MeetingLateMinutes   *int
+	AbsenceNoticeExcused *bool
 }
 
 // TeamSettingsOf are the settings g's attributes hold.
@@ -41,22 +78,34 @@ func TeamSettingsOf(g Group) TeamSettings {
 		managers = CompetitionManagersMembers
 	}
 	return TeamSettings{
-		CompetitionManagers: managers,
+		CompetitionManagers:  managers,
+		MeetingLateMinutes:   MeetingLateMinutesOf(g.Attributes),
+		AbsenceNoticeExcused: AbsenceNoticeExcusedOf(g.Attributes),
 	}
 }
 
 // valid reports whether the change sets something, and only known values.
 func (c TeamSettingsChange) valid() bool {
-	if c.CompetitionManagers == nil {
+	if c.CompetitionManagers == nil && c.MeetingLateMinutes == nil && c.AbsenceNoticeExcused == nil {
 		return false
 	}
-	return *c.CompetitionManagers == CompetitionManagersLeaders || *c.CompetitionManagers == CompetitionManagersMembers
+	if c.MeetingLateMinutes != nil && (*c.MeetingLateMinutes < 0 || *c.MeetingLateMinutes > MaxMeetingLateMinutes) {
+		return false
+	}
+	return c.CompetitionManagers == nil ||
+		*c.CompetitionManagers == CompetitionManagersLeaders || *c.CompetitionManagers == CompetitionManagersMembers
 }
 
 // writeTo sets the changed settings in attrs; the other attributes stay.
 func (c TeamSettingsChange) writeTo(attrs map[string]string) {
 	if c.CompetitionManagers != nil {
 		attrs[authz.TeamAttrCompetitionManage] = strconv.FormatBool(*c.CompetitionManagers == CompetitionManagersMembers)
+	}
+	if c.MeetingLateMinutes != nil {
+		attrs[TeamAttrMeetingLateMinutes] = strconv.Itoa(*c.MeetingLateMinutes)
+	}
+	if c.AbsenceNoticeExcused != nil {
+		attrs[TeamAttrAbsenceNoticeExcused] = strconv.FormatBool(*c.AbsenceNoticeExcused)
 	}
 }
 
@@ -80,6 +129,8 @@ func (s *service) SetTeamSettings(ctx context.Context, p authz.Principal, groupR
 			return TeamSettings{}, ErrInvalid
 		}
 		defer s.forgetTeamTree()
+		// The team workspace reads the settings from the Groups it keeps.
+		defer s.delegation.ForgetAll()
 		attrs := maps.Clone(g.Attributes)
 		if attrs == nil {
 			attrs = map[string]string{}

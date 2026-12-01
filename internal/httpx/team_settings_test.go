@@ -68,7 +68,7 @@ func TestTeamSettingsRetiredMembersManageCompetitors(t *testing.T) {
 	}
 	got := e.setting("webLeader", web, `{"competitionManagers":"leaders"}`)
 	wantStatus(t, "the other setting", got, fiber.StatusOK, "")
-	if want := `{"competitionManagers":"leaders"}`; string(got.body) != want {
+	if want := `{"competitionManagers":"leaders","meetingLateMinutes":10,"absenceNoticeExcused":true}`; string(got.body) != want {
 		t.Errorf("answer %s, want %s", got.body, want)
 	}
 }
@@ -210,7 +210,7 @@ func TestTeamSettingsCompetitionManagers(t *testing.T) {
 	before := len(e.audit.Rows())
 	got := e.setting("webLeader", web, `{"competitionManagers":"members"}`)
 	wantStatus(t, "the Team's Leader opens it", got, fiber.StatusOK, "")
-	if want := `{"competitionManagers":"members"}`; string(got.body) != want {
+	if want := `{"competitionManagers":"members","meetingLateMinutes":10,"absenceNoticeExcused":true}`; string(got.body) != want {
 		t.Errorf("answer %s, want %s", got.body, want)
 	}
 	if v := e.attribute(web, "team_competition_manage"); v != "true" {

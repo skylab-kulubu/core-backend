@@ -174,8 +174,10 @@ nothing changes.
 ## Team settings
 
 `PUT /v1/groups/{id}/settings` `{"competitionManagers": "leaders" |
-"members"}` writes a Team's own settings as its Group's attributes and
-answers all of them. A field left out keeps its value; at least one is
+"members", "meetingLateMinutes": 0–240, "absenceNoticeExcused": true |
+false}` writes a Team's own settings as its Group's attributes and
+answers all of them (the last two are the team workspace's:
+[team-workspace.md](team-workspace.md#team-settings)). A field left out keeps its value; at least one is
 given; an unknown field or value is `400`, so the attributes that stay
 Privileged's (`public_listing`, `public_leaders`, `team_door_scan`) are not
 written here. The other attributes stay as they are. The Team's

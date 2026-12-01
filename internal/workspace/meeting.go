@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 )
 
 // Errors the routes answer (docs/team-workspace.md "Errors").
@@ -43,6 +44,22 @@ const (
 	CodeMeetingNotCancelled = "meeting_not_cancelled"
 	CodeMeetingNotEditable  = "meeting_not_editable"
 	CodeScopeInvalid        = "scope_invalid"
+	// CodeAttendanceNotYet: the attendance opens 15 minutes before the
+	// start at the earliest.
+	CodeAttendanceNotYet = "attendance_not_yet"
+	// CodeMeetingNotOpen: the attendance is not open (to close it, or to
+	// read its code).
+	CodeMeetingNotOpen = "meeting_not_open"
+	// CodeAttendanceNotRecorded: a manager marks someone neither in the
+	// scope (while open) nor recorded (once closed).
+	CodeAttendanceNotRecorded = "not_expected"
+	// The check-in's refusals (POST /v1/workspaces/check-in).
+	CodeCodeInvalid   = "code_invalid"
+	CodeCodeExpired   = "code_expired"
+	CodeMeetingClosed = "meeting_closed"
+	CodeNotInScope    = "not_in_scope"
+	CodeAmbiguous     = "ambiguous"
+	CodeRateLimited   = "rate_limited"
 )
 
 // Status is a meeting's state.
@@ -74,8 +91,8 @@ const (
 	MinDuration      = 5
 	MaxDuration      = 720
 	MaxScopeGroups   = 20
-	DefaultLateAfter = 10
-	MaxLateAfter     = 240
+	DefaultLateAfter = identity.DefaultMeetingLateMinutes
+	MaxLateAfter     = identity.MaxMeetingLateMinutes
 	// MaxSeriesDays bounds a series' end from its start.
 	MaxSeriesDays = 400
 	// Horizon is how far ahead a series' meetings are made (spec "Seri":
@@ -126,6 +143,11 @@ type Meeting struct {
 	UpdatedAt        time.Time  `json:"updatedAt"`
 	CancelledAt      *time.Time `json:"cancelledAt,omitempty"`
 	ArchivedAt       *time.Time `json:"archivedAt,omitempty"`
+	// OpenedAt and ClosedAt are when the attendance opened and closed.
+	OpenedAt *time.Time `json:"openedAt,omitempty"`
+	ClosedAt *time.Time `json:"closedAt,omitempty"`
+	// codeSecret derives the attendance code (code.go); never answered.
+	codeSecret []byte
 }
 
 // DurationMinutes is how long the meeting is.

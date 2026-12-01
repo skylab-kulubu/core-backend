@@ -77,11 +77,27 @@ func (in MeetingInput) applyTo(base Meeting) (Meeting, error) {
 	return out, nil
 }
 
-// MeetingView is a meeting with what the caller may do on it.
+// MeetingView is a meeting with what the caller may do on it and their
+// own attendance.
 type MeetingView struct {
 	Meeting
 	DurationMinutes int             `json:"durationMinutes"`
 	Can             map[string]bool `json:"can"`
+	// Mine is the caller's own row and absence notice; nil when the caller
+	// is in no scope of it.
+	Mine *MyAttendance `json:"mine"`
+}
+
+// MyAttendance is the caller's own attendance at a meeting.
+type MyAttendance struct {
+	// Status is their row's, or pending while the meeting is not closed.
+	Status   AttendanceStatus `json:"status"`
+	Source   string           `json:"source,omitempty"`
+	MarkedAt *time.Time       `json:"markedAt,omitempty"`
+	Notice   *Notice          `json:"notice"`
+	// AwaitingCode: the attendance is open and they have no row: the
+	// "Yoklama kodu" field waits for them.
+	AwaitingCode bool `json:"awaitingCode"`
 }
 
 func viewOf(m Meeting, a Access) MeetingView {
@@ -115,7 +131,11 @@ func (s *Service) ListMeetings(ctx context.Context, p authz.Principal, groupID s
 	if err != nil {
 		return nil, err
 	}
-	return s.readable(ctx, c, team, all, q.Scope)
+	views, err := s.readable(ctx, c, team, all, q.Scope)
+	if err != nil {
+		return nil, err
+	}
+	return views, s.withMine(ctx, c, views)
 }
 
 // readable keeps the meetings the caller reads, of scope when given.
@@ -209,13 +229,17 @@ func (s *Service) meeting(ctx context.Context, p authz.Principal, groupID string
 	return c, team, m, a, nil
 }
 
-// GetMeeting reads one meeting.
+// GetMeeting reads one meeting, with the caller's own attendance.
 func (s *Service) GetMeeting(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID) (MeetingView, error) {
-	_, _, m, a, err := s.meeting(ctx, p, groupID, id)
+	c, _, m, a, err := s.meeting(ctx, p, groupID, id)
 	if err != nil {
 		return MeetingView{}, err
 	}
-	return viewOf(m, a), nil
+	views := []MeetingView{viewOf(m, a)}
+	if err := s.withMine(ctx, c, views); err != nil {
+		return MeetingView{}, err
+	}
+	return views[0], nil
 }
 
 // UpdateMeeting changes a meeting not yet held: its fields any time before

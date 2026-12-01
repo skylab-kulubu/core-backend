@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,14 +22,11 @@ type Seasons interface {
 }
 
 // The Team settings the workspace reads from the Team's Group attributes
-// (docs/team-delegation.md "Team settings"; ADR 0096 karar 4 and 11).
+// (docs/team-delegation.md "Team settings"; ADR 0096 karar 4 and 11),
+// written through PUT /v1/groups/{id}/settings.
 const (
-	// AttrLateMinutes: minutes after a meeting's start past which a
-	// check-in is Late; 10 when unset or unreadable.
-	AttrLateMinutes = "team_meeting_late_minutes"
-	// AttrAbsenceNoticeExcused: "false" turns off counting an absence
-	// notice as Excused at the close; on when unset.
-	AttrAbsenceNoticeExcused = "team_absence_notice_excused"
+	AttrLateMinutes          = identity.TeamAttrMeetingLateMinutes
+	AttrAbsenceNoticeExcused = identity.TeamAttrAbsenceNoticeExcused
 )
 
 // Settings are a Team's workspace settings.
@@ -41,14 +37,7 @@ type Settings struct {
 
 // SettingsOf reads the settings from a Team's attributes.
 func SettingsOf(attrs map[string]string) Settings {
-	out := Settings{LateAfterMinutes: DefaultLateAfter, AbsenceNoticeExcused: true}
-	if n, err := strconv.Atoi(strings.TrimSpace(attrs[AttrLateMinutes])); err == nil && n >= 0 && n <= MaxLateAfter {
-		out.LateAfterMinutes = n
-	}
-	if strings.EqualFold(strings.TrimSpace(attrs[AttrAbsenceNoticeExcused]), "false") {
-		out.AbsenceNoticeExcused = false
-	}
-	return out
+	return Settings{LateAfterMinutes: identity.MeetingLateMinutesOf(attrs), AbsenceNoticeExcused: identity.AbsenceNoticeExcusedOf(attrs)}
 }
 
 // Options wire a Service.
