@@ -27,32 +27,55 @@ type Seasons interface {
 	Get(ctx context.Context, id uuid.UUID) (season.Season, error)
 }
 
-// MediaRef is a Media a version names, as the Media service answers it
-// for the caller (ticket 11).
+// MediaRef is a Media a version names, as the check answers it for the
+// caller (ticket 11).
 type MediaRef struct {
 	ID uuid.UUID
 	// Image: a news_image; else a news_file.
 	Image bool
-	// URL is the image's page-size address (what a body's img names).
+	// Name is the file's name as uploaded (an alternative text that only
+	// repeats it is a warning).
+	Name string
+	// URL is an image's page-size address (what a body's img names), a
+	// file's address once its malware scan found it clean; empty while
+	// none is served.
 	URL string
+	// Scanning: a file still waiting for its malware scan. Rejected: the
+	// scan rejected it (it is never served).
+	Scanning bool
+	Rejected bool
 }
 
-// MediaCheck answers the News Media of ids the caller may put on a
-// version of the Team (ticket 11: the purposes news_image and news_file,
-// the caller's own uploads or the Team's library). A Media it leaves out
-// of its answer is refused. Until ticket 11 wires one, a version names no
-// Media at all.
+// MediaQuery is what a version's write asks of the check: the caller, the
+// News's owner Team (nil: the club's), the News (nil: a new one) and the
+// Media ids the version names.
+type MediaQuery struct {
+	Principal authz.Principal
+	OwnerTeam *uuid.UUID
+	NewsID    *uuid.UUID
+	IDs       []uuid.UUID
+}
+
+// MediaCheck answers the Media of the query the caller may put on a
+// version (ticket 11, MediaLookup): a news_image or news_file Media they
+// uploaded themselves, or one a version of the same News already links. A
+// Media it leaves out of its answer is refused (422 news_media_invalid),
+// whatever the reason: the answer tells nothing of another's Media.
+// Without one (Options.Media nil) a version names no Media at all.
 type MediaCheck interface {
-	NewsMedia(ctx context.Context, p authz.Principal, ownerTeam *uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]MediaRef, error)
+	NewsMedia(ctx context.Context, q MediaQuery) (map[uuid.UUID]MediaRef, error)
 }
 
 // check is one write's validation: what the caller may set and what was
 // there before.
 type check struct {
-	s      *Service
-	c      *caller
-	kind   string
-	owner  *identity.WorkspaceGroup
+	s     *Service
+	c     *caller
+	kind  string
+	owner *identity.WorkspaceGroup
+	// news is the News being written; nil for a new one (the Media of
+	// its other versions may be named again).
+	news   *uuid.UUID
 	before Content
 	now    time.Time
 }
@@ -106,19 +129,25 @@ func (k check) validate(ctx context.Context, next Content) (Content, []Warning, 
 	if err := email(next.Email); err != nil {
 		return Content{}, nil, err
 	}
-	images, err := k.media(ctx, &next)
+	refs, warnings, err := k.media(ctx, &next)
 	if err != nil {
 		return Content{}, nil, err
+	}
+	images := map[string]bool{}
+	for _, r := range refs {
+		if r.Image && r.URL != "" {
+			images[r.URL] = true
+		}
 	}
 	var dropped int
 	next.Body, dropped = sanitizeBody(next.Body, func(src string) bool { return images[src] })
 	if utf8.RuneCountInString(next.Body) > MaxBody {
 		return Content{}, nil, fieldProblem(422, CodeFieldInvalid, "body", "the body is too long")
 	}
-	var warnings []Warning
+	next.BodyImages = shownImages(next.Body, next.BodyImages, refs)
 	if dropped > 0 {
-		warnings = append(warnings, Warning{Code: WarnBodyImagesRemoved, Field: "body", Count: dropped,
-			Detail: "the body shows only this version's own News images, each with an alternative text"})
+		warnings = append([]Warning{{Code: WarnBodyImagesRemoved, Field: "body", Count: dropped,
+			Detail: "the body shows only this version's own News images, each with an alternative text"}}, warnings...)
 	}
 	return next, warnings, nil
 }
@@ -135,6 +164,8 @@ func counts(c Content) error {
 		return fieldProblem(422, CodeFieldInvalid, "links", "at most 10 links")
 	case len(c.Gallery) > MaxGallery:
 		return fieldProblem(422, CodeFieldInvalid, "gallery", "at most 40 photos")
+	case len(c.BodyImages) > MaxBodyImages:
+		return fieldProblem(422, CodeFieldInvalid, "bodyImages", "at most 40 body images")
 	case len(c.Attachments) > MaxAttachments:
 		return fieldProblem(422, CodeFieldInvalid, "attachments", "at most 10 files")
 	case len(c.RelatedTeamIDs) > MaxRelatedTeams:
@@ -442,10 +473,17 @@ func mediaTexts(c *Content) error {
 	return nil
 }
 
-// media checks every Media the version names and answers the addresses of
-// its images (what a body's img may name). Without a MediaCheck (before
-// ticket 11) a version names none.
-func (k check) media(ctx context.Context, c *Content) (map[string]bool, error) {
+// media checks every Media the version names (cover, gallery, body
+// images, attachments, share image) and answers them with the warnings
+// they give: a gallery photo without an alternative text, an alternative
+// text that repeats the file's name, a file still being scanned. A Media
+// the check does not answer is 422 news_media_invalid, a file the malware
+// scan rejected 422 news_media_rejected. Without a MediaCheck a version
+// names none.
+func (k check) media(ctx context.Context, c *Content) (map[uuid.UUID]MediaRef, []Warning, error) {
+	if err := mediaTexts(c); err != nil {
+		return nil, nil, err
+	}
 	var ids []uuid.UUID
 	seen := map[uuid.UUID]bool{}
 	add := func(id uuid.UUID) {
@@ -460,55 +498,144 @@ func (k check) media(ctx context.Context, c *Content) (map[string]bool, error) {
 	for _, g := range c.Gallery {
 		add(g.MediaID)
 	}
+	var body []uuid.UUID
+	for _, id := range c.BodyImages {
+		if !slices.Contains(body, id) {
+			body = append(body, id)
+			add(id)
+		}
+	}
+	c.BodyImages = body
 	for _, a := range c.Attachments {
 		add(a.MediaID)
 	}
 	if c.SEO != nil && c.SEO.OGImageMediaID != nil {
 		add(*c.SEO.OGImageMediaID)
 	}
-	if err := mediaTexts(c); err != nil {
-		return nil, err
-	}
 	if len(ids) == 0 {
-		return map[string]bool{}, nil
+		return map[uuid.UUID]MediaRef{}, nil, nil
 	}
 	if k.s.media == nil {
-		return nil, fieldProblem(422, CodeMediaInvalid, "cover", "a News names no Media yet")
+		return nil, nil, fieldProblem(422, CodeMediaInvalid, "cover", "a News names no Media here")
 	}
 	var owner *uuid.UUID
 	if k.owner != nil {
-		id, err := uuid.Parse(k.owner.ID)
-		if err == nil {
+		if id, err := uuid.Parse(k.owner.ID); err == nil {
 			owner = &id
 		}
 	}
-	refs, err := k.s.media.NewsMedia(ctx, k.c.p, owner, ids)
+	refs, err := k.s.media.NewsMedia(ctx, MediaQuery{Principal: k.c.p, OwnerTeam: owner, NewsID: k.news, IDs: ids})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	image := func(id uuid.UUID) bool { r, ok := refs[id]; return ok && r.Image }
-	file := func(id uuid.UUID) bool { r, ok := refs[id]; return ok && !r.Image }
-	if c.Cover != nil && !image(c.Cover.MediaID) {
-		return nil, fieldProblem(422, CodeMediaInvalid, "cover", "not a News image of yours")
+	image := func(field string, id uuid.UUID) error {
+		if r, ok := refs[id]; !ok || !r.Image {
+			return fieldProblem(422, CodeMediaInvalid, field, "not a News image you may use here")
+		}
+		return nil
+	}
+	if c.Cover != nil {
+		if err := image("cover", c.Cover.MediaID); err != nil {
+			return nil, nil, err
+		}
 	}
 	for _, g := range c.Gallery {
-		if !image(g.MediaID) {
-			return nil, fieldProblem(422, CodeMediaInvalid, "gallery", "not a News image of yours")
+		if err := image("gallery", g.MediaID); err != nil {
+			return nil, nil, err
 		}
 	}
+	for _, id := range c.BodyImages {
+		if err := image("bodyImages", id); err != nil {
+			return nil, nil, err
+		}
+	}
+	if c.SEO != nil && c.SEO.OGImageMediaID != nil {
+		if err := image("seo", *c.SEO.OGImageMediaID); err != nil {
+			return nil, nil, err
+		}
+	}
+	scanning := 0
 	for _, a := range c.Attachments {
-		if !file(a.MediaID) {
-			return nil, fieldProblem(422, CodeMediaInvalid, "attachments", "not a News file of yours")
+		r, ok := refs[a.MediaID]
+		switch {
+		case !ok || r.Image:
+			return nil, nil, fieldProblem(422, CodeMediaInvalid, "attachments", "not a News file you may use here")
+		case r.Rejected:
+			return nil, nil, fieldProblem(422, CodeMediaRejected, "attachments", "the malware scan rejected this file")
+		case r.Scanning:
+			scanning++
 		}
 	}
-	if c.SEO != nil && c.SEO.OGImageMediaID != nil && !image(*c.SEO.OGImageMediaID) {
-		return nil, fieldProblem(422, CodeMediaInvalid, "seo", "not a News image of yours")
-	}
-	out := map[string]bool{}
-	for _, r := range refs {
-		if r.Image && r.URL != "" {
-			out[r.URL] = true
+	var warnings []Warning
+	missing, named := 0, 0
+	for _, g := range c.Gallery {
+		if g.Alt == "" {
+			missing++
+		} else if sameAsName(g.Alt, refs[g.MediaID].Name) {
+			named++
 		}
 	}
-	return out, nil
+	if c.Cover != nil && c.Cover.Alt != "" && sameAsName(c.Cover.Alt, refs[c.Cover.MediaID].Name) {
+		named++
+	}
+	if missing > 0 {
+		warnings = append(warnings, Warning{Code: WarnAltMissing, Field: "gallery", Count: missing,
+			Detail: "photos without an alternative text: screen readers say nothing of them"})
+	}
+	if named > 0 {
+		warnings = append(warnings, Warning{Code: WarnAltIsFileName, Field: "gallery", Count: named,
+			Detail: "an alternative text that only repeats the file's name says nothing of the photo"})
+	}
+	if scanning > 0 {
+		warnings = append(warnings, Warning{Code: WarnFileScanning, Field: "attachments", Count: scanning,
+			Detail: "files still being scanned for malware: no reader gets them until they are found clean"})
+	}
+	return refs, warnings, nil
+}
+
+// sameAsName reports whether an alternative text only repeats a file's
+// name, with or without its extension, case and separators aside.
+func sameAsName(alt, name string) bool {
+	if name == "" {
+		return false
+	}
+	fold := func(v string) string {
+		v = strings.ToLower(strings.TrimSpace(v))
+		return strings.Map(func(r rune) rune {
+			if r == '_' || r == '-' || r == '.' || unicode.IsSpace(r) {
+				return -1
+			}
+			return r
+		}, v)
+	}
+	base := name
+	if i := strings.LastIndex(base, "."); i > 0 {
+		base = base[:i]
+	}
+	a := fold(alt)
+	return a != "" && (a == fold(name) || a == fold(base))
+}
+
+// shownImages keeps the body images the cleaned body still shows: their
+// addresses are in it. An image the body no longer shows is not linked as
+// a body image any more.
+func shownImages(body string, ids []uuid.UUID, refs map[uuid.UUID]MediaRef) []uuid.UUID {
+	shown := imageSources(body)
+	out := []uuid.UUID{}
+	for _, id := range ids {
+		if r, ok := refs[id]; ok && r.URL != "" && shown[r.URL] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// AltRequired refuses a version whose cover has no alternative text
+// (spec §4.1; 422 news_alt_required): the submission's check (ticket 09),
+// never a draft's.
+func AltRequired(c Content) error {
+	if c.Cover != nil && strings.TrimSpace(c.Cover.Alt) == "" {
+		return fieldProblem(422, CodeAltRequired, "cover", "a cover has an alternative text")
+	}
+	return nil
 }

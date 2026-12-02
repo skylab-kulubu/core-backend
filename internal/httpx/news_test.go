@@ -17,9 +17,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/clamd"
+	"github.com/skylab-kulubu/core-backend/internal/clamd/clamdtest"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/media"
+	"github.com/skylab-kulubu/core-backend/internal/media/s3test"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/season"
@@ -73,7 +77,15 @@ type newsEnv struct {
 	ticks      int
 	// down makes the News decisions' Keycloak reads fail.
 	down atomic.Bool
+	// mediaStore, r2 and scans are core's Media on the env's database, a
+	// fake S3 and a fake clamd: News images and files (ticket 11).
+	mediaStore *media.PostgresStore
+	r2         *media.R2
+	scans      *media.ScanWorker
 }
+
+// newsCDN is the env's public Media base.
+const newsCDN = "https://cdn.example.test"
 
 // newsDirectory is the delegation's reads, failing while down.
 type newsDirectory struct {
@@ -129,7 +141,8 @@ func newNewsEnv(t *testing.T, mode news.Mode) *newsEnv {
 		e.ids[g.Path] = g.ID
 		e.dir.PutGroup(g)
 	}
-	users := user.NewMemoryStore()
+	// Postgres: a Media's uploader is an account row (ticket 11).
+	users := user.NewPostgresStore(pool)
 	for name, paths := range map[string][]string{
 		"leader":    {newsAirlab + "/LIDERLER"},
 		"coord":     {newsAirlab + "/KOORDINATORLER"},
@@ -173,9 +186,17 @@ func newNewsEnv(t *testing.T, mode news.Mode) *newsEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc, err := news.NewService(news.Options{Mode: mode, Store: news.NewPostgresStore(pool), Dir: newsDirectory{e.delegation, &e.down}, Authz: az,
+	e.mediaStore = media.NewPostgresStore(pool)
+	e.r2 = media.NewR2(media.R2Config{Endpoint: s3test.New(t).URL, AccessKey: "access", SecretKey: "secret", Bucket: "media"})
+	e.scans, err = media.NewScanWorker(media.ScanWorkerConfig{Store: e.mediaStore, Scanner: clamd.New(clamdtest.New(t).Addr()), Public: e.r2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := news.NewPostgresStore(pool)
+	svc, err := news.NewService(news.Options{Mode: mode, Store: store, Dir: newsDirectory{e.delegation, &e.down}, Authz: az,
 		Events: event.NewPostgresStore(pool), Seasons: season.NewPostgresStore(pool), Surfaces: surfaces,
-		Now: e.now})
+		Media: news.MediaLookup{Media: e.mediaStore, Linked: store, Addresses: media.Addresses{Base: newsCDN}},
+		Now:   e.now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,6 +208,13 @@ func newNewsEnv(t *testing.T, mode news.Mode) *newsEnv {
 	deps.ParseToken = e.keys.Parse()
 	deps.ManagedTeams = e.delegation
 	deps.News = svc
+	deps.Media = media.NewServiceWithOptions(e.mediaStore, e.r2, az, newsCDN, media.ServiceOptions{
+		ServiceProducts: deps.ServiceClients.Products(),
+		Direct: media.DirectUploadConfig{Storage: e.r2, Limiter: media.NewDirectUploadLimiter(media.DefaultDirectUploadLimits(), time.Now),
+			Purposes: []string{media.PurposeNewsFile}},
+		Scans:       e.scans,
+		NewsAuthors: svc,
+	})
 	e.app = httpx.New(deps)
 	return e
 }
@@ -554,7 +582,7 @@ func TestNewsDraftPatch(t *testing.T) {
 	step("nine tags", "leader", `{"tags":["a","b","c","d","e","f","g","h","i"]}`, 422, news.CodeFieldInvalid)
 	step("a long title", "leader", `{"title":"`+strings.Repeat("x", 121)+`"}`, 422, news.CodeFieldInvalid)
 	step("no title", "leader", `{"title":null}`, 422, news.CodeFieldInvalid)
-	step("a cover before ticket 11", "leader", `{"cover":{"mediaId":"`+uuid.NewString()+`","alt":"x"}}`, 422, news.CodeMediaInvalid)
+	step("a cover that is no Media", "leader", `{"cover":{"mediaId":"`+uuid.NewString()+`","alt":"x"}}`, 422, news.CodeMediaInvalid)
 	step("featuring is YK's", "leader", `{"featuredUntil":"2026-12-10T00:00:00Z"}`, 403, news.CodeFeaturedNotAllowed)
 	step("YK features it", "yk", `{"featuredUntil":"2026-12-10T00:00:00Z"}`, 200, "")
 	step("too long featured", "yk", `{"featuredUntil":"2027-02-10T00:00:00Z"}`, 422, news.CodeScheduleInvalid)

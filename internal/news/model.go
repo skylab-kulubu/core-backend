@@ -71,6 +71,7 @@ const (
 	MaxLabel           = 80
 	MaxCTALabel        = 40
 	MaxGallery         = 40
+	MaxBodyImages      = 40
 	MaxAttachments     = 10
 	MaxLinks           = 10
 	MaxTags            = 8
@@ -138,6 +139,7 @@ const (
 	CodeFieldInvalid       = "news_field_invalid"
 	CodeLinkInvalid        = "news_link_invalid"
 	CodeMediaInvalid       = "news_media_invalid"
+	CodeMediaRejected      = "news_media_rejected"
 	CodeScheduleInvalid    = "news_schedule_invalid"
 	CodeFeaturedNotAllowed = "news_featured_not_allowed"
 	CodeKindImmutable      = "news_kind_immutable"
@@ -218,9 +220,14 @@ const (
 // Content is what a version says: every field of spec §4.1 a person
 // writes.
 type Content struct {
-	Title          string         `json:"title"`
-	Summary        string         `json:"summary"`
-	Body           string         `json:"body"`
+	Title   string `json:"title"`
+	Summary string `json:"summary"`
+	Body    string `json:"body"`
+	// BodyImages are the news_image Media the body shows (ticket 11): an
+	// img stays in the body only when its address is one of the version's
+	// own images, and these link those the cover and the gallery do not.
+	// A write keeps only those the cleaned body still shows.
+	BodyImages     []uuid.UUID    `json:"bodyImages"`
 	Cover          *Cover         `json:"cover"`
 	Gallery        []GalleryImage `json:"gallery"`
 	Attachments    []Attachment   `json:"attachments"`
@@ -334,6 +341,19 @@ type Warning struct {
 // WarnBodyImagesRemoved: the body had images a News may not show (not one
 // of this version's own news_image Media, or without an alternative text).
 const WarnBodyImagesRemoved = "news_body_images_removed"
+
+// The Media warnings of a write (ticket 11): none refuses a draft.
+const (
+	// WarnAltMissing: gallery photos (count) without an alternative text.
+	// A cover's is required at submission (AltRequired).
+	WarnAltMissing = "news_alt_missing"
+	// WarnAltIsFileName: an alternative text that only repeats the file's
+	// name (count).
+	WarnAltIsFileName = "news_alt_is_file_name"
+	// WarnFileScanning: attachments (count) still waiting for the malware
+	// scan: no reader gets them until it finds them clean.
+	WarnFileScanning = "news_file_scanning"
+)
 
 // Event is an audit row (news_events).
 type Event struct {

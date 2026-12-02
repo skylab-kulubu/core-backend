@@ -15,6 +15,7 @@ var (
 	VideoOriginalOf   = videoOriginalOf
 	CopiesPrefix      = faststartCopiesPrefix
 	LookupKeyOf       = lookupKeyOf
+	FitsForTest       = fits
 )
 
 // LookUpKeysSQL is the address lookup's query: keys ($1) and the asking

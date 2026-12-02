@@ -193,7 +193,9 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in CreateInput)
 	ev := Event{ID: uuid.New(), NewsID: n.ID, VersionID: &draft.ID, VersionNumber: &draft.Number, Kind: EventCreated,
 		OccurredAt: now, ActorID: &c.id, ActorBasis: a.Basis, ActorViaGroupID: a.Via, OwnerTeamID: in.OwnerTeamID,
 		Source: SourcePanel, Surfaces: content.Surfaces, CorrelationID: correlationID(ctx)}
-	if err := s.store.Create(ctx, n, draft, ev); err != nil {
+	if err := s.store.Create(ctx, n, draft, ev); errors.Is(err, ErrMediaGone) {
+		return View{}, problem(422, CodeMediaInvalid, "a Media can no longer be linked")
+	} else if err != nil {
 		return View{}, err
 	}
 	v, err := s.Get(ctx, p, n.ID)
@@ -282,7 +284,7 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		}
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
-	next, warnings, err := check{s: s, c: c, kind: n.Kind, owner: owner, before: base, now: now}.validate(ctx, next)
+	next, warnings, err := check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: base, now: now}.validate(ctx, next)
 	if err != nil {
 		return View{}, err
 	}
@@ -292,6 +294,8 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		return View{}, problem(412, CodeVersionConflict, "the News changed since you read it")
 	case errors.Is(err, ErrTrashedRecord):
 		return View{}, problem(409, CodeTrashed, "the News is in the trash")
+	case errors.Is(err, ErrMediaGone):
+		return View{}, problem(422, CodeMediaInvalid, "a Media can no longer be linked")
 	case err != nil:
 		return View{}, err
 	}

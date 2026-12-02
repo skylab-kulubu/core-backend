@@ -90,6 +90,16 @@ var (
 	// single-step raster image that is re-encoded with the rest. Opening it
 	// to a person would let one set what core shows as a video's frame.
 	ErrCeilingVideoFrame = errors.New("media purpose catalogue: a video frame is a public raster image core makes and attaches, which no person uploads")
+	// ErrCeilingNewsFile: a News attachment (news_file) is a PDF that is
+	// opened only once the malware scan finds it clean (ADR-0052's
+	// 2026-12-02 addendum). An Office document or a ZIP never reaches a
+	// News's public page: the public ceilings above refuse them anyway,
+	// and this one keeps the purpose to PDF even if they are widened for
+	// another purpose.
+	ErrCeilingNewsFile = errors.New("media purpose catalogue: a News file is a PDF the malware scan opens")
+	// ErrCeilingNewsImage: a News image (news_image) is a raster image,
+	// re-encoded (no SVG, no document).
+	ErrCeilingNewsImage = errors.New("media purpose catalogue: a News image is a re-encoded raster image")
 )
 
 // MaxScanBytes is the largest file the malware scanner takes: clamd's
@@ -129,6 +139,12 @@ const (
 )
 
 func checkCeilings(p Purpose) error {
+	if p.Name == PurposeNewsFile && (!p.Scan || !slices.Equal(p.Types, []string{pdfType})) {
+		return fmt.Errorf("%s: %w", p.Name, ErrCeilingNewsFile)
+	}
+	if p.Name == PurposeNewsImage && (!p.Image.Reencode || slices.ContainsFunc(p.Types, func(t string) bool { return !isRasterType(t) })) {
+		return fmt.Errorf("%s: %w", p.Name, ErrCeilingNewsImage)
+	}
 	if slices.Contains(framePurposes, p.Name) && !coreMadeImage(p) {
 		return fmt.Errorf("%s: %w", p.Name, ErrCeilingVideoFrame)
 	}

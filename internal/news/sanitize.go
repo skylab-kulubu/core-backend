@@ -102,3 +102,28 @@ func keepImage(t html.Token, image func(src string) bool) bool {
 	}
 	return image != nil && src != "" && alt != "" && strings.HasPrefix(src, "https://") && image(src)
 }
+
+// imageSources are the addresses of a body's img tags.
+func imageSources(body string) map[string]bool {
+	out := map[string]bool{}
+	if !strings.Contains(body, "<img") {
+		return out
+	}
+	z := html.NewTokenizer(strings.NewReader(body))
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return out
+		case html.StartTagToken, html.SelfClosingTagToken:
+			t := z.Token()
+			if t.Data != "img" {
+				continue
+			}
+			for _, a := range t.Attr {
+				if a.Key == "src" {
+					out[a.Val] = true
+				}
+			}
+		}
+	}
+}

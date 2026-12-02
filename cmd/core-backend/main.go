@@ -1166,6 +1166,9 @@ func main() {
 	} else {
 		log.Printf("certificate pdf-tools: on")
 	}
+	// The News purposes' upload rule is the News service's answer
+	// (docs/news-workflow.md "Media"); the service is made below.
+	newsAuthors := &newsUploaders{}
 	mediaSvc := media.NewServiceWithOptions(mediaStore, blobs, az, cdnBase, media.ServiceOptions{
 		UploadStagingGrace: uploadStagingConfig.Grace,
 		Catalogue:          mediaPurposes,
@@ -1176,6 +1179,7 @@ func main() {
 		Direct:             directUploads,
 		Scans:              mediaScans,
 		CoOrganizerSeats:   events,
+		NewsAuthors:        newsAuthors,
 	})
 	certSvc := certificate.NewServiceWithOptions(certs, tickets, events, users, az, render, sky, certificate.Options{
 		PublicAPIOrigin:  os.Getenv("PUBLIC_API_ORIGIN"),
@@ -1405,13 +1409,19 @@ func main() {
 	log.Printf("news workflow: %s (%s), %d surfaces", newsMode, news.ModeEnv, len(newsSurfaces))
 	var newsSvc *news.Service
 	if delegation != nil {
+		newsStore := news.NewPostgresStore(pool)
 		newsSvc, err = news.NewService(news.Options{
-			Mode: newsMode, Store: news.NewPostgresStore(pool), Dir: delegation, Authz: az,
+			Mode: newsMode, Store: newsStore, Dir: delegation, Authz: az,
 			Events: events, Seasons: seasons, Surfaces: newsSurfaces,
+			// A version's Media: news_image and news_file Media the writer
+			// uploaded, or that another version of the News links.
+			Media: news.MediaLookup{Media: mediaStore, Linked: newsStore,
+				Addresses: media.Addresses{Base: cdnBase, Mode: imageAddressMode, Catalogue: mediaPurposes}},
 		})
 		if err != nil {
 			log.Fatal(err)
 		}
+		newsAuthors.svc = newsSvc
 	}
 	identityService := identity.NewServiceWithOptions(auditedDir, users, az, identity.Options{
 		AccountErasureEnabled: workerEnabled,
@@ -1838,4 +1848,15 @@ func loadSkyPassKey(getenv func(string) string) (*ecdsa.PrivateKey, error) {
 	default:
 		return nil, fmt.Errorf("%s must be true or false", skyPassEphemeralKeyEnv)
 	}
+}
+
+// newsUploaders is the News purposes' upload rule (media.NewsAuthors): the
+// News service's answer once it is made; nobody before, and nobody without
+// one (TEAM_DELEGATION off).
+type newsUploaders struct {
+	svc *news.Service
+}
+
+func (n *newsUploaders) NewsAuthor(ctx context.Context, p authz.Principal) bool {
+	return n.svc != nil && n.svc.NewsAuthor(ctx, p)
 }
