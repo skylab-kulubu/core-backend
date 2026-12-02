@@ -358,6 +358,48 @@ func TestWorkspaceSeries(t *testing.T) {
 	if m := decode[meetingAnswer](t, moved); !m.Detached || !m.EndsAt.Equal(time.Date(2026, 12, 23, 17, 30, 0, 0, time.UTC)) {
 		t.Fatalf("moved %s", moved.body)
 	}
+	// A member cannot come on 29 December; then the series takes a new
+	// title, place and time on the same weekday. Its days to come change
+	// in place: each keeps its id and its absence notice.
+	dec29 := e.ws(airlab) + "/meetings/" + meetings[4].ID
+	wantStatus(t, "notice", e.send("member", fiber.MethodPut, dec29+"/absence-notice", `{"note":"Sınav"}`), fiber.StatusOK, "")
+	e.svc.RunOnce(context.Background())
+	wantStatus(t, "retitle the series", e.send("leader", fiber.MethodPatch, e.ws(airlab)+"/meeting-series/"+series.ID,
+		`{"title":"Haftalık toplantı","startTime":"18:30","location":"B-202","leadersIncluded":false}`), fiber.StatusOK, "")
+	retitled := list("leader")
+	if len(retitled) != len(meetings) {
+		t.Fatalf("after the retitle %d meetings, were %d", len(retitled), len(meetings))
+	}
+	for i, m := range retitled {
+		if m.ID != meetings[i].ID {
+			t.Fatalf("meeting %d is %s, was %s: a day of the series was made again", i, m.ID, meetings[i].ID)
+		}
+	}
+	type withNotice struct {
+		meetingAnswer
+		Location        string `json:"location"`
+		LeadersIncluded bool   `json:"leadersIncluded"`
+		Mine            *struct {
+			Notice *struct {
+				Note string `json:"note"`
+			} `json:"notice"`
+		} `json:"mine"`
+	}
+	got = e.send("member", fiber.MethodGet, dec29, "")
+	wantStatus(t, "29 December", got, fiber.StatusOK, "")
+	if m := decode[withNotice](t, got); m.Title != "Haftalık toplantı" || m.Location != "B-202" || m.LeadersIncluded ||
+		!m.StartsAt.Equal(time.Date(2026, 12, 29, 15, 30, 0, 0, time.UTC)) || !m.EndsAt.Equal(time.Date(2026, 12, 29, 17, 0, 0, 0, time.UTC)) ||
+		m.Mine == nil || m.Mine.Notice == nil || m.Mine.Notice.Note != "Sınav" {
+		t.Fatalf("29 December after the retitle %s", got.body)
+	}
+	// The moved and the cancelled day are their own: the series' change
+	// does not reach them.
+	if m := decode[withNotice](t, e.send("leader", fiber.MethodGet, e.ws(airlab)+"/meetings/"+meetings[3].ID, "")); m.Title != "Haftalık" || m.Location != "B-201" {
+		t.Fatalf("the moved day %+v", m)
+	}
+	if m := decode[withNotice](t, e.send("leader", fiber.MethodGet, e.ws(airlab)+"/meetings/"+meetings[2].ID, "")); m.Title != "Haftalık" || m.Status != "cancelled" {
+		t.Fatalf("the cancelled day %+v", m)
+	}
 	// A week later the series moves to Wednesday 19:00.
 	e.now = e.now.Add(7 * 24 * time.Hour)
 	wantStatus(t, "member changes the series", e.send("member", fiber.MethodPatch, e.ws(airlab)+"/meeting-series/"+series.ID, `{"weekday":3}`), fiber.StatusForbidden, "")
@@ -383,6 +425,9 @@ func TestWorkspaceSeries(t *testing.T) {
 	if tuesdays != 1 || cancelled != 1 || wednesdays != 9 {
 		t.Fatalf("after the change: %d Tuesdays, %d cancelled, %d Wednesdays (%d meetings)", tuesdays, cancelled, wednesdays, len(after))
 	}
+	// 29 December is no day of the series any more: it went, with its
+	// notice.
+	wantStatus(t, "29 December after the move", e.send("member", fiber.MethodGet, dec29, ""), fiber.StatusNotFound, "")
 	// Archived: its meetings to come go with it.
 	wantStatus(t, "dk archives", e.send("dk", fiber.MethodDelete, e.ws(airlab)+"/meeting-series/"+series.ID, ""), fiber.StatusForbidden, "")
 	wantStatus(t, "archive", e.send("leader", fiber.MethodDelete, e.ws(airlab)+"/meeting-series/"+series.ID, ""), fiber.StatusNoContent, "")

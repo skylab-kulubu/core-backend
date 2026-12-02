@@ -75,12 +75,27 @@ func (s *Service) RunOnce(ctx context.Context) {
 // exist yet, and answers how many. A failure is logged: the job tries
 // again.
 func (s *Service) materialize(ctx context.Context, series Series, team identity.WorkspaceGroup) int {
-	seasons, err := s.seasons.List(ctx, false)
+	meetings, err := s.plan(ctx, series, team, s.now().UTC())
 	if err != nil {
 		s.logf("team workspace: series %s: seasons: %v", series.ID, err)
 		return 0
 	}
-	now := s.now().UTC()
+	made, err := s.store.Materialize(ctx, series, meetings)
+	if err != nil {
+		s.logf("team workspace: series %s: %v", series.ID, err)
+	}
+	return made
+}
+
+// plan is series' meetings of the next eight weeks (up to its end, or the
+// active Season's when it has none) that are not over, each with a new id,
+// its Season and the Team's late setting: what the series makes, and what
+// its edit brings its meetings to come to.
+func (s *Service) plan(ctx context.Context, series Series, team identity.WorkspaceGroup, now time.Time) ([]Meeting, error) {
+	seasons, err := s.seasons.List(ctx, false)
+	if err != nil {
+		return nil, err
+	}
 	to := now.Add(Horizon)
 	if series.EndsOn == nil {
 		if end := activeSeasonEnd(seasons, now); end != nil && end.Before(to) {
@@ -97,9 +112,5 @@ func (s *Service) materialize(ctx context.Context, series Series, team identity.
 			LateAfterMinutes: late, LeadersIncluded: series.LeadersIncluded, CreatedAt: now,
 		})
 	}
-	made, err := s.store.Materialize(ctx, series, meetings)
-	if err != nil {
-		s.logf("team workspace: series %s: %v", series.ID, err)
-	}
-	return made
+	return meetings, nil
 }

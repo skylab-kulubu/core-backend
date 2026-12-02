@@ -447,7 +447,9 @@ func (s *Service) CreateSeries(ctx context.Context, p authz.Principal, groupID s
 }
 
 // UpdateSeries changes a series and its meetings to come that it made and
-// nobody changed on their own (ADR 0096 karar 3); what was held stays.
+// nobody changed on their own (ADR 0096 karar 3), in place: each keeps its
+// id and its absence notices; a day the series no longer has is taken away
+// and a new one made. What was held stays.
 func (s *Service) UpdateSeries(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID, in SeriesInput) (Series, error) {
 	c, team, err := s.open(ctx, p, groupID)
 	if err != nil {
@@ -481,12 +483,12 @@ func (s *Service) UpdateSeries(ctx context.Context, p authz.Principal, groupID s
 		}
 		next.Scope = ids(scope)
 	}
-	updated, err := s.store.UpdateSeries(ctx, next, c.id, s.now().UTC())
+	now := s.now().UTC()
+	planned, err := s.plan(ctx, next, team, now)
 	if err != nil {
 		return Series{}, err
 	}
-	s.materialize(ctx, updated, team)
-	return updated, nil
+	return s.store.UpdateSeries(ctx, next, planned, c.id, now)
 }
 
 // ArchiveSeries ends a series: it makes no meeting any more, and its

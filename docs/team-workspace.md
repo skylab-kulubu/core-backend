@@ -109,9 +109,15 @@ expected at the meetings; on), `scope`.
   then every 15 minutes (the job; replicas never make a day twice: one
   meeting per series and Istanbul day). A meeting already over is not made.
 - **A change reaches only the meetings to come** that are still as the
-  series made them: those scheduled, not yet begun and not changed on their
-  own are taken away and made again from the new fields. A meeting held,
-  begun, moved, edited or cancelled on its own stays (ADR 0096 karar 3).
+  series made them (scheduled, not yet begun, not changed on their own),
+  and changes them in place: each keeps its id and its absence notices and
+  takes the new title, place, link, time, `leadersIncluded`, scope and the
+  Season of its new start (its late minutes stay its own). A day the series
+  no longer has (another weekday, an end moved earlier) is taken away, with
+  its absence notices; a new day is made at once. A meeting held, begun,
+  moved, edited or cancelled on its own stays (ADR 0096 karar 3). The job
+  makes nothing from a series read before an edit or an archive that
+  committed meanwhile: it looks at the series' `updated_at` under its lock.
 - **Archiving** (`DELETE`) stops it: its meetings to come that nobody
   changed on their own are archived with it; what was held stays.
 
@@ -133,7 +139,9 @@ none. `status` is `scheduled`, `open`, `closed` ([attendance](#attendance)) or
   otherwise); `POST …/restore` takes it back (`409 meeting_not_cancelled`
   when it is not cancelled). A cancelled day of a series is never made
   again.
-- Meetings are never deleted; a series' archive archives its meetings to
+- Meetings are never deleted, but for the one case above: a day of a
+  series, still as the series made it and to come, that the series no
+  longer has after its edit. A series' archive archives its meetings to
   come.
 
 ## Attendance
