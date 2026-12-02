@@ -490,15 +490,15 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/public/tickets/:key", publicTicketLimit, page.Page)
 		// The mail's QR image comes through a few mail providers' proxy
 		// addresses: a budget of its own, larger.
-		app.Get("/v1/public/tickets/:key/qr.png", perClientLimitOf(trustedProxies, handlers.TicketQRsPerClientMinute), page.QR)
+		app.Get("/v1/public/tickets/:key/qr.png", perClientLimitOf(trustedProxies, handlers.TicketQRsPerClientMinute, nil), page.QR)
 		app.Get("/v1/public/tickets/:key/pdf", publicTicketLimit, handlers.TicketPDFLimit(), page.PDF)
 		// The page polls its own check-ins on the Event's day: many
 		// holders behind one address at the door, so a large budget per
 		// client and a small one per key.
-		app.Get("/v1/public/tickets/:key/check-ins", perClientLimitOf(trustedProxies, handlers.TicketCheckInsPerClientMinute), handlers.TicketCheckInsLimit(), page.CheckIns)
+		app.Get("/v1/public/tickets/:key/check-ins", perClientLimitOf(trustedProxies, handlers.TicketCheckInsPerClientMinute, nil), handlers.TicketCheckInsLimit(), page.CheckIns)
 		// The holder cancels from the page (kontenjan-iptal-hatirlatma 03):
 		// the key is the right, a small budget per client.
-		app.Post("/v1/public/tickets/:key/cancel", perClientLimitOf(trustedProxies, handlers.TicketCancelsPerClientMinute), page.Cancel)
+		app.Post("/v1/public/tickets/:key/cancel", perClientLimitOf(trustedProxies, handlers.TicketCancelsPerClientMinute, nil), page.Cancel)
 	}
 	// The calendar feed (docs/public-events.md): no sign-in, the same to
 	// anyone. A budget per client address, and an ETag a subscriber's
@@ -542,7 +542,7 @@ func New(deps Deps) *fiber.App {
 	consents := handlers.NewConsentHandler(deps.Consents)
 	consentPageLimit := perClientLimit(trustedProxies)
 	app.Get(consent.WithdrawPath, consentPageLimit, consents.WithdrawPage)
-	app.Post(consent.WithdrawPath, perClientLimitOf(trustedProxies, consentWithdrawLimit), consents.Withdraw)
+	app.Post(consent.WithdrawPath, perClientLimitOf(trustedProxies, consentWithdrawLimit, nil), consents.Withdraw)
 	app.Get(consent.ConfirmPath, consentPageLimit, consents.ConfirmPage)
 	app.Post(consent.ConfirmPath, consentPageLimit, consents.Confirm)
 	guestApplyRoute = append(guestApplyRoute, consents.GuestApplyConsents)
@@ -552,7 +552,7 @@ func New(deps Deps) *fiber.App {
 	// one-click POSTs come from a few of its addresses).
 	communicationPreferences := handlers.NewCommunicationPreferenceHandler(deps.CommunicationPreferences)
 	app.Get(commpref.UnsubscribePath, perClientLimit(trustedProxies), communicationPreferences.UnsubscribePage)
-	app.Post(commpref.UnsubscribePath, perClientLimitOf(trustedProxies, consentWithdrawLimit), communicationPreferences.Unsubscribe)
+	app.Post(commpref.UnsubscribePath, perClientLimitOf(trustedProxies, consentWithdrawLimit, nil), communicationPreferences.Unsubscribe)
 	app.Post("/v1/events/:eventId/applications/guest", guestApply.Observe, append(guestApplyRoute, tickets.ApplyGuest)...)
 	// A read link opens a private Media without a sign-in: the token in it is
 	// the permission (docs/media-lifecycle.md). The budget follows the
@@ -812,7 +812,7 @@ func New(deps Deps) *fiber.App {
 	// calendar feed. The panel's and the apps' lists on the same path keep
 	// neither.
 	notPast := func(c fiber.Ctx) bool { return !handlers.PastEventsQuery(c) }
-	app.Get("/v1/events", perClientLimitUnless(trustedProxies, notPast), etag.New(etag.Config{Next: notPast}), events.List)
+	app.Get("/v1/events", perClientLimitOf(trustedProxies, perClientMinute, notPast), etag.New(etag.Config{Next: notPast}), events.List)
 	app.Get("/v1/events/active", events.ListActive)
 	app.Get("/v1/events/places", events.Places)
 	app.Post("/v1/events", events.Create)
@@ -1106,35 +1106,27 @@ func New(deps Deps) *fiber.App {
 // bucket on purpose: unattributable traffic is limited together rather than
 // exempted.
 func perClientLimit(trustedProxies clientip.Ranges) fiber.Handler {
-	return perClientLimitOf(trustedProxies, 120)
+	return perClientLimitOf(trustedProxies, perClientMinute, nil)
 }
 
-// perClientLimitUnless is perClientLimit for the requests skip does not
-// pick: those it picks pass without spending the budget.
-func perClientLimitUnless(trustedProxies clientip.Ranges, skip func(fiber.Ctx) bool) fiber.Handler {
-	return limiter.New(limiter.Config{
-		Max:        120,
-		Expiration: time.Minute,
-		KeyGenerator: func(c fiber.Ctx) string {
-			return clientip.FromCtx(c, trustedProxies)
-		},
-		Next: skip,
-	})
-}
+// perClientMinute is perClientLimit's budget a minute per client address.
+const perClientMinute = 120
 
 // consentWithdrawLimit is a withdrawal's budget a minute per client address
 // (one-click POSTs of a mail provider share a few addresses).
 const consentWithdrawLimit = 600
 
 // perClientLimitOf is perClientLimit with max requests a minute, in a budget
-// of its own.
-func perClientLimitOf(trustedProxies clientip.Ranges, max int) fiber.Handler {
+// of its own. A request skip picks (nil for none) passes without spending
+// it: a route whose other requests have no budget.
+func perClientLimitOf(trustedProxies clientip.Ranges, max int, skip func(fiber.Ctx) bool) fiber.Handler {
 	return limiter.New(limiter.Config{
 		Max:        max,
 		Expiration: time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
 			return clientip.FromCtx(c, trustedProxies)
 		},
+		Next: skip,
 	})
 }
 

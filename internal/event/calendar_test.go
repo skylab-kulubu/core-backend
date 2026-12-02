@@ -62,7 +62,7 @@ func calendarSample() []event.Event {
 // helper team.
 func TestCalendarFeed(t *testing.T) {
 	t.Parallel()
-	feed := event.Calendar(calendarSample(), event.CalendarName(""))
+	feed := event.Calendar(calendarSample(), event.CalendarName("", nil))
 	cal, err := icaltest.Parse(feed)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, feed)
@@ -114,9 +114,11 @@ func TestCalendarFeed(t *testing.T) {
 	if err != nil || text != "İptal edildi: Konuşmacı gelemiyor\n\nDüzenleyen: WEBLAB\nOrtak düzenleyen: ARTLAB" {
 		t.Fatalf("description %q %v", text, err)
 	}
-	summary, _ := events[0].One("SUMMARY")
-	if text, _ := icaltest.Text(summary.Value); text != "SKY LAB Tanışma; Kahvaltı, Sohbet" {
-		t.Fatalf("summary %q", text)
+	for i, want := range []string{"SKY LAB Tanışma; Kahvaltı, Sohbet", "İPTAL: Web Atölyesi"} {
+		summary, _ := events[i].One("SUMMARY")
+		if text, _ := icaltest.Text(summary.Value); text != want {
+			t.Fatalf("summary %q, want %q", text, want)
+		}
 	}
 	if geo, _ := events[0].One("GEO"); geo.Value != "41.026567;28.889795" {
 		t.Fatalf("geo %q", geo.Value)
@@ -130,7 +132,7 @@ func TestCalendarFeed(t *testing.T) {
 // component.
 func TestCalendarFeedEmpty(t *testing.T) {
 	t.Parallel()
-	feed := event.Calendar(nil, event.CalendarName("YOKBOYLEEKIP"))
+	feed := event.Calendar(nil, event.CalendarName("YOKBOYLEEKIP", nil))
 	cal, err := icaltest.Parse(feed)
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +143,28 @@ func TestCalendarFeedEmpty(t *testing.T) {
 	if len(cal.Children("VEVENT")) != 0 || len(cal.Children("VTIMEZONE")) != 1 {
 		t.Fatalf("%s", feed)
 	}
-	if name, _ := cal.One("X-WR-CALNAME"); name.Value != "SKY LAB Etkinlikleri · YOKBOYLEEKIP" {
+	if name, _ := cal.One("X-WR-CALNAME"); name.Value != "SKY LAB Etkinlikleri" {
 		t.Fatalf("name %q", name.Value)
+	}
+}
+
+// The feed's name names a team only when core knows its code (an Event of
+// the feed names it outside the panel, or it has a Turkish name): any other
+// ?team= is never written into the feed.
+func TestCalendarName(t *testing.T) {
+	t.Parallel()
+	sample := calendarSample()
+	for team, want := range map[string]string{
+		"":                    "SKY LAB Etkinlikleri",
+		"WEBLAB":              "WEBLAB Etkinlikleri",
+		" ARTLAB ":            "ARTLAB Etkinlikleri",
+		"YK":                  "SKY LAB Etkinlikleri",
+		"GECEKODU":            "SKY LAB Etkinlikleri",
+		"YOKBOYLE":            "SKY LAB Etkinlikleri",
+		"<b>Sahte</b>\r\nX:1": "SKY LAB Etkinlikleri",
+	} {
+		if got := event.CalendarName(team, sample); got != want {
+			t.Errorf("%q: %q, want %q", team, got, want)
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -118,6 +119,17 @@ func pastBefore(aAt time.Time, aID uuid.UUID, bAt time.Time, bID uuid.UUID) bool
 		return aAt.After(bAt)
 	}
 	return bytes.Compare(aID[:], bID[:]) > 0
+}
+
+// sortCalendar orders the feed's Events by start, then id (PostgreSQL's
+// uuid order).
+func sortCalendar(events []Event) {
+	slices.SortFunc(events, func(a, b Event) int {
+		if c := a.StartDate.Compare(*b.StartDate); c != 0 {
+			return c
+		}
+		return bytes.Compare(a.ID[:], b.ID[:])
+	})
 }
 
 // publicStatus reports whether an Event of status s is in a public read:

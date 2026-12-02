@@ -1,6 +1,7 @@
 package event
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"strings"
@@ -53,22 +54,32 @@ func (s *MemoryStore) ListPast(_ context.Context, q PastQuery) ([]Event, error) 
 func (s *MemoryStore) ListCalendar(_ context.Context, q CalendarQuery, limit int) ([]Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	since := time.Now().Add(-CalendarPastWindow)
-	out := make([]Event, 0)
+	now := time.Now()
+	since := now.Add(-CalendarPastWindow)
+	var coming, ended []Event
 	for _, e := range s.byID {
 		if !publicMatch(e, q.Team, q.SeasonID) || e.StartDate == nil || e.EndedAt(since) {
 			continue
 		}
-		out = append(out, s.listed(e))
+		if e.EndedAt(now) {
+			ended = append(ended, s.listed(e))
+		} else {
+			coming = append(coming, s.listed(e))
+		}
 	}
-	slices.SortFunc(out, func(a, b Event) int {
-		if c := a.StartDate.Compare(*b.StartDate); c != 0 {
+	// The cut as the database's: the Events not ended, the nearest first,
+	// then the ended ones, the latest first.
+	sortCalendar(coming)
+	slices.SortFunc(ended, func(a, b Event) int {
+		if c := b.StartDate.Compare(*a.StartDate); c != 0 {
 			return c
 		}
-		return strings.Compare(a.ID.String(), b.ID.String())
+		return bytes.Compare(a.ID[:], b.ID[:])
 	})
+	out := append(coming, ended...)
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}
+	sortCalendar(out)
 	return out, nil
 }

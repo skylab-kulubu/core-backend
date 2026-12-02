@@ -266,8 +266,12 @@ func TestPublicEventsCalendar(t *testing.T) {
 	}
 
 	unknown := publicGet(t, app, "/v1/public/events.ics?team=YOKBOYLE")
-	if unknown.status != fiber.StatusOK || strings.Contains(unknown.raw, "BEGIN:VEVENT") {
+	if unknown.status != fiber.StatusOK || strings.Contains(unknown.raw, "BEGIN:VEVENT") || strings.Contains(unknown.raw, "YOKBOYLE") {
 		t.Fatalf("unknown team: %d %s", unknown.status, unknown.raw)
+	}
+	weblab := publicGet(t, app, "/v1/public/events.ics?team=WEBLAB")
+	if !strings.Contains(weblab.raw, "\r\nX-WR-CALNAME:WEBLAB Etkinlikleri\r\n") {
+		t.Fatalf("team=WEBLAB: %s", weblab.raw)
 	}
 	if bad := publicGet(t, app, "/v1/public/events.ics?season=2026"); bad.status != fiber.StatusBadRequest {
 		t.Fatalf("season=2026: %d", bad.status)

@@ -171,6 +171,21 @@ func checkPublicReads(t *testing.T, store event.Store, addSeason func() uuid.UUI
 			t.Errorf("calendar, %s: %q, want %q", name, got, c.want)
 		}
 	}
+	// Beyond its bound the feed keeps the Events not ended, the nearest
+	// first, then the latest ended ones; it is still ordered by start.
+	for limit, want := range map[int]string{
+		2: "ongoing, future",
+		4: "cancelled, ongoing, future, future cancelled",
+		5: "web, cancelled, ongoing, future, future cancelled",
+	} {
+		events, err := store.ListCalendar(ctx, event.CalendarQuery{}, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(r.names(t, events), ", "); got != want {
+			t.Errorf("calendar, at most %d: %q, want %q", limit, got, want)
+		}
+	}
 }
 
 func TestPublicReadsMemory(t *testing.T) {

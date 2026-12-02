@@ -91,5 +91,5 @@ func (h *EventHandler) Calendar(c fiber.Ctx) error {
 	}
 	c.Set(fiber.HeaderContentType, "text/calendar; charset=utf-8")
 	c.Set(fiber.HeaderCacheControl, PublicEventsCacheControl)
-	return c.Send(event.Calendar(events, event.CalendarName(team)))
+	return c.Send(event.Calendar(events, event.CalendarName(team, events)))
 }

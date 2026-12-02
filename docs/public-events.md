@@ -78,14 +78,19 @@ to: `https://api.yildizskylab.com/v1/public/events.ics`, a team's
 `Content-Type: text/calendar; charset=utf-8`. The calendar:
 
 - `VERSION:2.0`, `PRODID:-//SKY LAB//core-backend//TR`, `NAME` and
-  `X-WR-CALNAME` "SKY LAB Etkinlikleri" ("SKY LAB Etkinlikleri · WEBLAB" for a
-  team), `REFRESH-INTERVAL` and `X-PUBLISHED-TTL` one hour.
+  `X-WR-CALNAME` "SKY LAB Etkinlikleri"; for `?team=` the team as the site
+  names it ("WEBLAB · Web Geliştirme Etkinlikleri") when core knows the code
+  (it has a Turkish name, or an Event of the feed names it outside the panel),
+  else the club's name: the query string is never written into the feed. YK,
+  DK and ADMIN are the club. `REFRESH-INTERVAL` and `X-PUBLISHED-TTL` one
+  hour.
 - One `VTIMEZONE` `Europe/Istanbul` (+03:00 all year, as since 7 September
   2016). The times are Istanbul's local times with `TZID=Europe/Istanbul`; a
   time Go's zone data placed at another offset (a rule change) would be
   written in UTC instead, so it is never wrong.
-- One `VEVENT` per Event that has a start, by start (at most 1000 Events,
-  `CalendarMax`):
+- One `VEVENT` per Event that has a start, by start. At most 1000 Events
+  (`CalendarMax`): beyond it the coming and running ones stay (the nearest
+  first) and the ended ones go (the oldest first).
 
 | Property | From |
 |---|---|
@@ -93,7 +98,7 @@ to: `https://api.yildizskylab.com/v1/public/events.ics`, a team's
 | `DTSTAMP`, `LAST-MODIFIED` | when the Event last changed (UTC); without a `METHOD`, `DTSTAMP` is that (RFC 5545 3.8.7.2), so the feed is the same bytes until an Event changes |
 | `CREATED` | when it was created |
 | `DTSTART`, `DTEND` | its start and end; no `DTEND` when it has no end (the entry ends at its start: core's "a day after its start" only says when it is over) |
-| `SUMMARY` | its name |
+| `SUMMARY` | its name; "İPTAL: {name}" when cancelled (not every client shows `STATUS:CANCELLED`) |
 | `DESCRIPTION` | "İptal edildi: {reason}" when cancelled, its description, then "Düzenleyen: {organizer}" and "Ortak düzenleyen: {Co-organizer teams}" as the site names them |
 | `LOCATION`, `GEO` | the place's name and address; its point when it has one |
 | `STATUS` | `CONFIRMED`, or `CANCELLED` |

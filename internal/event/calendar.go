@@ -1,6 +1,7 @@
 package event
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +32,9 @@ const (
 	calendarOffset = 3 * 60 * 60
 )
 
+// calendarCancelledPrefix starts a cancelled Event's SUMMARY.
+const calendarCancelledPrefix = "İPTAL: "
+
 // calendarZone is the VTIMEZONE of CalendarTimeZone: one STANDARD part at
 // +03:00 from its last change on, enough for a feed that reaches back
 // CalendarPastWindow.
@@ -46,12 +50,37 @@ var calendarZone = [][2]string{
 	{"END", "VTIMEZONE"},
 }
 
-// CalendarName is the feed's name, as calendar clients show it.
-func CalendarName(team string) string {
-	if team = strings.TrimSpace(team); team != "" {
-		return "SKY LAB Etkinlikleri · " + team
+// calendarClubName is the feed's name for the whole club.
+const calendarClubName = "SKY LAB Etkinlikleri"
+
+// CalendarName is the feed's name, as calendar clients show it: the club's,
+// or for ?team= a known team's as the site names it ("WEBLAB · Web
+// Geliştirme Etkinlikleri", organizer.Name). A code is known when it has a
+// Turkish name or one of the feed's Events names it (Owner team or
+// Co-organizer shown outside the panel); any other ?team= (unknown, a
+// helper team) gets the club's name: the query string is never written
+// into the feed. A club team (YK, DK, ADMIN) is the club.
+func CalendarName(team string, events []Event) string {
+	team = strings.TrimSpace(team)
+	if team == "" || organizer.Club(team) || !knownTeam(team, events) {
+		return calendarClubName
 	}
-	return "SKY LAB Etkinlikleri"
+	return organizer.Name(team) + " Etkinlikleri"
+}
+
+// knownTeam reports whether core knows the Team code team: a Turkish name
+// for it (organizer.Name says more than the code), or an Event of events
+// naming it outside the panel.
+func knownTeam(team string, events []Event) bool {
+	if organizer.Name(team) != team {
+		return true
+	}
+	for _, e := range events {
+		if e.OwnerTeam == team || slices.Contains(PublicCoOrganizerTeams(e), team) {
+			return true
+		}
+	}
+	return false
 }
 
 // Calendar writes the Events as an iCalendar stream: one VEVENT each that
@@ -105,7 +134,13 @@ func writeCalendarEvent(w *ical.Writer, e Event, loc *time.Location) {
 	if e.EndDate != nil && e.EndDate.After(start) {
 		writeCalendarTime(w, "DTEND", *e.EndDate, loc)
 	}
-	w.Line("SUMMARY", ical.Text(e.Name))
+	// A cancelled Event says so in its title too: not every client shows
+	// STATUS:CANCELLED.
+	summary := e.Name
+	if e.Status == StatusCancelled {
+		summary = calendarCancelledPrefix + summary
+	}
+	w.Line("SUMMARY", ical.Text(summary))
 	if description := calendarDescription(e); description != "" {
 		w.Line("DESCRIPTION", ical.Text(description))
 	}

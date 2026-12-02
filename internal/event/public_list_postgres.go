@@ -50,11 +50,19 @@ func (s *PostgresStore) ListCalendar(ctx context.Context, q CalendarQuery, limit
 	where := []string{publicSQL, `e.start_date IS NOT NULL`, endsAtSQL + ` > now() - ` + window}
 	where, args := publicFilters(where, []any{}, q.Team, q.SeasonID)
 	args = append(args, limit)
+	// The cut keeps the Events not ended, the nearest first, then the ended
+	// ones, the latest first; the feed is then ordered by start.
 	query := `SELECT ` + eventCols + ` FROM ` + eventFrom + ` WHERE ` + strings.Join(where, ` AND `) +
-		` ORDER BY e.start_date, e.id LIMIT $` + fmt.Sprint(len(args))
+		` ORDER BY ` + endsAtSQL + ` <= now(), CASE WHEN ` + endsAtSQL + ` > now() THEN e.start_date END, e.start_date DESC, e.id` +
+		` LIMIT $` + fmt.Sprint(len(args))
 	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
-	return s.scanListed(ctx, rows)
+	events, err := s.scanListed(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
+	sortCalendar(events)
+	return events, nil
 }

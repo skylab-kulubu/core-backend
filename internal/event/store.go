@@ -41,7 +41,8 @@ type Store interface {
 	// ListCalendar reads the Events of the calendar feed: anyone may see
 	// them (published or cancelled, current), they have a start and have
 	// not ended, or ended within CalendarPastWindow; of q's team and
-	// Season, by start, at most limit.
+	// Season, by start, at most limit. Beyond limit the ones not ended stay
+	// (the nearest first) and the ended ones go (the oldest first).
 	ListCalendar(ctx context.Context, q CalendarQuery, limit int) ([]Event, error)
 	Get(ctx context.Context, id uuid.UUID) (Event, error)
 	GetIncludingArchived(ctx context.Context, id uuid.UUID) (Event, error)
