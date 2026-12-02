@@ -103,6 +103,18 @@ func actor(c *caller, a Access) Event {
 
 // reviewer is the audit row's who for a Leader's review: as the Team's
 // Leader when they are one, else as news:manage or news:approve.
+// restrictor is the audit row's who for a narrowing or an unpublishing:
+// as the Team's Leader, else as news:manage, else as news:approve.
+func restrictor(c *caller, a Access) Event {
+	switch {
+	case a.Basis != "":
+		return actor(c, a)
+	case a.Manage:
+		return Event{ActorID: &c.id, ActorBasis: BasisManager}
+	}
+	return Event{ActorID: &c.id, ActorBasis: BasisApprover}
+}
+
 func reviewer(c *caller, a Access) Event {
 	switch {
 	case a.Basis == BasisLeader:
@@ -149,6 +161,9 @@ func (s *Service) transitionOf(ctx context.Context, p authz.Principal, id uuid.U
 		}
 		return fn(w, c, a)
 	})
+	if errors.Is(err, ErrMediaGone) {
+		return View{}, problem(422, CodeMediaInvalid, "a Media of the version can no longer be linked")
+	}
 	if err != nil {
 		return View{}, err
 	}
@@ -176,6 +191,9 @@ type SubmitInput struct {
 func (s *Service) Submit(ctx context.Context, p authz.Principal, id uuid.UUID, revision int64, in SubmitInput) (View, error) {
 	text, err := note(in.Note, false)
 	if err != nil {
+		return View{}, err
+	}
+	if err := s.submittableMedia(ctx, p, id, revision); err != nil {
 		return View{}, err
 	}
 	return s.transitionOf(ctx, p, id, &revision, func(w *wtx, c *caller, a Access) error {
@@ -225,6 +243,33 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, id uuid.UUID, r
 		}
 		return w.queueNotice(to, *d)
 	})
+}
+
+// submittableMedia checks the draft's Media again before it is submitted
+// (ticket 11's check): a Media no longer there, or a file the malware scan
+// rejected since it was written, is refused (422 news_media_invalid,
+// news_media_rejected). The draft checked is the one at revision: the
+// transition refuses another (412).
+func (s *Service) submittableMedia(ctx context.Context, p authz.Principal, id uuid.UUID, revision int64) error {
+	c := s.callerOf(p)
+	n, a, err := s.read(ctx, c, id)
+	if err != nil {
+		return err
+	}
+	if err := writable(a); err != nil {
+		return err
+	}
+	if n.Revision != revision || n.Draft == nil {
+		return nil
+	}
+	owner, err := s.ownerOf(ctx, c, n)
+	if err != nil {
+		return err
+	}
+	content := n.Draft.Content
+	_, _, err = check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: content,
+		now: s.now().UTC()}.media(ctx, &content)
+	return err
 }
 
 // queueNotice tells a version's queue that it waits: the owner Team's
@@ -284,8 +329,8 @@ func complete(n News, d Version, now time.Time) error {
 		return fieldProblem(422, CodeIncomplete, "body", "a News has a body")
 	case len(d.Surfaces) == 0:
 		return fieldProblem(422, CodeIncomplete, "surfaces", "a News goes somewhere")
-	case d.Cover != nil && strings.TrimSpace(d.Cover.Alt) == "":
-		return fieldProblem(422, CodeAltRequired, "cover", "a cover has an alternative text")
+	case AltRequired(d.Content) != nil:
+		return AltRequired(d.Content)
 	case n.Kind == KindDuyuru && d.ExpiresAt == nil:
 		return fieldProblem(422, CodeExpiresRequired, "expiresAt", "a duyuru ends")
 	case d.ExpiresAt != nil && !d.ExpiresAt.After(now):
@@ -463,7 +508,10 @@ func (s *Service) Approve(ctx context.Context, p authz.Principal, id uuid.UUID, 
 		if err := w.versionEvent(EventApproved, v, ev); err != nil {
 			return err
 		}
-		late := v.PublishAt != nil && v.PublishAt.Before(w.now)
+		// Late: the version's own time passed while it waited (an edit of a
+		// published News keeps the publication's date, which is no lateness).
+		late := v.PublishAt != nil && v.PublishAt.Before(w.now) &&
+			!(w.n.Live != nil && sameTime(v.PublishAt, w.n.Live.Terms().PublishAt))
 		if err := w.tellSubmitter(NoticeDecided, v, EventApproved, &c.id, late); err != nil {
 			return err
 		}
@@ -640,9 +688,14 @@ func (s *Service) Withdraw(ctx context.Context, p authz.Principal, id uuid.UUID,
 			return err
 		}
 		ev := actor(c, a)
-		if ev.ActorBasis == "" {
-			ev.ActorBasis = BasisMember
-			ev.ActorViaGroupID = w.n.OwnerTeamID
+		switch {
+		case v.State == StateApproved:
+			ev = restrictor(c, a)
+		case ev.ActorBasis == "" && a.Manage:
+			ev.ActorBasis = BasisManager
+		case ev.ActorBasis == "":
+			// Its submitter, a member, after the Team closed member writing.
+			ev.ActorBasis, ev.ActorViaGroupID = BasisMember, w.n.OwnerTeamID
 		}
 		ev.Note = text
 		return w.versionEvent(kind, *v, ev)
@@ -705,7 +758,7 @@ func (s *Service) Restrict(ctx context.Context, p authz.Principal, id uuid.UUID,
 			return problem(422, CodeNotRestrictive, "this widens the News: submit it for approval")
 		}
 		next.ChangeNote = ""
-		ev := actor(c, a)
+		ev := restrictor(c, a)
 		ev.Note = text
 		return s.restrictTo(w, live, Version{}, next, ev)
 	})
@@ -714,6 +767,13 @@ func (s *Service) Restrict(ctx context.Context, p authz.Principal, id uuid.UUID,
 // restrictTo puts next live as a narrowing of live (approval restricted):
 // the draft d becomes it when given, else a new version is written.
 func (s *Service) restrictTo(w *wtx, live, d Version, next Content, ev Event) error {
+	// An approval waiting for its time was given against the live version
+	// before this narrowing: it drops (spec §7.4), or the narrowing would
+	// be undone at its time without approval (a photo taken off coming
+	// back).
+	if err := s.dropApproved(w, ev, "the live News was narrowed"); err != nil {
+		return err
+	}
 	// The live version gives way first: one live version per record.
 	if err := w.supersede(); err != nil {
 		return err
@@ -737,6 +797,11 @@ func (s *Service) restrictTo(w *wtx, live, d Version, next Content, ev Event) er
 		w.n.DraftVersionID = nil
 		v = d
 	} else {
+		// A Media gone since (archived, purged, rejected by the scan) is
+		// left out: taking it off only narrows.
+		if next, err = w.withoutGoneMedia(next); err != nil {
+			return err
+		}
 		args, err := contentArgs(next)
 		if err != nil {
 			return err
@@ -792,7 +857,7 @@ func (s *Service) Unpublish(ctx context.Context, p authz.Principal, id uuid.UUID
 		if !published(w.n) {
 			return problem(409, CodeNotPublished, "the News is not published")
 		}
-		ev := actor(c, a)
+		ev := restrictor(c, a)
 		ev.Note = text
 		if err := s.dropApproved(w, ev, "the News was unpublished"); err != nil {
 			return err
@@ -934,7 +999,7 @@ func (s *Service) RestoreVersion(ctx context.Context, p authz.Principal, id uuid
 	now := s.now().UTC().Truncate(time.Microsecond)
 	// What the version had passes again (YK's surfaces and featuring, a
 	// time now past): the checks refuse only what changes.
-	content, _, err = check{s: s, c: c, kind: n.Kind, owner: owner, before: content, now: now}.validate(ctx, content)
+	content, _, err = check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: content, now: now}.validate(ctx, content)
 	if err != nil {
 		return View{}, err
 	}

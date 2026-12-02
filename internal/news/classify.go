@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+
+	"github.com/google/uuid"
 )
 
 // Terms are what a version shows its readers once it may go out: its
@@ -47,8 +49,8 @@ func (c Change) OnlyRestrictive() bool { return len(c.Restrictive) > 0 && len(c.
 
 // Classify sorts the change from live (its Terms) to next (spec §7.3).
 // Restrictive: a surface taken off, the end brought earlier (or set where
-// there was none), the featuring ended or shortened, a cover, photo or file
-// taken off, an e-mail request withdrawn. Every other difference is
+// there was none), the featuring ended or shortened, a cover, photo, body
+// image or file taken off, an e-mail request withdrawn. Every other difference is
 // expansive: a text, a link, a call to action, an image or file added or
 // changed, a surface added, the end moved later or cleared, an e-mail
 // request made or changed, the publication time moved. The change note is
@@ -81,6 +83,16 @@ func Classify(live, next Content) Change {
 		narrow("cover")
 	case !same(live.Cover, next.Cover):
 		widen("cover")
+	}
+	// The body's images go with the body: one taken off with its img
+	// changes the body (expansive above); the list alone narrowing is a
+	// removal.
+	if c := subsequence(live.BodyImages, next.BodyImages); c != 0 {
+		if c < 0 {
+			narrow("bodyImages")
+		} else {
+			widen("bodyImages")
+		}
 	}
 	if c := subsequence(live.Gallery, next.Gallery); c != 0 {
 		if c < 0 {
@@ -183,4 +195,46 @@ func sortedCopy(in []string) []string {
 	out := slices.Clone(in)
 	slices.Sort(out)
 	return out
+}
+
+// mediaIDs are every Media a content names, each once.
+func mediaIDs(c Content) []uuid.UUID {
+	var out []uuid.UUID
+	add := func(id uuid.UUID) {
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	if c.Cover != nil {
+		add(c.Cover.MediaID)
+	}
+	for _, g := range c.Gallery {
+		add(g.MediaID)
+	}
+	for _, id := range c.BodyImages {
+		add(id)
+	}
+	for _, a := range c.Attachments {
+		add(a.MediaID)
+	}
+	if c.SEO != nil && c.SEO.OGImageMediaID != nil {
+		add(*c.SEO.OGImageMediaID)
+	}
+	return out
+}
+
+// keepMedia is c with only the Media keep holds.
+func keepMedia(c Content, keep map[uuid.UUID]bool) Content {
+	if c.Cover != nil && !keep[c.Cover.MediaID] {
+		c.Cover = nil
+	}
+	c.Gallery = slices.DeleteFunc(slices.Clone(c.Gallery), func(g GalleryImage) bool { return !keep[g.MediaID] })
+	c.BodyImages = slices.DeleteFunc(slices.Clone(c.BodyImages), func(id uuid.UUID) bool { return !keep[id] })
+	c.Attachments = slices.DeleteFunc(slices.Clone(c.Attachments), func(a Attachment) bool { return !keep[a.MediaID] })
+	if c.SEO != nil && c.SEO.OGImageMediaID != nil && !keep[*c.SEO.OGImageMediaID] {
+		seo := *c.SEO
+		seo.OGImageMediaID = nil
+		c.SEO = &seo
+	}
+	return c
 }

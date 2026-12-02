@@ -141,15 +141,26 @@ func TestNewsWorkflowMigration(t *testing.T) {
 	want("two live versions", "news_versions_one_live_idx", exec(`INSERT INTO news_versions (id, news_id, number, state, approval,
 		restricted_from_version_id, published_at, created_at, updated_at) VALUES ($1, $2, 3, 'live', 'restricted', $3, now(), now(), now())`,
 		uuid.New(), news, v1))
-	// A restrictive change: the live version gives way to its narrowing.
+	// A restrictive change: the live version gives way to its narrowing,
+	// which keeps its texts.
 	v2 := uuid.New()
+	want("a narrowing that rewrites the title", "news_versions_restricted", in(func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE news_versions SET state = 'superseded' WHERE id = $1`, v1); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO news_versions (id, news_id, number, state, approval, restricted_from_version_id,
+			published_at, title, event_id, season_id, created_at, updated_at)
+			VALUES ($1, $2, 3, 'live', 'restricted', $3, now(), 'Başka', $4, $5, now(), now())`, uuid.New(), news, v1, ev, season)
+		return err
+	}))
 	ok("a narrowing", in(func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE news_versions SET state = 'superseded' WHERE id = $1`, v1); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO news_versions (id, news_id, number, state, approval, restricted_from_version_id,
-			published_at, approved_surfaces, created_at, updated_at) VALUES ($1, $2, 3, 'live', 'restricted', $3, now(), '{ana-site}', now(), now())`,
-			v2, news, v1); err != nil {
+			published_at, approved_surfaces, title, event_id, season_id, created_at, updated_at)
+			VALUES ($1, $2, 3, 'live', 'restricted', $3, now(), '{ana-site}', 'Başlık', $4, $5, now(), now())`,
+			v2, news, v1, ev, season); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE news SET live_version_id = $2 WHERE id = $1`, news, v2)

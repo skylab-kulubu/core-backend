@@ -1,7 +1,9 @@
 package news
 
 import (
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,7 +26,7 @@ func TestClassify(t *testing.T) {
 		Title: "Başlık", Summary: "Özet", Body: "<p>Gövde</p>", Cover: &Cover{MediaID: uuid.UUID{9}, Alt: "kapak"},
 		Gallery: []GalleryImage{img(1), img(2), img(3)}, Attachments: []Attachment{file(4), file(5)},
 		Links: []Link{{URL: "https://a.example", Label: "a"}}, Tags: []string{"ai"}, Surfaces: []string{"ana-site", "uygulama", "artlab"},
-		PublishAt: at(9), ExpiresAt: at(20), FeaturedUntil: at(18), Email: email,
+		PublishAt: at(9), ExpiresAt: at(20), FeaturedUntil: at(18), Email: email, BodyImages: []uuid.UUID{{11}, {12}},
 	}
 	for _, c := range []struct {
 		name        string
@@ -47,6 +49,8 @@ func TestClassify(t *testing.T) {
 		{"the cover off", func(c *Content) { c.Cover = nil }, []string{"cover"}, nil},
 		{"the cover's alt", func(c *Content) { c.Cover = &Cover{MediaID: uuid.UUID{9}, Alt: "başka"} }, nil, []string{"cover"}},
 		{"a photo off", func(c *Content) { c.Gallery = []GalleryImage{img(1), img(3)} }, []string{"gallery"}, nil},
+		{"a body image off the list", func(c *Content) { c.BodyImages = []uuid.UUID{{11}} }, []string{"bodyImages"}, nil},
+		{"a body image added", func(c *Content) { c.BodyImages = []uuid.UUID{{11}, {12}, {13}} }, nil, []string{"bodyImages"}},
 		{"a photo added", func(c *Content) { c.Gallery = append(slices.Clone(c.Gallery), img(7)) }, nil, []string{"gallery"}},
 		{"photos reordered", func(c *Content) { c.Gallery = []GalleryImage{img(3), img(1)} }, nil, []string{"gallery"}},
 		{"a file off", func(c *Content) { c.Attachments = []Attachment{file(5)} }, []string{"attachments"}, nil},
@@ -75,6 +79,7 @@ func TestClassify(t *testing.T) {
 	} {
 		next := live
 		next.Gallery, next.Attachments, next.Surfaces = slices.Clone(live.Gallery), slices.Clone(live.Attachments), slices.Clone(live.Surfaces)
+		next.BodyImages = slices.Clone(live.BodyImages)
 		c.edit(&next)
 		got := Classify(live, next)
 		if !slices.Equal(got.Restrictive, c.restrictive) || !slices.Equal(got.Expansive, c.expansive) {
@@ -124,5 +129,90 @@ func TestNextDigest(t *testing.T) {
 		if got := nextDigest(now).Format(time.RFC3339); got != want {
 			t.Errorf("%s: %s, want %s", in, got, want)
 		}
+	}
+}
+
+// Every field of a version's content is seen (read from the struct, so a
+// field added later fails here until it is placed): a change of each is
+// classified (but the change note, which is no content) and listed by the
+// difference.
+func TestEveryContentFieldIsCompared(t *testing.T) {
+	t.Parallel()
+	at := func(h int) *time.Time {
+		v := time.Date(2026, 12, 10, h, 0, 0, 0, time.UTC)
+		return &v
+	}
+	id := func(n byte) *uuid.UUID { v := uuid.UUID{n}; return &v }
+	form := "https://forms.example/a"
+	base := Content{Title: "t", Summary: "s", Body: "<p>b</p>", BodyImages: []uuid.UUID{{1}}, Cover: &Cover{MediaID: uuid.UUID{2}, Alt: "a"},
+		Gallery: []GalleryImage{{MediaID: uuid.UUID{3}}}, Attachments: []Attachment{{MediaID: uuid.UUID{4}, Label: "l"}},
+		Links: []Link{{URL: "https://a.example", Label: "a"}}, Tags: []string{"x"}, Surfaces: []string{"ana-site"},
+		PublishAt: at(9), ExpiresAt: at(20), Credits: "c", ChangeNote: "n"}
+	edits := map[string]func(*Content){
+		"title": func(c *Content) { c.Title = "t2" }, "summary": func(c *Content) { c.Summary = "s2" },
+		"body":       func(c *Content) { c.Body = "<p>c</p>" },
+		"bodyImages": func(c *Content) { c.BodyImages = []uuid.UUID{{1}, {9}} },
+		"cover":      func(c *Content) { c.Cover = &Cover{MediaID: uuid.UUID{2}, Alt: "b"} },
+		"gallery":    func(c *Content) { c.Gallery = []GalleryImage{{MediaID: uuid.UUID{3}}, {MediaID: uuid.UUID{8}}} },
+		"attachments": func(c *Content) {
+			c.Attachments = []Attachment{{MediaID: uuid.UUID{4}, Label: "l"}, {MediaID: uuid.UUID{7}, Label: "m"}}
+		},
+		"links":          func(c *Content) { c.Links = nil },
+		"cta":            func(c *Content) { c.CTA = &CTA{Href: "https://b.example", Label: "b"} },
+		"eventId":        func(c *Content) { c.EventID = id(5) },
+		"seasonId":       func(c *Content) { c.SeasonID = id(6) },
+		"formUrl":        func(c *Content) { c.FormURL = &form },
+		"relatedTeamIds": func(c *Content) { c.RelatedTeamIDs = []uuid.UUID{{7}} },
+		"tags":           func(c *Content) { c.Tags = []string{"y"} },
+		"surfaces":       func(c *Content) { c.Surfaces = []string{"ana-site", "uygulama"} },
+		"publishAt":      func(c *Content) { c.PublishAt = at(10) },
+		"expiresAt":      func(c *Content) { c.ExpiresAt = at(21) },
+		"featuredUntil":  func(c *Content) { c.FeaturedUntil = at(12) },
+		"seo":            func(c *Content) { c.SEO = &SEO{MetaTitle: "m"} },
+		"credits":        func(c *Content) { c.Credits = "d" },
+		"email": func(c *Content) {
+			c.Email = &Email{Requested: true, Audience: EmailAudience{All: true}, Format: EmailFormatFull}
+		},
+		"changeNote": func(c *Content) { c.ChangeNote = "o" },
+	}
+	typ := reflect.TypeOf(Content{})
+	var names []string
+	for i := range typ.NumField() {
+		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		names = append(names, name)
+		edit, ok := edits[name]
+		if !ok {
+			t.Errorf("Content.%s (%s): no edit here; place it in Classify, contentFields and this table", typ.Field(i).Name, name)
+			continue
+		}
+		next := base
+		edit(&next)
+		if change := Classify(base, next); change.None() != (name == "changeNote") {
+			t.Errorf("%s: classified %+v", name, change)
+		}
+		changes, err := fieldChanges(base, next)
+		if err != nil || len(changes) != 1 || changes[0].Field != name {
+			t.Errorf("%s: difference %+v %v", name, changes, err)
+		}
+	}
+	if !slices.Equal(names, contentFields) {
+		t.Errorf("contentFields %v, want the struct's %v", contentFields, names)
+	}
+}
+
+// A Media gone is left out of a copy: cover, photos, body images, files,
+// the share image.
+func TestKeepMedia(t *testing.T) {
+	t.Parallel()
+	og := uuid.UUID{5}
+	c := Content{Cover: &Cover{MediaID: uuid.UUID{1}}, Gallery: []GalleryImage{{MediaID: uuid.UUID{2}}, {MediaID: uuid.UUID{3}}},
+		BodyImages: []uuid.UUID{{2}, {4}}, Attachments: []Attachment{{MediaID: uuid.UUID{6}}}, SEO: &SEO{MetaTitle: "m", OGImageMediaID: &og}}
+	if got := mediaIDs(c); len(got) != 6 {
+		t.Errorf("ids %v", got)
+	}
+	kept := keepMedia(c, map[uuid.UUID]bool{{2}: true, {4}: true})
+	if kept.Cover != nil || len(kept.Gallery) != 1 || len(kept.BodyImages) != 2 || len(kept.Attachments) != 0 ||
+		kept.SEO.OGImageMediaID != nil || kept.SEO.MetaTitle != "m" || c.SEO.OGImageMediaID == nil || len(c.Gallery) != 2 {
+		t.Errorf("kept %+v (the original %+v)", kept, c)
 	}
 }

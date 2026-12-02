@@ -199,7 +199,7 @@ func newNewsEnv(t *testing.T, mode news.Mode) *newsEnv {
 	store := news.NewPostgresStore(pool)
 	svc, err := news.NewService(news.Options{Mode: mode, Store: store, Dir: newsDirectory{e.delegation, &e.down}, Authz: az,
 		Events: event.NewPostgresStore(pool), Seasons: season.NewPostgresStore(pool), Surfaces: surfaces,
-		Media: news.MediaLookup{Media: e.mediaStore, Linked: store, Addresses: media.Addresses{Base: newsCDN}},
+		Media:  news.MediaLookup{Media: e.mediaStore, Linked: store, Addresses: media.Addresses{Base: newsCDN}},
 		Outbox: &e.outbox, Logf: t.Logf, Now: e.now})
 	if err != nil {
 		t.Fatal(err)

@@ -112,6 +112,20 @@ CREATE TRIGGER news_versions_frozen
     BEFORE UPDATE ON news_versions
     FOR EACH ROW EXECUTE FUNCTION news_versions_frozen();
 
+-- A restrictive change only narrows (spec §7.3): its texts, links, call to
+-- action, Event, Season, form, related Teams, tags, credits and search
+-- texts are those of the version it narrows (its share image may go).
+CREATE OR REPLACE FUNCTION news_version_narrows(v news_versions) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM news_versions r
+        WHERE r.id = v.restricted_from_version_id AND r.news_id = v.news_id
+          AND r.title = v.title AND r.summary = v.summary AND r.body = v.body AND r.links = v.links
+          AND r.cta IS NOT DISTINCT FROM v.cta AND r.event_id IS NOT DISTINCT FROM v.event_id
+          AND r.season_id IS NOT DISTINCT FROM v.season_id AND r.form_url IS NOT DISTINCT FROM v.form_url
+          AND r.related_team_ids = v.related_team_ids AND r.tags = v.tags AND r.credits = v.credits
+          AND (COALESCE(r.seo, '{}'::jsonb) - 'ogImageMediaId') = (COALESCE(v.seo, '{}'::jsonb) - 'ogImageMediaId'))
+$$;
+
 -- A version moves only along the workflow: draft to leader_review,
 -- in_review or (a restrictive change) live; leader_review to in_review,
 -- returned, rejected, withdrawn or dropped; in_review to approved,
@@ -129,6 +143,10 @@ BEGIN
             RETURN NULL;
         END IF;
         IF NEW.state = 'live' AND NEW.approval = 'restricted' THEN
+            IF NOT news_version_narrows(NEW) THEN
+                RAISE EXCEPTION 'news_versions_restricted: a restrictive change keeps the texts of the version it narrows'
+                    USING ERRCODE = 'check_violation', CONSTRAINT = 'news_versions_restricted';
+            END IF;
             RETURN NULL;
         END IF;
         RAISE EXCEPTION 'news_versions_guard: a version is written as a draft, or live only as a restrictive change'
@@ -152,6 +170,10 @@ BEGIN
             OR (OLD.state = 'draft' AND NEW.state = 'live' AND NEW.approval = 'restricted'))) THEN
         RAISE EXCEPTION 'news_versions_approval: a version is approved only by YK''s decision, once'
             USING ERRCODE = 'check_violation', CONSTRAINT = 'news_versions_approval';
+    END IF;
+    IF NEW.approval = 'restricted' AND OLD.approval IS NULL AND NOT news_version_narrows(NEW) THEN
+        RAISE EXCEPTION 'news_versions_restricted: a restrictive change keeps the texts of the version it narrows'
+            USING ERRCODE = 'check_violation', CONSTRAINT = 'news_versions_restricted';
     END IF;
     IF OLD.approval IS NOT NULL AND (
         NEW.approved_surfaces IS DISTINCT FROM OLD.approved_surfaces

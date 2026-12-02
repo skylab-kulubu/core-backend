@@ -2,11 +2,14 @@ package news
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // SchedulerInterval is how often the scheduler looks (spec §7.4: a
@@ -20,15 +23,19 @@ const sweepBatch = 200
 // SchedulerReport is what one pass did.
 type SchedulerReport struct {
 	Published, Expired, FeaturedEnded, Reminded, Dropped int
-	NoticesSent, NoticesUnsent, NoticesRetried           int
-	NoticesFailed                                        int
+	// Failed: records whose step failed (logged, passed over until the
+	// next pass).
+	Failed                                     int
+	NoticesSent, NoticesUnsent, NoticesRetried int
+	NoticesFailed                              int
 }
 
 func (r SchedulerReport) any() bool { return r != SchedulerReport{} }
 
 func (r SchedulerReport) String() string {
-	return fmt.Sprintf("%d published, %d expired, %d featuring ended, %d reminded, %d dropped; notices %d sent, %d unsent, %d tried again, %d given up",
-		r.Published, r.Expired, r.FeaturedEnded, r.Reminded, r.Dropped, r.NoticesSent, r.NoticesUnsent, r.NoticesRetried, r.NoticesFailed)
+	return fmt.Sprintf("%d published, %d expired, %d featuring ended, %d reminded, %d dropped, %d failed; notices %d sent, %d unsent, %d tried again, %d given up",
+		r.Published, r.Expired, r.FeaturedEnded, r.Reminded, r.Dropped, r.Failed, r.NoticesSent, r.NoticesUnsent, r.NoticesRetried,
+		r.NoticesFailed)
 }
 
 // The scheduler's picks: each selects records whose time came, one at a
@@ -39,28 +46,33 @@ const (
 	pickDue = `JOIN news_versions v ON v.id = n.pending_version_id
 		WHERE v.state = 'approved' AND v.approval = 'approved' AND (v.approved_publish_at IS NULL OR v.approved_publish_at <= $1)
 		  AND n.archived_at IS NULL AND n.trashed_at IS NULL
+		  AND NOT (n.id = ANY($2::uuid[]))
 		ORDER BY v.approved_publish_at NULLS FIRST, n.id`
 	// A published News past its end.
 	pickExpired = `JOIN news_versions v ON v.id = n.live_version_id
 		WHERE v.expires_at <= $1 AND n.expired_at IS NULL AND n.unpublished_at IS NULL AND n.archived_at IS NULL
 		  AND n.trashed_at IS NULL
+		  AND NOT (n.id = ANY($2::uuid[]))
 		ORDER BY v.expires_at, n.id`
 	// A published News whose featuring ended.
 	pickFeaturedEnded = `JOIN news_versions v ON v.id = n.live_version_id
 		WHERE v.approved_featured_until <= $1 AND v.featured_ended_at IS NULL AND n.expired_at IS NULL
 		  AND n.unpublished_at IS NULL AND n.archived_at IS NULL AND n.trashed_at IS NULL
+		  AND NOT (n.id = ANY($2::uuid[]))
 		ORDER BY v.approved_featured_until, n.id`
 	// A version waiting 48 hours, not reminded yet.
 	pickReminder = `JOIN news_versions v ON v.id = n.pending_version_id
 		WHERE v.state IN ('leader_review', 'in_review') AND v.reminded_at IS NULL
 		  AND COALESCE(v.leader_reviewed_at, v.submitted_at) <= $1::timestamptz - interval '48 hours'
 		  AND n.archived_at IS NULL AND n.trashed_at IS NULL
+		  AND NOT (n.id = ANY($2::uuid[]))
 		ORDER BY v.submitted_at, n.id`
 	// A version waiting seven days.
 	pickDrop = `JOIN news_versions v ON v.id = n.pending_version_id
 		WHERE v.state IN ('leader_review', 'in_review')
 		  AND COALESCE(v.leader_reviewed_at, v.submitted_at) <= $1::timestamptz - interval '7 days'
 		  AND n.archived_at IS NULL AND n.trashed_at IS NULL
+		  AND NOT (n.id = ANY($2::uuid[]))
 		ORDER BY v.submitted_at, n.id`
 )
 
@@ -69,30 +81,50 @@ const (
 // their end leave the surfaces, featurings end, versions waiting 48 hours
 // are reminded and those waiting seven days go back to their authors; then
 // the due notices go out. Two cores may run it at once: each record is
-// taken by one. The clock is the Service's (Options.Now).
+// taken by one. A record whose step fails is logged, counted and passed
+// over until the next pass; the other records, the other steps, the
+// notices and the pruning go on. The error joins every failure. The clock
+// is the Service's (Options.Now).
 func (s *Service) Pass(ctx context.Context) (SchedulerReport, error) {
 	var report SchedulerReport
 	if !s.Enabled() {
 		return report, nil
 	}
+	var errs []error
 	for _, step := range []struct {
+		name  string
 		pick  string
 		count *int
 		fn    func(w *wtx) error
 	}{
-		{pickDue, &report.Published, s.publishDue},
-		{pickExpired, &report.Expired, s.expire},
-		{pickFeaturedEnded, &report.FeaturedEnded, s.endFeatured},
-		{pickReminder, &report.Reminded, s.remind},
-		{pickDrop, &report.Dropped, s.drop},
+		{"publish", pickDue, &report.Published, s.publishDue},
+		{"expire", pickExpired, &report.Expired, s.expire},
+		{"end featuring", pickFeaturedEnded, &report.FeaturedEnded, s.endFeatured},
+		{"remind", pickReminder, &report.Reminded, s.remind},
+		{"drop", pickDrop, &report.Dropped, s.drop},
 	} {
+		var skip []uuid.UUID
 		for i := 0; i < sweepBatch && ctx.Err() == nil; i++ {
 			now := s.now().UTC().Truncate(time.Microsecond)
-			found, err := s.store.sweep(ctx, step.pick, now, s.outbox, step.fn)
-			if err != nil {
-				return report, err
+			took, err := s.store.sweep(ctx, step.pick, now, skip, s.outbox, step.fn)
+			if errors.Is(err, errNoSweep) {
+				// The record changed under the pick: nothing to do there.
+				skip = append(skip, took)
+				continue
 			}
-			if !found {
+			if err != nil {
+				err = fmt.Errorf("%s %s: %w", step.name, took, err)
+				s.logf("news scheduler: %v", err)
+				errs = append(errs, err)
+				if took == uuid.Nil {
+					break
+				}
+				report.Failed++
+				s.metrics.add("failed")
+				skip = append(skip, took)
+				continue
+			}
+			if took == uuid.Nil {
 				break
 			}
 			*step.count++
@@ -104,18 +136,21 @@ func (s *Service) Pass(ctx context.Context) (SchedulerReport, error) {
 	s.metrics.addN("reminded", report.Reminded)
 	s.metrics.addN("dropped", report.Dropped)
 	if err := s.deliverNotices(ctx, &report); err != nil {
-		return report, err
+		errs = append(errs, fmt.Errorf("notices: %w", err))
 	}
 	if _, err := s.store.pruneNotices(ctx, s.now().UTC().Add(-noticeKeep)); err != nil {
-		return report, err
+		errs = append(errs, fmt.Errorf("pruning notices: %w", err))
 	}
-	return report, nil
+	return report, errors.Join(errs...)
 }
 
 var systemActor = Event{ActorBasis: BasisSystem, Source: SourceSystem}
 
 // publishDue puts an approved version live at its time ("Yayına al").
 func (s *Service) publishDue(w *wtx) error {
+	if w.n.Pending == nil {
+		return errNoSweep
+	}
 	v := *w.n.Pending
 	if err := w.goLive(v, ReasonPublished, systemActor); err != nil {
 		return err
@@ -126,6 +161,9 @@ func (s *Service) publishDue(w *wtx) error {
 // expire takes a published News past its end off the surfaces ("Süre
 // doldu"): the publisher archives it in inscribed.
 func (s *Service) expire(w *wtx) error {
+	if w.n.Live == nil {
+		return errNoSweep
+	}
 	live := *w.n.Live
 	if err := w.exec(`UPDATE news SET expired_at = $2 WHERE id = $1`, w.n.ID, w.now); err != nil {
 		return err
@@ -139,6 +177,9 @@ func (s *Service) expire(w *wtx) error {
 // endFeatured ends the featuring at its time: the publisher writes the
 // record again with featured false.
 func (s *Service) endFeatured(w *wtx) error {
+	if w.n.Live == nil {
+		return errNoSweep
+	}
 	live := *w.n.Live
 	if err := w.exec(`UPDATE news_versions SET featured_ended_at = $2 WHERE id = $1`, live.ID, w.now); err != nil {
 		return err
@@ -151,6 +192,9 @@ func (s *Service) endFeatured(w *wtx) error {
 
 // remind tells a version's queue again after 48 hours.
 func (s *Service) remind(w *wtx) error {
+	if w.n.Pending == nil {
+		return errNoSweep
+	}
 	v := *w.n.Pending
 	if err := w.exec(`UPDATE news_versions SET reminded_at = $2 WHERE id = $1`, v.ID, w.now); err != nil {
 		return err
@@ -164,6 +208,9 @@ func (s *Service) remind(w *wtx) error {
 
 // drop gives a version waiting seven days back to its author ("Düştü").
 func (s *Service) drop(w *wtx) error {
+	if w.n.Pending == nil {
+		return errNoSweep
+	}
 	v := *w.n.Pending
 	if err := w.exec(`UPDATE news_versions SET state = 'dropped', updated_at = $2 WHERE id = $1`, v.ID, w.now); err != nil {
 		return err

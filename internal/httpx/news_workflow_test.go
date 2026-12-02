@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/clamd"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/season"
@@ -22,9 +23,17 @@ import (
 type newsOutbox struct {
 	mu   sync.Mutex
 	jobs []news.Publication
+	// failFor fails every job of this News (the scheduler's isolation).
+	failFor string
 }
 
 func (o *newsOutbox) Enqueue(ctx context.Context, tx pgx.Tx, job news.Publication) error {
+	o.mu.Lock()
+	fail := o.failFor != "" && o.failFor == job.NewsID.String()
+	o.mu.Unlock()
+	if fail {
+		return fmt.Errorf("the outbox refuses %s", job.NewsID)
+	}
 	if job.VersionID != nil {
 		var ok bool
 		if err := tx.QueryRow(ctx, `SELECT news_version_publishable($1)`, *job.VersionID).Scan(&ok); err != nil {
@@ -857,6 +866,11 @@ func TestNewsHistory(t *testing.T) {
 	e.patch("leader", id, etag, `{"title":"İkinci başlık","changeNote":"başlık"}`)
 	e.mustAction("leader", id, "submit", "")
 	e.approve("yk", id, "")
+	// An edit of the published News keeps its date: no "late" notice.
+	var late int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM news_notices WHERE news_id = $1 AND late`, id).Scan(&late); err != nil || late != 0 {
+		t.Errorf("late notices %d %v", late, err)
+	}
 	list := newsDoc(t, e.send("leader", fiber.MethodGet, "/v1/news/"+id+"/versions", ""))["items"].([]any)
 	if len(list) != 2 || list[0].(map[string]any)["state"] != news.StateLive || list[1].(map[string]any)["state"] != news.StateSuperseded {
 		t.Fatalf("versions %v", list)
@@ -907,5 +921,118 @@ func TestNewsWorkflowOff(t *testing.T) {
 	off := e.serviceIn(news.ModeOff, nil)
 	if r, err := off.Pass(context.Background()); err != nil || r != (news.SchedulerReport{}) || off.Prometheus() != "" {
 		t.Errorf("the scheduler: %+v %v", r, err)
+	}
+}
+
+// A narrowing of the live News drops the approval waiting for its time
+// (spec §7.4): the photo taken off does not come back at that time without
+// YK.
+func TestNewsRestrictDropsScheduledApproval(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	id := e.livePublished(newsAirlab, fullHaber)
+	etag := e.send("leader", fiber.MethodGet, "/v1/news/"+id, "").etag
+	e.patch("leader", id, etag, `{"title":"Yeni başlık","changeNote":"başlık"}`)
+	e.mustAction("leader", id, "submit", "")
+	if r := e.approve("yk", id, `,"publishAt":"`+at(newsNow.Add(3*time.Hour))+`"`); r.status != 200 {
+		t.Fatalf("scheduled: %d %s", r.status, r.body)
+	}
+	got := newsDoc(t, e.action("leader", id, "restrict", `{"surfaces":["ana-site"]}`))
+	if got["pending"] != nil || got["live"].(map[string]any)["title"] != "Yapay zekâ atölyesi" {
+		t.Fatalf("after the narrowing: pending %v live %v", got["pending"], got["live"])
+	}
+	if kinds := e.kinds(id); !strings.Contains(fmt.Sprint(kinds), "approval_dropped") {
+		t.Errorf("rows %v", kinds)
+	}
+	e.pass(4 * time.Hour)
+	if live := e.doc(id)["live"].(map[string]any); live["title"] != "Yapay zekâ atölyesi" || fmt.Sprint(live["approvedSurfaces"]) != "[ana-site]" {
+		t.Errorf("the dropped approval came out: %v", live)
+	}
+}
+
+// A record whose step fails is passed over: the next one goes out, the
+// notices still go, the pass says what failed; the next pass takes it
+// again.
+func TestNewsSchedulerIsolatesFailures(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	var ids []string
+	for i, h := range []int{1, 2} {
+		id, _ := e.mustCreate("leader", newsAirlab, fmt.Sprintf(`{"kind":"haber","title":"Sıra %d","summary":"s","body":"<p>b</p>"}`, i))
+		e.mustAction("leader", id, "submit", "")
+		e.approve("yk", id, `,"publishAt":"`+at(newsNow.Add(time.Duration(h)*time.Hour))+`"`)
+		ids = append(ids, id)
+	}
+	e.outbox.mu.Lock()
+	e.outbox.failFor = ids[0]
+	e.outbox.mu.Unlock()
+	e.clock.Lock()
+	e.shift = 3 * time.Hour
+	e.clock.Unlock()
+	report, err := e.service(nil).Pass(context.Background())
+	if err == nil || report.Failed != 1 || report.Published != 1 || report.NoticesUnsent == 0 {
+		t.Fatalf("report %+v, err %v", report, err)
+	}
+	if e.doc(ids[0])["publication"] != news.PublicationScheduled || e.doc(ids[1])["publication"] != news.PublicationLive {
+		t.Errorf("publications %v %v", e.doc(ids[0])["publication"], e.doc(ids[1])["publication"])
+	}
+	e.outbox.mu.Lock()
+	e.outbox.failFor = ""
+	e.outbox.mu.Unlock()
+	if report, err := e.service(nil).Pass(context.Background()); err != nil || report.Published != 1 {
+		t.Errorf("the next pass %+v %v", report, err)
+	}
+}
+
+// A version's Media through the workflow (ticket 11's check): a file the
+// scan rejects after the version was submitted does not break the
+// transitions that give the version back (the copy leaves it out); a
+// draft naming a rejected file is not submitted; a Leader restores a
+// member's version with the member's photo (another version of the News
+// links it).
+func TestNewsWorkflowMedia(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	ctx := context.Background()
+	infected := e.file("leader", "virus.pdf", append(pdfFile(1000), clamd.EICAR()...))
+	later := e.file("leader", "ikinci.pdf", append(pdfFile(1200), clamd.EICAR()...))
+	if infected.status != 201 || later.status != 201 {
+		t.Fatalf("files %v %v", infected, later)
+	}
+	withFile := func(fileID string) string {
+		return `{"kind":"haber","title":"Ekli","summary":"s","body":"<p>b</p>","attachments":[{"mediaId":"` + fileID + `","label":"Ek"}]}`
+	}
+	id, _ := e.mustCreate("leader", newsAirlab, withFile(infected.body["id"].(string)))
+	e.mustAction("leader", id, "submit", "")
+	draftOnly, _ := e.mustCreate("leader", newsAirlab, withFile(later.body["id"].(string)))
+	if report, err := e.scans.Pass(ctx, func(err error) { t.Error(err) }); err != nil || report.Rejected != 2 {
+		t.Fatalf("scan %+v %v", report, err)
+	}
+	got := e.action("yk", id, "return", `{"versionId":"`+e.pending(id)+`","note":"dosya virüslü"}`)
+	if got.status != 200 {
+		t.Fatalf("return after the scan rejected the file: %d %s", got.status, got.body)
+	}
+	if d := draftOf(t, got); len(d["attachments"].([]any)) != 0 || d["title"] != "Ekli" {
+		t.Errorf("the draft back %v", d)
+	}
+	e.mustAction("leader", id, "submit", "")
+	wantStatus(t, "a draft naming a rejected file", e.actionIfMatch("leader", draftOnly, "submit", "").rawResponse, 422, news.CodeMediaRejected)
+
+	// A member's photo, restored by the Leader.
+	e.setting("leader", newsAirlab, `{"newsMemberAuthoring":"members"}`)
+	photo := e.image("member")
+	m, _ := e.mustCreate("member", newsAirlab, `{"kind":"haber","title":"Üye","summary":"s","body":"<p>b</p>",
+		"cover":{"mediaId":"`+photo.ID+`","alt":"Takım"}}`)
+	e.mustAction("member", m, "submit", "")
+	e.mustAction("leader", m, "review/return", `{"versionId":"`+e.pending(m)+`","note":"başlık"}`)
+	etag := e.send("leader", fiber.MethodGet, "/v1/news/"+m, "").etag
+	e.patch("leader", m, etag, `{"cover":null}`)
+	etag = e.send("leader", fiber.MethodGet, "/v1/news/"+m, "").etag
+	r := e.sendToken(e.token("leader"), fiber.MethodPost, "/v1/news/"+m+"/versions/1/restore", "", map[string]string{"If-Match": etag})
+	if r.status != 200 {
+		t.Fatalf("the Leader restores the member's version: %d %s", r.status, r.body)
+	}
+	if cover, _ := draftOf(t, r)["cover"].(map[string]any); cover == nil || cover["mediaId"] != photo.ID {
+		t.Errorf("restored cover %v", draftOf(t, r)["cover"])
 	}
 }

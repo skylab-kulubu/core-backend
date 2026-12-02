@@ -26,7 +26,8 @@ type wtx struct {
 	correlation string
 }
 
-// errNoSweep: a sweep found nothing to do.
+// errNoSweep: the record a sweep took has nothing for it any more (it
+// changed under the pick); the sweep passes over it.
 var errNoSweep = errors.New("news: nothing due")
 
 // transition runs fn on the record id, locked, and adds one to its
@@ -41,28 +42,33 @@ func (s *PostgresStore) transition(ctx context.Context, id uuid.UUID, now time.T
 		return s.run(ctx, tx, n, now, outbox, fn)
 	})
 	if err != nil {
-		return News{}, err
+		return News{}, mediaLinkError(err)
 	}
 	return s.Get(ctx, id)
 }
 
-// sweep runs fn on one record pick selects, locked and skipped while
-// another core holds it (FOR UPDATE OF n SKIP LOCKED): two cores sweeping
-// at once never take the same record. It reports whether it found one.
-func (s *PostgresStore) sweep(ctx context.Context, pick string, now time.Time, outbox Outbox, fn func(w *wtx) error) (bool, error) {
-	found := false
+// sweep runs fn on one record pick selects ($1 the time, $2 the records
+// to pass over), locked and skipped while another core holds it (FOR
+// UPDATE OF n SKIP LOCKED): two cores sweeping at once never take the same
+// record. It answers the record it took (uuid.Nil: none), and fn's error
+// with it: the record's transition is undone, the next one is not
+// concerned.
+func (s *PostgresStore) sweep(ctx context.Context, pick string, now time.Time, skip []uuid.UUID, outbox Outbox,
+	fn func(w *wtx) error) (uuid.UUID, error) {
+	took := uuid.Nil
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		n, err := scanNews(tx.QueryRow(ctx, `SELECT `+newsColumns+` FROM news n `+pick+` LIMIT 1 FOR UPDATE OF n SKIP LOCKED`, now))
+		n, err := scanNews(tx.QueryRow(ctx, `SELECT `+newsColumns+` FROM news n `+pick+` LIMIT 1 FOR UPDATE OF n SKIP LOCKED`,
+			now, uuidStrings(skip)))
 		if errors.Is(err, ErrNotFound) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		found = true
+		took = n.ID
 		return s.run(ctx, tx, n, now, outbox, fn)
 	})
-	return found, err
+	return took, mediaLinkError(err)
 }
 
 func (s *PostgresStore) run(ctx context.Context, tx pgx.Tx, n News, now time.Time, outbox Outbox, fn func(w *wtx) error) error {
@@ -157,13 +163,46 @@ func (w *wtx) writeDraft(c Content, by *uuid.UUID) (Version, error) {
 
 // copyToDraft gives a version that came back (returned, rejected,
 // withdrawn, dropped) to its author as the draft, when the record has no
-// draft already: what was written is never lost.
+// draft already: what was written is never lost, but a Media gone since
+// (archived, purged, rejected by the malware scan) is left out, as the
+// draft could not link it.
 func (w *wtx) copyToDraft(from Version, by *uuid.UUID) error {
 	if w.n.DraftVersionID != nil {
 		return nil
 	}
-	_, err := w.writeDraft(from.Terms(), by)
+	content, err := w.withoutGoneMedia(from.Terms())
+	if err != nil {
+		return err
+	}
+	_, err = w.writeDraft(content, by)
 	return err
+}
+
+// withoutGoneMedia leaves out of c the Media a new version could not link
+// any more: archived, purged (the link guards of migration
+// 20261203183000) or rejected by the malware scan.
+func (w *wtx) withoutGoneMedia(c Content) (Content, error) {
+	ids := mediaIDs(c)
+	if len(ids) == 0 {
+		return c, nil
+	}
+	rows, err := w.tx.Query(w.ctx, `SELECT id FROM media WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL
+		AND blob_purge_started_at IS NULL AND blob_purged_at IS NULL AND status <> 'rejected'`, uuidStrings(ids))
+	if err != nil {
+		return Content{}, err
+	}
+	ok, err := collect(rows, func(row pgx.Row) (uuid.UUID, error) {
+		var id uuid.UUID
+		return id, row.Scan(&id)
+	})
+	if err != nil {
+		return Content{}, err
+	}
+	keep := map[uuid.UUID]bool{}
+	for _, id := range ok {
+		keep[id] = true
+	}
+	return keepMedia(c, keep), nil
 }
 
 // version reads one version of the record in the transition.

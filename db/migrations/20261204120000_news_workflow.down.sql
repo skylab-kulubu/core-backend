@@ -22,6 +22,7 @@ DROP TRIGGER IF EXISTS news_pointers_check ON news;
 DROP FUNCTION IF EXISTS news_pointers_check();
 DROP TRIGGER IF EXISTS news_versions_guard ON news_versions;
 DROP FUNCTION IF EXISTS news_versions_guard();
+DROP FUNCTION IF EXISTS news_version_narrows(news_versions);
 DROP TRIGGER IF EXISTS news_versions_frozen ON news_versions;
 DROP FUNCTION IF EXISTS news_versions_frozen();
 DROP INDEX IF EXISTS news_versions_waiting_idx;

@@ -70,6 +70,10 @@ left its draft or a notice is kept (`20261204120000`).
   `decided_at`) or by a restrictive change of the live version. YK's terms
   never change after it. `news_version_publishable(version)` is what the
   publisher's outbox (ticket 10) checks every job with.
+- **A restrictive change only narrows** (`news_versions_restricted`,
+  `news_version_narrows`): its title, summary, body, links, call to action,
+  Event, Season, form, related Teams, tags, credits and search texts are
+  those of the version it narrows (its share image may go).
 - **The pointers** (`news_pointers`, checked at commit): the draft names a
   draft, the pending version one waiting (`leader_review`, `in_review`,
   `approved`), the live one a live version with an approval; a record has at
@@ -322,13 +326,13 @@ to whoever may not read it; DK, who reads every News, is `403` on each.
 
 | Route | Who | From | To | Audit row |
 |---|---|---|---|---|
-| `POST …/submit` (`If-Match` required; `{note?}`) | whoever writes the draft | a draft that is complete: title, summary, body, a surface, the cover's `alt`, a duyuru's end still ahead, a `changeNote` once published | a member's: `leader_review`; a Leader's, YK's, ADMIN's: `in_review`. A version waiting is replaced (`withdrawn`; an approval waiting drops). A change of the live News that only narrows it goes live at once when the author may restrict (below) | `submitted` (or `restricted`); `withdrawn` / `approval_dropped` for the replaced one |
+| `POST …/submit` (`If-Match` required; `{note?}`) | whoever writes the draft | a draft that is complete: title, summary, body, a surface, the cover's `alt` (`news.AltRequired`), a duyuru's end still ahead, a `changeNote` once published; its Media checked again (a file the scan rejected since: `422 news_media_rejected`, a Media gone: `422 news_media_invalid`) | a member's: `leader_review`; a Leader's, YK's, ADMIN's: `in_review`. A version waiting is replaced (`withdrawn`; an approval waiting drops). A change of the live News that only narrows it goes live at once when the author may restrict (below) | `submitted` (or `restricted`); `withdrawn` / `approval_dropped` for the replaced one |
 | `POST …/withdraw` (`{note?}`) | its submitter, the Team's Leaders, `news:manage`; an approved version waiting for its time: those who restrict | `leader_review`, `in_review`, `approved` | `withdrawn`; the version comes back as the draft | `withdrawn` / `approval_dropped` |
 | `POST …/review/forward` (`{versionId, note?}`) | the owner Team's Leaders and those above, YK (`news:manage`, `news:approve`) | `leader_review` | `in_review` | `forwarded` |
 | `POST …/review/return`, `…/review/reject` (`{versionId, note}`, note required) | the same | `leader_review` | `returned`, `rejected`; back as the draft | `leader_returned`, `leader_rejected` |
 | `POST …/approve` (below) | `news:approve` (YK, ADMIN), their own submission too | `in_review` | `approved`; `live` at once when its time has come or it has none | `approved` (`selfApproved`, surfaces, e-mail decision), `published` |
 | `POST …/return`, `…/reject` (`{versionId, note}`, note required) | `news:approve` | `in_review` | `returned`, `rejected`; back as the draft | `returned`, `rejected` |
-| `POST …/restrict` (`{surfaces?, expiresAt?, endFeatured?, withdrawEmail?, note?}`) | those who restrict: the Team's Leaders and those above, YK, ADMIN (not a member author, not DK) | published | a new `live` version (`approval: restricted`) | `restricted` |
+| `POST …/restrict` (`{surfaces?, expiresAt?, endFeatured?, withdrawEmail?, note?}`) | those who restrict: the Team's Leaders and those above, YK, ADMIN (not a member author, not DK) | published | a new `live` version (`approval: restricted`); an approval waiting for its time drops (it was given against the version narrowed) | `restricted`, `approval_dropped` |
 | `POST …/unpublish` (`{note?}`) | those who restrict | published | `publication: unpublished`; an approval waiting drops | `unpublished` |
 | `POST …/archive`, `…/unarchive` (`{note?}`) | `news:manage` | any (the trash aside) | archived: a version waiting comes back as the draft, an approval waiting drops, a published News leaves the surfaces; unarchived, a published News comes back `unpublished` (republishing is a submission and YK's approval) | `archived`, `unarchived` |
 | `POST …/versions/{n}/restore` (`If-Match` required) | whoever writes the draft | any version | the draft (over the one there is) | `version_restored` |
@@ -337,7 +341,11 @@ A decision names the version it decides (`versionId`): another one waiting
 is `409 news_version_changed`, none `409 news_not_pending` (two YK approvals
 at once: one `200`, the other `409`). A returned, rejected, withdrawn or
 dropped version is never lost: it comes back as the draft when the News has
-none, and `GET /v1/news/{id}` answers it as `lastDecided` with its note. A
+none (a Media gone since it was written, archived, purged or rejected by
+the malware scan, is left out: the draft could not link it), and `GET
+/v1/news/{id}` answers it as `lastDecided` with its note. A Media a
+transition cannot link any more is `422 news_media_invalid`, never a
+`500`. A
 Leader who stops leading writes no more; what waits for the Team stays and
 its Leaders decide (ADR 0099 karar 6). With the Team's setting closed again,
 a member's draft is not submitted (`403 news_member_authoring_off`); what
@@ -360,13 +368,16 @@ the second takes the next (a savepoint keeps the transition).
 
 **Restrictive and expansive** (spec §7.3, `news.Classify`): a change of the
 live News that only narrows it (a surface off, the end brought earlier or
-set, the featuring ended or shortened, the cover, a photo or a file taken
-off, the e-mail request withdrawn) goes live without YK; anything else
+set, the featuring ended or shortened, the cover, a photo, a body image or
+a file taken off, the e-mail request withdrawn) goes live without YK, and an
+approval waiting for its time drops (spec §7.4); anything else
 (a text, a link, a call to action, an image or file added or changed, a
 surface added, the end moved later or cleared, an e-mail request made or
 changed, the publication time) is a new version that waits for YK while the
 live one stays. The change note is not content. core decides; nothing the
-client says about the change is read.
+client says about the change is read. Every field of the content is
+compared (a test reads them from the struct: a field added later fails it
+until it is placed).
 
 ## History and audit
 
@@ -400,9 +411,13 @@ injected in tests).
   its submitter).
 - Then the due notices go out, and those done 30 days ago are deleted.
 
+A record whose step fails (its transaction undone) is logged, counted
+(`kind="failed"`) and passed over until the next pass; the other records,
+the other steps, the notices and the pruning go on.
+
 Counters at `/v1/metrics` while the switch is on:
 `skylab_news_transitions_total{kind}` (published, expired, featured_ended,
-reminded, dropped, restricted, unpublished) and
+reminded, dropped, restricted, unpublished, failed) and
 `skylab_news_notices_total{kind,outcome}`.
 
 ## Publisher's jobs (ticket 10)

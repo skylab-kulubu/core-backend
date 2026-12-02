@@ -2565,7 +2565,8 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 				  AND tgname IN ('news_versions_frozen', 'news_versions_guard', 'news_versions_pointers_check')
 				OR tgrelid = to_regclass('public.news') AND tgname = 'news_pointers_check')
 		  ) = 4
-		  AND to_regprocedure('public.news_version_publishable(uuid)') IS NOT NULL`,
+		  AND to_regprocedure('public.news_version_publishable(uuid)') IS NOT NULL
+		  AND to_regprocedure('public.news_version_narrows(news_versions)') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

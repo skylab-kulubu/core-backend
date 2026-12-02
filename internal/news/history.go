@@ -151,8 +151,9 @@ func fieldChanges(a, b Content) ([]FieldChange, error) {
 }
 
 // contentFields are Content's JSON names, in its order.
-var contentFields = []string{"title", "summary", "body", "cover", "gallery", "attachments", "links", "cta", "eventId", "seasonId",
-	"formUrl", "relatedTeamIds", "tags", "surfaces", "publishAt", "expiresAt", "featuredUntil", "seo", "credits", "email", "changeNote"}
+var contentFields = []string{"title", "summary", "body", "bodyImages", "cover", "gallery", "attachments", "links", "cta", "eventId",
+	"seasonId", "formUrl", "relatedTeamIds", "tags", "surfaces", "publishAt", "expiresAt", "featuredUntil", "seo", "credits", "email",
+	"changeNote"}
 
 func fieldsOf(c Content) (map[string]json.RawMessage, error) {
 	raw, err := json.Marshal(c.normalized())
