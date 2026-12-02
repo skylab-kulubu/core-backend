@@ -2505,6 +2505,33 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			  AND tgenabled = 'O'
 			  AND NOT tgisinternal
 		  )`,
+	20261204120000: `
+		SELECT 1
+		WHERE to_regclass('public.news_notices') IS NOT NULL
+		  AND to_regclass('public.news_versions_one_live_idx') IS NOT NULL
+		  AND to_regclass('public.news_versions_due_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'news' AND column_name = 'expired_at')
+		  AND (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'news_versions'
+			  AND column_name IN ('approval', 'restricted_from_version_id', 'approved_publish_at', 'approved_featured_until',
+				'published_at', 'reminded_at', 'featured_ended_at')
+		  ) = 7
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.news_versions')
+			  AND conname IN ('news_versions_approval_check', 'news_versions_restricted_from_fk')
+		  ) = 2
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND tgenabled = 'O'
+			  AND (tgrelid = to_regclass('public.news_versions')
+				  AND tgname IN ('news_versions_frozen', 'news_versions_guard', 'news_versions_pointers_check')
+				OR tgrelid = to_regclass('public.news') AND tgname = 'news_pointers_check')
+		  ) = 4
+		  AND to_regprocedure('public.news_version_publishable(uuid)') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

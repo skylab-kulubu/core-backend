@@ -71,6 +71,10 @@ type newsEnv struct {
 	season     uuid.UUID
 	clock      sync.Mutex
 	ticks      int
+	// shift moves the clock ahead (the workflow's scheduler, ticket 09).
+	shift time.Duration
+	// outbox records the publisher's jobs (ticket 10's interface).
+	outbox newsOutbox
 	// down makes the News decisions' Keycloak reads fail.
 	down atomic.Bool
 }
@@ -103,7 +107,7 @@ func (e *newsEnv) now() time.Time {
 	e.clock.Lock()
 	defer e.clock.Unlock()
 	e.ticks++
-	return newsNow.Add(time.Duration(e.ticks) * time.Second)
+	return newsNow.Add(e.shift + time.Duration(e.ticks)*time.Second)
 }
 
 func newNewsEnv(t *testing.T, mode news.Mode) *newsEnv {
@@ -175,7 +179,7 @@ func newNewsEnv(t *testing.T, mode news.Mode) *newsEnv {
 	}
 	svc, err := news.NewService(news.Options{Mode: mode, Store: news.NewPostgresStore(pool), Dir: newsDirectory{e.delegation, &e.down}, Authz: az,
 		Events: event.NewPostgresStore(pool), Seasons: season.NewPostgresStore(pool), Surfaces: surfaces,
-		Now: e.now})
+		Outbox: &e.outbox, Logf: t.Logf, Now: e.now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -817,22 +821,14 @@ func TestNewsEdges(t *testing.T) {
 	wantStatus(t, "a member trashes the Leader's", e.send("member", fiber.MethodPost, "/v1/news/"+id+"/trash", "").rawResponse, 404, "")
 
 	// ?state= is the latest version's state; the queue lists the waiting
-	// version (ticket 09 writes it; here by hand).
-	ctx := context.Background()
-	waiting, _ := e.mustCreate("leader", newsAirlab, `{"kind":"haber","title":"Bekleyen"}`)
-	both, _ := e.mustCreate("leader", newsAirlab, `{"kind":"haber","title":"İkisi"}`)
+	// version (submitted; the second one has a new draft over it).
+	waiting, _ := e.mustCreate("leader", newsAirlab, `{"kind":"haber","title":"Bekleyen","summary":"s","body":"<p>b</p>"}`)
+	both, _ := e.mustCreate("leader", newsAirlab, `{"kind":"haber","title":"İkisi","summary":"s","body":"<p>b</p>"}`)
 	for _, n := range []string{waiting, both} {
-		v := uuid.New()
-		if _, err := e.pool.Exec(ctx, `INSERT INTO news_versions (id, news_id, number, state, title, created_at, updated_at)
-			VALUES ($1, $2, 2, 'in_review', 'x', now(), now())`, v, n); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := e.pool.Exec(ctx, `UPDATE news SET pending_version_id = $2 WHERE id = $1`, n, v); err != nil {
-			t.Fatal(err)
-		}
+		e.mustAction("leader", n, "submit", "")
 	}
-	if _, err := e.pool.Exec(ctx, `UPDATE news SET draft_version_id = NULL WHERE id = $1`, waiting); err != nil {
-		t.Fatal(err)
+	if r := e.patch("leader", both, e.send("leader", fiber.MethodGet, "/v1/news/"+both, "").etag, `{"title":"İkisi, yeni"}`); r.status != 200 {
+		t.Fatalf("a draft over the waiting version: %d %s", r.status, r.body)
 	}
 	ids := func(as, query string) string {
 		t.Helper()

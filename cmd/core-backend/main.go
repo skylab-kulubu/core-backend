@@ -1407,11 +1407,15 @@ func main() {
 	if delegation != nil {
 		newsSvc, err = news.NewService(news.Options{
 			Mode: newsMode, Store: news.NewPostgresStore(pool), Dir: delegation, Authz: az,
-			Events: events, Seasons: seasons, Surfaces: newsSurfaces,
+			Events: events, Seasons: seasons, Surfaces: newsSurfaces, Logf: log.Printf,
 		})
 		if err != nil {
 			log.Fatal(err)
 		}
+		// The workflow's scheduler (docs/news-workflow.md "Scheduler"):
+		// approved versions at their time, ends, featurings, reminders,
+		// drops and the notices. Off, it does nothing.
+		worker("news scheduler", newsSvc.RunScheduler(workers))
 	}
 	identityService := identity.NewServiceWithOptions(auditedDir, users, az, identity.Options{
 		AccountErasureEnabled: workerEnabled,

@@ -30,6 +30,9 @@ var (
 	// ErrNotTrashable: the record was published or waits for a decision
 	// (409).
 	ErrNotTrashable = errors.New("news: not trashable")
+	// ErrArchivedRecord: the record is archived (409): only unarchiving
+	// changes it.
+	ErrArchivedRecord = errors.New("news: archived")
 )
 
 type querier interface {
@@ -40,18 +43,18 @@ type querier interface {
 
 const newsColumns = `n.id, n.kind, n.owner_team_group_id, n.slug, n.source, n.created_by, n.created_at, n.updated_at, n.revision,
 	n.draft_version_id, n.pending_version_id, n.live_version_id, n.published_slug, n.inscribed_version, n.inscribed_state,
-	n.inscribed_synced_at, n.unpublished_at, n.archived_at, n.trashed_at`
+	n.inscribed_synced_at, n.unpublished_at, n.archived_at, n.trashed_at, n.expired_at`
 
 func scanNews(row pgx.Row) (News, error) {
 	var n News
 	err := row.Scan(&n.ID, &n.Kind, &n.OwnerTeamID, &n.Slug, &n.Source, &n.CreatedBy, &n.CreatedAt, &n.UpdatedAt, &n.Revision,
 		&n.DraftVersionID, &n.PendingVersionID, &n.LiveVersionID, &n.Inscribed.PublishedSlug, &n.Inscribed.Version, &n.Inscribed.State,
-		&n.Inscribed.SyncedAt, &n.UnpublishedAt, &n.ArchivedAt, &n.TrashedAt)
+		&n.Inscribed.SyncedAt, &n.UnpublishedAt, &n.ArchivedAt, &n.TrashedAt, &n.ExpiredAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return News{}, ErrNotFound
 	}
 	n.CreatedAt, n.UpdatedAt = n.CreatedAt.UTC(), n.UpdatedAt.UTC()
-	utc(&n.Inscribed.SyncedAt, &n.UnpublishedAt, &n.ArchivedAt, &n.TrashedAt)
+	utc(&n.Inscribed.SyncedAt, &n.UnpublishedAt, &n.ArchivedAt, &n.TrashedAt, &n.ExpiredAt)
 	return n, err
 }
 
@@ -59,22 +62,28 @@ const versionColumns = `v.id, v.news_id, v.number, v.state, v.title, v.summary, 
 	v.cta, v.event_id, v.season_id, v.form_url, v.related_team_ids::text[], v.tags, v.surfaces, v.publish_at, v.expires_at,
 	v.featured_until, v.seo, v.credits, v.email, v.change_note, v.submitted_by, v.submitted_at, v.leader_reviewed_by,
 	v.leader_reviewed_at, v.decided_by, v.decided_at, v.decision_note, v.self_approved, v.approved_surfaces, v.approved_email,
-	v.created_by, v.created_at, v.updated_by, v.updated_at`
+	v.created_by, v.created_at, v.updated_by, v.updated_at, v.approval, v.restricted_from_version_id, v.approved_publish_at,
+	v.approved_featured_until, v.published_at, v.reminded_at, v.featured_ended_at`
 
 func scanVersion(row pgx.Row) (Version, error) {
 	var v Version
 	var cover, gallery, attachments, links, cta, seo, email, approvedEmail []byte
 	var related []string
+	var approval *string
 	err := row.Scan(&v.ID, &v.NewsID, &v.Number, &v.State, &v.Title, &v.Summary, &v.Body, &cover, &gallery, &attachments, &links,
 		&cta, &v.EventID, &v.SeasonID, &v.FormURL, &related, &v.Tags, &v.Surfaces, &v.PublishAt, &v.ExpiresAt,
 		&v.FeaturedUntil, &seo, &v.Credits, &email, &v.ChangeNote, &v.SubmittedBy, &v.SubmittedAt, &v.LeaderReviewedBy,
 		&v.LeaderReviewedAt, &v.DecidedBy, &v.DecidedAt, &v.DecisionNote, &v.SelfApproved, &v.ApprovedSurfaces, &approvedEmail,
-		&v.CreatedBy, &v.CreatedAt, &v.UpdatedBy, &v.UpdatedAt)
+		&v.CreatedBy, &v.CreatedAt, &v.UpdatedBy, &v.UpdatedAt, &approval, &v.RestrictedFrom, &v.ApprovedPublishAt,
+		&v.ApprovedFeaturedUntil, &v.PublishedAt, &v.RemindedAt, &v.FeaturedEndedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Version{}, ErrNotFound
 	}
 	if err != nil {
 		return Version{}, err
+	}
+	if approval != nil {
+		v.Approval = *approval
 	}
 	for _, field := range []struct {
 		raw []byte
@@ -100,7 +109,8 @@ func scanVersion(row pgx.Row) (Version, error) {
 	}
 	v.Content = v.Content.normalized()
 	v.CreatedAt, v.UpdatedAt = v.CreatedAt.UTC(), v.UpdatedAt.UTC()
-	utc(&v.PublishAt, &v.ExpiresAt, &v.FeaturedUntil, &v.SubmittedAt, &v.LeaderReviewedAt, &v.DecidedAt)
+	utc(&v.PublishAt, &v.ExpiresAt, &v.FeaturedUntil, &v.SubmittedAt, &v.LeaderReviewedAt, &v.DecidedAt, &v.ApprovedPublishAt,
+		&v.ApprovedFeaturedUntil, &v.PublishedAt, &v.RemindedAt, &v.FeaturedEndedAt)
 	return v, nil
 }
 
@@ -411,6 +421,8 @@ func (s *PostgresStore) SaveDraft(ctx context.Context, id uuid.UUID, revision in
 			return ErrRevision
 		case n.TrashedAt != nil:
 			return ErrTrashedRecord
+		case n.ArchivedAt != nil:
+			return ErrArchivedRecord
 		}
 		if n.DraftVersionID != nil {
 			update := `UPDATE news_versions SET (` + contentColumnNames + `, updated_by, updated_at) = (` +

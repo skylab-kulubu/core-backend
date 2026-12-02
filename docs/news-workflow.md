@@ -4,11 +4,12 @@ News (haber and duyuru) is written, versioned and approved in core; its
 published form lives in inscribed's `news` collection, the one place the
 sites, SkyApp and Notify read (ADR 0099 in e-skylab). A draft, and a version
 waiting for a decision, never leaves core. This document covers the
-foundation (sky_lab_genel `.scratch/icerik-platformu` ticket 08): the
-records, who writes them, the Team setting, the draft routes. The
-transitions and the audit route (ticket 09), the publisher (ticket 10), the
-Media purposes (ticket 11) and retention and erasure (ticket 18) build on
-it.
+foundation (sky_lab_genel `.scratch/icerik-platformu` ticket 08: the
+records, who writes them, the Team setting, the draft routes) and the
+workflow (ticket 09: submission, the Leader's review, YK's approval, the
+restrictive change, the schedule, the audit routes and the notices). The
+publisher (ticket 10), the Media purposes (ticket 11), "publish and e-mail"
+(ticket 12) and retention and erasure (ticket 18) build on it.
 
 ## Switch
 
@@ -27,12 +28,52 @@ switch is on, as the team workspace's settings follow theirs.
 | `news_version_media` | A version's Media by role (`cover`, `gallery`, `attachment`, `body`, `og`). Empty until ticket 11. |
 | `news_events` | The audit record, append-only: kind, News, version, actor, basis (`leader`, `member`, `manager`, `approver`, `system`, `import`), the Team it was done for, source, surfaces, e-mail decision, `self_approved`, note, the publisher's result, the request's id, and the News's owner Team when it was written (`owner_team_group_id`: a Team's record stays readable by Team after the trash's purge). The Team "it was done for" (`actor_via_group_id`) is the Group the right came from: for a Leader the Team whose Leader group grants it (the owner Team or one above it), for a member the owner Team, none for `news:manage`. A row is never changed but to drop its person (`actor_id`, `note` to `NULL`: account erasure) and is deleted only by the retention sweep. No foreign key: a row outlives its News. |
 
-The version states are `draft` (the one being written), `leader_review`,
-`in_review`, `approved`, `live`, `superseded`, `returned`, `rejected`,
-`dropped` and `withdrawn`; only `draft` is written here. A News's `state` in
-an answer is `trashed`, else its latest version's (the draft, else the one
-waiting, else the live one). Down refuses while a News or an audit row is
-kept.
+The workflow's migration (`20261204120000`) adds `news.expired_at` (the live
+version's end passed and the scheduler took the News off the surfaces), the
+versions' `approval` (`approved` by YK, or `restricted`: a narrowing of the
+live version `restricted_from_version_id`, which needs none), YK's terms
+`approved_publish_at` and `approved_featured_until` beside `approved_surfaces`
+and `approved_email`, `published_at`, `reminded_at`, `featured_ended_at`, and
+`news_notices` (below).
+
+The version states are `draft` (the one being written), `leader_review` (a
+member's, before the Team's Leaders), `in_review` (before YK), `approved`
+(approved for a later time: the record's `pending` version, "scheduled"),
+`live`, `superseded` (a live version replaced), `returned`, `rejected`,
+`dropped` (seven days without a decision) and `withdrawn` (taken back, or
+replaced by a newer submission). A News's `state` in an answer is `trashed`,
+else its latest version's (the draft, else the one waiting, else the live
+one); `publication` says where it stands with its readers: `none`,
+`scheduled`, `live`, `expired`, `unpublished` or `archived`. Down refuses
+while a News or an audit row is kept (`20261203120000`), or while a version
+left its draft or a notice is kept (`20261204120000`).
+
+### Guards in the database
+
+- **A submitted version never changes** (`news_versions_frozen`): once out
+  of the draft, its content (every field a person wrote, its number, its
+  News) is a snapshot; only its workflow columns change and its people go to
+  `NULL` (account erasure). The Event's and the Season's deletion still
+  clears its `event_id`, `season_id` (their `ON DELETE SET NULL`): the guard
+  lets that change through when a trigger makes it (`pg_trigger_depth() >
+  1`, the foreign key's action), never when a statement does.
+- **A version moves only along the workflow** (`news_versions_transition`):
+  `draft` → `leader_review`, `in_review` or (a restrictive change) `live`;
+  `leader_review` → `in_review`, `returned`, `rejected`, `withdrawn`,
+  `dropped`; `in_review` → `approved`, `returned`, `rejected`, `withdrawn`,
+  `dropped`; `approved` → `live`, `withdrawn`; `live` → `superseded`. No
+  version comes back to `draft`; a version is written as a draft (or live
+  only as a restrictive change, `news_versions_guard`).
+- **Nothing unapproved goes out** (`news_versions_approval_check`,
+  `news_versions_approval`): `approved`, `live` and `superseded` need an
+  `approval`, set once: by YK's decision (`in_review` → `approved`, with
+  `decided_at`) or by a restrictive change of the live version. YK's terms
+  never change after it. `news_version_publishable(version)` is what the
+  publisher's outbox (ticket 10) checks every job with.
+- **The pointers** (`news_pointers`, checked at commit): the draft names a
+  draft, the pending version one waiting (`leader_review`, `in_review`,
+  `approved`), the live one a live version with an approval; a record has at
+  most one live version (`news_versions_one_live_idx`) and points at it.
 
 ## Who
 
@@ -48,7 +89,7 @@ paths, and from Privileged's answer (`authz.TypeNews`).
 | Member, setting `leaders` (the default) | nothing: `403 news_member_authoring_off` | their own |
 | Another Team's Leader or member, a Sub-team's Leader on the Team above (unless a member there) | nothing | nothing: `404` |
 | `news:manage` (ADMIN, YK) | every News, the club's included | every News |
-| `news:approve` (ADMIN, YK) | nothing more (approving is ticket 09's) | every News |
+| `news:approve` (ADMIN, YK) | nothing more: approves, returns, rejects (Transitions) | every News |
 | DK, `global:read` | nothing as DK (no approval, no management): `403 news_not_writable`. A DK member who leads a Team, or is a member of one that lets members write, writes that Team's News on that ground like anyone (ADR-0077 karar 7) | every News |
 | a service account | nothing | nothing |
 | no token | `401` | `401` |
@@ -84,7 +125,7 @@ Every route is `Cache-Control: no-store`. A News answer carries
 | `POST /v1/news` | `{kind, ownerTeamId?, title, …fields}` → `201` with the News and its first draft. Surfaces left out are the default (the owner Team's own sites, `ana-site`, `uygulama`); a duyuru's `expiresAt` left out is 30 days after its publication (or now). A `created` audit row. |
 | `GET /v1/news?view=&state=&team=&kind=&season=&limit=&cursor=` | `{items, nextCursor}`, the latest change first, 50 a page (at most 100). `view`: `mine` (the default: the caller's own), `team` (the Teams the caller leads and those below), `review` (members' versions waiting for a Leader: the caller's Teams; every Team's for YK), `queue` (versions waiting for YK: `news:approve`, else `403 news_view_not_allowed`), `all` (YK, DK, else `403 news_view_not_allowed`). `state` is the state an answer shows: the latest version's (the draft, else the waiting one, else the live one) or `trashed`; the trash is left out otherwise. An item also carries `pendingState` (the waiting version's), by which `review` and `queue` list. |
 | `GET /v1/news/{id}` | the News with its `draft`, `pending` and `live` versions, `ownerTeam`, `state` and `can` (`read`, `write`, `trash`, `leaderReview`, `approve`, `manage`). |
-| `PATCH /v1/news/{id}/draft` | A JSON merge patch (RFC 7396) over the draft with `If-Match`: a field left out keeps its value, `null` clears it, an object merges, a list is replaced whole. Without `If-Match` (or with `*` or a weak tag) `428 news_if_match_required`; any other tag than the current revision's `412 news_version_conflict`. `kind` and `ownerTeamId` are `422 news_kind_immutable`; an unknown field `400 invalid_body`. With no draft (the last version submitted or live, ticket 09) the patch starts a new draft from it; the live version stays live. Autosave writes over the one draft and writes no audit row. |
+| `PATCH /v1/news/{id}/draft` | A JSON merge patch (RFC 7396) over the draft with `If-Match`: a field left out keeps its value, `null` clears it, an object merges, a list is replaced whole. Without `If-Match` (or with `*` or a weak tag) `428 news_if_match_required`; any other tag than the current revision's `412 news_version_conflict`. `kind` and `ownerTeamId` are `422 news_kind_immutable`; an unknown field `400 invalid_body`. With no draft (the last version submitted or live) the patch starts a new draft from what that version shows (an approved one with YK's terms; its change note left behind); the live version stays live. An archived News is `409 news_archived`. Autosave writes over the one draft and writes no audit row. |
 | `POST /v1/news/{id}/trash` | A News never published and not waiting for a decision goes to the trash (`If-Match` optional): `409 news_not_trashable` otherwise, `409 news_trashed` twice. A `trashed` audit row. The trash is purged after 30 days (ticket 18); a News in it is read but not edited. |
 | `GET /v1/news/{id}/preview?version=latest\|draft\|pending\|live` | The version as its readers would get it (`news.Projection`): the byline (the owner Team's code and name, "SKY LAB" for the club), the owner Team's and related Teams' codes, the slug (fixed, else what the title would get now), the surfaces with their names, the canonical address. No person, no workflow field. Whoever reads the News. |
 
@@ -179,34 +220,181 @@ cannot be read answers none and is logged.
 | 413 | `news_body_too_large` | a write over 512 KiB (`max`) |
 | 428 | `news_if_match_required` | a draft write without one ETag |
 | 503 | `directory_unavailable` | Keycloak could not be read; nothing was decided |
+| 403 | `news_not_reviewer` | the Leader's review is the owner Team's Leaders' (and those above them) and YK's |
+| 403 | `news_not_approver` | YK's decision (`news:approve`) |
+| 403 | `news_not_withdrawable` | only its submitter or the Team's Leaders take a version back; an approval waiting for its time, those who restrict |
+| 403 | `news_restrict_not_allowed` | narrowing or unpublishing is the Team's Leaders' and YK's |
+| 403 | `news_archive_not_allowed` | archiving is `news:manage`'s |
+| 404 | `news_version_not_found` | no such version number |
+| 409 | `news_not_pending` | no version waits for this decision (decided already: two decisions at once, one wins) |
+| 409 | `news_version_changed` | the decision names another version than the one waiting |
+| 409 | `news_no_draft` | nothing to submit |
+| 409 | `news_no_change` | the draft, or the narrowing, changes nothing readers see |
+| 409 | `news_featured_limit` | five News are featured already (`field: featuredUntil`) |
+| 409 | `news_not_published` | restricting or unpublishing a News not on the surfaces |
+| 409 | `news_archived`, `news_not_archived` | the archive |
+| 409 | `news_slug_unavailable` | no free address for the title (fifty tried) |
+| 422 | `news_incomplete` | a submission misses a title, summary, body or surface (`field`) |
+| 422 | `news_alt_required` | a cover without an alternative text, at submission |
+| 422 | `news_change_note_required` | a change of a published News says what changed |
+| 422 | `news_note_required` | returning and rejecting say why |
+| 422 | `news_not_restrictive` | `/restrict` asked for more than a narrowing |
+| 422 | `news_email_not_requested` | YK approves an e-mail the version did not ask for |
 
-The spec's `news.alt_required`, `news.not_pending` and
-`news.featured_limit` are ticket 09's, in this spelling.
+## Transitions
+
+Every transition is decided on the record as it is locked (`FOR UPDATE`) in
+its own transaction and writes there its `news_events` row (with the actor,
+the basis, the Team the right came from and the News's owner Team), its
+notices and the publisher's job: a row that cannot be written undoes the
+transition. Each adds one to the record's revision and answers the News as
+`GET /v1/news/{id}` does, with its `ETag`. A News of another Team is `404`
+to whoever may not read it; DK, who reads every News, is `403` on each.
+
+| Route | Who | From | To | Audit row |
+|---|---|---|---|---|
+| `POST …/submit` (`If-Match` required; `{note?}`) | whoever writes the draft | a draft that is complete: title, summary, body, a surface, the cover's `alt`, a duyuru's end still ahead, a `changeNote` once published | a member's: `leader_review`; a Leader's, YK's, ADMIN's: `in_review`. A version waiting is replaced (`withdrawn`; an approval waiting drops). A change of the live News that only narrows it goes live at once when the author may restrict (below) | `submitted` (or `restricted`); `withdrawn` / `approval_dropped` for the replaced one |
+| `POST …/withdraw` (`{note?}`) | its submitter, the Team's Leaders, `news:manage`; an approved version waiting for its time: those who restrict | `leader_review`, `in_review`, `approved` | `withdrawn`; the version comes back as the draft | `withdrawn` / `approval_dropped` |
+| `POST …/review/forward` (`{versionId, note?}`) | the owner Team's Leaders and those above, YK (`news:manage`, `news:approve`) | `leader_review` | `in_review` | `forwarded` |
+| `POST …/review/return`, `…/review/reject` (`{versionId, note}`, note required) | the same | `leader_review` | `returned`, `rejected`; back as the draft | `leader_returned`, `leader_rejected` |
+| `POST …/approve` (below) | `news:approve` (YK, ADMIN), their own submission too | `in_review` | `approved`; `live` at once when its time has come or it has none | `approved` (`selfApproved`, surfaces, e-mail decision), `published` |
+| `POST …/return`, `…/reject` (`{versionId, note}`, note required) | `news:approve` | `in_review` | `returned`, `rejected`; back as the draft | `returned`, `rejected` |
+| `POST …/restrict` (`{surfaces?, expiresAt?, endFeatured?, withdrawEmail?, note?}`) | those who restrict: the Team's Leaders and those above, YK, ADMIN (not a member author, not DK) | published | a new `live` version (`approval: restricted`) | `restricted` |
+| `POST …/unpublish` (`{note?}`) | those who restrict | published | `publication: unpublished`; an approval waiting drops | `unpublished` |
+| `POST …/archive`, `…/unarchive` (`{note?}`) | `news:manage` | any (the trash aside) | archived: a version waiting comes back as the draft, an approval waiting drops, a published News leaves the surfaces; unarchived, a published News comes back `unpublished` (republishing is a submission and YK's approval) | `archived`, `unarchived` |
+| `POST …/versions/{n}/restore` (`If-Match` required) | whoever writes the draft | any version | the draft (over the one there is) | `version_restored` |
+
+A decision names the version it decides (`versionId`): another one waiting
+is `409 news_version_changed`, none `409 news_not_pending` (two YK approvals
+at once: one `200`, the other `409`). A returned, rejected, withdrawn or
+dropped version is never lost: it comes back as the draft when the News has
+none, and `GET /v1/news/{id}` answers it as `lastDecided` with its note. A
+Leader who stops leading writes no more; what waits for the Team stays and
+its Leaders decide (ADR 0099 karar 6). With the Team's setting closed again,
+a member's draft is not submitted (`403 news_member_authoring_off`); what
+already waits for the Leader stays, and its submitter may take it back.
+
+**YK's approval** `{versionId, surfaces?, email?: {approved}, publishAt?,
+featuredUntil?, note?}`: the surfaces a non-empty part of those asked
+(`422 news_surface_not_allowed` otherwise: YK narrows, never adds); the
+e-mail kept or taken off, never added (`422 news_email_not_requested`);
+`publishAt` and `featuredUntil` replace the version's (left out: as written;
+`null`: at once, not featured): the time at most 90 days ahead and before
+the version's end, the featuring within 30 days of the publication and at
+most five News featured at once (`409 news_featured_limit`, counted under a
+lock). They are YK's terms (`approved_*`): what readers see and the
+publisher writes, never the content's own (`Version.Terms`). The approver is
+`selfApproved` when they submitted the version or wrote it. The slug is
+fixed at the first approval: `Slugify` of the title, unique with `-2`, `-3`,
+…; two first approvals of one title at once meet at the unique index, and
+the second takes the next (a savepoint keeps the transition).
+
+**Restrictive and expansive** (spec §7.3, `news.Classify`): a change of the
+live News that only narrows it (a surface off, the end brought earlier or
+set, the featuring ended or shortened, the cover, a photo or a file taken
+off, the e-mail request withdrawn) goes live without YK; anything else
+(a text, a link, a call to action, an image or file added or changed, a
+surface added, the end moved later or cleared, an e-mail request made or
+changed, the publication time) is a new version that waits for YK while the
+live one stays. The change note is not content. core decides; nothing the
+client says about the change is read.
+
+## History and audit
+
+| Route | What |
+|---|---|
+| `GET /v1/news/{id}/versions` | `{items}`: every version, the latest first, without its body (number, state, approval, title, change note, its terms' surfaces, who submitted, reviewed and decided, when, the note) |
+| `GET /v1/news/{id}/versions/{n}` | the version with its `terms` |
+| `GET /v1/news/{id}/diff?from=&to=` | `{from, to, changes: [{field, from, to}], classification: {restrictive, expansive}}`: their terms, field by field |
+| `GET /v1/news/{id}/events` | `{items}`: the audit rows, oldest first |
+
+Whoever reads the News reads them: its Leaders, its author, YK, ADMIN, DK.
+
+## Scheduler
+
+One loop (`Service.RunScheduler`, every 30 seconds; `Pass` once) runs on
+every core; each record it takes is locked with `FOR UPDATE SKIP LOCKED`, so
+two cores never take the same one. The clock is the service's (`Options.Now`,
+injected in tests).
+
+- An **approved** version whose time came goes **live** (the live one before
+  it `superseded`; `published` row, an `upsert` job). Only an approval gets a
+  version there: a version waiting for YK whose time passed stays waiting,
+  and when YK approves it goes live at once and its submitter is told it was
+  late.
+- A published News **past its end** leaves the surfaces (`expired_at`,
+  `expired` row, an `archive` job).
+- A **featuring** ends at its time (`featured_ended` row, an `upsert` job).
+- A version waiting **48 hours** (since its submission, or since the Leader
+  forwarded it) is reminded once to its Leaders or YK; after **seven days**
+  it is `dropped` and comes back as the draft (`dropped` row, a notice to
+  its submitter).
+- Then the due notices go out, and those done 30 days ago are deleted.
+
+Counters at `/v1/metrics` while the switch is on:
+`skylab_news_transitions_total{kind}` (published, expired, featured_ended,
+reminded, dropped, restricted, unpublished) and
+`skylab_news_notices_total{kind,outcome}`.
+
+## Publisher's jobs (ticket 10)
+
+`news.Outbox.Enqueue(ctx, tx, news.Publication)` runs in the transition's
+transaction: `upsert` (a version went live: approval, restrictive change,
+featuring's end), `archive` (unpublished, expired, archived) with the
+reason and the version. A job names only a version
+`news_version_publishable()` holds for; the publisher reads it
+(`Store.Version`, `Version.Terms`, `Projection`) and writes the whole
+record. Until ticket 10 the service keeps none (`NoOutbox`): the record's
+pointers, `publication` and the audit rows say what it has to catch up
+with.
+
+## Notices (spec §7.5)
+
+Written with the transition in `news_notices` (kind, News, version,
+audience: the owner Team's Leaders, the approvers, or one person) and sent
+by the scheduler through `news.Notifier` (Notify, ADR-0070), one
+notification per batch:
+
+| Kind | Template key | To | When |
+|---|---|---|---|
+| `review_requested` | `news.review-requested` | the owner Team's Leaders | a member's version waits; 15 minutes gathered into one |
+| `approval_requested` | `news.approval-requested` | `news:approve` | a version waits for YK; 15 minutes gathered |
+| `reminder` | `news.reminder` | the Leaders or YK | 48 hours waiting |
+| `decided` | `news.decided` | the submitter (not when they decided) | forwarded, approved (`late` when its time had passed), returned, rejected |
+| `dropped` | `news.dropped` | the submitter | seven days |
+| `published` | `news.published` | the submitter | live |
+| `restricted` | `news.restricted-digest` | `news:approve` | restrictive changes and unpublishing, gathered until 09:00 Europe/Istanbul |
+
+`news.sync-failing` is the publisher's (ticket 10). The templates and the
+`Notifier` (resolving a Team's Leaders and the approvers to people, sending
+by subject) are ticket 13's; until then core logs each batch and counts it
+`unsent`. A batch Notify refuses is tried again (1 minute, doubling, at most
+an hour) and given up after a day (`failed`).
 
 ## For the next tickets
 
-- **09 (workflow):** `news.Access` already answers `LeaderReview` and
-  `Approve`; the version states, the workflow columns, the `pending` pointer
-  and `view=review|queue` are in place. Each transition writes its
-  `news_events` row in its transaction (`insertEvent`), bumps `revision`,
-  fixes the slug (`Slugify` + `SlugTaken`). A submitted version's content
-  must not change afterwards: add the guard (a trigger) with the first
-  transition.
-- **10 (publisher):** `Projection` is the shape to map to inscribed's
-  record (spec §4.2); `news.inscribed_*` and `published_slug` are its
-  columns; the outbox `news_publications` is its migration.
-- **11 (Media):** implement `news.MediaCheck` (it is given the caller, the
-  owner Team and the ids; purposes `news_image`,
-  `news_file`; PDF only for files) and pass it as `Options.Media`; write
-  `news_version_media` with the attachment triggers; the body keeps an
-  `img` whose address the check answers.
-- **18 (retention and erasure):** never-published versions a year after
-  their last change; trashed News (with their Media) after 30 days;
-  `news_events` three years; account erasure sets `news.created_by`,
-  `trashed_by`, `unpublished_by`, `archived_by`, the versions' `*_by`
-  columns and `news_events.actor_id`/`note` to `NULL` ("Silinmiş
-  kullanıcı"), deletes the person's never-submitted drafts, and leaves
-  inscribed alone (no person there).
+- **10 (publisher):** implement `news.Outbox` with `news_publications`
+  (its rows checked with `news_version_publishable`) and pass it as
+  `Options.Outbox`; `Projection` maps a version to inscribed's record and
+  shows its terms; `news.inscribed_*` and `published_slug` are its columns.
+- **11 (Media):** implement `news.MediaCheck` and pass it as
+  `Options.Media`; write `news_version_media` with the attachment triggers.
+  A submitted version is frozen: "Görseli kaldır" takes an image off the
+  live News as a restrictive change (a new live version without it), never
+  by editing the versions; the person-consent check belongs at submission
+  (`complete`).
+- **12 (publish and e-mail):** the approved e-mail is `approved_email` of
+  the live version (`Version.Terms().Email`); the member's audience chosen at
+  the Leader's forward is not taken yet (`review/forward` takes `versionId`
+  and `note`).
+- **13 (Notify):** seed the templates above and implement `news.Notifier`.
+- **14, 15 (panel):** `can` (`submit`, `withdraw`, `forward`, `decide`,
+  `restrict`, `unpublish`, `archive`, `unarchive`), `publication`,
+  `pendingState`, `lastDecided`, the history and audit routes.
+- **18 (retention and erasure):** besides the foundation's, the versions'
+  `submitted_by`, `leader_reviewed_by`, `decided_by`, `decision_note` and
+  `news_notices.person_id` to `NULL` or deleted; done notices are deleted
+  after 30 days by the scheduler.
 
 ## Against the industry
 
@@ -225,3 +413,16 @@ editable while they keep the right; here the right is gone with the
 setting); and DK as such writes nothing, while a DK member keeps their own
 Team's rights (ADR-0077 karar 7, Entra's Global Reader with a separate
 group membership).
+
+The workflow: the live version stays while a change waits (Drupal's forward
+revision); a scheduled version is published by a job at its time, only once
+approved (Contentful's scheduled actions); a restored version is a new draft
+that goes to approval again (SharePoint); featuring is bounded and ends by
+itself (SharePoint boost, at most ten there, five here); the reviewer is a
+group, any member approves (Microsoft Entra access reviews' group
+reviewers). Deviations: YK approves its own submission and the record says
+so (Contentful's admins skip the workflow instead; ADR 0099 karar 7); a
+change that only narrows a published News needs no approval (SharePoint's
+page approval sends every change; ADR 0099 karar 8); YK narrows the
+surfaces and the e-mail at approval (Viva Amplify has no partial approval).
+

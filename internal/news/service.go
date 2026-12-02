@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,7 +29,15 @@ type Options struct {
 	// Media checks the Media a version names (ticket 11); nil refuses
 	// every Media.
 	Media MediaCheck
-	Now   func() time.Time
+	// Outbox takes the publisher's jobs (ticket 10); nil keeps none
+	// (NoOutbox).
+	Outbox Outbox
+	// Notifier sends the notices through Notify (ticket 13); nil logs and
+	// counts them as unsent.
+	Notifier Notifier
+	// Logf writes the scheduler's lines; nil is log.Printf.
+	Logf func(string, ...any)
+	Now  func() time.Time
 }
 
 // Service decides and keeps News.
@@ -41,6 +50,10 @@ type Service struct {
 	seasons  Seasons
 	surfaces Surfaces
 	media    MediaCheck
+	outbox   Outbox
+	notifier Notifier
+	logf     func(string, ...any)
+	metrics  *metrics
 	now      func() time.Time
 }
 
@@ -55,8 +68,15 @@ func NewService(o Options) (*Service, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	if o.Outbox == nil {
+		o.Outbox = NoOutbox{}
+	}
+	if o.Logf == nil {
+		o.Logf = log.Printf
+	}
 	return &Service{mode: o.Mode, store: o.Store, dir: o.Dir, az: o.Authz, events: o.Events, seasons: o.Seasons,
-		surfaces: o.Surfaces, media: o.Media, now: o.Now}, nil
+		surfaces: o.Surfaces, media: o.Media, outbox: o.Outbox, notifier: o.Notifier, logf: o.Logf, metrics: newMetrics(),
+		now: o.Now}, nil
 }
 
 // Mode is the switch the service runs with.
@@ -102,9 +122,16 @@ type View struct {
 	// State is the trash's, else the latest version's (Latest): what
 	// ?state= filters by. PendingState is the waiting version's, when one
 	// waits (the review and approval queues list by it).
-	State        string          `json:"state"`
-	PendingState string          `json:"pendingState,omitempty"`
-	Can          map[string]bool `json:"can"`
+	State        string `json:"state"`
+	PendingState string `json:"pendingState,omitempty"`
+	// Publication is where the News stands with its readers: none,
+	// scheduled (approved for later), live, expired, unpublished or
+	// archived.
+	Publication string          `json:"publication"`
+	Can         map[string]bool `json:"can"`
+	// LastDecided is the latest version that came back (returned,
+	// rejected, withdrawn, dropped), with its note: on GET only.
+	LastDecided *Version `json:"lastDecided,omitempty"`
 	// Warnings are what a write took out of what was sent and the editor
 	// should know (an image the body may not show); only on a write's
 	// answer.
@@ -129,11 +156,7 @@ func pendingStateOf(n News) string {
 }
 
 func (s *Service) view(ctx context.Context, c *caller, n News, a Access) (View, error) {
-	v := View{News: n, State: stateOf(n), PendingState: pendingStateOf(n), Can: map[string]bool{
-		"read": a.Read, "write": a.Write && n.TrashedAt == nil,
-		"trash":        a.Write && n.TrashedAt == nil && n.LiveVersionID == nil && n.PendingVersionID == nil && n.Inscribed.State == InscribedNone,
-		"leaderReview": a.LeaderReview, "approve": a.Approve, "manage": a.Manage,
-	}}
+	v := View{News: n, State: stateOf(n), PendingState: pendingStateOf(n), Publication: publicationOf(n), Can: can(c, n, a)}
 	if n.OwnerTeamID != nil {
 		g, found, err := c.team(ctx, *n.OwnerTeamID)
 		if err != nil {
@@ -227,7 +250,12 @@ func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Vie
 	if err != nil {
 		return View{}, err
 	}
-	return s.view(ctx, c, n, a)
+	v, err := s.view(ctx, c, n, a)
+	if err != nil {
+		return View{}, err
+	}
+	v.LastDecided, err = s.store.LastDecided(ctx, id)
+	return v, err
 }
 
 // writable refuses a caller who reads n but may not write it.
@@ -260,12 +288,19 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 	switch {
 	case n.TrashedAt != nil:
 		return View{}, problem(409, CodeTrashed, "the News is in the trash")
+	case n.ArchivedAt != nil:
+		return View{}, problem(409, CodeArchived, "the News is archived: unarchive it first")
 	case n.Revision != revision:
 		return View{}, problem(412, CodeVersionConflict, "the News changed since you read it")
 	}
+	// A new draft starts from what the latest version shows (an approved
+	// one with YK's terms), never from what it once asked for.
 	var base Content
 	if v := n.Latest(); v != nil {
-		base = v.Content.normalized()
+		base = v.Terms()
+		if v.State != StateDraft {
+			base.ChangeNote = ""
+		}
 	}
 	next, err := applyPatch(base, patch)
 	if err != nil {
@@ -292,6 +327,8 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		return View{}, problem(412, CodeVersionConflict, "the News changed since you read it")
 	case errors.Is(err, ErrTrashedRecord):
 		return View{}, problem(409, CodeTrashed, "the News is in the trash")
+	case errors.Is(err, ErrArchivedRecord):
+		return View{}, problem(409, CodeArchived, "the News is archived: unarchive it first")
 	case err != nil:
 		return View{}, err
 	}

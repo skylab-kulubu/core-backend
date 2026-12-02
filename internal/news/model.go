@@ -43,11 +43,40 @@ const (
 	SourceSystem = "system"
 )
 
-// The kinds of audit rows this foundation writes; the workflow adds its
-// own (ticket 09: submitted, forwarded, approved, …).
+// The kinds of audit rows: the foundation's (created, trashed) and the
+// workflow's (docs/news-workflow.md "Transitions").
 const (
 	EventCreated = "created"
 	EventTrashed = "trashed"
+	// EventSubmitted: a draft went to the Team's Leader (a member's) or to
+	// YK; EventWithdrawn: its submitter (or a Leader) took it back.
+	EventSubmitted = "submitted"
+	EventWithdrawn = "withdrawn"
+	// The Leader's review of a member's version.
+	EventForwarded      = "forwarded"
+	EventLeaderReturned = "leader_returned"
+	EventLeaderRejected = "leader_rejected"
+	// YK's decision.
+	EventApproved = "approved"
+	EventReturned = "returned"
+	EventRejected = "rejected"
+	// EventApprovalDropped: an approved version waiting for its time was
+	// replaced by a newer submission, or taken off with the News.
+	EventApprovalDropped = "approval_dropped"
+	// EventPublished: a version went live in core (the publisher writes it
+	// to inscribed, ticket 10).
+	EventPublished = "published"
+	// EventRestricted: a narrowing of the live version went live without
+	// approval (spec §7.3).
+	EventRestricted    = "restricted"
+	EventUnpublished   = "unpublished"
+	EventExpired       = "expired"
+	EventFeaturedEnded = "featured_ended"
+	// EventDropped: seven days without a decision.
+	EventDropped         = "dropped"
+	EventArchived        = "archived"
+	EventUnarchived      = "unarchived"
+	EventVersionRestored = "version_restored"
 )
 
 // The bases of a change: what the actor's right rested on (news_events).
@@ -144,6 +173,28 @@ const (
 	CodeTrashed            = "news_trashed"
 	CodeNotTrashable       = "news_not_trashable"
 	CodeViewNotAllowed     = "news_view_not_allowed"
+	// The workflow's (docs/news-workflow.md "Problem codes").
+	CodeNotReviewer        = "news_not_reviewer"
+	CodeNotApprover        = "news_not_approver"
+	CodeNotPending         = "news_not_pending"
+	CodeVersionChanged     = "news_version_changed"
+	CodeNoDraft            = "news_no_draft"
+	CodeNoChange           = "news_no_change"
+	CodeIncomplete         = "news_incomplete"
+	CodeChangeNoteRequired = "news_change_note_required"
+	CodeNoteRequired       = "news_note_required"
+	CodeFeaturedLimit      = "news_featured_limit"
+	CodeNotPublished       = "news_not_published"
+	CodeNotRestrictive     = "news_not_restrictive"
+	CodeArchived           = "news_archived"
+	CodeNotArchived        = "news_not_archived"
+	CodeEmailNotRequested  = "news_email_not_requested"
+	CodeVersionNotFound    = "news_version_not_found"
+	CodeSlugUnavailable    = "news_slug_unavailable"
+	CodeNotWithdrawable    = "news_not_withdrawable"
+	CodeRestrictNotAllowed = "news_restrict_not_allowed"
+	CodeArchiveNotAllowed  = "news_archive_not_allowed"
+	CodeDecisionNotAllowed = "news_decision_not_allowed"
 )
 
 // Cover is a version's cover image: a Media of the purpose news_image
@@ -254,7 +305,29 @@ type Workflow struct {
 	SelfApproved     bool       `json:"selfApproved"`
 	ApprovedSurfaces []string   `json:"approvedSurfaces,omitempty"`
 	ApprovedEmail    *Email     `json:"approvedEmail,omitempty"`
+	// Approval is how the version may go out: ApprovalApproved (YK) or
+	// ApprovalRestricted (a narrowing of the live version
+	// RestrictedFrom); empty, it may not.
+	Approval       string     `json:"approval,omitempty"`
+	RestrictedFrom *uuid.UUID `json:"restrictedFromVersionId,omitempty"`
+	// ApprovedPublishAt and ApprovedFeaturedUntil are YK's terms with
+	// ApprovedSurfaces and ApprovedEmail: what the publisher writes, never
+	// the content's own (Terms). ApprovedPublishAt nil: at the approval.
+	ApprovedPublishAt     *time.Time `json:"approvedPublishAt,omitempty"`
+	ApprovedFeaturedUntil *time.Time `json:"approvedFeaturedUntil,omitempty"`
+	// PublishedAt is when the version went live in core.
+	PublishedAt *time.Time `json:"publishedAt,omitempty"`
+	// RemindedAt: the 48-hour reminder went; FeaturedEndedAt: the
+	// scheduler ended its featuring.
+	RemindedAt      *time.Time `json:"remindedAt,omitempty"`
+	FeaturedEndedAt *time.Time `json:"featuredEndedAt,omitempty"`
 }
+
+// The ways a version may go out (news_versions.approval).
+const (
+	ApprovalApproved   = "approved"
+	ApprovalRestricted = "restricted"
+)
 
 // Version is a News version.
 type Version struct {
@@ -303,6 +376,9 @@ type News struct {
 	UnpublishedAt    *time.Time     `json:"unpublishedAt,omitempty"`
 	ArchivedAt       *time.Time     `json:"archivedAt,omitempty"`
 	TrashedAt        *time.Time     `json:"trashedAt,omitempty"`
+	// ExpiredAt: the live version's end passed and the scheduler took the
+	// News off the readers' surfaces.
+	ExpiredAt *time.Time `json:"expiredAt,omitempty"`
 	// Draft, Pending and Live are the versions the pointers name, read
 	// with the record.
 	Draft   *Version `json:"draft"`
