@@ -129,8 +129,10 @@ func (w *wtx) writeDraft(c Content, by *uuid.UUID) (Version, error) {
 		return Version{}, err
 	}
 	if w.n.DraftVersionID != nil {
+		// The content's placeholders first, then ours after them.
+		next := len(args)
 		update := `UPDATE news_versions SET (` + contentColumnNames + `, updated_by, updated_at) = (` +
-			contentPlaceholders(1) + `, $22, $23) WHERE id = $24 AND state = 'draft'`
+			contentPlaceholders(1) + `, $` + itoa(next+1) + `, $` + itoa(next+2) + `) WHERE id = $` + itoa(next+3) + ` AND state = 'draft'`
 		if err := w.exec(update, append(args, by, w.now, *w.n.DraftVersionID)...); err != nil {
 			return Version{}, err
 		}

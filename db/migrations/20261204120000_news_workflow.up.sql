@@ -66,14 +66,16 @@ CREATE INDEX IF NOT EXISTS news_versions_waiting_idx ON news_versions (state, su
 -- sets them to NULL). The one other change is the Event's or the Season's
 -- deletion: their foreign keys set event_id, season_id to NULL, which a
 -- trigger does (pg_trigger_depth() > 1: the foreign key's action runs
--- this BEFORE trigger inside its own), never a statement.
+-- this BEFORE trigger inside its own), never a statement. body_images is
+-- ticket 11's column (the body's images); a name the table does not have
+-- yet changes nothing.
 CREATE OR REPLACE FUNCTION news_versions_frozen() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
     frozen CONSTANT text[] := ARRAY['id', 'news_id', 'number', 'title', 'summary', 'body', 'cover', 'gallery',
         'attachments', 'links', 'cta', 'event_id', 'season_id', 'form_url', 'related_team_ids', 'tags', 'surfaces',
         'publish_at', 'expires_at', 'featured_until', 'seo', 'credits', 'email', 'change_note', 'created_at',
-        'restricted_from_version_id'];
+        'restricted_from_version_id', 'body_images'];
     old_content jsonb;
     new_content jsonb;
 BEGIN
