@@ -64,7 +64,7 @@ func otherCode(code string) string {
 // members check in (Present, Late past the setting), wrong, old and
 // closed codes, the per-person budget, the live list (members see only
 // counts and their own), a manager's marks with their history, the close
-// (Absent, Excused for a notice), the rate in "Benim işlerim", and the job
+// (Absent, Excused for a notice), the rate in "İşlerim", and the job
 // closing an attendance left open.
 func TestWorkspaceAttendance(t *testing.T) {
 	t.Parallel()

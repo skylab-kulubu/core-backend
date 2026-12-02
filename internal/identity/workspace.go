@@ -101,6 +101,26 @@ func (d *TeamDelegation) WorkspaceGroup(ctx context.Context, id string) (Workspa
 	return out, nil
 }
 
+// WorkspaceGroupGone reports whether Keycloak no longer knows the Group id:
+// a read of that Group alone, never kept, answers 404. WorkspaceGroup's
+// ErrNotFound alone does not say so: a tree changing under the read, an
+// ancestor or a role answering 404 meanwhile, a Group that is no Team now
+// all end there too, and the workspace's close freezes nothing on those
+// (docs/team-workspace.md "Attendance").
+func (d *TeamDelegation) WorkspaceGroupGone(ctx context.Context, id string) (bool, error) {
+	if d == nil {
+		return false, errNoDelegation
+	}
+	_, _, err := d.reads.GroupNode(ctx, id)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return true, nil
+	case err != nil:
+		return false, err
+	}
+	return false, nil
+}
+
 // minTopTeamSegments is the number of "/" in a top Team's path:
 // /UYELER/<area>/<team>.
 const minTopTeamSegments = 3

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
 
@@ -351,5 +352,194 @@ func TestWorkspaceCloseJobOutsideTheWorkspace(t *testing.T) {
 	}
 	if status != "closed" || rows != "present:code" {
 		t.Fatalf("WEBLAB's meeting after the job: %s, rows %q", status, rows)
+	}
+}
+
+// meetingStatus is a meeting's status as stored, whoever may read it.
+func (e *workspaceEnv) meetingStatus(route string) string {
+	e.t.Helper()
+	var status string
+	if err := e.pool.QueryRow(context.Background(), `SELECT status FROM team_meetings WHERE id = $1`, route[strings.LastIndex(route, "/")+1:]).Scan(&status); err != nil {
+		e.t.Fatal(err)
+	}
+	return status
+}
+
+// The close freezes nothing on a Keycloak read it cannot be sure of: a
+// Team's Group whose ancestors by id and by path disagree (a tree changing
+// under the read) is no deleted Team, and a scope Group read so is no
+// deleted Sub-team. The job leaves such a meeting open and a manager's
+// close is 503; once Keycloak reads right again, the next run closes it as
+// any other. A Sub-team truly deleted still closes, expecting nobody of it.
+func TestWorkspaceCloseWaitsForKeycloak(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "on")
+	web, cv, nlp := "/UYELER/ARGE/WEBLAB", airlab+"/CV", airlab+"/NLP"
+	webMeeting := e.meeting("webLeader", web, ninetyTen)
+	cvMeeting := e.meeting("leader", airlab, `{"title":"CV","startsAt":"2026-12-01T09:10:00Z","durationMinutes":60,"scope":["`+e.ids[cv]+`"]}`)
+	nlpMeeting := e.meeting("leader", airlab, `{"title":"NLP","startsAt":"2026-12-01T09:10:00Z","durationMinutes":60,"scope":["`+e.ids[nlp]+`"]}`)
+	wantStatus(t, "open WEBLAB", e.send("webLeader", fiber.MethodPost, webMeeting+"/open", ""), fiber.StatusOK, "")
+	for _, route := range []string{cvMeeting, nlpMeeting} {
+		wantStatus(t, "open", e.send("leader", fiber.MethodPost, route+"/open", ""), fiber.StatusOK, "")
+	}
+	wantStatus(t, "outsider checks in", e.checkIn("outsider", e.codeAs("webLeader", webMeeting)), fiber.StatusOK, "")
+	wantStatus(t, "cvMember checks in", e.checkIn("cvMember", e.code(cvMeeting)), fiber.StatusOK, "")
+	wantStatus(t, "nlpMember checks in", e.checkIn("nlpMember", e.code(nlpMeeting)), fiber.StatusOK, "")
+
+	// WEBLAB's and CV's chains break: the Group above each, by id, is one
+	// Keycloak does not answer. NLP is deleted.
+	ctx := context.Background()
+	e.dir.SetGroupParent(e.ids[web], uuid.NewString())
+	e.dir.SetGroupParent(e.ids[cv], uuid.NewString())
+	if err := e.dir.DeleteGroup(ctx, e.ids[nlp]); err != nil {
+		t.Fatal(err)
+	}
+	e.delegation.ForgetAll()
+	wantStatus(t, "a manager closes the CV meeting", e.send("leader", fiber.MethodPost, cvMeeting+"/close", ""), fiber.StatusServiceUnavailable, "directory_unavailable")
+
+	e.now = time.Date(2026, 12, 1, 12, 11, 0, 0, time.UTC)
+	e.svc.RunOnce(ctx)
+	if st := e.meetingStatus(webMeeting); st != "open" {
+		t.Fatalf("WEBLAB's meeting, its chain unsure, is %s", st)
+	}
+	if st := e.meetingStatus(cvMeeting); st != "open" {
+		t.Fatalf("the CV meeting, its scope unsure, is %s", st)
+	}
+	var nlpRows string
+	if err := e.pool.QueryRow(ctx, `SELECT string_agg(status || ':' || source, ',') FROM team_meeting_attendance WHERE meeting_id = $1`,
+		nlpMeeting[strings.LastIndex(nlpMeeting, "/")+1:]).Scan(&nlpRows); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.meetingStatus(nlpMeeting); st != "closed" || nlpRows != "present:code" {
+		t.Fatalf("the NLP meeting, its Sub-team deleted: %s, rows %q", st, nlpRows)
+	}
+
+	// Keycloak reads right again: the next run closes both as any other.
+	e.dir.SetGroupParent(e.ids[web], e.ids["/UYELER/ARGE"])
+	e.dir.SetGroupParent(e.ids[cv], e.ids[airlab])
+	e.delegation.ForgetAll()
+	e.svc.RunOnce(ctx)
+	if st := e.statuses(cvMeeting); e.meetingStatus(cvMeeting) != "closed" || len(st) != 2 || st["cvMember"] != "present" || st["cvLeader"] != "absent" {
+		t.Fatalf("the CV meeting after the next run: %v", st)
+	}
+	got := e.send("webLeader", fiber.MethodGet, webMeeting+"/attendance", "")
+	rows := map[string]string{}
+	for _, r := range decode[attendanceAnswer](t, got).Rows {
+		rows[r.FirstName] = r.Status
+	}
+	if e.meetingStatus(webMeeting) != "closed" || len(rows) != 2 || rows["outsider"] != "present" || rows["webLeader"] != "absent" {
+		t.Fatalf("WEBLAB's meeting after the next run: %s", got.body)
+	}
+}
+
+// The counts' notices are those of the people on the list: a notice sent
+// before the scope narrowed, by someone it no longer holds, is not
+// counted. A manager's list of nobody is [], never null.
+func TestWorkspaceNoticesCountTheScope(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	meeting := e.meeting("leader", airlab, ninetyTen)
+	for _, who := range []string{"nlpMember", "cvMember"} {
+		wantStatus(t, who+"'s notice", e.send(who, fiber.MethodPut, meeting+"/absence-notice", `{"note":"Sınav"}`), fiber.StatusOK, "")
+	}
+	notices := func(as string) int {
+		t.Helper()
+		got := e.send(as, fiber.MethodGet, meeting+"/attendance", "")
+		wantStatus(t, as+" reads the list", got, fiber.StatusOK, "")
+		return decode[attendanceAnswer](t, got).Counts["notices"]
+	}
+	if n := notices("leader"); n != 2 {
+		t.Fatalf("whole Team: %d notices, want 2", n)
+	}
+	wantStatus(t, "narrow to CV", e.send("leader", fiber.MethodPatch, meeting, `{"scope":["`+e.ids[airlab+"/CV"]+`"]}`), fiber.StatusOK, "")
+	for _, as := range []string{"leader", "cvMember", "dk"} {
+		if n := notices(as); n != 1 {
+			t.Errorf("CV only, %s reads %d notices, want 1", as, n)
+		}
+	}
+	wantStatus(t, "open", e.send("leader", fiber.MethodPost, meeting+"/open", ""), fiber.StatusOK, "")
+	wantStatus(t, "close", e.send("leader", fiber.MethodPost, meeting+"/close", ""), fiber.StatusOK, "")
+	got := e.send("leader", fiber.MethodGet, meeting+"/attendance", "")
+	if a := decode[attendanceAnswer](t, got); a.Counts["notices"] != 1 || a.Counts["excused"] != 1 || a.Counts["absent"] != 1 {
+		t.Fatalf("after the close %s", got.body)
+	}
+
+	got = e.send("cvMember", fiber.MethodGet, meeting+"/attendance", "")
+	wantStatus(t, "cvMember reads the list", got, fiber.StatusOK, "")
+	if !strings.Contains(string(got.body), `"rows":null`) {
+		t.Errorf("a member's list %s, want rows null", got.body)
+	}
+
+	// Nobody in the scope: a manager reads [] rows.
+	empty := e.meeting("leader", airlab, `{"title":"Boş","startsAt":"2026-12-01T09:10:00Z","durationMinutes":60,"scope":["`+e.ids[airlab+"/CV"]+`"],"leadersIncluded":false}`)
+	if err := e.dir.RemoveMember(context.Background(), e.ids[airlab+"/CV"], e.people["cvMember"]); err != nil {
+		t.Fatal(err)
+	}
+	e.delegation.ForgetAll()
+	for _, as := range []string{"leader", "dk"} {
+		got := e.send(as, fiber.MethodGet, empty+"/attendance", "")
+		wantStatus(t, as+" reads the empty list", got, fiber.StatusOK, "")
+		if !strings.Contains(string(got.body), `"rows":[]`) {
+			t.Errorf("%s's empty list %s, want rows []", as, got.body)
+		}
+	}
+}
+
+// A real code of an older slot is code_expired and no wrong code: a member
+// sending it again and again is never stopped, and keeps no wrong code.
+// A wrong code still counts.
+func TestWorkspaceExpiredCodeIsNoWrongCode(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	meeting := e.meeting("leader", airlab, ninetyTen)
+	wantStatus(t, "open", e.send("leader", fiber.MethodPost, meeting+"/open", ""), fiber.StatusOK, "")
+	old := e.code(meeting)
+	e.now = e.now.Add(3 * time.Minute)
+	for i := 0; i < workspace.MaxFailures+2; i++ {
+		wantStatus(t, "the old code", e.checkIn("member", old), fiber.StatusUnprocessableEntity, workspace.CodeCodeExpired)
+	}
+	if n := e.failures("member"); n != 0 {
+		t.Fatalf("%d wrong codes kept for old codes, want 0", n)
+	}
+	wantStatus(t, "a wrong code", e.checkIn("member", "12ab56"), fiber.StatusUnprocessableEntity, workspace.CodeCodeInvalid)
+	if n := e.failures("member"); n != 1 {
+		t.Fatalf("%d wrong codes kept, want 1", n)
+	}
+	wantStatus(t, "the code now", e.checkIn("member", e.code(meeting)), fiber.StatusOK, "")
+}
+
+// "İşlerim"'s rates: each Team's Seasons by start, oldest first
+// (not by id), the Season of today marked current.
+func TestWorkspaceRatesMarkTheCurrentSeason(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	// The Season before, its id sorting after the current one's.
+	if _, err := e.pool.Exec(context.Background(), `INSERT INTO seasons (id, name, start_date, end_date, active)
+		VALUES ('00000000-0000-0000-0000-0000000000ff', '2025-2026', '2025-09-01', '2026-06-30', false)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{
+		`{"title":"Mart","startsAt":"2026-03-03T15:00:00Z","durationMinutes":60}`,
+		ninetyTen,
+	} {
+		meeting := e.meeting("leader", airlab, body)
+		wantStatus(t, "open", e.send("leader", fiber.MethodPost, meeting+"/open", ""), fiber.StatusOK, "")
+		wantStatus(t, "check in", e.checkIn("member", e.code(meeting)), fiber.StatusOK, "")
+		wantStatus(t, "close", e.send("leader", fiber.MethodPost, meeting+"/close", ""), fiber.StatusOK, "")
+	}
+	type rate struct {
+		SeasonID string `json:"seasonId"`
+		Current  bool   `json:"current"`
+		Present  int    `json:"present"`
+		Late     int    `json:"late"`
+	}
+	got := e.send("member", fiber.MethodGet, "/v1/users/me/work", "")
+	wantStatus(t, "work", got, fiber.StatusOK, "")
+	rates := decode[struct {
+		Rates []rate `json:"attendanceRates"`
+	}](t, got).Rates
+	if len(rates) != 2 || rates[0].SeasonID != "00000000-0000-0000-0000-0000000000ff" || rates[0].Current ||
+		rates[1].SeasonID != "00000000-0000-0000-0000-00000000005e" || !rates[1].Current {
+		t.Fatalf("rates %s", got.body)
 	}
 }

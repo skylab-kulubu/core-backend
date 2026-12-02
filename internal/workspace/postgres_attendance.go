@@ -373,6 +373,9 @@ type Rate struct {
 	Excused  int        `json:"excused"`
 	Absent   int        `json:"absent"`
 	Rate     *float64   `json:"rate"`
+	// Current: SeasonID is the Season of now (the one today falls in, else
+	// the one active Season), as a meeting held now would take.
+	Current bool `json:"current"`
 }
 
 // Rates are the person's rates in the Teams, per Team and Season, from the
