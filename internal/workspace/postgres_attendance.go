@@ -175,7 +175,8 @@ func (s *PostgresStore) Rows(ctx context.Context, meetingID uuid.UUID) ([]Attend
 
 // CheckIn writes the person's own row of an open meeting; a row already
 // there (a manager's, an earlier check-in) stays and is answered, with
-// false. errConflict when the meeting is not open.
+// false. errConflict when the meeting is not open, errErased when the
+// person's account is being erased or is erased.
 func (s *PostgresStore) CheckIn(ctx context.Context, meetingID, userID uuid.UUID, status AttendanceStatus, source string, now time.Time) (AttendanceRow, bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -191,6 +192,9 @@ func (s *PostgresStore) CheckIn(ctx context.Context, meetingID, userID uuid.UUID
 	}
 	if current != string(StatusOpen) {
 		return AttendanceRow{}, false, errConflict
+	}
+	if err := eraseFree(ctx, tx, userID); err != nil {
+		return AttendanceRow{}, false, err
 	}
 	row, err := scanRow(tx.QueryRow(ctx, `
 		INSERT INTO team_meeting_attendance (id, meeting_id, user_id, status, source, marked_by, marked_at)
@@ -209,7 +213,8 @@ func (s *PostgresStore) CheckIn(ctx context.Context, meetingID, userID uuid.UUID
 
 // Mark writes a manager's status for the person, and its change in the
 // history, while the meeting is open or closed (errConflict otherwise). A
-// row of the same status is no change.
+// row of the same status is no change. errErased when the person's account
+// is being erased or is erased: nothing is written that names them.
 func (s *PostgresStore) Mark(ctx context.Context, meetingID, userID uuid.UUID, status AttendanceStatus, by uuid.UUID, basis string, now time.Time) (AttendanceRow, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -225,6 +230,9 @@ func (s *PostgresStore) Mark(ctx context.Context, meetingID, userID uuid.UUID, s
 	}
 	if current != string(StatusOpen) && current != string(StatusClosed) {
 		return AttendanceRow{}, errConflict
+	}
+	if err := eraseFree(ctx, tx, userID); err != nil {
+		return AttendanceRow{}, err
 	}
 	var old *string
 	err = tx.QueryRow(ctx, `SELECT status FROM team_meeting_attendance WHERE meeting_id = $1 AND user_id = $2 FOR UPDATE`, meetingID, userID).Scan(&old)
@@ -506,4 +514,21 @@ func (s *PostgresStore) ReleaseAttempt(ctx context.Context, userID uuid.UUID, at
 func (s *PostgresStore) PruneFailures(ctx context.Context, before time.Time) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM team_checkin_failures WHERE failed_at < $1`, before)
 	return err
+}
+
+// errErased refuses a row for a person whose account is being erased or is
+// erased (eraseFreeSQL).
+var errErased = errors.New("workspace: the account is being erased")
+
+// eraseFree is nil while userID's account is neither being erased nor
+// erased, else errErased.
+func eraseFree(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
+	var free bool
+	if err := tx.QueryRow(ctx, `SELECT `+eraseFreeSQL("$1::uuid"), userID).Scan(&free); err != nil {
+		return err
+	}
+	if !free {
+		return errErased
+	}
+	return nil
 }

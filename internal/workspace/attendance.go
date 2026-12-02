@@ -392,6 +392,9 @@ func (s *Service) CheckIn(ctx context.Context, p authz.Principal, in CheckInInpu
 	if errors.Is(err, errConflict) {
 		return CheckInResult{}, problem(http.StatusConflict, CodeMeetingClosed, "the meeting's attendance is closed")
 	}
+	if errors.Is(err, errErased) {
+		return CheckInResult{}, problem(http.StatusConflict, CodeAttendanceNotRecorded, "the account is being erased")
+	}
 	if err != nil {
 		return CheckInResult{}, err
 	}
@@ -532,8 +535,9 @@ func (s *Service) Attendance(ctx context.Context, p authz.Principal, groupID str
 
 // Mark writes a manager's status for a person (ADR 0096 karar 4): while
 // the attendance is open, a person of the scope now or one with a row;
-// once closed, a person with a row. Every change keeps who, when, and the
-// old and new status. A Privileged reader (DK) writes none.
+// once closed, a person with a row; never one whose account is being
+// erased or is erased (409 not_expected). Every change keeps who, when,
+// and the old and new status. A Privileged reader (DK) writes none.
 func (s *Service) Mark(ctx context.Context, p authz.Principal, groupID string, id, userID uuid.UUID, status AttendanceStatus) (AttendanceRow, error) {
 	c, team, m, a, err := s.meeting(ctx, p, groupID, id)
 	if err != nil {
@@ -570,6 +574,9 @@ func (s *Service) Mark(ctx context.Context, p authz.Principal, groupID string, i
 	row, err := s.store.Mark(ctx, m.ID, userID, status, c.id, basis, s.now().UTC())
 	if errors.Is(err, errConflict) {
 		return AttendanceRow{}, problem(http.StatusConflict, CodeMeetingNotOpen, "the attendance is not open or closed")
+	}
+	if errors.Is(err, errErased) {
+		return AttendanceRow{}, problem(http.StatusConflict, CodeAttendanceNotRecorded, "the person's account is being erased")
 	}
 	return row, err
 }
