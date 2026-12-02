@@ -125,8 +125,8 @@ func TestArtlabPDF(t *testing.T) {
 	}
 }
 
-// What the renderer receives for ARTLAB stays within reach of the mail
-// attachment's 512 KB even for a long ticket with the largest poster (a
+// What the renderer receives for ARTLAB stays within reach of the ticket's
+// 512 KB budget (the mail attachment takes 2 MB) even for a long ticket with the largest poster (a
 // 2150-pixel noise, cut to at most 144 KB), Exo 2 and a map: the inline
 // files are base64 (a third larger) and the PDF embeds the fonts' used
 // glyphs only, so the PDF is smaller than this.

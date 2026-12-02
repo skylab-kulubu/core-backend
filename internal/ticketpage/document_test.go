@@ -296,8 +296,8 @@ func TestPageHead(t *testing.T) {
 	}
 }
 
-// What the renderer receives stays under the mail attachment's 512 KB even
-// for a long ticket: a three-day programme, a long description, the
+// What the renderer receives stays under the ticket's 512 KB budget (the
+// mail attachment takes 2 MB) even for a long ticket: a three-day programme, a long description, the
 // largest band (2150 pixels of noise, cut to at most 64 KB) and a map.
 // Chromium embeds the images as they are and the fonts' used glyphs only,
 // so the PDF is smaller than this (measured with Chromium:

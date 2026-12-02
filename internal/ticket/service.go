@@ -1435,6 +1435,15 @@ func (s *service) eventOf(ctx context.Context, id uuid.UUID) (event.Event, error
 	return ev, err
 }
 
+// eventOfIncludingArchived is eventOf with an archived Event too.
+func (s *service) eventOfIncludingArchived(ctx context.Context, id uuid.UUID) (event.Event, error) {
+	ev, err := s.events.GetIncludingArchived(ctx, id)
+	if errors.Is(err, event.ErrNotFound) {
+		return event.Event{}, ErrNotFound
+	}
+	return ev, err
+}
+
 // ticketSession is the Session sessionID names, of t's Event: ErrNotFound
 // for no such Session (or Day), ErrInvalid for one of another Event.
 func (s *service) ticketSession(ctx context.Context, t Ticket, sessionID uuid.UUID) (event.Session, error) {

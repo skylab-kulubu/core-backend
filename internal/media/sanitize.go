@@ -106,8 +106,10 @@ func isImage(data []byte) bool {
 // only for Media uploaded without a purpose. An SVG for a purpose that lists
 // it is stored sanitized (sanitizeSVG).
 //
-// ZIP and MP4 reach core only by Direct upload, which tells them from their
-// first bytes (detectDirectType): no single-step purpose names them.
+// MP4 reaches core only by Direct upload, which tells it from its first
+// bytes (detectDirectType). A ZIP that is no DOCX is ZIP: a private
+// single-step purpose may name it (a team task's submission); a public one
+// only by Direct upload (ErrCeilingZIP).
 func detectContentType(data []byte) string {
 	for _, format := range rasterFormats {
 		if format.detect(data) {
@@ -125,10 +127,24 @@ func detectContentType(data []byte) string {
 	if isDOCX(data) {
 		return docxType
 	}
+	if isZIP(data) {
+		return zipType
+	}
 	if isSVG(data) {
 		return svgType
 	}
 	return ""
+}
+
+// isZIP reports whether data is a ZIP archive Go can open: its local
+// header first and a central directory that reads. Only the directory is
+// read, no entry is inflated.
+func isZIP(data []byte) bool {
+	if !bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+		return false
+	}
+	_, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	return err == nil
 }
 
 // docxMainPart is the content type [Content_Types].xml gives a Word

@@ -405,6 +405,10 @@ var mediaUploaders = map[MediaUploader]func(a *authorizer, p Principal, r Resour
 	MediaUploaderServiceOnly: func(_ *authorizer, p Principal, r Resource) bool {
 		return isServiceProduct(p.Product) && p.Product == r.MediaOwner && hasRole(p, "media:attach")
 	},
+	// A person (no service account) while a team workspace is open.
+	MediaUploaderTeamWorkspace: func(a *authorizer, p Principal, _ Resource) bool {
+		return a.policy.TeamWorkspace && !p.ServiceAccount && p.Product == ""
+	},
 }
 
 // forSomeOwnerTeam reports whether allow holds for any Owner team p may act

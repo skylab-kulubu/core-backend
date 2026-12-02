@@ -125,7 +125,7 @@ func TestEventDoorRoutes(t *testing.T) {
 }
 
 // Someone who may not use the door is 403 before the code is read; a
-// draft is 403 event_closed with its reason.
+// draft and an archived Event are 403 event_closed with the reason.
 func TestEventDoorRefusals(t *testing.T) {
 	t.Parallel()
 	d := newTicketQRDoor(t)
@@ -145,6 +145,18 @@ func TestEventDoorRefusals(t *testing.T) {
 	got := d.call(d.eventDoorApp(lead), fiber.MethodPost, "/v1/events/"+draft.ID.String()+"/entries/scan", `{"token":"junk"}`)
 	if got.status != fiber.StatusForbidden || got.code != "event_closed" || !strings.Contains(got.body, `"reason":"event_not_published"`) {
 		t.Fatalf("draft: %+v", got)
+	}
+	// An archived Event: 403 event_closed event_archived, not 404.
+	archived, err := d.events.Create(t.Context(), event.Event{Name: "Arşiv", Location: "YTÜ", OwnerTeam: "AILAB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.events.Archive(t.Context(), archived.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	got = d.call(d.eventDoorApp(lead), fiber.MethodPost, "/v1/events/"+archived.ID.String()+"/entries/scan", `{"token":"junk"}`)
+	if got.status != fiber.StatusForbidden || got.code != "event_closed" || !strings.Contains(got.body, `"reason":"event_archived"`) {
+		t.Fatalf("archived: %+v", got)
 	}
 }
 

@@ -178,3 +178,31 @@ func TestTeamRoleOf(t *testing.T) {
 		t.Fatal("topTeamPath")
 	}
 }
+
+// A person's extension shows as extendedDueAt only while it is after the
+// task's due; once the task's due is moved to it or past it, null, and the
+// due is the task's.
+func TestAssignmentExtendedDueAt(t *testing.T) {
+	t.Parallel()
+	at := func(day int) time.Time { return time.Date(2026, 12, day, 9, 0, 0, 0, time.UTC) }
+	extension := at(10)
+	now := at(1)
+	for _, c := range []struct {
+		name      string
+		taskDue   time.Time
+		extension *time.Time
+		want      *time.Time
+		due       time.Time
+	}{
+		{"no extension", at(5), nil, nil, at(5)},
+		{"after the task's due", at(5), &extension, &extension, at(10)},
+		{"the task's due moved to it", at(10), &extension, nil, at(10)},
+		{"the task's due moved past it", at(12), &extension, nil, at(12)},
+	} {
+		a := Assignment{extendedTo: c.extension}
+		a.fill(Task{DueAt: c.taskDue}, now)
+		if (a.ExtendedDueAt == nil) != (c.want == nil) || a.ExtendedDueAt != nil && !a.ExtendedDueAt.Equal(*c.want) || !a.DueAt.Equal(c.due) {
+			t.Fatalf("%s: extendedDueAt %v dueAt %v; want %v %v", c.name, a.ExtendedDueAt, a.DueAt, c.want, c.due)
+		}
+	}
+}

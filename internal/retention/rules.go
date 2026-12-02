@@ -92,6 +92,16 @@ const (
 	// ten minutes; the workspace job deletes the rows an hour old while the
 	// workspace is open, this rule whatever TEAM_WORKSPACE says.
 	TeamCheckinFailurePeriod = day
+	// TeamTaskFilePeriod: a team task submission's files, links and text
+	// (team_task_submission_files, team_task_submissions), a year after
+	// the task's Season ended (ADR 0096 karar 15; a task without a Season,
+	// a year after its due). The version, its time and its lateness stay.
+	TeamTaskFilePeriod = 365 * day
+	// TeamTaskPeopleSlack: a person's task assignment loses the person, and
+	// the conversation under it and the task's named people go, once two
+	// Seasons after the task's have ended (ADR 0096 karar 15); the cutoff
+	// is a day past that Season's last day, as for the attendance.
+	TeamTaskPeopleSlack = day
 )
 
 // Schema is what a run reads from the database before it builds the rules.
@@ -122,6 +132,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, linkedGuestRules()...)
 	rules = append(rules, doorUndoRules()...)
 	rules = append(rules, teamWorkspaceRules()...)
+	rules = append(rules, teamTaskRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -451,6 +462,68 @@ func teamWorkspaceRules() []Rule {
 		Name: "team_checkin_failures_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_checkin_failures", alias: "tf", key: "ctid", Period: TeamCheckinFailurePeriod,
 		where: `tf.failed_at < $1`,
+	}}
+}
+
+// teamTaskSeasonsEnded is the team workspace's clock for a task's
+// people (team_attendance_people's): true once two Seasons that began
+// after the task's Season (its end; a task without one, its due) have both
+// ended by the cutoff $1. task names the task's id.
+func teamTaskSeasonsEnded(task string) string {
+	return `(
+			SELECT count(*) FROM seasons ls
+			WHERE ls.archived_at IS NULL AND ls.end_date IS NOT NULL AND ls.end_date + interval '1 day' <= $1
+			  AND ls.start_date > (SELECT COALESCE(ms.end_date, tt.due_at) FROM team_tasks tt
+				LEFT JOIN seasons ms ON ms.id = tt.season_id WHERE tt.id = ` + task + `)
+		) >= 2`
+}
+
+// teamTaskContentEnd is when a task's Season ended (the day after its last
+// day; a task without a Season, its due), for the assignment the column
+// names: its submissions' content goes a year on.
+func teamTaskContentEnd(assignment string) string {
+	return `(SELECT COALESCE(se.end_date + interval '1 day', tt.due_at) FROM team_task_assignments ta
+			JOIN team_tasks tt ON tt.id = ta.task_id LEFT JOIN seasons se ON se.id = tt.season_id
+			WHERE ta.id = ` + assignment + `)`
+}
+
+// teamTaskRules are the team tasks' (docs/team-workspace.md "Tasks", ADR
+// 0096 karar 15 and ADR-0062's addendum):
+//   - team_task_files: a submission's file links go a year after the
+//     task's Season ended (a task without a Season: its due); the Media
+//     each one held is detached and purged as any detached Media.
+//   - team_task_submission_content: the submission's links and text go at
+//     the same time; the version, its time and lateness stay
+//     (content_removed_at says so).
+//   - team_task_people: a person's assignment loses the person (and who
+//     reviewed and changed it) once two Seasons after the task's have
+//     ended; the row, its status and score stay as counts.
+//   - team_task_comments: the conversation under each assignment goes at
+//     the same time: words of named people, no count.
+//   - team_task_named_people: the people a task named go then too.
+func teamTaskRules() []Rule {
+	return []Rule{{
+		Name: "team_task_files", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_task_submission_files", alias: "tf", key: "ctid", Period: TeamTaskFilePeriod,
+		where: teamTaskContentEnd(`(SELECT ts.assignment_id FROM team_task_submissions ts WHERE ts.id = tf.submission_id)`) + ` < $1`,
+	}, {
+		Name: "team_task_submission_content", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "team_task_submissions", alias: "ts", key: "id", Period: TeamTaskFilePeriod,
+		where: `ts.content_removed_at IS NULL AND ` + teamTaskContentEnd("ts.assignment_id") + ` < $1`,
+		set:   `links = '{}', body = '', content_removed_at = now()`,
+	}, {
+		Name: "team_task_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "team_task_assignments", alias: "ta", key: "id", Period: TeamTaskPeopleSlack,
+		where: `ta.user_id IS NOT NULL AND ` + teamTaskSeasonsEnded("ta.task_id"),
+		set:   `user_id = NULL, reviewed_by = NULL, updated_by = NULL`,
+	}, {
+		Name: "team_task_comments", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_task_comments", alias: "tc", key: "id", Period: TeamTaskPeopleSlack,
+		where: teamTaskSeasonsEnded(`(SELECT ca.task_id FROM team_task_assignments ca WHERE ca.id = tc.assignment_id)`),
+	}, {
+		Name: "team_task_named_people", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_task_people", alias: "tp", key: "ctid", Period: TeamTaskPeopleSlack,
+		where: teamTaskSeasonsEnded("tp.task_id"),
 	}}
 }
 

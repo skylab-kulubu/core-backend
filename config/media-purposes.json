@@ -124,6 +124,25 @@
       "service": "forms",
       "image": { "reencode": true, "max_dimension": 2560 }
     },
+    "team_submission": {
+      "description": "A file a person sends for a team task (docs/team-workspace.md): uploaded while a team workspace is open, linked by core to that person's submission only, opened through a read link only by the person and those who review it. A notebook (.ipynb) is sent inside a ZIP.",
+      "upload": "team_workspace",
+      "types": [
+        "application/pdf",
+        "image/jpeg",
+        "image/png",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/zip"
+      ],
+      "max_mib": 50,
+      "visibility": "private",
+      "encrypted": true,
+      "scan": true,
+      "pending_ttl": "24h",
+      "transport": "single_step",
+      "attach": "core",
+      "image": { "reencode": true, "max_dimension": 2560 }
+    },
     "club_file": {
       "description": "A large club download, such as event material or a dataset, that anyone can open: one of an Event's files (decision C1). A ZIP is served only as a download (decision D6).",
       "upload": "event_editor",

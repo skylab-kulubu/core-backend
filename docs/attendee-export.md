@@ -85,7 +85,7 @@ certificate list and the draw read: Sayılan oturumlardan katıldığı,
 Sayılan oturum sayısı, Sertifika eşiğini geçiyor (Evet / Hayır, or "Kural
 yok" for an Event without a rule) and, for a reader of certificates,
 Sertifika durumu (Verildi, Kuyrukta, Hata, İptal edildi, Uygun verilmedi,
-Eşik altı). A Ticket that is not active has none.
+Katılımı yetmedi). A Ticket that is not active has none.
 
 Not written: a Venue entry's or a Session Check-in's door staff in the
 people's reports (the `door_staff` report counts them); the form's answers

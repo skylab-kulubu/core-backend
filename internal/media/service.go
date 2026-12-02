@@ -58,6 +58,12 @@ type Service interface {
 	// A malformed request is ErrInvalid once the caller is authorized. Every
 	// link is written to the access log.
 	IssueReadLink(ctx context.Context, p authz.Principal, id uuid.UUID, req ReadLinkRequest) (ReadLink, error)
+	// IssueCoreReadLink gives a five-minute read link to a private core
+	// Media of the purpose once core itself has decided onBehalfOf may
+	// open it (a team task's submission file: the person, their
+	// reviewers). Written to the access log as core's link for that
+	// person.
+	IssueCoreReadLink(ctx context.Context, id uuid.UUID, purpose string, onBehalfOf uuid.UUID) (ReadLink, error)
 	// OpenContent opens a private Media's decrypted content for a read link
 	// token, and writes the open to the access log.
 	OpenContent(ctx context.Context, id uuid.UUID, token, clientIP string) (Content, error)
@@ -574,9 +580,10 @@ func purposeFile(purpose Purpose, data []byte) (storedFile, error) {
 	if detected == "" || !purpose.accepts(detected) {
 		return storedFile{}, purpose.typeRefusal()
 	}
-	if detected == pdfType || detected == docxType || isFontType(detected) {
-		// PDF, DOCX and a font are kept as they came (a font is checked by
-		// pdf-tools before core uses it: docs/certificate-fonts.md).
+	if detected == pdfType || detected == docxType || detected == zipType || isFontType(detected) {
+		// PDF, DOCX, ZIP and a font are kept as they came (a font is
+		// checked by pdf-tools before core uses it:
+		// docs/certificate-fonts.md; a ZIP is private and scanned).
 		return storedFile{body: data, ctype: detected, kind: KindFile, keyPrefix: "files/"}, nil
 	}
 	var img reencodedImage
