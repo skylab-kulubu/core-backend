@@ -143,6 +143,31 @@
       "attach": "core",
       "image": { "reencode": true, "max_dimension": 2560 }
     },
+    "news_image": {
+      "description": "A News image (docs/news-workflow.md, ADR 0099): a version's cover, gallery photo, body image or share image. Uploaded by whoever writes News while NEWS_WORKFLOW is on; core links it to a version of the uploader's own News.",
+      "upload": "news_author",
+      "types": ["image/jpeg", "image/png", "image/webp", "image/gif"],
+      "max_mib": 10,
+      "visibility": "public",
+      "encrypted": false,
+      "scan": false,
+      "pending_ttl": "24h",
+      "transport": "single_step",
+      "attach": "core",
+      "image": { "reencode": true, "max_dimension": 2560, "sizes": { "card": 400, "page": 1200 } }
+    },
+    "news_file": {
+      "description": "A News attachment (docs/news-workflow.md, ADR 0099): a PDF, sent by Direct upload and opened only once the malware scan finds it clean. An Office document is attached as a PDF.",
+      "upload": "news_author",
+      "types": ["application/pdf"],
+      "max_mib": 50,
+      "visibility": "public",
+      "encrypted": false,
+      "scan": true,
+      "pending_ttl": "24h",
+      "transport": "direct",
+      "attach": "core"
+    },
     "club_file": {
       "description": "A large club download, such as event material or a dataset, that anyone can open: one of an Event's files (decision C1). A ZIP is served only as a download (decision D6).",
       "upload": "event_editor",

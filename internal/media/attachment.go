@@ -54,6 +54,17 @@ const (
 	// (team_task_submission_files.media_id, migration 20261202120000;
 	// docs/team-workspace.md "Tasks"). The submission owns the link.
 	RoleTeamSubmission Role = "team_submission"
+	// The roles of a News version's Media (news_version_media, migration
+	// 20261203183000; docs/news-workflow.md "Media"): its cover, a gallery
+	// photo, an image its body shows, its share image (news_image) and an
+	// attachment (news_file). The version owns each link (owner type
+	// news_version); the database writes the links from the version's
+	// own fields.
+	RoleNewsCover      Role = "news_cover"
+	RoleNewsGallery    Role = "news_gallery"
+	RoleNewsBody       Role = "news_body"
+	RoleNewsOG         Role = "news_og"
+	RoleNewsAttachment Role = "news_attachment"
 )
 
 // The roles another product's records give a Media, through the service
@@ -100,6 +111,11 @@ var rolePurposes = map[authz.Product]map[Role][]string{
 		RoleEventTicketImage: {PurposeEventCover, PurposeEventGallery},
 		RoleCertificateFont:  {PurposeCertificateFont},
 		RoleTeamSubmission:   {PurposeTeamSubmission},
+		RoleNewsCover:        {PurposeNewsImage},
+		RoleNewsGallery:      {PurposeNewsImage},
+		RoleNewsBody:         {PurposeNewsImage},
+		RoleNewsOG:           {PurposeNewsImage},
+		RoleNewsAttachment:   {PurposeNewsFile},
 	},
 	authz.ProductForms: {RoleFormsAnswer: {PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest}},
 	authz.ProductCMS:   {RoleCMSImage: {PurposeCMSImage}, RoleCMSFile: {PurposeCMSFile}},
@@ -111,14 +127,14 @@ var rolePurposes = map[authz.Product]map[Role][]string{
 // purposes are sent by Direct upload (club files also scanned), which a
 // legacy upload never was, a video's poster, a video's frame, an Event's
 // map (which core makes itself), its ticket image and a certificate font
-// (checked by pdf-tools first) and a team task submission's file. The
-// database keeps a copy (media_roles_without_legacy, migrations
-// 20260928160000, 20260929140000, 20260929160000, 20261122160000,
-// 20261127183000, 20261127190000 and 20261202120000); a test keeps the two
-// equal.
+// (checked by pdf-tools first), a team task submission's file and a News
+// version's Media. The database keeps a copy (media_roles_without_legacy,
+// migrations 20260928160000, 20260929140000, 20260929160000,
+// 20261122160000, 20261127183000, 20261127190000, 20261202120000 and
+// 20261203183000); a test keeps the two equal.
 var rolesWithoutLegacy = map[authz.Product][]Role{
 	authz.ProductCore: {RoleEventFile, RoleEventVideo, RoleEventVideoPoster, RoleEventVideoFrame, RoleEventMap, RoleEventTicketImage, RoleCertificateFont,
-		RoleTeamSubmission},
+		RoleTeamSubmission, RoleNewsCover, RoleNewsGallery, RoleNewsBody, RoleNewsOG, RoleNewsAttachment},
 }
 
 // fits reports whether a Media of the purpose may play the product's role.
@@ -210,6 +226,10 @@ func checkLink(ctx context.Context, store Store, id uuid.UUID, product authz.Pro
 	}
 	return m, nil
 }
+
+// Linkable reports whether m may get a new Media attachment at now: what
+// every link checks first (not archived, no purge started, not expired).
+func (m Media) Linkable(now time.Time) bool { return linkable(m, now) }
 
 // linkable reports whether m may get a new Media attachment at now: it is
 // not archived, no purge has started, and it has not expired. A Media removed

@@ -90,6 +90,32 @@ func (s *PostgresStore) get(ctx context.Context, id uuid.UUID, includeDeleted bo
 	return m, err
 }
 
+// GetMany reads the current (not archived) Media of ids in one query, in
+// no set order; an id with no such Media is left out.
+func (s *PostgresStore) GetMany(ctx context.Context, ids []uuid.UUID) ([]Media, error) {
+	if len(ids) == 0 {
+		return []Media{}, nil
+	}
+	keys := make([]string, 0, len(ids))
+	for _, id := range ids {
+		keys = append(keys, id.String())
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+mediaCols+` FROM media WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL`, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Media, 0, len(ids))
+	for rows.Next() {
+		m, err := scanMedia(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 func (s *PostgresStore) List(ctx context.Context) ([]Media, error) {
 	return s.list(ctx, lifecycle.CurrentOnly)
 }

@@ -168,6 +168,7 @@ func TestNewsMigration(t *testing.T) {
 func undoNews(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	undoNewsWorkflow(t, pool)
+	undoNewsMedia(t, pool)
 	if _, err := pool.Exec(context.Background(), readDown(t, newsDown)); err != nil {
 		t.Fatalf("news down: %v", err)
 	}

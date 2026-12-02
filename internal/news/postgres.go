@@ -33,7 +33,27 @@ var (
 	// ErrArchivedRecord: the record is archived (409): only unarchiving
 	// changes it.
 	ErrArchivedRecord = errors.New("news: archived")
+	// ErrMediaGone: a Media the version names could not be linked when it
+	// was written (archived, purged or no longer fitting since it was
+	// checked): 422 news_media_invalid.
+	ErrMediaGone = errors.New("news: a Media can no longer be linked")
 )
+
+// mediaLinkError is ErrMediaGone for a refusal of the database's Media
+// link guards (migration 20261203183000: the foreign key, a Media that is
+// not current, a purpose that does not fit the role), err otherwise.
+func mediaLinkError(err error) error {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return err
+	}
+	switch {
+	case pgErr.ConstraintName == "news_version_media_media_fk", pgErr.ConstraintName == "media_attachment_purpose_fits",
+		pgErr.Code == "23503" && strings.HasPrefix(pgErr.Message, "media ") && strings.HasSuffix(pgErr.Message, " is not current"):
+		return errors.Join(ErrMediaGone, err)
+	}
+	return err
+}
 
 type querier interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
@@ -62,19 +82,19 @@ const versionColumns = `v.id, v.news_id, v.number, v.state, v.title, v.summary, 
 	v.cta, v.event_id, v.season_id, v.form_url, v.related_team_ids::text[], v.tags, v.surfaces, v.publish_at, v.expires_at,
 	v.featured_until, v.seo, v.credits, v.email, v.change_note, v.submitted_by, v.submitted_at, v.leader_reviewed_by,
 	v.leader_reviewed_at, v.decided_by, v.decided_at, v.decision_note, v.self_approved, v.approved_surfaces, v.approved_email,
-	v.created_by, v.created_at, v.updated_by, v.updated_at, v.approval, v.restricted_from_version_id, v.approved_publish_at,
-	v.approved_featured_until, v.published_at, v.reminded_at, v.featured_ended_at`
+	v.created_by, v.created_at, v.updated_by, v.updated_at, v.body_images::text[], v.approval, v.restricted_from_version_id,
+	v.approved_publish_at, v.approved_featured_until, v.published_at, v.reminded_at, v.featured_ended_at`
 
 func scanVersion(row pgx.Row) (Version, error) {
 	var v Version
 	var cover, gallery, attachments, links, cta, seo, email, approvedEmail []byte
-	var related []string
+	var related, bodyImages []string
 	var approval *string
 	err := row.Scan(&v.ID, &v.NewsID, &v.Number, &v.State, &v.Title, &v.Summary, &v.Body, &cover, &gallery, &attachments, &links,
 		&cta, &v.EventID, &v.SeasonID, &v.FormURL, &related, &v.Tags, &v.Surfaces, &v.PublishAt, &v.ExpiresAt,
 		&v.FeaturedUntil, &seo, &v.Credits, &email, &v.ChangeNote, &v.SubmittedBy, &v.SubmittedAt, &v.LeaderReviewedBy,
 		&v.LeaderReviewedAt, &v.DecidedBy, &v.DecidedAt, &v.DecisionNote, &v.SelfApproved, &v.ApprovedSurfaces, &approvedEmail,
-		&v.CreatedBy, &v.CreatedAt, &v.UpdatedBy, &v.UpdatedAt, &approval, &v.RestrictedFrom, &v.ApprovedPublishAt,
+		&v.CreatedBy, &v.CreatedAt, &v.UpdatedBy, &v.UpdatedAt, &bodyImages, &approval, &v.RestrictedFrom, &v.ApprovedPublishAt,
 		&v.ApprovedFeaturedUntil, &v.PublishedAt, &v.RemindedAt, &v.FeaturedEndedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Version{}, ErrNotFound
@@ -99,19 +119,30 @@ func scanVersion(row pgx.Row) (Version, error) {
 			return Version{}, err
 		}
 	}
-	v.RelatedTeamIDs = make([]uuid.UUID, 0, len(related))
-	for _, id := range related {
-		parsed, err := uuid.Parse(id)
-		if err != nil {
-			return Version{}, err
-		}
-		v.RelatedTeamIDs = append(v.RelatedTeamIDs, parsed)
+	if v.RelatedTeamIDs, err = parseIDs(related); err != nil {
+		return Version{}, err
+	}
+	if v.BodyImages, err = parseIDs(bodyImages); err != nil {
+		return Version{}, err
 	}
 	v.Content = v.Content.normalized()
 	v.CreatedAt, v.UpdatedAt = v.CreatedAt.UTC(), v.UpdatedAt.UTC()
 	utc(&v.PublishAt, &v.ExpiresAt, &v.FeaturedUntil, &v.SubmittedAt, &v.LeaderReviewedAt, &v.DecidedAt, &v.ApprovedPublishAt,
 		&v.ApprovedFeaturedUntil, &v.PublishedAt, &v.RemindedAt, &v.FeaturedEndedAt)
 	return v, nil
+}
+
+// parseIDs reads a uuid[] column read as text[].
+func parseIDs(raw []string) ([]uuid.UUID, error) {
+	out := make([]uuid.UUID, 0, len(raw))
+	for _, id := range raw {
+		parsed, err := uuid.Parse(id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, parsed)
+	}
+	return out, nil
 }
 
 func utc(times ...**time.Time) {
@@ -136,6 +167,9 @@ func (c Content) normalized() Content {
 	}
 	if c.RelatedTeamIDs == nil {
 		c.RelatedTeamIDs = []uuid.UUID{}
+	}
+	if c.BodyImages == nil {
+		c.BodyImages = []uuid.UUID{}
 	}
 	if c.Tags == nil {
 		c.Tags = []string{}
@@ -186,26 +220,38 @@ func contentArgs(c Content) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	related := make([]string, 0, len(c.RelatedTeamIDs))
-	for _, id := range c.RelatedTeamIDs {
-		related = append(related, id.String())
-	}
 	return []any{c.Title, c.Summary, c.Body, cover, gallery, attachments, links, cta, c.EventID, c.SeasonID, c.FormURL,
-		related, c.Tags, c.Surfaces, c.PublishAt, c.ExpiresAt, c.FeaturedUntil, seo, c.Credits, email, c.ChangeNote}, nil
+		idStrings(c.RelatedTeamIDs), c.Tags, c.Surfaces, c.PublishAt, c.ExpiresAt, c.FeaturedUntil, seo, c.Credits, email, c.ChangeNote,
+		idStrings(c.BodyImages)}, nil
 }
 
+func idStrings(ids []uuid.UUID) []string {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, id.String())
+	}
+	return out
+}
+
+// contentColumnNames are a version's content columns. Writing cover,
+// gallery, attachments, seo or body_images makes the database write the
+// version's news_version_media and their Media attachments (migration
+// 20261203183000).
 const contentColumnNames = `title, summary, body, cover, gallery, attachments, links, cta, event_id, season_id, form_url,
-	related_team_ids, tags, surfaces, publish_at, expires_at, featured_until, seo, credits, email, change_note`
+	related_team_ids, tags, surfaces, publish_at, expires_at, featured_until, seo, credits, email, change_note, body_images`
+
+// contentColumns is how many contentColumnNames names.
+const contentColumns = 22
 
 // contentPlaceholders are contentColumnNames' placeholders from $first.
 func contentPlaceholders(first int) string {
-	out := make([]string, 0, 21)
-	for i := range 21 {
+	out := make([]string, 0, contentColumns)
+	for i := range contentColumns {
 		p := "$" + strconv.Itoa(first+i)
 		switch i {
 		case 3, 4, 5, 6, 7, 17, 19:
 			p += "::jsonb"
-		case 11:
+		case 11, 21:
 			p += "::uuid[]"
 		}
 		out = append(out, p)
@@ -220,7 +266,7 @@ func (s *PostgresStore) Create(ctx context.Context, n News, draft Version, ev Ev
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return mediaLinkError(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO news (id, kind, owner_team_group_id, source, created_by, created_at, updated_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $6)`, n.ID, n.Kind, n.OwnerTeamID, n.Source, n.CreatedBy, n.CreatedAt); err != nil {
 			return err
@@ -234,7 +280,7 @@ func (s *PostgresStore) Create(ctx context.Context, n News, draft Version, ev Ev
 			return err
 		}
 		return insertEvent(ctx, tx, ev)
-	})
+	}))
 }
 
 // Get reads a News with the versions it points at.
@@ -426,7 +472,7 @@ func (s *PostgresStore) SaveDraft(ctx context.Context, id uuid.UUID, revision in
 		}
 		if n.DraftVersionID != nil {
 			update := `UPDATE news_versions SET (` + contentColumnNames + `, updated_by, updated_at) = (` +
-				contentPlaceholders(1) + `, $22, $23) WHERE id = $24 AND state = 'draft'`
+				contentPlaceholders(1) + `, $23, $24) WHERE id = $25 AND state = 'draft'`
 			tag, err := tx.Exec(ctx, update, append(args, by, now, *n.DraftVersionID)...)
 			if err != nil {
 				return err
@@ -450,7 +496,7 @@ func (s *PostgresStore) SaveDraft(ctx context.Context, id uuid.UUID, revision in
 		return err
 	})
 	if err != nil {
-		return News{}, err
+		return News{}, mediaLinkError(err)
 	}
 	return s.Get(ctx, id)
 }
@@ -490,6 +536,21 @@ func (s *PostgresStore) Trash(ctx context.Context, id uuid.UUID, revision *int64
 		return News{}, err
 	}
 	return s.Get(ctx, id)
+}
+
+// LinkedMedia are the Media any version of the News links
+// (news_version_media): what a new version of it may name again, whoever
+// uploaded it (MediaCheck).
+func (s *PostgresStore) LinkedMedia(ctx context.Context, newsID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT m.media_id FROM news_version_media m
+		JOIN news_versions v ON v.id = m.version_id WHERE v.news_id = $1`, newsID)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, func(row pgx.Row) (uuid.UUID, error) {
+		var id uuid.UUID
+		return id, row.Scan(&id)
+	})
 }
 
 // SlugTaken reports whether a News already holds slug, here or in

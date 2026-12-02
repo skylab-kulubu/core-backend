@@ -25,7 +25,7 @@ switch is on, as the team workspace's settings follow theirs.
 |---|---|
 | `news` | A News: `kind` (`haber`, `duyuru`; never changes), `owner_team_group_id` (the owner Team's Keycloak Group id; `NULL` is the club, SKY LAB), `slug` (fixed at the first approval, ticket 09), `source` (`panel`, `skyapp`, `import`, `system`), `created_by`, `revision` (the entity tag), the pointers `draft_version_id`, `pending_version_id`, `live_version_id`, inscribed's side (`published_slug`, `inscribed_version`, `inscribed_state` `none`/`live`/`archived`, `inscribed_synced_at`; only the publisher writes them), and `unpublished_*`, `archived_*`, `trashed_*`. |
 | `news_versions` | A version: `number` (1, 2, …), `state`, every field of spec §4.1 (`title` ≤ 120, `summary` ≤ 280, `body` sanitized HTML, `cover`, `gallery` ≤ 40, `attachments` ≤ 10, `links` ≤ 10, `cta`, `event_id` → `events`, `season_id` → `seasons`, `form_url`, `related_team_ids` ≤ 10, `tags` ≤ 8, `surfaces`, `publish_at`, `expires_at`, `featured_until`, `seo`, `credits`, `email`, `change_note`) and the workflow's columns (`submitted_*`, `leader_reviewed_*`, `decided_*`, `decision_note`, `self_approved`, `approved_surfaces`, `approved_email`). One draft per News; a pointer names only a version of its own News. |
-| `news_version_media` | A version's Media by role (`cover`, `gallery`, `attachment`, `body`, `og`). Empty until ticket 11. |
+| `news_version_media` | A version's Media by role (`cover`, `gallery`, `attachment`, `body`, `og`) and place, each `media_id` a Media (foreign key). Written by the database from the version's own fields (see [Media](#media)). |
 | `news_events` | The audit record, append-only: kind, News, version, actor, basis (`leader`, `member`, `manager`, `approver`, `system`, `import`), the Team it was done for, source, surfaces, e-mail decision, `self_approved`, note, the publisher's result, the request's id, and the News's owner Team when it was written (`owner_team_group_id`: a Team's record stays readable by Team after the trash's purge). The Team "it was done for" (`actor_via_group_id`) is the Group the right came from: for a Leader the Team whose Leader group grants it (the owner Team or one above it), for a member the owner Team, none for `news:manage`. A row is never changed but to drop its person (`actor_id`, `note` to `NULL`: account erasure) and is deleted only by the retention sweep. No foreign key: a row outlives its News. |
 
 The workflow's migration (`20261204120000`) adds `news.expired_at` (the live
@@ -156,10 +156,10 @@ something out of what was sent: `news_body_images_removed` (`field: body`,
   change (`422 news_schedule_invalid`).
 - `email`: `format` `full` or `summary`; a request names every member or at
   most 20 Teams (ticket 12 checks the audience and sends).
-- Media (`cover`, `gallery`, `attachments`, `seo.ogImageMediaId`): until
-  ticket 11 wires `news.MediaCheck`, a version names none
-  (`422 news_media_invalid`). A cover's missing `alt` is the submission's
-  refusal (`news_alt_required`, ticket 09), not a draft's.
+- Media (`cover`, `gallery`, `bodyImages`, `attachments`,
+  `seo.ogImageMediaId`): see [Media](#media). A cover's missing `alt` is the
+  submission's refusal (`news_alt_required`, `news.AltRequired`, ticket 09),
+  not a draft's.
 
 **Body.** Cleaned when written with bluemonday to `p, br, strong, em, s,
 code, pre, h2, h3, ul, ol, li, blockquote, a[href], hr, img[src, alt],
@@ -167,13 +167,81 @@ figure, figcaption`; `a` only to `https`, `http`, `mailto`; `script`,
 `style`, `iframe`, `object`, `svg`, `math`, `template`, `noscript` go with
 their content; every other attribute (`on*`, `style`, `class`) and relative,
 `javascript:` and `data:` addresses go. An `img` stays only with an `https`
-address that is one of this version's own `news_image` Media and a non-empty
-`alt` (none before ticket 11). Readers clean again.
+address that is the `page` address of one of this version's own `news_image`
+Media (its cover, a gallery photo, a body image) and a non-empty `alt`.
+Readers clean again.
 
 **Slug.** `news.Slugify`: Turkish letters in ASCII (`Çağrı Şenliği` →
 `cagri-senligi`), lower case, words joined by `-`, at most 80, `haber` for a
 title without a letter; unique with `-2`, `-3`, … against core's slugs.
 Fixed at the first approval (ticket 09).
+
+## Media
+
+Two Media purposes (`config/media-purposes.json`, ADR-0052's 2026-12-02
+addendum), both public and attached by core:
+
+| Purpose | What | Types | Max | How |
+|---|---|---|---|---|
+| `news_image` | cover, gallery photo, body image, share image | JPEG, PNG, WebP, GIF (no SVG) | 10 MiB | `POST /v1/media` with `purpose`; re-encoded (2560 px; EXIF, GPS and every other metadata gone), `card` 400 px and `page` 1200 px |
+| `news_file` | attachment | PDF only | 50 MiB | Direct upload (`POST /v1/uploads`); opened only once the malware scan finds it clean |
+
+An Office document or a ZIP is never a public News attachment (a hard
+ceiling, `ErrCeilingNewsFile`): it is attached as a PDF. Another type is
+`415 type_not_allowed`.
+
+**Who uploads.** The rule `news_author`: a person who writes News now
+(`news:manage`, a Leader or coordinator of a Team, a member of a Team whose
+setting is `members`: the capabilities' `writableTeams`), read from
+Keycloak. A member of a Team that keeps News to its Leaders, DK as such, a
+service account, and everyone while `NEWS_WORKFLOW` is off: `403
+purpose_forbidden`. No token: `401`. A Media nothing links expires after
+its purpose's 24 hours. `news_file` also needs `news_file` in
+`MEDIA_DIRECT_UPLOAD_PURPOSES` and the malware scanner (`MEDIA_CLAMAV_ADDR`);
+without them it is `422 purpose_not_available`.
+
+**What a version may name** (`news.MediaCheck`, core's `news.MediaLookup`):
+a `news_image` (cover, `gallery`, `bodyImages`, `seo.ogImageMediaId`) or a
+`news_file` (`attachments`) that can still be linked (not archived, not
+purged, not expired) and that the writer uploaded themselves, or that a
+version of the same News already links (the Leader editing a member's
+draft, a restore). Anything else (another person's Media, another
+purpose's, an image as a file or a file as an image, one that does not
+exist) is the same `422 news_media_invalid`, which says nothing of whose it
+is. A file the scan rejected is `422 news_media_rejected`. Checked on every
+write.
+
+**The body's images.** `bodyImages` are the ids of the images the body
+shows besides the cover and the gallery; an `img` stays only when its `src`
+is the `page` address of one of the version's images and it has an `alt`.
+A write keeps in `bodyImages` only those the cleaned body still shows.
+
+**Warnings** on a write's answer (none refuses a draft):
+`news_alt_missing` (gallery photos without `alt`, `count`),
+`news_alt_is_file_name` (an `alt` that only repeats the file's name),
+`news_file_scanning` (attachments still being scanned: no reader gets them
+until clean; a file's address is empty until then), beside
+`news_body_images_removed`.
+
+**Links and retention** (migration `20261203183000`). Whenever a version is
+written with its Media fields, the database makes `news_version_media` hold
+exactly what they name and writes each row's Media attachment (owner
+`news_version`, role `news_cover`, `news_gallery`, `news_body`, `news_og`,
+`news_attachment`) in the same statement: whoever writes a version (the
+draft routes, the workflow, a restore) links its Media, and a version
+cannot name a Media it does not link. A Media stays while a version links
+it (ADR-0062's 2026-12-02 addendum: "bağlı sürüm durdukça"). When no
+version links it any more (the draft dropped it; the version was deleted
+by the retention sweep or the trash's purge, ticket 18) it is detached and
+purged 7 days later ("kaldırılan görsel 7 gün içinde"); the other purposes
+keep their 30 days. A News in the trash keeps its links until the purge
+(30 days), so its Media go at most 7 days after it. Down refuses while a
+version links a Media.
+
+**Known limit** (spec §10.5): `news_image` is a public purpose; a draft's
+image has an address no one can guess, but it opens before the News is
+published. Only an approved version's addresses go to inscribed (ticket
+10), and a file only once it is clean.
 
 ## Surfaces
 
@@ -216,6 +284,7 @@ cannot be read answers none and is logged.
 | 422 | `news_event_not_published`, `news_season_invalid`, `news_team_invalid` | a link to something that is not there |
 | 422 | `news_schedule_invalid`, `news_expires_required` | the times |
 | 422 | `news_media_invalid` | a Media the version may not name |
+| 422 | `news_media_rejected` | an attachment the malware scan rejected |
 | 422 | `news_kind_immutable` | `kind` or `ownerTeamId` in a patch |
 | 413 | `news_body_too_large` | a write over 512 KiB (`max`) |
 | 428 | `news_if_match_required` | a draft write without one ETag |
@@ -375,14 +444,17 @@ an hour) and given up after a day (`failed`).
 
 - **10 (publisher):** implement `news.Outbox` with `news_publications`
   (its rows checked with `news_version_publishable`) and pass it as
-  `Options.Outbox`; `Projection` maps a version to inscribed's record and
-  shows its terms; `news.inscribed_*` and `published_slug` are its columns.
-- **11 (Media):** implement `news.MediaCheck` and pass it as
-  `Options.Media`; write `news_version_media` with the attachment triggers.
-  A submitted version is frozen: "Görseli kaldır" takes an image off the
-  live News as a restrictive change (a new live version without it), never
-  by editing the versions; the person-consent check belongs at submission
-  (`complete`).
+  `Options.Outbox`; `Projection` maps a version to inscribed's record (spec
+  §4.2) and shows its terms; `news.inscribed_*` and `published_slug` are its
+  columns. A `news_file` still `scanning` may be submitted and approved, but
+  the publisher sends only a file whose address is served (`MediaRef.URL`).
+- **11 (Media, the rest):** "Görseli kaldır", the person mark (`personFocus`,
+  `consentConfirmed`) and the Team's media library (spec §10.6). A submitted
+  version stays frozen: a removal is recorded on its own
+  (`news_media_removals`: Media, News, who, why, when), the version's links
+  leave the removed Media out, the publisher never publishes it, its link is
+  detached and it is deleted within seven days. The person mark is checked
+  at submission (`complete`).
 - **12 (publish and e-mail):** the approved e-mail is `approved_email` of
   the live version (`Version.Terms().Email`); the member's audience chosen at
   the Leader's forward is not taken yet (`review/forward` takes `versionId`
@@ -391,10 +463,18 @@ an hour) and given up after a day (`failed`).
 - **14, 15 (panel):** `can` (`submit`, `withdraw`, `forward`, `decide`,
   `restrict`, `unpublish`, `archive`, `unarchive`), `publication`,
   `pendingState`, `lastDecided`, the history and audit routes.
-- **18 (retention and erasure):** besides the foundation's, the versions'
-  `submitted_by`, `leader_reviewed_by`, `decided_by`, `decision_note` and
-  `news_notices.person_id` to `NULL` or deleted; done notices are deleted
-  after 30 days by the scheduler.
+- **18 (retention and erasure):** never-published versions a year after
+  their last change; trashed News (with their Media) after 30 days;
+  `news_events` three years; account erasure sets `news.created_by`,
+  `trashed_by`, `unpublished_by`, `archived_by`, the versions' `*_by`
+  columns (`submitted_by`, `leader_reviewed_by`, `decided_by` among them),
+  `decision_note` and `news_events.actor_id`/`note` to `NULL` ("Silinmiş
+  kullanıcı"), deletes the person's never-submitted drafts and their
+  `news_notices`, and leaves inscribed alone (no person there). A
+  restrictive version names the one it narrowed
+  (`restricted_from_version_id`, no `ON DELETE`): a sweep deletes the
+  narrowing with it or first. Done notices are deleted after 30 days by
+  the scheduler.
 
 ## Against the industry
 
