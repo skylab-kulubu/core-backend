@@ -190,6 +190,7 @@ The team workspace ([`team-workspace.md`](team-workspace.md#retention-and-erasur
 | `team_absence_notes` | a `team_absence_notices` row | `TeamAbsenceNoticePeriod`, 30 days after its meeting's start | row deleted; the Excused it made stays |
 | `team_attendance_changes_age` | a `team_meeting_attendance_changes` row | `TeamAttendanceChangePeriod`, a year after `changed_at` | row deleted |
 | `team_attendance_people` | a `team_meeting_attendance` row that still names a person | once two Seasons that began after the meeting's Season (its end; a meeting without one: its start) have both ended, a day after the second's last day (`TeamAttendancePeopleSlack`); a Season without a start or an end, or archived, counts for nothing | `user_id` and `marked_by` emptied; the row stays as a count |
+| `team_checkin_failures_age` | a `team_checkin_failures` row: a wrong meeting code a person entered | `TeamCheckinFailurePeriod`, a day after `failed_at`, whatever `TEAM_WORKSPACE` says (the workspace job deletes them an hour old while it runs) | row deleted |
 
 ## Schedule, lock and periods
 

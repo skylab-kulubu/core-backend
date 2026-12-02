@@ -180,6 +180,7 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 		"team_absence_notes":          {30 * day, ActionDelete, "team_absence_notices", "", 1},
 		"team_attendance_changes_age": {365 * day, ActionDelete, "team_meeting_attendance_changes", "", 1},
 		"team_attendance_people":      {day, ActionScrub, "team_meeting_attendance", "", 1},
+		"team_checkin_failures_age":   {day, ActionDelete, "team_checkin_failures", "", 1},
 	}
 	sweeps := 0
 	for _, rule := range Rules(Config{Mode: ModeApply, Period: 90 * day, MediaRecoveryWindow: 30 * day}, Schema{}) {
@@ -352,7 +353,7 @@ func TestConsentRulesFollowTheConsentLifecycle(t *testing.T) {
 		t.Fatalf("%d consent rules", found)
 	}
 	names := RuleNames(config)
-	if len(names) != 28 || names[19] != "team_absence_notes" || names[20] != "team_attendance_changes_age" || names[21] != "team_attendance_people" || names[17] != "linked_guest_details" || names[18] != "door_undos_age" || names[5] != "consent_pending" || names[8] != "team_audit_age" || names[9] != "feedback_invites_age" || names[10] != "feedback_mails_age" || names[11] != "tracking_changes_age" || names[12] != "subject_requests_age" || names[13] != "management_terms_age" || names[14] != "event_change_notices_age" || names[15] != "co_organizer_people" || names[16] != "form_respondents" {
+	if len(names) != 29 || names[19] != "team_absence_notes" || names[20] != "team_attendance_changes_age" || names[21] != "team_attendance_people" || names[22] != "team_checkin_failures_age" || names[17] != "linked_guest_details" || names[18] != "door_undos_age" || names[5] != "consent_pending" || names[8] != "team_audit_age" || names[9] != "feedback_invites_age" || names[10] != "feedback_mails_age" || names[11] != "tracking_changes_age" || names[12] != "subject_requests_age" || names[13] != "management_terms_age" || names[14] != "event_change_notices_age" || names[15] != "co_organizer_people" || names[16] != "form_respondents" {
 		t.Fatalf("names %v", names)
 	}
 }

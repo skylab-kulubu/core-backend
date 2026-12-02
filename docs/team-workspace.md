@@ -362,7 +362,8 @@ The retention sweep ([retention-sweep.md](retention-sweep.md), dry run
 first as every rule): `team_absence_notes` (an absence notice 30 days after
 its meeting), `team_attendance_changes_age` (a manager's change a year on),
 `team_attendance_people` (a person's attendance row loses the person once
-two Seasons after the meeting's have ended; the row stays as a count).
+two Seasons after the meeting's have ended; the row stays as a count),
+`team_checkin_failures_age` (a wrong code a day on, the switch aside).
 Account erasure (`anonymize_core`): the person's absence notices and wrong
 code records go; their attendance rows and the changes about them stay
 without them; every row they created, changed, cancelled, archived,

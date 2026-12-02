@@ -87,6 +87,11 @@ const (
 	// the person once two Seasons after the meeting's have ended (ADR 0096
 	// karar 15); the rule's cutoff is a day past that Season's last day.
 	TeamAttendancePeopleSlack = day
+	// TeamCheckinFailurePeriod: a wrong team meeting code a person entered
+	// (team_checkin_failures), a day after it. The check-in counts the last
+	// ten minutes; the workspace job deletes the rows an hour old while the
+	// workspace is open, this rule whatever TEAM_WORKSPACE says.
+	TeamCheckinFailurePeriod = day
 )
 
 // Schema is what a run reads from the database before it builds the rules.
@@ -421,6 +426,8 @@ func doorUndoRules() []Rule {
 //     the row stays, as a count. The Seasons are the clock: its period is
 //     a day of slack past the second Season's last day (the cutoff), and
 //     a Season without an end or a start, or archived, counts for nothing.
+//   - team_checkin_failures_age: a wrong code a person entered goes a day
+//     after it, whether the workspace is open or not.
 func teamWorkspaceRules() []Rule {
 	return []Rule{{
 		Name: "team_absence_notes", Version: 1, Kind: KindSweep, Action: ActionDelete,
@@ -440,6 +447,10 @@ func teamWorkspaceRules() []Rule {
 				LEFT JOIN seasons ms ON ms.id = tm.season_id WHERE tm.id = ta.meeting_id)
 		) >= 2`,
 		set: `user_id = NULL, marked_by = NULL`,
+	}, {
+		Name: "team_checkin_failures_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_checkin_failures", alias: "tf", key: "ctid", Period: TeamCheckinFailurePeriod,
+		where: `tf.failed_at < $1`,
 	}}
 }
 

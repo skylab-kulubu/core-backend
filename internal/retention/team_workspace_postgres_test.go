@@ -11,10 +11,10 @@ import (
 
 // The team workspace's rules (ADR 0096 karar 15, ADR-0062's addendum of
 // 2026-12-01): an absence notice goes 30 days after its meeting, a
-// manager's change a year after it, and a person's attendance row loses
-// the person once two Seasons after the meeting's have ended; the row
-// stays as a count. The dry run counts what apply then changes; a second
-// apply finds nothing.
+// manager's change a year after it, a wrong code a day after it, and a
+// person's attendance row loses the person once two Seasons after the
+// meeting's have ended; the row stays as a count. The dry run counts what
+// apply then changes; a second apply finds nothing.
 func TestTeamWorkspaceRules(t *testing.T) {
 	pool := migrated(t)
 	ctx := context.Background()
@@ -60,6 +60,9 @@ func TestTeamWorkspaceRules(t *testing.T) {
 	exec(t, pool, `INSERT INTO team_meeting_attendance_changes (id, meeting_id, user_id, old_status, new_status, changed_by, basis, changed_at) VALUES
 		($1, $3, $4, NULL, 'present', $4, 'leader', $5), ($2, $3, $4, 'absent', 'late', $4, 'leader', $6)`,
 		uuid.New(), uuid.New(), recent, person, at(366*day), at(10*day))
+	// Wrong codes: one two days old goes, one of an hour ago stays. The
+	// rule deletes whatever TEAM_WORKSPACE says (no workspace runs here).
+	exec(t, pool, `INSERT INTO team_checkin_failures (user_id, failed_at) VALUES ($1, $2), ($1, $3)`, person, at(2*day), at(time.Hour))
 
 	now := testNow
 	s := sweeper(pool, dryRunConfig(), &now, nil)
@@ -71,7 +74,7 @@ func TestTeamWorkspaceRules(t *testing.T) {
 		}
 		return results(report)[rule]
 	}
-	for rule, n := range map[string]int64{"team_absence_notes": 1, "team_attendance_changes_age": 1, "team_attendance_people": 1} {
+	for rule, n := range map[string]int64{"team_absence_notes": 1, "team_attendance_changes_age": 1, "team_attendance_people": 1, "team_checkin_failures_age": 1} {
 		if r := only(retention.ModeDryRun, rule); r.Matched != n || r.Changed != 0 {
 			t.Fatalf("%s dry run %+v", rule, r)
 		}
@@ -95,5 +98,11 @@ func TestTeamWorkspaceRules(t *testing.T) {
 	}
 	if got := scalar[string](t, pool, `SELECT string_agg(new_status, ',') FROM team_meeting_attendance_changes`); got != "late" {
 		t.Fatalf("changes left %q", got)
+	}
+	if got := scalar[int](t, pool, `SELECT count(*) FROM team_checkin_failures WHERE failed_at = $1`, at(time.Hour)); got != 1 {
+		t.Fatalf("the recent wrong code: %d rows", got)
+	}
+	if got := scalar[int](t, pool, `SELECT count(*) FROM team_checkin_failures`); got != 1 {
+		t.Fatalf("%d wrong code rows left", got)
 	}
 }
