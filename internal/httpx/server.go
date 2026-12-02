@@ -387,7 +387,7 @@ func New(deps Deps) *fiber.App {
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
 		deps.TeamDelegationMetrics != nil || deps.TrackingWithdrawalMetrics != nil || deps.UserSync != nil || deps.Readiness != nil ||
 		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
-		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil {
+		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.News != nil && deps.News.Enabled() {
 		app.Get("/v1/metrics", func(c fiber.Ctx) error {
 			c.Set(fiber.HeaderCacheControl, "no-store")
 			c.Set(fiber.HeaderContentType, "text/plain; version=0.0.4; charset=utf-8")
@@ -437,6 +437,9 @@ func New(deps Deps) *fiber.App {
 			}
 			if deps.TeamDelegationMetrics != nil {
 				text += deps.TeamDelegationMetrics.Prometheus()
+			}
+			if deps.News != nil {
+				text += deps.News.Prometheus()
 			}
 			if deps.TrackingWithdrawalMetrics != nil {
 				text += deps.TrackingWithdrawalMetrics.Prometheus()
@@ -681,6 +684,24 @@ func New(deps Deps) *fiber.App {
 		app.Patch("/v1/news/:id/draft", nh.PatchDraft)
 		app.Post("/v1/news/:id/trash", nh.Trash)
 		app.Get("/v1/news/:id/preview", nh.Preview)
+		// The workflow (ticket 09).
+		app.Post("/v1/news/:id/submit", nh.Submit)
+		app.Post("/v1/news/:id/withdraw", nh.Withdraw)
+		app.Post("/v1/news/:id/review/forward", nh.Forward)
+		app.Post("/v1/news/:id/review/return", nh.LeaderReturn)
+		app.Post("/v1/news/:id/review/reject", nh.LeaderReject)
+		app.Post("/v1/news/:id/approve", nh.Approve)
+		app.Post("/v1/news/:id/return", nh.Return)
+		app.Post("/v1/news/:id/reject", nh.Reject)
+		app.Post("/v1/news/:id/restrict", nh.Restrict)
+		app.Post("/v1/news/:id/unpublish", nh.Unpublish)
+		app.Post("/v1/news/:id/archive", nh.Archive)
+		app.Post("/v1/news/:id/unarchive", nh.Unarchive)
+		app.Get("/v1/news/:id/versions", nh.Versions)
+		app.Get("/v1/news/:id/versions/:n", nh.Version)
+		app.Post("/v1/news/:id/versions/:n/restore", nh.RestoreVersion)
+		app.Get("/v1/news/:id/diff", nh.Diff)
+		app.Get("/v1/news/:id/events", nh.Events)
 	}
 	// The team workspace (docs/team-workspace.md): mounted only while
 	// TEAM_WORKSPACE is pilot or on, so off answers every route 404.

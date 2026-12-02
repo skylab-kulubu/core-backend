@@ -89,6 +89,11 @@ func (s *Service) Preview(ctx context.Context, p authz.Principal, id uuid.UUID, 
 	if v == nil {
 		return Projection{}, ErrNotFound
 	}
+	// An approved version shows YK's terms (its surfaces, its time, its
+	// featuring), not what it asked for.
+	shown := *v
+	shown.Content = v.Terms()
+	v = &shown
 	var owner *identity.WorkspaceGroup
 	if n.OwnerTeamID != nil {
 		g, found, err := c.team(ctx, *n.OwnerTeamID)

@@ -1412,7 +1412,7 @@ func main() {
 		newsStore := news.NewPostgresStore(pool)
 		newsSvc, err = news.NewService(news.Options{
 			Mode: newsMode, Store: newsStore, Dir: delegation, Authz: az,
-			Events: events, Seasons: seasons, Surfaces: newsSurfaces,
+			Events: events, Seasons: seasons, Surfaces: newsSurfaces, Logf: log.Printf,
 			// A version's Media: news_image and news_file Media the writer
 			// uploaded, or that another version of the News links.
 			Media: news.MediaLookup{Media: mediaStore, Linked: newsStore,
@@ -1422,6 +1422,10 @@ func main() {
 			log.Fatal(err)
 		}
 		newsAuthors.svc = newsSvc
+		// The workflow's scheduler (docs/news-workflow.md "Scheduler"):
+		// approved versions at their time, ends, featurings, reminders,
+		// drops and the notices. Off, it does nothing.
+		worker("news scheduler", newsSvc.RunScheduler(workers))
 	}
 	identityService := identity.NewServiceWithOptions(auditedDir, users, az, identity.Options{
 		AccountErasureEnabled: workerEnabled,
