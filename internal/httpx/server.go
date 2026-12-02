@@ -31,6 +31,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/middlewares"
+	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
@@ -295,6 +296,11 @@ type Deps struct {
 	// while TEAM_WORKSPACE is pilot or on, and the capabilities' workspace
 	// field. Nil, or off, serves none: 404.
 	Workspace *workspace.Service
+
+	// News is the News workflow's foundation (docs/news-workflow.md): its
+	// routes while NEWS_WORKFLOW is on, and the capabilities' news field.
+	// Nil, or off, serves none: 404.
+	News *news.Service
 
 	// Readiness is GET /v1/ready's database and shutdown check, asked
 	// before the account access gate (internal/health). Nil leaves the
@@ -655,7 +661,21 @@ func New(deps Deps) *fiber.App {
 		if deps.Workspace != nil {
 			capabilities.WithWorkspace(deps.Workspace)
 		}
+		if deps.News != nil {
+			capabilities.WithNews(deps.News)
+		}
 		app.Get("/v1/users/me/capabilities", capabilities.Get)
+	}
+	// News (docs/news-workflow.md): mounted only while NEWS_WORKFLOW is
+	// on, so off answers every route 404.
+	if deps.News != nil && deps.News.Enabled() {
+		nh := handlers.NewNewsHandler(deps.News)
+		app.Post("/v1/news", nh.Create)
+		app.Get("/v1/news", nh.List)
+		app.Get("/v1/news/:id", nh.Get)
+		app.Patch("/v1/news/:id/draft", nh.PatchDraft)
+		app.Post("/v1/news/:id/trash", nh.Trash)
+		app.Get("/v1/news/:id/preview", nh.Preview)
 	}
 	// The team workspace (docs/team-workspace.md): mounted only while
 	// TEAM_WORKSPACE is pilot or on, so off answers every route 404.

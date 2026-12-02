@@ -2485,6 +2485,25 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			WHERE proname = 'media_roles_without_legacy'
 			  AND prosrc LIKE '%(''core'', ''team_submission'')%'
 		  )`,
+	20261203120000: `
+		SELECT 1
+		WHERE to_regclass('public.news') IS NOT NULL
+		  AND to_regclass('public.news_versions') IS NOT NULL
+		  AND to_regclass('public.news_version_media') IS NOT NULL
+		  AND to_regclass('public.news_events') IS NOT NULL
+		  AND to_regclass('public.news_versions_one_draft_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.news')
+			  AND conname IN ('news_draft_version_fk', 'news_pending_version_fk', 'news_live_version_fk')
+		  ) = 3
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE tgrelid = to_regclass('public.news_events')
+			  AND tgname = 'news_events_append_only'
+			  AND tgenabled = 'O'
+			  AND NOT tgisinternal
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

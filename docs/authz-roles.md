@@ -67,6 +67,8 @@ The names are a contract with Keycloak: the table "Sözleşme: core'un kaynak ro
 | `github:activity:read` | `TypeGithubActivity` Read, people only | `GET /v1/dashboard/github-activity` |
 | `subject-request:manage` | `TypeSubjectRequest`: every action, a read too, decided as a write (never a Privileged reader, never `global:read`), people only | `/v1/subject-requests…` ([subject-requests.md](subject-requests.md)) |
 | `workspace:manage` | `TypeWorkspace`: every action but Read and List, people only (Read and List: Privileged readers too) | every Team's workspace managed as its Leaders manage it: meeting series, meetings ([team-workspace.md](team-workspace.md)) |
+| `news:manage` | `TypeNews`: every action but Read, List and Approve, people only (Read and List: Privileged readers and `news:approve` too) | every Team's and the club's News written as its Leaders write theirs ([news-workflow.md](news-workflow.md)); the workflow's archive (ticket 09) |
+| `news:approve` | `TypeNews` Approve, people only; Read and List of every News | YK's decision on a News version (ticket 09), and every News's list and record ([news-workflow.md](news-workflow.md)) |
 | `global:read` | every check above that only reads (Read, List, ReadFull); never a write; not the Team audit record, not the data subject requests | DK's reads ([Privileged readers](#privileged-readers-dk)) |
 | `url:moderator` (existed) | `allowURL` (with `url:access`), `TypeFormLink` | everyone's short links; form links |
 | `url:access` (existed) | `allowURL` (with `url:moderator`) | one's own short links |

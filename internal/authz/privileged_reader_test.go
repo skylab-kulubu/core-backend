@@ -126,6 +126,8 @@ var readerReads = []decision{
 	{"club default templates", Resource{Type: TypeCertificateTemplate}, Read},
 	{"github activity", Resource{Type: TypeGithubActivity}, Read},
 	{"audit record", Resource{Type: TypeTeamAudit}, Read},
+	{"every News", Resource{Type: TypeNews}, Read},
+	{"News lists", Resource{Type: TypeNews}, List},
 }
 
 // readerShortcutReads are the short-link and form-link reads: the Group
@@ -177,6 +179,9 @@ var readerWrites = []decision{
 	{"form link update", Resource{Type: TypeFormLink}, Update},
 	{"data subject request record", Resource{Type: TypeSubjectRequest}, Create},
 	{"data subject request update", Resource{Type: TypeSubjectRequest}, Update},
+	{"news write", Resource{Type: TypeNews}, Update},
+	{"news create", Resource{Type: TypeNews}, Create},
+	{"news approve", Resource{Type: TypeNews}, Approve},
 	// Not changes, but personal data the board alone handles: DK and
 	// global:read do not read the register either (docs/subject-requests.md).
 	{"data subject request read", Resource{Type: TypeSubjectRequest}, Read},

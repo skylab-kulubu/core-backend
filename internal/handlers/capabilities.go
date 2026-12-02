@@ -13,6 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/editablesites"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
+	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
 
@@ -41,7 +42,15 @@ type CapabilitiesHandler struct {
 	expired    ExpiredMembershipsSource
 	attendance AttendanceMailSource
 	workspace  WorkspaceCapabilitiesSource
+	news       NewsCapabilitiesSource
 	logger     *log.Logger
+}
+
+// WithNews answers the news field from source (docs/news-workflow.md);
+// without it the news reads off.
+func (h *CapabilitiesHandler) WithNews(source NewsCapabilitiesSource) *CapabilitiesHandler {
+	h.news = source
+	return h
 }
 
 // WithWorkspace answers the workspace field from source
@@ -130,6 +139,11 @@ type capabilitiesAnswer struct {
 	// (docs/team-workspace.md): the panel's "İşlerim" and "Ekibim"
 	// menu. A hint: every request is decided again.
 	Workspace workspace.Capabilities `json:"workspace"`
+	// News is the News switch, the Teams whose News the caller writes and
+	// reviews, whether they approve and manage, and the surfaces they may
+	// target (docs/news-workflow.md): the panel's News menu. A hint: every
+	// request is decided again.
+	News news.Capabilities `json:"news"`
 }
 
 // Get answers GET /v1/users/me/capabilities. It is the caller's own answer,
@@ -146,7 +160,22 @@ func (h *CapabilitiesHandler) Get(c fiber.Ctx) error {
 	return c.JSON(capabilitiesAnswer{
 		Capabilities: h.az.Capabilities(p), EditableSites: h.editableSites(c, p), ManagedTeams: h.managedTeams(c, p),
 		ExpiredManagementMemberships: h.expiredMemberships(c, p), Features: h.features(), Workspace: h.workspaceOf(c, p),
+		News: h.newsOf(c, p),
 	})
+}
+
+// newsOf never fails the answer: Teams that cannot be read answer none,
+// and the read is logged.
+func (h *CapabilitiesHandler) newsOf(c fiber.Ctx, p authz.Principal) news.Capabilities {
+	if h.news == nil {
+		return news.Capabilities{Mode: news.ModeOff, WritableTeams: []news.WritableTeam{}, ReviewTeams: []news.TeamRef{},
+			Surfaces: []news.ProjectedTarget{}}
+	}
+	got, err := h.news.CapabilitiesFor(c.Context(), p)
+	if err != nil {
+		h.logRead(c, "news_teams", "teams", len(got.WritableTeams), err)
+	}
+	return got
 }
 
 // workspaceOf never fails the answer: Teams that cannot be read answer

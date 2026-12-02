@@ -1,0 +1,44 @@
+{
+  "surfaces": [
+    {
+      "key": "ana-site",
+      "name": "Ana site",
+      "url": "https://yildizskylab.com",
+      "newsPath": "/haberler/{slug}",
+      "everyone": true
+    },
+    {
+      "key": "uygulama",
+      "name": "SkyApp",
+      "everyone": true
+    },
+    {
+      "key": "artlab",
+      "name": "ARTLAB",
+      "url": "https://artlab.yildizskylab.com",
+      "newsPath": "/haberler/{slug}",
+      "ownerTeams": ["ARTLAB"]
+    },
+    {
+      "key": "yildizjam",
+      "name": "YıldızJam",
+      "url": "https://yildizjam.yildizskylab.com",
+      "newsPath": "/haberler/{slug}",
+      "ownerTeams": ["YILDIZJAM"]
+    },
+    {
+      "key": "skydays",
+      "name": "SkyDays",
+      "url": "https://skydays.yildizskylab.com",
+      "newsPath": "/haberler/{slug}",
+      "ownerTeams": ["SKYDAYS"]
+    },
+    {
+      "key": "arge",
+      "name": "AR-GE",
+      "url": "https://arge.yildizskylab.com",
+      "newsPath": "/haberler/{slug}",
+      "ownerTeams": ["ARGE"]
+    }
+  ]
+}

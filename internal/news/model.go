@@ -1,0 +1,343 @@
+package news
+
+import (
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// The kinds of News (ADR-0067): set when the News is created, never changed.
+const (
+	KindHaber  = "haber"
+	KindDuyuru = "duyuru"
+)
+
+// The states of a version (spec §7.1). A News is written as a draft; the
+// other states are the workflow's (ticket 09): leader_review (a member's
+// version before a Leader), in_review (before YK), approved, live,
+// superseded (a live version replaced), returned, rejected, dropped (seven
+// days without a decision) and withdrawn.
+const (
+	StateDraft        = "draft"
+	StateLeaderReview = "leader_review"
+	StateInReview     = "in_review"
+	StateApproved     = "approved"
+	StateLive         = "live"
+	StateSuperseded   = "superseded"
+	StateReturned     = "returned"
+	StateRejected     = "rejected"
+	StateDropped      = "dropped"
+	StateWithdrawn    = "withdrawn"
+)
+
+// The states a list filters a News by (?state=): its latest version's,
+// and trashed for a News in the trash.
+const StateTrashed = "trashed"
+
+// The sources of a change (news.source, news_events.source).
+const (
+	SourcePanel  = "panel"
+	SourceSkyApp = "skyapp"
+	SourceImport = "import"
+	SourceSystem = "system"
+)
+
+// The kinds of audit rows this foundation writes; the workflow adds its
+// own (ticket 09: submitted, forwarded, approved, …).
+const (
+	EventCreated = "created"
+	EventTrashed = "trashed"
+)
+
+// The bases of a change: what the actor's right rested on (news_events).
+const (
+	BasisLeader   = "leader"
+	BasisMember   = "member"
+	BasisManager  = "manager"
+	BasisApprover = "approver"
+	BasisSystem   = "system"
+	BasisImport   = "import"
+)
+
+// The limits of a version's fields (spec §4.1, §4.5).
+const (
+	MaxTitle           = 120
+	MaxSummary         = 280
+	MaxBody            = 100000
+	MaxBodyInput       = 200000
+	MaxAlt             = 250
+	MaxCaption         = 300
+	MaxLabel           = 80
+	MaxCTALabel        = 40
+	MaxGallery         = 40
+	MaxAttachments     = 10
+	MaxLinks           = 10
+	MaxTags            = 8
+	MaxTag             = 40
+	MaxRelatedTeams    = 10
+	MaxSurfaces        = 20
+	MaxURL             = 2048
+	MaxMetaTitle       = 60
+	MaxMetaDescription = 160
+	MaxCredits         = 200
+	MaxChangeNote      = 500
+	MaxEmailSubject    = 150
+	MaxEmailPreheader  = 150
+	MaxEmailTeams      = 20
+	// MaxPublishAhead is how far ahead a version may be scheduled.
+	MaxPublishAhead = 90 * 24 * time.Hour
+	// DefaultAnnouncementLife is a duyuru's end when none is given: 30
+	// days after it is published (or created).
+	DefaultAnnouncementLife = 30 * 24 * time.Hour
+	// MaxFeatured is how long a News stays featured at most.
+	MaxFeatured = 30 * 24 * time.Hour
+)
+
+// Errors the handlers answer.
+var (
+	ErrNotFound    = errors.New("news: not found")
+	ErrForbidden   = errors.New("news: forbidden")
+	ErrInvalid     = errors.New("news: invalid")
+	ErrUnavailable = errors.New("news: directory unavailable")
+)
+
+// ProblemError is a refusal with its problem code (docs/news-workflow.md
+// "Problem codes").
+type ProblemError struct {
+	Status int
+	Code   string
+	Detail string
+	// Field names the request field to fix, when there is one.
+	Field string
+}
+
+func (e *ProblemError) Error() string { return "news: " + e.Code }
+
+func problem(status int, code, detail string) error {
+	return &ProblemError{Status: status, Code: code, Detail: detail}
+}
+
+func fieldProblem(status int, code, field, detail string) error {
+	return &ProblemError{Status: status, Code: code, Detail: detail, Field: field}
+}
+
+// The problem codes (spec §11, in core's spelling: one word a client
+// switches on).
+const (
+	CodeNotWritable        = "news_not_writable"
+	CodeMemberAuthoringOff = "news_member_authoring_off"
+	CodeSurfaceNotAllowed  = "news_surface_not_allowed"
+	CodeAltRequired        = "news_alt_required"
+	CodeExpiresRequired    = "news_expires_required"
+	CodeVersionConflict    = "news_version_conflict"
+	CodeIfMatchRequired    = "news_if_match_required"
+	CodeEventNotPublished  = "news_event_not_published"
+	CodeSeasonInvalid      = "news_season_invalid"
+	CodeTeamInvalid        = "news_team_invalid"
+	CodeFieldInvalid       = "news_field_invalid"
+	CodeLinkInvalid        = "news_link_invalid"
+	CodeMediaInvalid       = "news_media_invalid"
+	CodeScheduleInvalid    = "news_schedule_invalid"
+	CodeFeaturedNotAllowed = "news_featured_not_allowed"
+	CodeKindImmutable      = "news_kind_immutable"
+	CodeTrashed            = "news_trashed"
+	CodeNotTrashable       = "news_not_trashable"
+	CodeViewNotAllowed     = "news_view_not_allowed"
+)
+
+// Cover is a version's cover image: a Media of the purpose news_image
+// (ticket 11) and its alternative text, which a cover cannot go without
+// once submitted.
+type Cover struct {
+	MediaID uuid.UUID `json:"mediaId"`
+	Alt     string    `json:"alt"`
+	// Focus is the point a crop keeps ("50,30": percent across, down).
+	Focus string `json:"focus,omitempty"`
+}
+
+// GalleryImage is one photo of a version's gallery.
+type GalleryImage struct {
+	MediaID uuid.UUID `json:"mediaId"`
+	Alt     string    `json:"alt,omitempty"`
+	Caption string    `json:"caption,omitempty"`
+}
+
+// Attachment is one file of a version (news_file, ticket 11).
+type Attachment struct {
+	MediaID uuid.UUID `json:"mediaId"`
+	Label   string    `json:"label"`
+}
+
+// Link is a link of a version: https, http or mailto, never fetched.
+type Link struct {
+	URL   string `json:"url"`
+	Label string `json:"label"`
+}
+
+// CTA is a version's call to action.
+type CTA struct {
+	Href  string `json:"href"`
+	Label string `json:"label"`
+}
+
+// SEO are a version's own search and share texts; empty, the title, the
+// summary and the cover stand for them.
+type SEO struct {
+	MetaTitle       string     `json:"metaTitle,omitempty"`
+	MetaDescription string     `json:"metaDescription,omitempty"`
+	OGImageMediaID  *uuid.UUID `json:"ogImageMediaId,omitempty"`
+}
+
+// EmailAudience is who a "publish and e-mail" request asks for: every
+// member, or the members of some Teams (ticket 12 resolves and checks it).
+type EmailAudience struct {
+	All     bool        `json:"all"`
+	TeamIDs []uuid.UUID `json:"teamIds,omitempty"`
+}
+
+// Email is a version's "publish and e-mail" request (spec §9.5): part of
+// the version, approved with it (ticket 09), sent by Notify (ticket 12).
+type Email struct {
+	Requested bool          `json:"requested"`
+	Audience  EmailAudience `json:"audience"`
+	// Format is full (the whole text, a duyuru's) or summary (the
+	// summary, the cover and "read more", a haber's).
+	Format                  string `json:"format"`
+	Subject                 string `json:"subject,omitempty"`
+	Preheader               string `json:"preheader,omitempty"`
+	CommercialContentAbsent bool   `json:"commercialContentAbsent"`
+}
+
+// The e-mail formats.
+const (
+	EmailFormatFull    = "full"
+	EmailFormatSummary = "summary"
+)
+
+// Content is what a version says: every field of spec §4.1 a person
+// writes.
+type Content struct {
+	Title          string         `json:"title"`
+	Summary        string         `json:"summary"`
+	Body           string         `json:"body"`
+	Cover          *Cover         `json:"cover"`
+	Gallery        []GalleryImage `json:"gallery"`
+	Attachments    []Attachment   `json:"attachments"`
+	Links          []Link         `json:"links"`
+	CTA            *CTA           `json:"cta"`
+	EventID        *uuid.UUID     `json:"eventId"`
+	SeasonID       *uuid.UUID     `json:"seasonId"`
+	FormURL        *string        `json:"formUrl"`
+	RelatedTeamIDs []uuid.UUID    `json:"relatedTeamIds"`
+	Tags           []string       `json:"tags"`
+	Surfaces       []string       `json:"surfaces"`
+	PublishAt      *time.Time     `json:"publishAt"`
+	ExpiresAt      *time.Time     `json:"expiresAt"`
+	FeaturedUntil  *time.Time     `json:"featuredUntil"`
+	SEO            *SEO           `json:"seo"`
+	Credits        string         `json:"credits"`
+	Email          *Email         `json:"email"`
+	ChangeNote     string         `json:"changeNote"`
+}
+
+// Workflow are a version's workflow columns (ticket 09): who submitted,
+// reviewed and decided, and how. Never sent to inscribed.
+type Workflow struct {
+	SubmittedBy      *uuid.UUID `json:"submittedBy,omitempty"`
+	SubmittedAt      *time.Time `json:"submittedAt,omitempty"`
+	LeaderReviewedBy *uuid.UUID `json:"leaderReviewedBy,omitempty"`
+	LeaderReviewedAt *time.Time `json:"leaderReviewedAt,omitempty"`
+	DecidedBy        *uuid.UUID `json:"decidedBy,omitempty"`
+	DecidedAt        *time.Time `json:"decidedAt,omitempty"`
+	DecisionNote     *string    `json:"decisionNote,omitempty"`
+	SelfApproved     bool       `json:"selfApproved"`
+	ApprovedSurfaces []string   `json:"approvedSurfaces,omitempty"`
+	ApprovedEmail    *Email     `json:"approvedEmail,omitempty"`
+}
+
+// Version is a News version.
+type Version struct {
+	ID        uuid.UUID  `json:"id"`
+	NewsID    uuid.UUID  `json:"newsId"`
+	Number    int        `json:"number"`
+	State     string     `json:"state"`
+	CreatedBy *uuid.UUID `json:"createdBy,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	UpdatedBy *uuid.UUID `json:"updatedBy,omitempty"`
+	UpdatedAt time.Time  `json:"updatedAt"`
+	Content
+	Workflow
+}
+
+// InscribedState is the record's side in inscribed (ticket 10).
+type InscribedState struct {
+	PublishedSlug *string    `json:"publishedSlug,omitempty"`
+	Version       *int64     `json:"version,omitempty"`
+	State         string     `json:"state"`
+	SyncedAt      *time.Time `json:"syncedAt,omitempty"`
+}
+
+// The states of InscribedState.State.
+const (
+	InscribedNone     = "none"
+	InscribedLive     = "live"
+	InscribedArchived = "archived"
+)
+
+// News is a News record with the versions it points at.
+type News struct {
+	ID               uuid.UUID      `json:"id"`
+	Kind             string         `json:"kind"`
+	OwnerTeamID      *uuid.UUID     `json:"ownerTeamId"`
+	Slug             *string        `json:"slug"`
+	Source           string         `json:"source"`
+	CreatedBy        *uuid.UUID     `json:"createdBy,omitempty"`
+	CreatedAt        time.Time      `json:"createdAt"`
+	UpdatedAt        time.Time      `json:"updatedAt"`
+	Revision         int64          `json:"revision"`
+	DraftVersionID   *uuid.UUID     `json:"draftVersionId"`
+	PendingVersionID *uuid.UUID     `json:"pendingVersionId"`
+	LiveVersionID    *uuid.UUID     `json:"liveVersionId"`
+	Inscribed        InscribedState `json:"inscribed"`
+	UnpublishedAt    *time.Time     `json:"unpublishedAt,omitempty"`
+	ArchivedAt       *time.Time     `json:"archivedAt,omitempty"`
+	TrashedAt        *time.Time     `json:"trashedAt,omitempty"`
+	// Draft, Pending and Live are the versions the pointers name, read
+	// with the record.
+	Draft   *Version `json:"draft"`
+	Pending *Version `json:"pending"`
+	Live    *Version `json:"live"`
+}
+
+// Latest is the version a list shows: the draft, else the one waiting,
+// else the live one.
+func (n News) Latest() *Version {
+	switch {
+	case n.Draft != nil:
+		return n.Draft
+	case n.Pending != nil:
+		return n.Pending
+	default:
+		return n.Live
+	}
+}
+
+// Event is an audit row (news_events).
+type Event struct {
+	ID              uuid.UUID  `json:"id"`
+	NewsID          uuid.UUID  `json:"newsId"`
+	VersionID       *uuid.UUID `json:"versionId,omitempty"`
+	VersionNumber   *int       `json:"versionNumber,omitempty"`
+	Kind            string     `json:"kind"`
+	OccurredAt      time.Time  `json:"occurredAt"`
+	ActorID         *uuid.UUID `json:"actorId,omitempty"`
+	ActorBasis      string     `json:"actorBasis,omitempty"`
+	ActorViaGroupID *uuid.UUID `json:"actorViaGroupId,omitempty"`
+	Source          string     `json:"source"`
+	Surfaces        []string   `json:"surfaces,omitempty"`
+	EmailDecision   *string    `json:"emailDecision,omitempty"`
+	SelfApproved    bool       `json:"selfApproved"`
+	Note            *string    `json:"note,omitempty"`
+	CorrelationID   string     `json:"-"`
+}

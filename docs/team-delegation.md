@@ -174,8 +174,8 @@ nothing changes.
 ## Team settings
 
 `PUT /v1/groups/{id}/settings` `{"competitionManagers": "leaders" |
-"members", "meetingLateMinutes": 0–240, "absenceNoticeExcused": true |
-false}` writes a Team's own settings as its Group's attributes and
+"members", "newsMemberAuthoring": "leaders" | "members",
+"meetingLateMinutes": 0–240, "absenceNoticeExcused": true | false}` writes a Team's own settings as its Group's attributes and
 answers all of them (the last two are the team workspace's, taken and
 answered only on a top Team whose workspace is open:
 [team-workspace.md](team-workspace.md#team-settings)). A field left out keeps its value; at least one is
@@ -232,6 +232,21 @@ attributes (`GET /v1/groups/{id}`).
   processes"); a write in the Keycloak console is seen within the minute.
   It **fails closed**: a tree that cannot be read, or a code that is not one
   Group's, is `leaders`. Leaders lose nothing by it.
+- `newsMemberAuthoring` (`team_news_member_authoring`, "Haber
+  yazabilenler: Liderler ve koordinatörler / Tüm üyeler"; ADR 0099 karar
+  6, [news-workflow.md](news-workflow.md)): who writes the Team's News.
+  `leaders`, the default, is the Team's Leaders and coordinators, a Leader
+  of a Team above, and `news:manage`; `members` lets the Team's members
+  (its Sub-teams' members included) write their own drafts too, whose
+  versions then go to a Leader before YK (ticket 09). The attribute holds
+  the word itself; only `members` (case and blanks aside) opens it, and an
+  unknown or missing value is `leaders`. Each Team has its own: a Team
+  above does not open its Sub-teams. Like `competitionManagers` it
+  **widens** and still is the manager's (ADR-0065's exception, written in
+  ADR 0099): the Team's Leader, a Leader of a Team above and Privileged;
+  a protected Group Privileged's alone. The News decisions read it from
+  the Team's own Group by id, kept a minute and forgotten by core's own
+  write, as the team workspace reads its Groups.
 
 ## Role rules
 

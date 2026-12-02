@@ -19,6 +19,11 @@ type TeamSettings struct {
 	// 2026-10-12 and 2026-10-31): CompetitionManagersLeaders, the default,
 	// or CompetitionManagersMembers.
 	CompetitionManagers string `json:"competitionManagers"`
+	// NewsMemberAuthoring is who writes the Team's News ("Haber
+	// yazabilenler", TeamAttrNewsMemberAuthoring; docs/news-workflow.md,
+	// ADR 0099 karar 6): NewsAuthoringLeaders, the default, or
+	// NewsAuthoringMembers.
+	NewsMemberAuthoring string `json:"newsMemberAuthoring"`
 	// MeetingLateMinutes is how many minutes after a team meeting's start
 	// a check-in counts as Late (TeamAttrMeetingLateMinutes,
 	// docs/team-workspace.md): 0 to 240, 10 by default. It and
@@ -42,6 +47,32 @@ const (
 	DefaultMeetingLateMinutes = 10
 	MaxMeetingLateMinutes     = 240
 )
+
+// TeamAttrNewsMemberAuthoring is the Team attribute by which the Team's
+// manager lets all its members write the Team's News drafts ("Haber
+// yazabilenler: Tüm üyeler"; ADR 0099 karar 6, ADR-0065's exception for
+// it): NewsAuthoringMembers opens them; anything else, or none, keeps them
+// to the Leaders and coordinators. A member's version then goes to a Leader
+// first (ticket 09). Each Team has its own: a Team above does not open its
+// Sub-teams.
+const TeamAttrNewsMemberAuthoring = "team_news_member_authoring"
+
+// The values of TeamSettings.NewsMemberAuthoring, as the attribute keeps
+// them.
+const (
+	NewsAuthoringLeaders = "leaders"
+	NewsAuthoringMembers = "members"
+)
+
+// NewsMemberAuthoringOf reads the News setting from attrs: members only
+// for "members" (case and blanks aside); an unknown or missing value is
+// leaders, so a widening setting fails closed.
+func NewsMemberAuthoringOf(attrs map[string]string) string {
+	if strings.EqualFold(strings.TrimSpace(attrs[TeamAttrNewsMemberAuthoring]), NewsAuthoringMembers) {
+		return NewsAuthoringMembers
+	}
+	return NewsAuthoringLeaders
+}
 
 // MeetingLateMinutesOf reads the late setting from attrs: the default when
 // unset or not a number in range.
@@ -70,6 +101,7 @@ const (
 // someone else's competitor) is neither read nor written.
 type TeamSettingsChange struct {
 	CompetitionManagers  *string
+	NewsMemberAuthoring  *string
 	MeetingLateMinutes   *int
 	AbsenceNoticeExcused *bool
 }
@@ -81,7 +113,7 @@ func TeamSettingsOf(g Group, workspace bool) TeamSettings {
 	if authz.CompetitionManageValue(g.Attributes[authz.TeamAttrCompetitionManage]) {
 		managers = CompetitionManagersMembers
 	}
-	out := TeamSettings{CompetitionManagers: managers}
+	out := TeamSettings{CompetitionManagers: managers, NewsMemberAuthoring: NewsMemberAuthoringOf(g.Attributes)}
 	if workspace {
 		late, excused := MeetingLateMinutesOf(g.Attributes), AbsenceNoticeExcusedOf(g.Attributes)
 		out.MeetingLateMinutes, out.AbsenceNoticeExcused = &late, &excused
@@ -91,7 +123,7 @@ func TeamSettingsOf(g Group, workspace bool) TeamSettings {
 
 // sets reports whether the change sets anything.
 func (c TeamSettingsChange) sets() bool {
-	return c.CompetitionManagers != nil || c.MeetingLateMinutes != nil || c.AbsenceNoticeExcused != nil
+	return c.CompetitionManagers != nil || c.NewsMemberAuthoring != nil || c.MeetingLateMinutes != nil || c.AbsenceNoticeExcused != nil
 }
 
 // valid reports whether the change sets something, and only known values.
@@ -102,6 +134,9 @@ func (c TeamSettingsChange) valid() bool {
 	if c.MeetingLateMinutes != nil && (*c.MeetingLateMinutes < 0 || *c.MeetingLateMinutes > MaxMeetingLateMinutes) {
 		return false
 	}
+	if c.NewsMemberAuthoring != nil && *c.NewsMemberAuthoring != NewsAuthoringLeaders && *c.NewsMemberAuthoring != NewsAuthoringMembers {
+		return false
+	}
 	return c.CompetitionManagers == nil ||
 		*c.CompetitionManagers == CompetitionManagersLeaders || *c.CompetitionManagers == CompetitionManagersMembers
 }
@@ -110,6 +145,9 @@ func (c TeamSettingsChange) valid() bool {
 func (c TeamSettingsChange) writeTo(attrs map[string]string) {
 	if c.CompetitionManagers != nil {
 		attrs[authz.TeamAttrCompetitionManage] = strconv.FormatBool(*c.CompetitionManagers == CompetitionManagersMembers)
+	}
+	if c.NewsMemberAuthoring != nil {
+		attrs[TeamAttrNewsMemberAuthoring] = *c.NewsMemberAuthoring
 	}
 	if c.MeetingLateMinutes != nil {
 		attrs[TeamAttrMeetingLateMinutes] = strconv.Itoa(*c.MeetingLateMinutes)
@@ -123,8 +161,10 @@ func (c TeamSettingsChange) writeTo(attrs map[string]string) {
 // Leader (team delegation on) on a Team they manage (authz.Policy.Manages:
 // their own and those below it), never on a protected Group; the change is
 // a group.attributes row of the Team audit record, a refusal a denied row.
-// The competition setting widens what the members may do, and still is the
-// manager's (ADR-0065's exception for it, Yusuf 2026-10-31). Only a Team
+// The competition setting and the News setting widen what the members may
+// do, and still are the manager's (ADR-0065's exceptions for them, Yusuf
+// 2026-10-31 and ADR 0099): the Leader, the Leaders of the Teams above and
+// Privileged; on a protected Group Privileged alone. Only a Team
 // takes settings (not a Leader group, an area or a root), and a change
 // sets something known: 400 (ErrInvalid) otherwise. The team workspace's
 // two settings are a top Team's whose workspace is open (TeamWorkspace):

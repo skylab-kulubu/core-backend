@@ -50,6 +50,15 @@ const (
 	// the Team's own Leaders manage theirs. Keycloak maps it to ADMIN and
 	// YK; DK reads through global:read and is never given it.
 	RoleWorkspaceManage = "workspace:manage"
+	// RoleNewsManage: every Team's and the club's News (docs/news-workflow.md,
+	// ADR 0099 karar 6): writing their drafts, and later archiving them, as
+	// a Team's own Leaders write theirs. Keycloak maps it to ADMIN and YK;
+	// DK reads through global:read and is never given it.
+	RoleNewsManage = "news:manage"
+	// RoleNewsApprove: approving a News version for publishing (ADR 0099
+	// karar 7; the approval itself is the workflow's, ticket 09), and reading
+	// every News to do it. Keycloak maps it to ADMIN and YK.
+	RoleNewsApprove = "news:approve"
 	// RoleGlobalRead: every read a Privileged check stands for, and no
 	// write (grup-yonetimi GY1; Entra's Global Reader). Keycloak maps it to
 	// DK. The Team audit record is audit:read's alone.
@@ -81,6 +90,8 @@ var permissionRoles = []struct {
 	{RoleGithubActivityRead, false},
 	{RoleSubjectRequestManage, false},
 	{RoleWorkspaceManage, false},
+	{RoleNewsManage, false},
+	{RoleNewsApprove, false},
 	{RoleGlobalRead, false},
 	{RoleURLModerator, true},
 	{RoleURLAccess, true},
