@@ -215,6 +215,11 @@ divide. Only closed meetings that are not archived count.
   The Leader groups count unless the meeting says `leadersIncluded:
   false`. Who joins the Team later is never expected; who left keeps their
   row. A closed meeting does not open again; its rows still take marks.
+  The job closes too a meeting whose workspace is no longer open: while its
+  Team's Group is a top Team (the Team left the pilot) as any other, else
+  (the Group deleted, or moved under another Team) with the rows it has,
+  nobody else expected. With `off` no job runs: such meetings close at its
+  first run after the switch opens again.
 - **Rates**: `GET /v1/users/me/work` answers `attendanceRates`, the
   person's own per Team and Season (`teamId`, `seasonId`, `present`,
   `late`, `excused`, `absent`, `rate`); each meeting in a list carries

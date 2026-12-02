@@ -602,8 +602,9 @@ func (s *Service) DeleteNotice(ctx context.Context, p authz.Principal, groupID s
 	return s.store.DeleteNotice(ctx, m.ID, c.id)
 }
 
-// closeDue closes the attendances left open two hours past their end. A
-// meeting whose Team cannot be read is left for the next run.
+// closeDue closes the attendances left open two hours past their end,
+// those whose workspace is no longer open too (closeOutside). A meeting
+// whose Team cannot be read is left for the next run.
 func (s *Service) closeDue(ctx context.Context) int {
 	due, err := s.store.DueToClose(ctx, s.now().UTC())
 	if err != nil {
@@ -613,10 +614,15 @@ func (s *Service) closeDue(ctx context.Context) int {
 	closed := 0
 	for _, m := range due {
 		team, err := s.team(ctx, m.TeamGroupID.String())
-		if err != nil {
+		switch {
+		case err == nil:
+			err = s.close(ctx, team, m, nil)
+		case errors.Is(err, ErrNotFound):
+			err = s.closeOutside(ctx, m)
+		default:
 			continue
 		}
-		if err := s.close(ctx, team, m, nil); err != nil {
+		if err != nil {
 			var refused *ProblemError
 			if !errors.As(err, &refused) {
 				s.logf("team workspace: attendance of meeting %s: %v", m.ID, err)
@@ -626,4 +632,24 @@ func (s *Service) closeDue(ctx context.Context) int {
 		closed++
 	}
 	return closed
+}
+
+// closeOutside closes a due meeting whose workspace is no longer open. A
+// Team still a top Team in Keycloak (it left the pilot) closes as any
+// other: the people of its scope now are expected. One whose Group is gone,
+// or is no top Team any more (moved under another Team), closes with the
+// rows it has: nobody else is expected, as nobody can be read.
+func (s *Service) closeOutside(ctx context.Context, m Meeting) error {
+	g, err := s.dir.WorkspaceGroup(ctx, m.TeamGroupID.String())
+	switch {
+	case err == nil && g.TopTeam():
+		return s.close(ctx, g, m, nil)
+	case err != nil && !errors.Is(err, identity.ErrNotFound):
+		return unavailable(err)
+	}
+	err = s.store.CloseMeeting(ctx, m.ID, nil, false, nil, s.now().UTC())
+	if errors.Is(err, errConflict) {
+		return problem(http.StatusConflict, CodeMeetingNotOpen, "the attendance is not open")
+	}
+	return err
 }
