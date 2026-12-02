@@ -262,7 +262,7 @@ func TestAttendeeExportCSV(t *testing.T) {
 	for _, line := range lines {
 		if strings.HasPrefix(line, "Ada;") {
 			cells := strings.Split(line, ";")
-			if cells[12] != "1" || cells[14] != "2" || cells[15] != "1" || cells[16] != "2" || cells[17] != "Hayır" || cells[18] != "Eşik altı" {
+			if cells[12] != "1" || cells[14] != "2" || cells[15] != "1" || cells[16] != "2" || cells[17] != "Hayır" || cells[18] != "Katılımı yetmedi" {
 				t.Errorf("Ada %q", cells)
 			}
 		}

@@ -37,7 +37,8 @@ the band is the cover's first colour, else the theme's.
 - It is **2150 px wide (300 dpi at 182 mm)**, or the region's own width
   when that is less (never enlarged), as a JPEG of at most **64 KB**: quality
   80, 70, 60, 50, then narrower, down to 600 px. The PDF stays under the
-  mail attachment's 512 KB (`TestDocumentSize`).
+  ticket's 512 KB budget (`TestDocumentSize`), well under the mail
+  attachment's 2 MB.
 - Bands are kept 30 minutes, 64 of them, by image and region.
 
 ## API

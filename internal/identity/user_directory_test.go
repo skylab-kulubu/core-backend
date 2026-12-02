@@ -137,11 +137,35 @@ func TestService_UserDirectorySearchesAndFilters(t *testing.T) {
 	got, err = svc.UserDirectory(ctx, privileged(), identity.UserDirectoryQuery{Page: 1, Query: "okul" + ids[2].String()[:8]})
 	only(t, got, err, ids[2])
 
-	got, err = svc.UserDirectory(ctx, privileged(), identity.UserDirectoryQuery{Page: 1, Filter: identity.DirectoryFilterNew})
+	// "This month" is the Istanbul month; the clocks are fixed from the
+	// rows' own creation times, so the day and the hour the test runs at
+	// (the last evening of a month in UTC is already the next month in
+	// Istanbul) do not matter.
+	istanbul, err := time.LoadLocation("Europe/Istanbul")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oldest, newest time.Time
+	for _, id := range ids {
+		u, err := store.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if oldest.IsZero() || u.CreatedAt.Before(oldest) {
+			oldest = u.CreatedAt
+		}
+		if u.CreatedAt.After(newest) {
+			newest = u.CreatedAt
+		}
+	}
+	thisMonth := directoryService(store, func() time.Time { return oldest })
+	got, err = thisMonth.UserDirectory(ctx, privileged(), identity.UserDirectoryQuery{Page: 1, Filter: identity.DirectoryFilterNew})
 	if err != nil || got.Total != 3 {
 		t.Fatalf("new this month = %+v, %v", got, err)
 	}
-	nextMonth := directoryService(store, func() time.Time { return time.Now().AddDate(0, 1, 0) })
+	local := newest.In(istanbul)
+	firstOfNext := time.Date(local.Year(), local.Month()+1, 1, 0, 0, 0, 0, istanbul)
+	nextMonth := directoryService(store, func() time.Time { return firstOfNext })
 	got, err = nextMonth.UserDirectory(ctx, privileged(), identity.UserDirectoryQuery{Page: 1, Filter: identity.DirectoryFilterNew})
 	if err != nil || got.Total != 0 {
 		t.Fatalf("new next month = %+v, %v", got, err)
