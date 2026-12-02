@@ -10,9 +10,11 @@ import (
 
 // JobInterval is how often the workspace job runs: every series' meetings
 // of the next eight weeks are made (spec "Seri": the night's job; it runs
-// more often, so a Season's new end is seen the same day). A run inserts
-// only the days that have no meeting yet: replicas running it at once
-// insert nothing twice.
+// more often, so a Season's new end is seen the same day), the attendances
+// left open two hours past their end are closed, and the wrong code
+// records an hour old go. A run inserts only the days that have no meeting
+// yet and closes only what is still open: replicas running it at once
+// change nothing twice.
 const JobInterval = 15 * time.Minute
 
 // Maintain runs the job at once and every interval until ctx ends; the
@@ -61,18 +63,39 @@ func (s *Service) RunOnce(ctx context.Context) {
 	if made > 0 {
 		s.logf("team workspace: series job made %d meetings", made)
 	}
+	if closed := s.closeDue(ctx); closed > 0 {
+		s.logf("team workspace: closed %d attendances left open two hours past their end", closed)
+	}
+	if err := s.store.PruneFailures(ctx, s.now().UTC().Add(-time.Hour)); err != nil {
+		s.logf("team workspace: wrong code record cleanup: %v", err)
+	}
 }
 
 // materialize makes series' meetings of the next eight weeks that do not
 // exist yet, and answers how many. A failure is logged: the job tries
 // again.
 func (s *Service) materialize(ctx context.Context, series Series, team identity.WorkspaceGroup) int {
-	seasons, err := s.seasons.List(ctx, false)
+	meetings, err := s.plan(ctx, series, team, s.now().UTC())
 	if err != nil {
 		s.logf("team workspace: series %s: seasons: %v", series.ID, err)
 		return 0
 	}
-	now := s.now().UTC()
+	made, err := s.store.Materialize(ctx, series, meetings)
+	if err != nil {
+		s.logf("team workspace: series %s: %v", series.ID, err)
+	}
+	return made
+}
+
+// plan is series' meetings of the next eight weeks (up to its end, or the
+// active Season's when it has none) that are not over, each with a new id,
+// its Season and the Team's late setting: what the series makes, and what
+// its edit brings its meetings to come to.
+func (s *Service) plan(ctx context.Context, series Series, team identity.WorkspaceGroup, now time.Time) ([]Meeting, error) {
+	seasons, err := s.seasons.List(ctx, false)
+	if err != nil {
+		return nil, err
+	}
 	to := now.Add(Horizon)
 	if series.EndsOn == nil {
 		if end := activeSeasonEnd(seasons, now); end != nil && end.Before(to) {
@@ -89,9 +112,5 @@ func (s *Service) materialize(ctx context.Context, series Series, team identity.
 			LateAfterMinutes: late, LeadersIncluded: series.LeadersIncluded, CreatedAt: now,
 		})
 	}
-	made, err := s.store.Materialize(ctx, series, meetings)
-	if err != nil {
-		s.logf("team workspace: series %s: %v", series.ID, err)
-	}
-	return made
+	return meetings, nil
 }

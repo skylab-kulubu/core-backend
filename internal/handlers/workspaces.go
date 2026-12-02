@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,7 +51,18 @@ func decodeStrict(body []byte, out any) error {
 // workspaceError answers err of a workspace route.
 func workspaceError(c fiber.Ctx, err error) error {
 	var refused *workspace.ProblemError
+	var limited *workspace.RateLimitError
+	var ambiguous *workspace.AmbiguousError
 	switch {
+	case errors.As(err, &limited):
+		seconds := int(math.Ceil(limited.RetryAfter.Seconds()))
+		c.Set(fiber.HeaderRetryAfter, strconv.Itoa(seconds))
+		return problemWithFields(c, fiber.StatusTooManyRequests, "Too Many Requests",
+			"too many wrong codes; try again in a few minutes", workspace.CodeRateLimited, fiber.Map{"retryAfterSeconds": seconds})
+	case errors.As(err, &ambiguous):
+		return problemWithFields(c, fiber.StatusConflict, "Conflict",
+			"the code is open at more than one of your meetings; pick one and send its meetingId", workspace.CodeAmbiguous,
+			fiber.Map{"options": ambiguous.Options})
 	case errors.As(err, &refused):
 		title := http.StatusText(refused.Status)
 		return problemDetailCode(c, refused.Status, title, refused.Detail, refused.Code)
@@ -310,4 +323,146 @@ func (h *WorkspaceHandler) RestoreMeeting(c fiber.Ctx) error {
 		return workspaceError(c, err)
 	}
 	return workspaceAnswer(c, fiber.StatusOK, m)
+}
+
+// CheckIn answers POST /v1/workspaces/check-in {code, via?, meetingId?}.
+func (h *WorkspaceHandler) CheckIn(c fiber.Ctx) error {
+	p, err := workspaceCaller(c)
+	if err != nil {
+		return err
+	}
+	var in workspace.CheckInInput
+	if err := decodeStrict(c.Body(), &in); err != nil {
+		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	}
+	result, err := h.svc.CheckIn(c.Context(), p, in)
+	if err != nil {
+		return workspaceError(c, err)
+	}
+	return workspaceAnswer(c, fiber.StatusOK, result)
+}
+
+// OpenAttendance answers POST …/meetings/{meetingId}/open.
+func (h *WorkspaceHandler) OpenAttendance(c fiber.Ctx) error {
+	p, id, err := meetingRoute(c)
+	if err != nil {
+		return err
+	}
+	m, err := h.svc.OpenAttendance(c.Context(), p, c.Params("groupId"), id)
+	if err != nil {
+		return workspaceError(c, err)
+	}
+	return workspaceAnswer(c, fiber.StatusOK, m)
+}
+
+// CloseAttendance answers POST …/meetings/{meetingId}/close.
+func (h *WorkspaceHandler) CloseAttendance(c fiber.Ctx) error {
+	p, id, err := meetingRoute(c)
+	if err != nil {
+		return err
+	}
+	m, err := h.svc.CloseAttendance(c.Context(), p, c.Params("groupId"), id)
+	if err != nil {
+		return workspaceError(c, err)
+	}
+	return workspaceAnswer(c, fiber.StatusOK, m)
+}
+
+// Code answers GET …/meetings/{meetingId}/code.
+func (h *WorkspaceHandler) Code(c fiber.Ctx) error {
+	p, id, err := meetingRoute(c)
+	if err != nil {
+		return err
+	}
+	code, err := h.svc.Code(c.Context(), p, c.Params("groupId"), id)
+	if err != nil {
+		return workspaceError(c, err)
+	}
+	return workspaceAnswer(c, fiber.StatusOK, code)
+}
+
+// Attendance answers GET …/meetings/{meetingId}/attendance.
+func (h *WorkspaceHandler) Attendance(c fiber.Ctx) error {
+	p, id, err := meetingRoute(c)
+	if err != nil {
+		return err
+	}
+	view, err := h.svc.Attendance(c.Context(), p, c.Params("groupId"), id)
+	if err != nil {
+		return workspaceError(c, err)
+	}
+	return workspaceAnswer(c, fiber.StatusOK, view)
+}
+
+// AttendanceChanges answers GET …/meetings/{meetingId}/attendance/changes.
+func (h *WorkspaceHandler) AttendanceChanges(c fiber.Ctx) error {
+	p, id, err := meetingRoute(c)
+	if err != nil {
+		return err
+	}
+	changes, err := h.svc.Changes(c.Context(), p, c.Params("groupId"), id)
+	if err != nil {
+		return workspaceError(c, err)
+	}
+	return workspaceAnswer(c, fiber.StatusOK, changes)
+}
+
+type markBody struct {
+	Status workspace.AttendanceStatus `json:"status"`
+}
+
+// Mark answers PUT …/meetings/{meetingId}/attendance/{userId} {status}.
+func (h *WorkspaceHandler) Mark(c fiber.Ctx) error {
+	p, id, err := meetingRoute(c)
+	if err != nil {
+		return err
+	}
+	userID, err := uuid.Parse(c.Params("userId"))
+	if err != nil {
+		return problem(c, fiber.StatusNotFound, "Not Found")
+	}
+	var body markBody
+	if err := decodeStrict(c.Body(), &body); err != nil {
+		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	}
+	row, err := h.svc.Mark(c.Context(), p, c.Params("groupId"), id, userID, body.Status)
+	if err != nil {
+		return workspaceError(c, err)
+	}
+	return workspaceAnswer(c, fiber.StatusOK, row)
+}
+
+type noticeBody struct {
+	Note string `json:"note"`
+}
+
+// PutNotice answers PUT …/meetings/{meetingId}/absence-notice {note}.
+func (h *WorkspaceHandler) PutNotice(c fiber.Ctx) error {
+	p, id, err := meetingRoute(c)
+	if err != nil {
+		return err
+	}
+	var body noticeBody
+	if len(bytes.TrimSpace(c.Body())) > 0 {
+		if err := decodeStrict(c.Body(), &body); err != nil {
+			return problem(c, fiber.StatusBadRequest, "Bad Request")
+		}
+	}
+	notice, err := h.svc.PutNotice(c.Context(), p, c.Params("groupId"), id, body.Note)
+	if err != nil {
+		return workspaceError(c, err)
+	}
+	return workspaceAnswer(c, fiber.StatusOK, notice)
+}
+
+// DeleteNotice answers DELETE …/meetings/{meetingId}/absence-notice.
+func (h *WorkspaceHandler) DeleteNotice(c fiber.Ctx) error {
+	p, id, err := meetingRoute(c)
+	if err != nil {
+		return err
+	}
+	if err := h.svc.DeleteNotice(c.Context(), p, c.Params("groupId"), id); err != nil {
+		return workspaceError(c, err)
+	}
+	return c.SendStatus(fiber.StatusNoContent)
 }

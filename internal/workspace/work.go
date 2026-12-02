@@ -17,6 +17,9 @@ const WorkWindow = 14 * 24 * time.Hour
 type Work struct {
 	Teams    []WorkTeam    `json:"teams"`
 	Meetings []WorkMeeting `json:"meetings"`
+	// AttendanceRates are the caller's own rates per Team and Season, from
+	// the closed meetings (ADR 0096 karar 4).
+	AttendanceRates []Rate `json:"attendanceRates"`
 }
 
 // WorkMeeting is a meeting in "Benim işlerim", with its Team.
@@ -38,7 +41,7 @@ func (s *Service) MyWork(ctx context.Context, p authz.Principal) (Work, error) {
 	if err != nil {
 		return Work{}, err
 	}
-	out := Work{Teams: teams, Meetings: []WorkMeeting{}}
+	out := Work{Teams: teams, Meetings: []WorkMeeting{}, AttendanceRates: []Rate{}}
 	if len(teams) == 0 {
 		return out, nil
 	}
@@ -63,11 +66,21 @@ func (s *Service) MyWork(ctx context.Context, p authz.Principal) (Work, error) {
 		if err != nil {
 			return Work{}, err
 		}
+		if err := s.withMine(ctx, c, views); err != nil {
+			return Work{}, err
+		}
 		for _, v := range views {
 			out.Meetings = append(out.Meetings, WorkMeeting{MeetingView: v, Team: refOf(team)})
 		}
 	}
 	sortWork(out.Meetings)
+	ids := make([]uuid.UUID, 0, len(teams))
+	for _, t := range teams {
+		ids = append(ids, uuid.MustParse(t.ID))
+	}
+	if out.AttendanceRates, err = s.store.Rates(ctx, c.id, ids); err != nil {
+		return Work{}, err
+	}
 	return out, nil
 }
 

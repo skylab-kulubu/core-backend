@@ -36,15 +36,22 @@ func scanSeries(row pgx.Row) (Series, error) {
 const meetingColumns = `m.id, m.team_group_id, m.series_id, to_char(m.occurrence_date, 'YYYY-MM-DD'), m.season_id, m.title,
 	m.starts_at, m.ends_at, m.location, m.online_url, m.agenda, m.status, m.late_after_minutes, m.leaders_included, m.detached,
 	COALESCE((SELECT array_agg(sc.group_id::text ORDER BY sc.group_id) FROM team_meeting_scope sc WHERE sc.meeting_id = m.id), '{}'),
-	m.created_by, m.created_at, m.updated_at, m.cancelled_at, m.archived_at`
+	m.created_by, m.created_at, m.updated_at, m.cancelled_at, m.archived_at, m.opened_at, m.closed_at, m.code_secret`
 
 func scanMeeting(row pgx.Row) (Meeting, error) {
 	var m Meeting
 	err := row.Scan(&m.ID, &m.TeamGroupID, &m.SeriesID, &m.OccurrenceDate, &m.SeasonID, &m.Title,
 		&m.StartsAt, &m.EndsAt, &m.Location, &m.OnlineURL, &m.Agenda, &m.Status, &m.LateAfterMinutes, &m.LeadersIncluded, &m.Detached,
-		&m.Scope, &m.CreatedBy, &m.CreatedAt, &m.UpdatedAt, &m.CancelledAt, &m.ArchivedAt)
+		&m.Scope, &m.CreatedBy, &m.CreatedAt, &m.UpdatedAt, &m.CancelledAt, &m.ArchivedAt, &m.OpenedAt, &m.ClosedAt, &m.codeSecret)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Meeting{}, ErrNotFound
+	}
+	m.StartsAt, m.EndsAt, m.CreatedAt, m.UpdatedAt = m.StartsAt.UTC(), m.EndsAt.UTC(), m.CreatedAt.UTC(), m.UpdatedAt.UTC()
+	for _, t := range []**time.Time{&m.CancelledAt, &m.ArchivedAt, &m.OpenedAt, &m.ClosedAt} {
+		if *t != nil {
+			u := (*t).UTC()
+			*t = &u
+		}
 	}
 	return m, err
 }
@@ -97,11 +104,16 @@ func (s *PostgresStore) CreateSeries(ctx context.Context, in Series) (Series, er
 	return s.GetSeries(ctx, in.TeamGroupID, in.ID)
 }
 
-// UpdateSeries writes the series' fields and scope, and takes away its
+// UpdateSeries writes the series' fields and scope, and brings its
 // meetings to come that are still as the series made them (scheduled, not
-// changed on their own): the series job makes them again from the new
-// fields. Meetings that began, ended or were changed on their own stay.
-func (s *PostgresStore) UpdateSeries(ctx context.Context, in Series, by uuid.UUID, now time.Time) (Series, error) {
+// begun, not changed on their own) to planned, the meetings of the new
+// fields (Service.plan): a day planned keeps its meeting, its id and what
+// hangs on it (the absence notices), which takes the new title, place,
+// link, time, Season, Leaders and scope; a day no longer planned is taken
+// away (a new weekday, an end moved earlier); a day planned with no
+// meeting yet is made. Meetings that began, ended or were changed on their
+// own stay.
+func (s *PostgresStore) UpdateSeries(ctx context.Context, in Series, planned []Meeting, by uuid.UUID, now time.Time) (Series, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Series{}, err
@@ -122,15 +134,61 @@ func (s *PostgresStore) UpdateSeries(ctx context.Context, in Series, by uuid.UUI
 	if err := writeScope(ctx, tx, "team_meeting_series_scope", "series_id", in.ID, in.Scope); err != nil {
 		return Series{}, err
 	}
+	days := make([]string, 0, len(planned))
+	for _, m := range planned {
+		if m.OccurrenceDate != nil {
+			days = append(days, *m.OccurrenceDate)
+		}
+	}
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM team_meetings
-		WHERE series_id = $1 AND status = 'scheduled' AND NOT detached AND archived_at IS NULL AND starts_at > $2`, in.ID, now); err != nil {
+		WHERE series_id = $1 AND status = 'scheduled' AND NOT detached AND archived_at IS NULL AND starts_at > $2
+		  AND NOT (occurrence_date = ANY($3::text[]::date[]))`, in.ID, now, days); err != nil {
 		return Series{}, err
+	}
+	for _, m := range planned {
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `
+			UPDATE team_meetings SET season_id = $3, title = $4, starts_at = $5, ends_at = $6, location = $7, online_url = $8,
+				leaders_included = $9, updated_by = $10, updated_at = $11
+			WHERE series_id = $1 AND occurrence_date = $2::date AND status = 'scheduled' AND NOT detached AND archived_at IS NULL
+			  AND starts_at > $11
+			RETURNING id`,
+			in.ID, m.OccurrenceDate, m.SeasonID, m.Title, m.StartsAt, m.EndsAt, m.Location, m.OnlineURL, m.LeadersIncluded, by, now).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			id, err = insertOccurrence(ctx, tx, in.ID, m)
+			if errors.Is(err, pgx.ErrNoRows) {
+				// The day has its meeting already: held, begun, or
+				// changed on its own.
+				continue
+			}
+		}
+		if err != nil {
+			return Series{}, err
+		}
+		if err := writeScope(ctx, tx, "team_meeting_scope", "meeting_id", id, in.Scope); err != nil {
+			return Series{}, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Series{}, err
 	}
 	return s.GetSeries(ctx, in.TeamGroupID, in.ID)
+}
+
+// insertOccurrence makes m, a day of the series seriesID, unless the day
+// has its meeting already (pgx.ErrNoRows then).
+func insertOccurrence(ctx context.Context, tx pgx.Tx, seriesID uuid.UUID, m Meeting) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, `
+		INSERT INTO team_meetings (id, team_group_id, series_id, occurrence_date, season_id, title, starts_at, ends_at,
+			location, online_url, late_after_minutes, leaders_included, created_by, created_at, updated_by, updated_at)
+		VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11, $12, NULL, $13, NULL, $13)
+		ON CONFLICT (series_id, occurrence_date) WHERE series_id IS NOT NULL DO NOTHING
+		RETURNING id`,
+		m.ID, m.TeamGroupID, seriesID, m.OccurrenceDate, m.SeasonID, m.Title, m.StartsAt, m.EndsAt,
+		m.Location, m.OnlineURL, m.LateAfterMinutes, m.LeadersIncluded, m.CreatedAt).Scan(&id)
+	return id, err
 }
 
 // ArchiveSeries archives the series and its meetings to come that are
@@ -186,7 +244,9 @@ func (s *PostgresStore) ActiveSeries(ctx context.Context) ([]Series, error) {
 // Materialize inserts the meetings of series for days, each with the
 // series' scope; a day that already has its meeting (one cancelled or
 // moved on its own included) is left as it is. It answers how many it
-// made.
+// made. A series archived or changed since it was read (its updated_at)
+// makes nothing: the meetings were planned from fields it no longer has,
+// and its edit brought its days to the new ones itself.
 func (s *PostgresStore) Materialize(ctx context.Context, series Series, meetings []Meeting) (int, error) {
 	if len(meetings) == 0 {
 		return 0, nil
@@ -198,27 +258,20 @@ func (s *PostgresStore) Materialize(ctx context.Context, series Series, meetings
 	defer tx.Rollback(ctx)
 	// The series is read under a share lock: an edit or an archive that
 	// committed meanwhile is seen, and one that waits sees these rows.
-	var archived bool
-	if err := tx.QueryRow(ctx, `SELECT archived_at IS NOT NULL FROM team_meeting_series WHERE id = $1 FOR SHARE`, series.ID).Scan(&archived); err != nil {
+	var archived, changed bool
+	if err := tx.QueryRow(ctx, `SELECT archived_at IS NOT NULL, updated_at <> $2 FROM team_meeting_series WHERE id = $1 FOR SHARE`,
+		series.ID, series.UpdatedAt).Scan(&archived, &changed); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, nil
 		}
 		return 0, err
 	}
-	if archived {
+	if archived || changed {
 		return 0, nil
 	}
 	made := 0
 	for _, m := range meetings {
-		var id uuid.UUID
-		err := tx.QueryRow(ctx, `
-			INSERT INTO team_meetings (id, team_group_id, series_id, occurrence_date, season_id, title, starts_at, ends_at,
-				location, online_url, late_after_minutes, leaders_included, created_by, created_at, updated_by, updated_at)
-			VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11, $12, NULL, $13, NULL, $13)
-			ON CONFLICT (series_id, occurrence_date) WHERE series_id IS NOT NULL DO NOTHING
-			RETURNING id`,
-			m.ID, m.TeamGroupID, series.ID, m.OccurrenceDate, m.SeasonID, m.Title, m.StartsAt, m.EndsAt,
-			m.Location, m.OnlineURL, m.LateAfterMinutes, m.LeadersIncluded, m.CreatedAt).Scan(&id)
+		id, err := insertOccurrence(ctx, tx, series.ID, m)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}

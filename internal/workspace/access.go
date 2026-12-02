@@ -19,6 +19,7 @@ type Directory interface {
 	WorkspaceMemberships(ctx context.Context, userID uuid.UUID) ([]identity.Group, error)
 	WorkspaceSubTeams(ctx context.Context, team identity.WorkspaceGroup) ([]identity.WorkspaceGroup, error)
 	PersonTeams(ctx context.Context, userID uuid.UUID) ([]identity.PersonTeam, error)
+	WorkspaceScopeMembers(ctx context.Context, g identity.WorkspaceGroup, leaders, fresh bool) ([]identity.Person, error)
 }
 
 // The caller's role in a workspace (GET /v1/workspaces/{groupId}, the
@@ -49,6 +50,9 @@ type Access struct {
 	// InScope: the caller is in the scope now, directly or in a Group
 	// under it, so may do their own work (a check-in, an absence notice).
 	InScope bool
+	// Leader: Manage comes from leading the scope (the basis an attendance
+	// change records); false for Privileged's alone.
+	Leader bool
 }
 
 // caller is a person deciding in one request: what was read once is
@@ -135,6 +139,7 @@ func (c *caller) access(ctx context.Context, team identity.WorkspaceGroup, scope
 			}
 		}
 	}
+	a.Leader = leads
 	a.Manage = c.privMgr || leads
 	a.Read = c.privRead || a.Manage || a.InScope
 	return a, nil

@@ -68,6 +68,8 @@ func TestTeamSettingsRetiredMembersManageCompetitors(t *testing.T) {
 	}
 	got := e.setting("webLeader", web, `{"competitionManagers":"leaders"}`)
 	wantStatus(t, "the other setting", got, fiber.StatusOK, "")
+	// No team workspace is open here (TEAM_WORKSPACE off): its two
+	// settings are not answered.
 	if want := `{"competitionManagers":"leaders"}`; string(got.body) != want {
 		t.Errorf("answer %s, want %s", got.body, want)
 	}

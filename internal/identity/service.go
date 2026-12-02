@@ -124,6 +124,7 @@ type service struct {
 	appAssignments        bool
 	appStats              *appStatsCache
 	teamPage              *TeamPageVisibility
+	teamWorkspace         func(code string) bool
 	clock                 func() time.Time
 }
 
@@ -217,6 +218,12 @@ type Options struct {
 	// shows everyone, as before the team page consent: tests and tools
 	// only; production always sets it.
 	TeamPage *TeamPageVisibility
+	// TeamWorkspace reports whether the top Team of code has its team
+	// workspace open (TEAM_WORKSPACE, workspace.Config.Opens): only such a
+	// Team's settings take and answer the workspace's two
+	// (meetingLateMinutes, absenceNoticeExcused; docs/team-workspace.md
+	// "Team settings"). Nil opens none, as TEAM_WORKSPACE=off.
+	TeamWorkspace func(code string) bool
 }
 
 // MembershipNotifier hears of membership changes made through the service.
@@ -307,6 +314,7 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 		appAssignments:        options.AppAssignments,
 		appStats:              newAppStatsCache(options.Now),
 		teamPage:              options.TeamPage,
+		teamWorkspace:         options.TeamWorkspace,
 		clock:                 options.Now,
 	}
 	if shared, ok := options.GroupCache.(*SharedGroupCache); ok {

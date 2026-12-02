@@ -4,9 +4,16 @@ A Team's own working place in the panel ("Ekibim", "Benim işlerim"; e-skylab
 ADR 0096): its meeting series and meetings, and (next) their attendance,
 tasks, polls and reports. **A team meeting is no Event**: nothing here
 refers to the Event, Session, Ticket, Check-in, door or certificate tables,
-and no Event reader sees a team meeting. Code: `internal/workspace`, the
+and no Event reader sees a team meeting. Its attendance is its own
+(`team_meeting_attendance`), not a Check-in. Code: `internal/workspace`, the
 Keycloak reads in `internal/identity/workspace.go`, the routes in
 `internal/handlers/workspaces.go`.
+
+Contents: [switch](#switch-team_workspace) · [scopes](#a-workspace-and-its-scopes) ·
+[who](#who) · [Team settings](#team-settings) · [series](#meeting-series) ·
+[meetings](#meetings) · [attendance](#attendance) · [routes](#routes) ·
+[capabilities](#capabilities) · [data](#data) ·
+[retention and erasure](#retention-and-erasure) · [industry practice](#industry-practice)
 
 ## Switch: TEAM_WORKSPACE
 
@@ -36,9 +43,9 @@ A workspace is a **top Team**'s (`/UYELER/<area>/<team>`), named by its
 Keycloak Group id, never by its code: a rename or a move keeps its records.
 A Sub-team has no workspace of its own (404): it is a **scope**. Every
 record has a scope, a list of Groups of the Team's tree (its Sub-teams);
-none is the whole Team. A Leader group, an area, another Team's Group or a
-Group named twice is no scope (`400 scope_invalid`); at most 20 Groups. The
-Team's own id in a scope means the whole Team.
+none is the whole Team. A Leader group, an area or another Team's Group is
+no scope (`400 scope_invalid`); a Group named twice counts once; at most 20
+Groups. The Team's own id in a scope means the whole Team.
 
 ## Who
 
@@ -60,7 +67,7 @@ token carries (the Group overage) is read whole.
 So a Sub-team's Leader manages that Sub-team's records only, and the Team's
 Leader manages them all. DK writes nothing ([authz-roles.md](authz-roles.md#privileged-readers-dk)),
 but a DK member who is in a Team does their own work there (their check-in,
-next). Area Leaders get nothing new (ADR 0096 karar 11). A record whose
+their absence notice). Area Leaders get nothing new (ADR 0096 karar 11). A record whose
 scope Groups are all gone (a Sub-team deleted) is read and managed by the
 whole Team's managers and Privileged only.
 
@@ -76,7 +83,11 @@ every role.
 
 ## Team settings
 
-Read from the Team's Group attributes ([team-delegation.md](team-delegation.md#team-settings)):
+Read from the top Team's Group attributes, written by its Leaders (and
+Privileged) through `PUT /v1/groups/{id}/settings`
+`{"meetingLateMinutes": 15, "absenceNoticeExcused": false}`
+([team-delegation.md](team-delegation.md#team-settings); a Team audit
+`group.attributes` row each):
 
 | Attribute | Setting | Default |
 |---|---|---|
@@ -84,6 +95,14 @@ Read from the Team's Group attributes ([team-delegation.md](team-delegation.md#t
 | `team_absence_notice_excused` | `false` turns off counting an absence notice as Excused at the close | on |
 
 A meeting copies the late setting when it is made.
+
+The two are a workspace's, so only a top Team whose workspace is open
+(`TEAM_WORKSPACE=on`, or `pilot` naming it) takes and answers them. Elsewhere
+(`off`, a Team outside the pilot, a Sub-team: the workspace reads only its
+top Team's) the route leaves them out of its answer and ignores them in a
+body; a body that sets nothing else is `400`, as an empty one. A value out
+of range is `400` either way. `GET /v1/groups/{id}` still shows the Group's
+attributes as they are.
 
 ## Meeting series
 
@@ -98,9 +117,15 @@ expected at the meetings; on), `scope`.
   then every 15 minutes (the job; replicas never make a day twice: one
   meeting per series and Istanbul day). A meeting already over is not made.
 - **A change reaches only the meetings to come** that are still as the
-  series made them: those scheduled, not yet begun and not changed on their
-  own are taken away and made again from the new fields. A meeting held,
-  begun, moved, edited or cancelled on its own stays (ADR 0096 karar 3).
+  series made them (scheduled, not yet begun, not changed on their own),
+  and changes them in place: each keeps its id and its absence notices and
+  takes the new title, place, link, time, `leadersIncluded`, scope and the
+  Season of its new start (its late minutes stay its own). A day the series
+  no longer has (another weekday, an end moved earlier) is taken away, with
+  its absence notices; a new day is made at once. A meeting held, begun,
+  moved, edited or cancelled on its own stays (ADR 0096 karar 3). The job
+  makes nothing from a series read before an edit or an archive that
+  committed meanwhile: it looks at the series' `updated_at` under its lock.
 - **Archiving** (`DELETE`) stops it: its meetings to come that nobody
   changed on their own are archived with it; what was held stays.
 
@@ -111,7 +136,7 @@ A meeting of a series, or one on its own (`POST …/meetings`). Fields:
 `location`, `onlineUrl`, `agenda` (Markdown text the panel renders without
 HTML, ≤ 10 000), `leadersIncluded`, `scope`. Its **Season** is the one its
 start falls in (its last day included), else the one active Season, else
-none. `status` is `scheduled`, `open`, `closed` (attendance, next) or
+none. `status` is `scheduled`, `open`, `closed` ([attendance](#attendance)) or
 `cancelled`.
 
 - `PATCH` changes a meeting before its close; its time, scope and
@@ -122,8 +147,95 @@ none. `status` is `scheduled`, `open`, `closed` (attendance, next) or
   otherwise); `POST …/restore` takes it back (`409 meeting_not_cancelled`
   when it is not cancelled). A cancelled day of a series is never made
   again.
-- Meetings are never deleted; a series' archive archives its meetings to
+- Meetings are never deleted, but for the one case above: a day of a
+  series, still as the series made it and to come, that the series no
+  longer has after its edit. A series' archive archives its meetings to
   come.
+
+## Attendance
+
+Four statuses (ADR 0096 karar 4): `present` (Var), `late` (Geç), `excused`
+(Mazeretli), `absent` (Yok). **Attendance rate** = (Var + Geç) / (Var + Geç
++ Yok); Mazeretli is left out of both; no weights; `null` with nothing to
+divide. Only closed meetings that are not archived count.
+
+- **Open** (`POST …/meetings/{id}/open`, the meeting's managers): a
+  `scheduled` meeting, from 15 minutes before its start
+  (`409 attendance_not_yet` before; `409 meeting_not_scheduled` for any
+  other state). It draws the meeting's code secret.
+- **The code** (`GET …/meetings/{id}/code`, managers only: DK is `403`):
+  six digits of HMAC-SHA256 over the meeting's id and the 30-second slot
+  under the meeting's secret (HOTP's truncation, RFC 4226 §5.3). The
+  current slot's code and the one before are accepted; **no code is
+  stored**, each check derives it again. The answer is
+  `{"meetingId", "code", "slotSeconds": 30, "validUntil", "secondsLeft"}`;
+  the panel polls it and draws the QR itself, of its own "katıl" address
+  with the code (the person's id is never in it).
+- **Check-in** (`POST /v1/workspaces/check-in` `{"code", "via"?: "code" |
+  "qr", "meetingId"?}`, any person): the person's Teams now
+  (`PersonTeams`), their open meetings, the code, then the scope. A
+  check-in after the start plus the meeting's `lateAfterMinutes` is `late`,
+  before it `present`. A person with a row already (their own, a
+  manager's) keeps it: `200` with `"already": true`.
+
+  | Answer | When | Counts as a wrong code |
+  |---|---|---|
+  | `200 {"meeting": {id, title, startsAt, endsAt, team}, "status", "markedAt", "already"}` | the code is open at one meeting of their scopes | no |
+  | `422 code_invalid` | not six digits, or no open meeting of their Teams has it | yes |
+  | `422 code_expired` | an open meeting's code of an older slot, within 10 minutes | yes |
+  | `409 meeting_closed` | the code of a meeting closed in the last 10 minutes | no |
+  | `403 not_in_scope` | the meeting is not their scope's | no |
+  | `409 ambiguous` + `options` | the code is open at two meetings of their scopes (one in a million): send again with `meetingId` | no |
+  | `429 rate_limited` + `Retry-After`, `retryAfterSeconds` | five wrong codes in the last ten minutes (attempts sent at once included) | — |
+
+- **Absence notice** (`PUT …/meetings/{id}/absence-notice` `{"note"}`,
+  `DELETE` to take it back): the person themselves, in the scope, while the
+  meeting is `scheduled` or `open`; a note of at most 200 characters, one
+  line. There is no reason field: the panel says not to write health
+  details there (KVKK; the status is only Mazeretli), and the note goes 30
+  days after the meeting.
+- **The list** (`GET …/meetings/{id}/attendance`): `counts` (`present`,
+  `late`, `excused`, `absent`, `pending`, `notices`) for everyone who reads
+  the meeting; `rows` (each person's `userId`, names, `status`, `source`,
+  `markedAt`, `notice`) only for its managers and Privileged readers; a
+  member gets `rows: null` and their own `mine`. While the attendance is
+  not closed the people of the scope now without a row are `pending`.
+- **Marks** (`PUT …/meetings/{id}/attendance/{userId}` `{"status"}`, the
+  meeting's managers; DK `403`): while open, for a person of the scope now
+  or with a row; once closed, only for a person with a row
+  (`409 not_expected` otherwise: who joined later is not expected). Each
+  change is kept with who, when, the old and the new status and the basis
+  (`leader`, `privileged`): `GET …/meetings/{id}/attendance/changes`
+  (managers and Privileged readers).
+- **Close** (`POST …/meetings/{id}/close`, managers; `409 meeting_not_open`
+  unless open), or the job two hours past the end (or past a late
+  opening). The people of the scope now are read fresh from Keycloak and
+  frozen: each without a row gets `absent` (`source: close`), or `excused`
+  (`source: notice`) when they sent a notice and the Team counts notices.
+  The Leader groups count unless the meeting says `leadersIncluded:
+  false`. Who joins the Team later is never expected; who left keeps their
+  row. A closed meeting does not open again; its rows still take marks.
+  The job closes too a meeting whose workspace is no longer open: while its
+  Team's Group is a top Team (the Team left the pilot) as any other, else
+  (the Group deleted, or moved under another Team) with the rows it has,
+  nobody else expected. With `off` no job runs: such meetings close at its
+  first run after the switch opens again.
+- **Rates**: `GET /v1/users/me/work` answers `attendanceRates`, the
+  person's own per Team and Season (`teamId`, `seasonId`, `present`,
+  `late`, `excused`, `absent`, `rate`); each meeting in a list carries
+  `mine` (`status`, `source`, `markedAt`, `notice`, `awaitingCode`: open
+  and no row yet), so "Benim işlerim" shows the code field and a member's
+  own history. Nobody sees another member's rate.
+
+The wrong codes are counted in Postgres (`team_checkin_failures`), so every
+replica counts the same. An attempt is counted before its code is looked
+at, under a transaction advisory lock on the person's id: five sent at once
+never pass together, a right guess among them included; an attempt that
+turns out right, or refused for another reason (closed, not in scope,
+ambiguous, Keycloak), is taken back. The job deletes the rows an hour old
+while the workspace is open; the retention sweep's
+`team_checkin_failures_age` deletes those a day old whatever
+`TEAM_WORKSPACE` says.
 
 ## Routes
 
@@ -144,6 +256,13 @@ RFC 9457 problems (`code` where named). Keycloak that cannot be read is
 | `GET /v1/workspaces/{groupId}/meetings/{id}` | readers of its scope |
 | `PATCH /v1/workspaces/{groupId}/meetings/{id}` | managers of its scope (and of the new one) |
 | `POST /v1/workspaces/{groupId}/meetings/{id}/cancel`, `/restore` | managers of its scope |
+| `POST /v1/workspaces/check-in` | any person (their Teams, then the scope) |
+| `POST /v1/workspaces/{groupId}/meetings/{id}/open`, `/close` | managers of its scope |
+| `GET /v1/workspaces/{groupId}/meetings/{id}/code` | managers of its scope |
+| `GET /v1/workspaces/{groupId}/meetings/{id}/attendance` | readers (rows: managers and Privileged readers) |
+| `GET /v1/workspaces/{groupId}/meetings/{id}/attendance/changes` | managers and Privileged readers |
+| `PUT /v1/workspaces/{groupId}/meetings/{id}/attendance/{userId}` | managers of its scope |
+| `PUT`, `DELETE /v1/workspaces/{groupId}/meetings/{id}/absence-notice` | the person, in its scope |
 
 `from` and `to` are RFC 3339 times (a meeting ending after `from`, starting
 before `to`); `status` a comma-separated list; `scope` a Group id (the
@@ -193,14 +312,28 @@ POST /v1/workspaces/7d1c…/meetings
 ```
 
 `can.manage`: the caller manages it; `can.self`: the caller is in its scope
-(their own check-in and absence notice, next).
+(their own check-in and absence notice); `mine`: their own attendance
+([Attendance](#attendance)), `null` outside its scope.
+
+### Check-in
+
+```
+POST /v1/workspaces/check-in
+{"code": "482913"}
+→ 200 {"meeting": {"id": "…", "title": "Haftalık toplantı", "startsAt": "…", "endsAt": "…",
+                   "team": {"id": "7d1c…", "code": "AIRLAB", "path": "…", "displayName": {"tr": "AIR LAB"}}},
+       "status": "late", "markedAt": "2026-12-01T15:12:40Z", "already": false}
+→ 422 {"type": "about:blank", "title": "Unprocessable Entity", "status": 422, "code": "code_expired", "detail": "…", "instance": "/v1/workspaces/check-in"}
+```
 
 ### Benim işlerim
 
 ```
 GET /v1/users/me/work
 → {"teams": [{"id": "7d1c…", "code": "AIRLAB", "path": "…", "displayName": {"tr": "AIR LAB"}, "role": "member"}],
-   "meetings": [{…a meeting as above…, "team": {"id": "7d1c…", "code": "AIRLAB", "path": "…", "displayName": {…}}}]}
+   "meetings": [{…a meeting as above…, "mine": {"status": "pending", "notice": null, "awaitingCode": true},
+                 "team": {"id": "7d1c…", "code": "AIRLAB", "path": "…", "displayName": {…}}}],
+   "attendanceRates": [{"teamId": "7d1c…", "seasonId": "…", "present": 7, "late": 2, "excused": 1, "absent": 1, "rate": 0.818}]}
 ```
 
 `teams` are the open workspaces of the Teams the person is in or leads,
@@ -228,12 +361,33 @@ from the club overview, as before from Gruplar.
 
 Migration `20261201120000_team_workspace_meetings`: `team_meeting_series`,
 `team_meeting_series_scope`, `team_meetings` (one per series and day,
-`team_meetings_occurrence_idx`), `team_meeting_scope`. Ids only: who
-created, changed, cancelled or archived a row is an account id. Its down
-refuses while a series or a meeting is kept; a code rollback needs no down
-(the release before neither reads nor writes these tables). Account erasure
-(`anonymize_core`) empties every row's `created_by`, `updated_by`,
-`cancelled_by` and `archived_by` of the person (the panel shows "Silinmiş
+`team_meetings_occurrence_idx`), `team_meeting_scope`. Migration
+`20261201130000_team_meeting_attendance`: the meeting's `opened_at`,
+`opened_by`, `closed_at`, `closed_by` and `code_secret`;
+`team_meeting_attendance` (one named row per person and meeting,
+`team_meeting_attendance_person_idx`; rows without a person are counts),
+`team_meeting_attendance_changes`, `team_absence_notices`,
+`team_checkin_failures`. Ids only: who created, changed, cancelled,
+archived, opened, closed or marked is an account id. Each down refuses
+while its records are kept; a code rollback needs no down (the release
+before neither reads nor writes these tables and columns).
+
+The code secret is a column of its meeting, not encrypted: whoever reads
+the database can write attendance rows directly, so encrypting the secret
+would guard nothing they could not do anyway.
+
+## Retention and erasure
+
+The retention sweep ([retention-sweep.md](retention-sweep.md), dry run
+first as every rule): `team_absence_notes` (an absence notice 30 days after
+its meeting), `team_attendance_changes_age` (a manager's change a year on),
+`team_attendance_people` (a person's attendance row loses the person once
+two Seasons after the meeting's have ended; the row stays as a count),
+`team_checkin_failures_age` (a wrong code a day on, the switch aside).
+Account erasure (`anonymize_core`): the person's absence notices and wrong
+code records go; their attendance rows and the changes about them stay
+without them; every row they created, changed, cancelled, archived,
+opened, closed or marked forgets them (the panel shows "Silinmiş
 kullanıcı").
 
 ## Industry practice
@@ -247,3 +401,16 @@ Deviations: a series makes eight weeks ahead, not to its end (a Season's end
 moves); a series edit does not ask "only this one or all": a single meeting
 is edited on its own, the series edits the ones to come; no recurrence
 other than weekly (no RRULE).
+
+Attendance matches Moodle Attendance's four statuses (Present, Late,
+Excused, Absent), its rotating QR/password for students' self-marking, the
+teacher's marks and unmarked students set at the session's end; Microsoft
+Authenticator's and Google's TOTP (RFC 6238) for a short code from a
+secret and the time, with the slot before accepted for drift. Deviations:
+no status weights (Moodle 2/1/1/0): one plain rate; an absence notice
+before the meeting, which the LMSs do not have; a self check-in is never
+overwritten by itself, and a manager's change is kept with its old value;
+no duration (Teams' meeting report measures it); a person's wrong codes are
+limited (five in ten minutes), which Moodle leaves to the password; the
+limit is kept in Postgres, not Redis (core's only Redis is the access
+gate's, which may be off).

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,14 +22,11 @@ type Seasons interface {
 }
 
 // The Team settings the workspace reads from the Team's Group attributes
-// (docs/team-delegation.md "Team settings"; ADR 0096 karar 4 and 11).
+// (docs/team-delegation.md "Team settings"; ADR 0096 karar 4 and 11),
+// written through PUT /v1/groups/{id}/settings.
 const (
-	// AttrLateMinutes: minutes after a meeting's start past which a
-	// check-in is Late; 10 when unset or unreadable.
-	AttrLateMinutes = "team_meeting_late_minutes"
-	// AttrAbsenceNoticeExcused: "false" turns off counting an absence
-	// notice as Excused at the close; on when unset.
-	AttrAbsenceNoticeExcused = "team_absence_notice_excused"
+	AttrLateMinutes          = identity.TeamAttrMeetingLateMinutes
+	AttrAbsenceNoticeExcused = identity.TeamAttrAbsenceNoticeExcused
 )
 
 // Settings are a Team's workspace settings.
@@ -41,14 +37,7 @@ type Settings struct {
 
 // SettingsOf reads the settings from a Team's attributes.
 func SettingsOf(attrs map[string]string) Settings {
-	out := Settings{LateAfterMinutes: DefaultLateAfter, AbsenceNoticeExcused: true}
-	if n, err := strconv.Atoi(strings.TrimSpace(attrs[AttrLateMinutes])); err == nil && n >= 0 && n <= MaxLateAfter {
-		out.LateAfterMinutes = n
-	}
-	if strings.EqualFold(strings.TrimSpace(attrs[AttrAbsenceNoticeExcused]), "false") {
-		out.AbsenceNoticeExcused = false
-	}
-	return out
+	return Settings{LateAfterMinutes: identity.MeetingLateMinutesOf(attrs), AbsenceNoticeExcused: identity.AbsenceNoticeExcusedOf(attrs)}
 }
 
 // Options wire a Service.
@@ -458,7 +447,9 @@ func (s *Service) CreateSeries(ctx context.Context, p authz.Principal, groupID s
 }
 
 // UpdateSeries changes a series and its meetings to come that it made and
-// nobody changed on their own (ADR 0096 karar 3); what was held stays.
+// nobody changed on their own (ADR 0096 karar 3), in place: each keeps its
+// id and its absence notices; a day the series no longer has is taken away
+// and a new one made. What was held stays.
 func (s *Service) UpdateSeries(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID, in SeriesInput) (Series, error) {
 	c, team, err := s.open(ctx, p, groupID)
 	if err != nil {
@@ -492,12 +483,12 @@ func (s *Service) UpdateSeries(ctx context.Context, p authz.Principal, groupID s
 		}
 		next.Scope = ids(scope)
 	}
-	updated, err := s.store.UpdateSeries(ctx, next, c.id, s.now().UTC())
+	now := s.now().UTC()
+	planned, err := s.plan(ctx, next, team, now)
 	if err != nil {
 		return Series{}, err
 	}
-	s.materialize(ctx, updated, team)
-	return updated, nil
+	return s.store.UpdateSeries(ctx, next, planned, c.id, now)
 }
 
 // ArchiveSeries ends a series: it makes no meeting any more, and its

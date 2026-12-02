@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -192,16 +193,26 @@ func (d *TeamDelegation) WorkspaceSubTeams(ctx context.Context, team WorkspaceGr
 }
 
 // WorkspaceScopeMembers are the people in g's own Group and in every Group
-// under it (its Sub-teams and Leader groups), each once, as Keycloak
-// answers now: who a meeting of g expects. leaders false leaves out the
-// people who are only in a Leader group of the scope (a meeting that does
-// not count its Leaders). Not kept: read when a meeting's attendance is
-// closed.
-func (d *TeamDelegation) WorkspaceScopeMembers(ctx context.Context, g WorkspaceGroup, leaders bool) ([]uuid.UUID, error) {
+// under it (its Sub-teams and Leader groups), each once, in id order, as
+// Keycloak answers: who a meeting of g expects. leaders false leaves out
+// the people who are only in a Leader group of the scope (a meeting that
+// does not count its Leaders). A read for the live list keeps its answer
+// TTL; fresh (the close) reads Keycloak again.
+func (d *TeamDelegation) WorkspaceScopeMembers(ctx context.Context, g WorkspaceGroup, leaders, fresh bool) ([]Person, error) {
 	if d == nil {
 		return nil, errNoDelegation
 	}
-	seen := map[uuid.UUID]bool{}
+	key := g.ID + "/" + strconv.FormatBool(leaders)
+	if !fresh {
+		d.mu.Lock()
+		entry, ok := d.workspaceScopes[key]
+		d.mu.Unlock()
+		if ok && d.options.Now().Before(entry.expires) {
+			return entry.people, nil
+		}
+	}
+	generation := d.current()
+	seen := map[uuid.UUID]Person{}
 	leaderOnly := map[uuid.UUID]bool{}
 	var walk func(id, path string, leaderGroup bool, depth int) error
 	walk = func(id, path string, leaderGroup bool, depth int) error {
@@ -216,14 +227,15 @@ func (d *TeamDelegation) WorkspaceScopeMembers(ctx context.Context, g WorkspaceG
 			return err
 		}
 		for _, p := range people {
+			_, known := seen[p.ID]
 			if leaderGroup {
-				if !seen[p.ID] {
+				if !known {
 					leaderOnly[p.ID] = true
 				}
 			} else {
 				delete(leaderOnly, p.ID)
 			}
-			seen[p.ID] = true
+			seen[p.ID] = Person{ID: p.ID, FirstName: p.FirstName, LastName: p.LastName}
 		}
 		groups, err := d.dir.Subgroups(ctx, id)
 		if errors.Is(err, ErrNotFound) {
@@ -245,13 +257,21 @@ func (d *TeamDelegation) WorkspaceScopeMembers(ctx context.Context, g WorkspaceG
 	if err := walk(g.ID, g.Path, false, 0); err != nil {
 		return nil, err
 	}
-	out := make([]uuid.UUID, 0, len(seen))
-	for id := range seen {
+	out := make([]Person, 0, len(seen))
+	for id, p := range seen {
 		if !leaders && leaderOnly[id] {
 			continue
 		}
-		out = append(out, id)
+		out = append(out, p)
 	}
-	slices.SortFunc(out, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	slices.SortFunc(out, func(a, b Person) int { return strings.Compare(a.ID.String(), b.ID.String()) })
+	d.keep(generation, func() {
+		d.workspaceScopes[key] = workspaceScopeEntry{people: out, expires: d.options.Now().Add(d.options.TTL)}
+	})
 	return out, nil
+}
+
+type workspaceScopeEntry struct {
+	people  []Person
+	expires time.Time
 }

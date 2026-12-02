@@ -662,6 +662,7 @@ func New(deps Deps) *fiber.App {
 	if deps.Workspace != nil && deps.Workspace.Config().Enabled() {
 		ws := handlers.NewWorkspaceHandler(deps.Workspace)
 		app.Get("/v1/users/me/work", ws.MyWork)
+		app.Post("/v1/workspaces/check-in", ws.CheckIn)
 		app.Get("/v1/workspaces/:groupId", ws.Get)
 		app.Get("/v1/workspaces/:groupId/meeting-series", ws.ListSeries)
 		app.Post("/v1/workspaces/:groupId/meeting-series", ws.CreateSeries)
@@ -673,6 +674,14 @@ func New(deps Deps) *fiber.App {
 		app.Patch("/v1/workspaces/:groupId/meetings/:meetingId", ws.UpdateMeeting)
 		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/cancel", ws.CancelMeeting)
 		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/restore", ws.RestoreMeeting)
+		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/open", ws.OpenAttendance)
+		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/close", ws.CloseAttendance)
+		app.Get("/v1/workspaces/:groupId/meetings/:meetingId/code", ws.Code)
+		app.Get("/v1/workspaces/:groupId/meetings/:meetingId/attendance", ws.Attendance)
+		app.Get("/v1/workspaces/:groupId/meetings/:meetingId/attendance/changes", ws.AttendanceChanges)
+		app.Put("/v1/workspaces/:groupId/meetings/:meetingId/attendance/:userId", ws.Mark)
+		app.Put("/v1/workspaces/:groupId/meetings/:meetingId/absence-notice", ws.PutNotice)
+		app.Delete("/v1/workspaces/:groupId/meetings/:meetingId/absence-notice", ws.DeleteNotice)
 	}
 	app.Get("/v1/users/me/managed-groups", ident.ManagedGroups)
 	// The Team audit record, for the audit:read role (docs/team-audit.md).

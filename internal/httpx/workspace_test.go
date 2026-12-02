@@ -10,6 +10,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
@@ -44,14 +45,17 @@ var workspaceGroups = []identity.Group{
 var workspaceNow = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 
 type workspaceEnv struct {
-	t      *testing.T
-	app    *fiber.App
-	keys   *testauth.Bundle
-	dir    *identity.Memory
-	ids    map[string]string
-	people map[string]uuid.UUID
-	svc    *workspace.Service
-	now    time.Time
+	t          *testing.T
+	app        *fiber.App
+	keys       *testauth.Bundle
+	dir        *identity.Memory
+	ids        map[string]string
+	people     map[string]uuid.UUID
+	svc        *workspace.Service
+	now        time.Time
+	pool       *pgxpool.Pool
+	delegation *identity.TeamDelegation
+	az         authz.Authorizer
 }
 
 func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
@@ -65,7 +69,7 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 		VALUES ('00000000-0000-0000-0000-00000000005e', '2026-2027', '2026-09-01', '2027-06-30', true)`); err != nil {
 		t.Fatal(err)
 	}
-	e := &workspaceEnv{t: t, keys: testauth.New(t), dir: identity.NewMemory(), ids: map[string]string{}, people: map[string]uuid.UUID{}, now: workspaceNow}
+	e := &workspaceEnv{t: t, keys: testauth.New(t), dir: identity.NewMemory(), ids: map[string]string{}, people: map[string]uuid.UUID{}, now: workspaceNow, pool: pool}
 	for _, g := range workspaceGroups {
 		g.ID = uuid.NewString()
 		e.ids[g.Path] = g.ID
@@ -94,6 +98,11 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 			t.Fatal(err)
 		}
 	}
+	// YK maps core's roles: the protection canary delegated writes check
+	// (the Team settings).
+	if err := e.dir.SetGroupClientRoles(ctx, e.ids["/UYELER/YK"], []identity.ClientRole{{ClientID: "core", Role: authz.RoleGroupsManage}}); err != nil {
+		t.Fatal(err)
+	}
 	// DK is also a member of NLP: their own work stays theirs.
 	if err := e.dir.AddMember(ctx, e.ids["/UYELER/ARGE/AIRLAB/NLP"], e.people["dk"]); err != nil {
 		t.Fatal(err)
@@ -102,35 +111,49 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 	policy.TeamDelegation = true
 	az := authz.NewAuthorizer(policy)
 	delegation := identity.NewTeamDelegation(policy, e.dir, e.dir, identity.TeamDelegationOptions{})
-	config, err := workspace.ConfigFromEnv(func(name string) string {
-		switch name {
-		case workspace.ModeEnv:
-			return mode
-		case workspace.PilotTeamsEnv:
-			if mode == "pilot" {
-				return "airlab"
-			}
-		}
-		return ""
-	})
-	if err != nil {
-		t.Fatal(err)
+	e.delegation, e.az = delegation, az
+	pilot := ""
+	if mode == "pilot" {
+		pilot = "airlab"
 	}
-	e.svc, err = workspace.NewService(workspace.Options{
-		Config: config, Store: workspace.NewPostgresStore(pool), Dir: delegation, Authz: az,
-		Seasons: season.NewPostgresStore(pool), Now: func() time.Time { return e.now },
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: teamaudit.NewMemory(), Delegation: delegation}
+	e.svc = e.service(mode, pilot)
+	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: teamaudit.NewMemory(), Delegation: delegation,
+		TeamWorkspace: e.svc.Config().Opens}
 	deps := memoryDepsDecidedBy(e.dir, options, az)
 	deps.Users = user.NewService(users)
+	deps.Identity = identity.NewServiceWithOptions(identity.AuditedDirectory(e.dir, options.TeamAudit, nil), users, az, options)
 	deps.ParseToken = e.keys.Parse()
 	deps.ManagedTeams = delegation
 	deps.Workspace = e.svc
 	e.app = httpx.New(deps)
 	return e
+}
+
+// service is a workspace service on the env's database, directory and
+// clock with the switch mode and its pilot Teams: as another core with
+// another TEAM_WORKSPACE would run.
+func (e *workspaceEnv) service(mode, pilot string) *workspace.Service {
+	e.t.Helper()
+	config, err := workspace.ConfigFromEnv(func(name string) string {
+		switch name {
+		case workspace.ModeEnv:
+			return mode
+		case workspace.PilotTeamsEnv:
+			return pilot
+		}
+		return ""
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	svc, err := workspace.NewService(workspace.Options{
+		Config: config, Store: workspace.NewPostgresStore(e.pool), Dir: e.delegation, Authz: e.az,
+		Seasons: season.NewPostgresStore(e.pool), Now: func() time.Time { return e.now },
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return svc
 }
 
 func (e *workspaceEnv) token(name string) string {
@@ -352,6 +375,48 @@ func TestWorkspaceSeries(t *testing.T) {
 	if m := decode[meetingAnswer](t, moved); !m.Detached || !m.EndsAt.Equal(time.Date(2026, 12, 23, 17, 30, 0, 0, time.UTC)) {
 		t.Fatalf("moved %s", moved.body)
 	}
+	// A member cannot come on 29 December; then the series takes a new
+	// title, place and time on the same weekday. Its days to come change
+	// in place: each keeps its id and its absence notice.
+	dec29 := e.ws(airlab) + "/meetings/" + meetings[4].ID
+	wantStatus(t, "notice", e.send("member", fiber.MethodPut, dec29+"/absence-notice", `{"note":"Sınav"}`), fiber.StatusOK, "")
+	e.svc.RunOnce(context.Background())
+	wantStatus(t, "retitle the series", e.send("leader", fiber.MethodPatch, e.ws(airlab)+"/meeting-series/"+series.ID,
+		`{"title":"Haftalık toplantı","startTime":"18:30","location":"B-202","leadersIncluded":false}`), fiber.StatusOK, "")
+	retitled := list("leader")
+	if len(retitled) != len(meetings) {
+		t.Fatalf("after the retitle %d meetings, were %d", len(retitled), len(meetings))
+	}
+	for i, m := range retitled {
+		if m.ID != meetings[i].ID {
+			t.Fatalf("meeting %d is %s, was %s: a day of the series was made again", i, m.ID, meetings[i].ID)
+		}
+	}
+	type withNotice struct {
+		meetingAnswer
+		Location        string `json:"location"`
+		LeadersIncluded bool   `json:"leadersIncluded"`
+		Mine            *struct {
+			Notice *struct {
+				Note string `json:"note"`
+			} `json:"notice"`
+		} `json:"mine"`
+	}
+	got = e.send("member", fiber.MethodGet, dec29, "")
+	wantStatus(t, "29 December", got, fiber.StatusOK, "")
+	if m := decode[withNotice](t, got); m.Title != "Haftalık toplantı" || m.Location != "B-202" || m.LeadersIncluded ||
+		!m.StartsAt.Equal(time.Date(2026, 12, 29, 15, 30, 0, 0, time.UTC)) || !m.EndsAt.Equal(time.Date(2026, 12, 29, 17, 0, 0, 0, time.UTC)) ||
+		m.Mine == nil || m.Mine.Notice == nil || m.Mine.Notice.Note != "Sınav" {
+		t.Fatalf("29 December after the retitle %s", got.body)
+	}
+	// The moved and the cancelled day are their own: the series' change
+	// does not reach them.
+	if m := decode[withNotice](t, e.send("leader", fiber.MethodGet, e.ws(airlab)+"/meetings/"+meetings[3].ID, "")); m.Title != "Haftalık" || m.Location != "B-201" {
+		t.Fatalf("the moved day %+v", m)
+	}
+	if m := decode[withNotice](t, e.send("leader", fiber.MethodGet, e.ws(airlab)+"/meetings/"+meetings[2].ID, "")); m.Title != "Haftalık" || m.Status != "cancelled" {
+		t.Fatalf("the cancelled day %+v", m)
+	}
 	// A week later the series moves to Wednesday 19:00.
 	e.now = e.now.Add(7 * 24 * time.Hour)
 	wantStatus(t, "member changes the series", e.send("member", fiber.MethodPatch, e.ws(airlab)+"/meeting-series/"+series.ID, `{"weekday":3}`), fiber.StatusForbidden, "")
@@ -377,6 +442,9 @@ func TestWorkspaceSeries(t *testing.T) {
 	if tuesdays != 1 || cancelled != 1 || wednesdays != 9 {
 		t.Fatalf("after the change: %d Tuesdays, %d cancelled, %d Wednesdays (%d meetings)", tuesdays, cancelled, wednesdays, len(after))
 	}
+	// 29 December is no day of the series any more: it went, with its
+	// notice.
+	wantStatus(t, "29 December after the move", e.send("member", fiber.MethodGet, dec29, ""), fiber.StatusNotFound, "")
 	// Archived: its meetings to come go with it.
 	wantStatus(t, "dk archives", e.send("dk", fiber.MethodDelete, e.ws(airlab)+"/meeting-series/"+series.ID, ""), fiber.StatusForbidden, "")
 	wantStatus(t, "archive", e.send("leader", fiber.MethodDelete, e.ws(airlab)+"/meeting-series/"+series.ID, ""), fiber.StatusNoContent, "")
@@ -463,6 +531,7 @@ func TestWorkspaceMyWorkAndCapabilities(t *testing.T) {
 	wantStatus(t, "off work", off.send("member", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusNotFound, "")
 	wantStatus(t, "off workspace", off.send("leader", fiber.MethodGet, off.ws(airlab), ""), fiber.StatusNotFound, "")
 	wantStatus(t, "off create", off.send("yk", fiber.MethodPost, off.ws(airlab)+"/meetings", `{"title":"X","startsAt":"2026-12-02T15:00:00Z","durationMinutes":60}`), fiber.StatusNotFound, "")
+	wantStatus(t, "off check-in", off.checkIn("member", "123456"), fiber.StatusNotFound, "")
 	got := off.send("member", fiber.MethodGet, "/v1/users/me/capabilities", "")
 	if w := decode[caps](t, got).Workspace; w.Mode != workspace.ModeOff || len(w.Teams) != 0 || w.ClubOverview {
 		t.Errorf("off capabilities %s", got.body)

@@ -1403,6 +1403,7 @@ func main() {
 		AuditRecords:          teamAudit,
 		AppAssignments:        appAssignments,
 		TeamPage:              &identity.TeamPageVisibility{Consents: consents},
+		TeamWorkspace:         workspaceConfig.Opens,
 	})
 	terms.UseMemberships(identityService)
 	// Keycloak's console changes in the same record (docs/console-audit.md,
