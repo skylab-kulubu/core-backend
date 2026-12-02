@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/etag"
 	"github.com/gofiber/fiber/v3/middleware/limiter"
 	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/gofiber/fiber/v3/middleware/requestid"
@@ -499,6 +500,10 @@ func New(deps Deps) *fiber.App {
 		// the key is the right, a small budget per client.
 		app.Post("/v1/public/tickets/:key/cancel", perClientLimitOf(trustedProxies, handlers.TicketCancelsPerClientMinute), page.Cancel)
 	}
+	// The calendar feed (docs/public-events.md): no sign-in, the same to
+	// anyone. A budget per client address, and an ETag a subscriber's
+	// client revalidates with.
+	app.Get("/v1/public/events.ics", perClientLimit(trustedProxies), etag.New(), events.Calendar)
 	if pass != nil {
 		app.Get("/v1/skypass/jwks", pass.JWKS)
 		// The same keys under the door's name: SkyPass's and the Ticket
@@ -802,7 +807,12 @@ func New(deps Deps) *fiber.App {
 	// The Event themes' catalogue (docs/event-theme.md): public, the same
 	// for everyone.
 	app.Get("/v1/event-themes", handlers.EventThemes)
-	app.Get("/v1/events", events.List)
+	// The ended Events (?period=past, docs/public-events.md) are the sites'
+	// public read: a budget per client address and an ETag, as the
+	// calendar feed. The panel's and the apps' lists on the same path keep
+	// neither.
+	notPast := func(c fiber.Ctx) bool { return !handlers.PastEventsQuery(c) }
+	app.Get("/v1/events", perClientLimitUnless(trustedProxies, notPast), etag.New(etag.Config{Next: notPast}), events.List)
 	app.Get("/v1/events/active", events.ListActive)
 	app.Get("/v1/events/places", events.Places)
 	app.Post("/v1/events", events.Create)
@@ -1097,6 +1107,19 @@ func New(deps Deps) *fiber.App {
 // exempted.
 func perClientLimit(trustedProxies clientip.Ranges) fiber.Handler {
 	return perClientLimitOf(trustedProxies, 120)
+}
+
+// perClientLimitUnless is perClientLimit for the requests skip does not
+// pick: those it picks pass without spending the budget.
+func perClientLimitUnless(trustedProxies clientip.Ranges, skip func(fiber.Ctx) bool) fiber.Handler {
+	return limiter.New(limiter.Config{
+		Max:        120,
+		Expiration: time.Minute,
+		KeyGenerator: func(c fiber.Ctx) string {
+			return clientip.FromCtx(c, trustedProxies)
+		},
+		Next: skip,
+	})
 }
 
 // consentWithdrawLimit is a withdrawal's budget a minute per client address

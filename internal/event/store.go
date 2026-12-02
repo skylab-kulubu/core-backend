@@ -33,6 +33,16 @@ type Store interface {
 	// (visibility co_organizer; a helper team is never matched), drafts
 	// only with drafts (docs/co-organizers.md, ?team=).
 	ListTeam(ctx context.Context, team string, activeOnly, drafts bool) ([]Event, error)
+	// ListPast reads the ended Events anyone may see (published or
+	// cancelled, current, EndsAt not after now), of q's team and Season,
+	// newest first by start (end when there is none) and then id, after
+	// q.Before, at most q.Limit (docs/public-events.md).
+	ListPast(ctx context.Context, q PastQuery) ([]Event, error)
+	// ListCalendar reads the Events of the calendar feed: anyone may see
+	// them (published or cancelled, current), they have a start and have
+	// not ended, or ended within CalendarPastWindow; of q's team and
+	// Season, by start, at most limit.
+	ListCalendar(ctx context.Context, q CalendarQuery, limit int) ([]Event, error)
 	Get(ctx context.Context, id uuid.UUID) (Event, error)
 	GetIncludingArchived(ctx context.Context, id uuid.UUID) (Event, error)
 	Create(ctx context.Context, e Event) (Event, error)
