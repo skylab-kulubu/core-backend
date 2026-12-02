@@ -665,7 +665,9 @@ func TestWorkspaceTaskReviewNamesTheVersion(t *testing.T) {
 // not_in_scope, and canSubmit says so. A task for named people is no
 // Sub-team Leader's whose Sub-teams hold none of them (K2). Account
 // erasure under way: nobody being erased gets an assignment or an
-// attendance row (K3).
+// attendance row, at the close, by a check-in or a manager's mark (409
+// not_expected), and a row from before is not changed; the list awaits
+// them nowhere (no pending line) (K3).
 func TestWorkspaceTaskScopeAndErasure(t *testing.T) {
 	t.Parallel()
 	e := newWorkspaceEnv(t, "pilot")
@@ -706,11 +708,25 @@ func TestWorkspaceTaskScopeAndErasure(t *testing.T) {
 		}
 	}
 
+	// dk checks in at a meeting before asking for their account's erasure.
+	before := e.meeting("leader", airlab, ninetyTen)
+	wantStatus(t, "open before", e.send("leader", fiber.MethodPost, before+"/open", ""), fiber.StatusOK, "")
+	wantStatus(t, "dk checks in", e.checkIn("dk", e.code(before)), fiber.StatusOK, "")
+
 	// dk asks for their account's erasure: no new assignment, no row at a
-	// meeting's close.
+	// meeting's close, a check-in or a manager's mark, and their row is not
+	// changed.
 	if _, err := user.NewPostgresStore(e.pool).RequestDeletion(ctx, e.people["dk"], nil); err != nil {
 		t.Fatal(err)
 	}
+	mark := func(meeting string) rawResponse {
+		return e.send("leader", fiber.MethodPut, meeting+"/attendance/"+e.people["dk"].String(), `{"status":"absent"}`)
+	}
+	wantStatus(t, "mark dk's row", mark(before), fiber.StatusConflict, workspace.CodeAttendanceNotRecorded)
+	if st := e.statuses(before)["dk"]; st != "present" {
+		t.Fatalf("dk's row after the mark %q", st)
+	}
+	wantStatus(t, "close before", e.send("leader", fiber.MethodPost, before+"/close", ""), fiber.StatusOK, "")
 	whole := e.published(`{"title":"Herkese","dueAt":"2026-12-08T20:59:00Z","submissionType":"none"}`)
 	for _, a := range decode[[]assignmentJSON](t, e.send("leader", fiber.MethodGet, whole+"/assignments", "")) {
 		if a.UserID != nil && *a.UserID == e.people["dk"].String() {
@@ -718,11 +734,26 @@ func TestWorkspaceTaskScopeAndErasure(t *testing.T) {
 		}
 	}
 	meeting := e.meeting("leader", airlab, ninetyTen)
+	if st, listed := e.statuses(meeting)["dk"]; listed {
+		t.Fatalf("dk awaited at a scheduled meeting: %q", st)
+	}
 	wantStatus(t, "open", e.send("leader", fiber.MethodPost, meeting+"/open", ""), fiber.StatusOK, "")
+	if st, listed := e.statuses(meeting)["dk"]; listed {
+		t.Fatalf("dk awaited at an open meeting: %q", st)
+	}
+	if st := e.statuses(meeting)["member"]; st != "pending" {
+		t.Fatalf("member at the open meeting %q", st)
+	}
+	wantStatus(t, "dk checks in being erased", e.checkIn("dk", e.code(meeting)), fiber.StatusConflict, workspace.CodeAttendanceNotRecorded)
+	wantStatus(t, "mark dk while open", mark(meeting), fiber.StatusConflict, workspace.CodeAttendanceNotRecorded)
 	wantStatus(t, "close", e.send("leader", fiber.MethodPost, meeting+"/close", ""), fiber.StatusOK, "")
+	wantStatus(t, "mark dk once closed", mark(meeting), fiber.StatusConflict, workspace.CodeAttendanceNotRecorded)
 	var rows int
-	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM team_meeting_attendance WHERE user_id = $1`, e.people["dk"]).Scan(&rows); err != nil || rows != 0 {
-		t.Fatalf("dk's attendance rows %d %v", rows, err)
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM team_meeting_attendance WHERE user_id = $1`, e.people["dk"]).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("dk's attendance rows %d %v; want the one before", rows, err)
+	}
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM team_meeting_attendance_changes WHERE user_id = $1`, e.people["dk"]).Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("dk's attendance changes %d %v", rows, err)
 	}
 }
 

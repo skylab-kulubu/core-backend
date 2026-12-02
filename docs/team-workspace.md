@@ -185,6 +185,7 @@ divide. Only closed meetings that are not archived count.
   | `422 code_expired` | an open meeting's real code of an older slot, within 10 minutes (a slow network, a photo of the screen) | no: it tells a guesser nothing |
   | `409 meeting_closed` | the code of a meeting closed in the last 10 minutes | no |
   | `403 not_in_scope` | the meeting is not their scope's | no |
+  | `409 not_expected` | their account's erasure was asked for, or it is anonymized: no row is written | no |
   | `409 ambiguous` + `options` | the code is open at two meetings of their scopes (one in a million): send again with `meetingId` | no |
   | `429 rate_limited` + `Retry-After`, `retryAfterSeconds` | five wrong codes in the last ten minutes (attempts sent at once included) | — |
 
@@ -200,13 +201,16 @@ divide. Only closed meetings that are not archived count.
   `markedAt`, `notice`) only for its managers and Privileged readers, `[]`
   when nobody is on it; a member gets `rows: null` and their own `mine`.
   While the attendance is not closed the people of the scope now without a
-  row are `pending`. `notices` counts the notices of the people on the list
+  row are `pending`, but for one whose account's erasure was asked for or
+  who is anonymized (no row would be written for them). `notices` counts the notices of the people on the list
   only: one sent before the scope narrowed, by someone it no longer holds,
   is not counted (it stays until its 30 days, as any).
 - **Marks** (`PUT …/meetings/{id}/attendance/{userId}` `{"status"}`, the
   meeting's managers; DK `403`): while open, for a person of the scope now
   or with a row; once closed, only for a person with a row
-  (`409 not_expected` otherwise: who joined later is not expected). Each
+  (`409 not_expected` otherwise: who joined later is not expected), never
+  for a person whose account's erasure was asked for or who is anonymized
+  (`409 not_expected`, a row of theirs is not changed either). Each
   change is kept with who, when, the old and the new status and the basis
   (`leader`, `privileged`): `GET …/meetings/{id}/attendance/changes`
   (managers and Privileged readers).
@@ -316,11 +320,13 @@ one.
 | `excused` (Muaf) | the person is excused |
 
 The person's **due** (`dueAt` in the assignment) is the later of the
-task's due and their own extension (`extendedDueAt`): a task's due moved
-later leaves nobody behind. Their **close** (`closeAt`) is the task's
-close, moved to their due when that is later: past it they cannot submit
-(`409 submission_closed`); a task without a close takes late
-submissions, marked late. No points are deducted. An extension only moves
+task's due and their own extension: a task's due moved later leaves
+nobody behind. `extendedDueAt` is that extension only while it is after
+the task's due (it is then `dueAt`); `null` without one, and `null` once
+the task's due is moved to it or past it. Their **close** (`closeAt`) is
+the task's close, moved to their due when that is later: past it they
+cannot submit (`409 submission_closed`); a task without a close takes
+late submissions, marked late. No points are deducted. An extension only moves
 a due forward: one person's is ahead and not before the task's due, the
 one for everyone after the task's due (`400` otherwise), and it leaves a
 person whose own due is later as they are.
@@ -432,7 +438,8 @@ from 30 days ago on, by the person's own due, each with `canSubmit` (and
 **Account erasure under way** (from `anonymize_core` until the identity is
 deleted in Keycloak the person is still in their Groups): nobody whose
 erasure was asked for, or who is anonymized, gets an assignment (publish,
-the job, a read) or a row at a meeting's close.
+the job, a read) or an attendance row (the close, a check-in, a manager's
+mark: `409 not_expected`).
 
 **Errors** (RFC 9457 problems with `code`):
 

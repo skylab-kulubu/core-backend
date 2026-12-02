@@ -219,7 +219,9 @@ type Assignment struct {
 	State string `json:"state"`
 	// DueAt is the person's due: their extension, else the task's.
 	DueAt time.Time `json:"dueAt"`
-	// ExtendedDueAt is their extension; null without one.
+	// ExtendedDueAt is their extension while it is after the task's due
+	// (it is then DueAt); null without one, and null once the task's due
+	// is moved to it or past it (the extension no longer counts).
 	ExtendedDueAt *time.Time `json:"extendedDueAt"`
 	// CloseAt is when they can no longer submit: the task's close, moved
 	// to their extension when it is later; null when the task has none.
@@ -289,7 +291,10 @@ func stateOf(status AssignmentStatus, late bool, due, now time.Time) string {
 
 // fill computes what the assignment shows of task t at now.
 func (a *Assignment) fill(t Task, now time.Time) {
-	a.ExtendedDueAt = a.extendedTo
+	a.ExtendedDueAt = nil
+	if a.extendedTo != nil && a.extendedTo.After(t.DueAt) {
+		a.ExtendedDueAt = a.extendedTo
+	}
 	a.DueAt = dueOf(t, a.extendedTo)
 	a.CloseAt = closeOf(t, a.extendedTo)
 	a.State = stateOf(a.Status, a.Late, a.DueAt, now)
