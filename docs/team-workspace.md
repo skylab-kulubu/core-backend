@@ -319,11 +319,13 @@ one.
 | `excused` (Muaf) | the person is excused |
 
 The person's **due** (`dueAt` in the assignment) is the later of the
-task's due and their own extension (`extendedDueAt`): a task's due moved
-later leaves nobody behind. Their **close** (`closeAt`) is the task's
-close, moved to their due when that is later: past it they cannot submit
-(`409 submission_closed`); a task without a close takes late
-submissions, marked late. No points are deducted. An extension only moves
+task's due and their own extension: a task's due moved later leaves
+nobody behind. `extendedDueAt` is that extension only while it is after
+the task's due (it is then `dueAt`); `null` without one, and `null` once
+the task's due is moved to it or past it. Their **close** (`closeAt`) is
+the task's close, moved to their due when that is later: past it they
+cannot submit (`409 submission_closed`); a task without a close takes
+late submissions, marked late. No points are deducted. An extension only moves
 a due forward: one person's is ahead and not before the task's due, the
 one for everyone after the task's due (`400` otherwise), and it leaves a
 person whose own due is later as they are.
