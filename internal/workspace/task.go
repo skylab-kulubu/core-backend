@@ -82,8 +82,11 @@ const (
 	CodeAssignmentExcused  = "assignment_excused"
 	CodeAssignmentAccepted = "assignment_accepted"
 	CodeNotSubmitted       = "not_submitted"
-	CodeFileInvalid        = "file_invalid"
-	CodePeopleInvalid      = "people_invalid"
+	// CodeSubmissionChanged: the review names a version that is no longer
+	// the person's last.
+	CodeSubmissionChanged = "submission_changed"
+	CodeFileInvalid       = "file_invalid"
+	CodePeopleInvalid     = "people_invalid"
 )
 
 // Limits of a task's fields.
@@ -231,27 +234,34 @@ type Assignment struct {
 	ReviewedAt *time.Time `json:"reviewedAt"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	UpdatedAt  time.Time  `json:"updatedAt"`
+	// CanSubmit is on the caller's own assignment only: whether they may
+	// send a version now; SubmitRefusal then names why not, as the
+	// submission would answer (task_not_open, assignment_excused,
+	// assignment_accepted, submission_closed, not_in_scope).
+	CanSubmit     *bool  `json:"canSubmit,omitempty"`
+	SubmitRefusal string `json:"submitRefusal,omitempty"`
 	// extendedTo is the stored extension.
 	extendedTo *time.Time
 }
 
-// dueOf is the person's due: their extension, else the task's.
+// dueOf is the person's due: the later of the task's and their own
+// extension (a task moved later leaves nobody behind).
 func dueOf(t Task, extension *time.Time) time.Time {
-	if extension != nil {
+	if extension != nil && extension.After(t.DueAt) {
 		return *extension
 	}
 	return t.DueAt
 }
 
 // closeOf is when the person can no longer submit: the task's close, or
-// their extension when that is later; nil without a close.
+// their due when that is later; nil without a close.
 func closeOf(t Task, extension *time.Time) *time.Time {
 	if t.CloseAt == nil {
 		return nil
 	}
 	end := *t.CloseAt
-	if extension != nil && extension.After(end) {
-		end = *extension
+	if due := dueOf(t, extension); due.After(end) {
+		end = due
 	}
 	return &end
 }
@@ -393,12 +403,16 @@ type Comment struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// ReviewInput is a review: accept or return, a comment, a score when the
-// task has a maximum.
+// ReviewInput is a review of the person's last version (Version, the one
+// the reviewer opened): accept or return, a comment, a score when the task
+// has a maximum, and with a return the person's own new due (DueAt: an
+// extension in the same step, as after the close).
 type ReviewInput struct {
-	Decision string `json:"decision"`
-	Comment  string `json:"comment"`
-	Score    *int   `json:"score"`
+	Version  int        `json:"version"`
+	Decision string     `json:"decision"`
+	Comment  string     `json:"comment"`
+	Score    *int       `json:"score"`
+	DueAt    *time.Time `json:"dueAt"`
 }
 
 // AssignmentInput changes one person's assignment: their own due (null

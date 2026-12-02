@@ -127,13 +127,24 @@ func detectContentType(data []byte) string {
 	if isDOCX(data) {
 		return docxType
 	}
-	if bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+	if isZIP(data) {
 		return zipType
 	}
 	if isSVG(data) {
 		return svgType
 	}
 	return ""
+}
+
+// isZIP reports whether data is a ZIP archive Go can open: its local
+// header first and a central directory that reads. Only the directory is
+// read, no entry is inflated.
+func isZIP(data []byte) bool {
+	if !bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+		return false
+	}
+	_, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	return err == nil
 }
 
 // docxMainPart is the content type [Content_Types].xml gives a Word

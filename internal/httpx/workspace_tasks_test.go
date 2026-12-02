@@ -1,6 +1,7 @@
 package httpx_test
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/media"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
 
@@ -43,6 +45,8 @@ type assignmentJSON struct {
 	Versions      int        `json:"versions"`
 	Score         *int       `json:"score"`
 	CanReview     bool       `json:"canReview"`
+	CanSubmit     *bool      `json:"canSubmit"`
+	SubmitRefusal string     `json:"submitRefusal"`
 	Submissions   []struct {
 		Version int    `json:"version"`
 		Kind    string `json:"kind"`
@@ -81,18 +85,24 @@ func (e *workspaceEnv) assignmentOf(route, who string) string {
 // upload sends a PDF as a team_submission Media as as.
 func (e *workspaceEnv) upload(as string) rawResponse {
 	e.t.Helper()
+	pdf := make([]byte, 2048)
+	copy(pdf, "%PDF-1.7\n")
+	return e.uploadFile(as, "odev.pdf", pdf)
+}
+
+// uploadFile sends data under name as a team_submission Media as as.
+func (e *workspaceEnv) uploadFile(as, name string, data []byte) rawResponse {
+	e.t.Helper()
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	if err := form.WriteField("purpose", media.PurposeTeamSubmission); err != nil {
 		e.t.Fatal(err)
 	}
-	part, err := form.CreateFormFile("file", "odev.pdf")
+	part, err := form.CreateFormFile("file", name)
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	pdf := make([]byte, 2048)
-	copy(pdf, "%PDF-1.7\n")
-	if _, err := part.Write(pdf); err != nil {
+	if _, err := part.Write(data); err != nil {
 		e.t.Fatal(err)
 	}
 	if err := form.Close(); err != nil {
@@ -229,13 +239,13 @@ func TestWorkspaceTaskAuthorization(t *testing.T) {
 
 	// Reviews: the Sub-team's Leader reviews their own Sub-team's people
 	// only; DK and members review nobody; a score is within the maximum.
-	review := `{"decision":"return","comment":"Grafikleri ekle"}`
+	review := `{"version":1,"decision":"return","comment":"Grafikleri ekle"}`
 	wantStatus(t, "dk reviews", e.send("dk", fiber.MethodPost, e.assignmentOf(route, "cvMember")+"/review", review), fiber.StatusForbidden, "")
 	wantStatus(t, "member reviews", e.send("member", fiber.MethodPost, e.assignmentOf(route, "cvMember")+"/review", review), fiber.StatusNotFound, "")
 	wantStatus(t, "cvLeader reviews nlpMember", e.send("cvLeader", fiber.MethodPost, e.assignmentOf(route, "nlpMember")+"/review", review), fiber.StatusNotFound, "")
 	wantStatus(t, "review of no submission", e.send("leader", fiber.MethodPost, e.assignmentOf(route, "nlpMember")+"/review", review), fiber.StatusConflict, workspace.CodeNotSubmitted)
 	wantStatus(t, "score above the maximum", e.send("cvLeader", fiber.MethodPost, e.assignmentOf(route, "cvMember")+"/review",
-		`{"decision":"accept","score":11}`), fiber.StatusBadRequest, "")
+		`{"version":1,"decision":"accept","score":11}`), fiber.StatusBadRequest, "")
 	got := e.send("cvLeader", fiber.MethodPost, e.assignmentOf(route, "cvMember")+"/review", review)
 	wantStatus(t, "cvLeader returns cvMember's", got, fiber.StatusOK, "")
 	if a := decode[assignmentJSON](t, got); a.Status != "returned" || a.State != workspace.StateReturned {
@@ -300,7 +310,7 @@ func TestWorkspaceTasksStayInTheirTeam(t *testing.T) {
 		{fiber.MethodGet, through + "/assignments", ""},
 		{fiber.MethodGet, through + "/assignments/" + member, ""},
 		{fiber.MethodPatch, through + "/assignments/" + member, `{"excused":true}`},
-		{fiber.MethodPost, through + "/assignments/" + member + "/review", `{"decision":"accept"}`},
+		{fiber.MethodPost, through + "/assignments/" + member + "/review", `{"version":1,"decision":"accept"}`},
 		{fiber.MethodGet, through + "/assignments/" + member + "/comments", ""},
 		{fiber.MethodPost, through + "/assignments/" + member + "/comments", `{"body":"x"}`},
 		{fiber.MethodPost, through + "/assignments/" + member + "/files/" + uuid.NewString() + "/link", ""},
@@ -451,9 +461,9 @@ func TestWorkspaceTaskDueAndClose(t *testing.T) {
 	}
 
 	// Accepted: no new version.
-	wantStatus(t, "accept", e.send("leader", fiber.MethodPost, e.assignmentOf(other, "member")+"/review", `{"decision":"accept","comment":"Güzel"}`), fiber.StatusOK, "")
+	wantStatus(t, "accept", e.send("leader", fiber.MethodPost, e.assignmentOf(other, "member")+"/review", `{"version":1,"decision":"accept","comment":"Güzel"}`), fiber.StatusOK, "")
 	wantStatus(t, "after acceptance", e.send("member", fiber.MethodPost, other+"/submission", `{"text":"Ek"}`), fiber.StatusConflict, workspace.CodeAssignmentAccepted)
-	wantStatus(t, "a score without a maximum", e.send("leader", fiber.MethodPost, e.assignmentOf(other, "member")+"/review", `{"decision":"accept","score":3}`), fiber.StatusBadRequest, "")
+	wantStatus(t, "a score without a maximum", e.send("leader", fiber.MethodPost, e.assignmentOf(other, "member")+"/review", `{"version":1,"decision":"accept","score":3}`), fiber.StatusBadRequest, "")
 
 	// "İşlerim": the open assignments by the person's own due.
 	type work struct {
@@ -556,5 +566,236 @@ func TestWorkspaceTaskScopeChangesAndArchive(t *testing.T) {
 	wantStatus(t, "cvMember reads the named task", e.send("cvMember", fiber.MethodGet, named, ""), fiber.StatusNotFound, "")
 	if a := decode[taskAnswer](t, e.send("member", fiber.MethodGet, named, "")); a.Mine == nil || len(a.People) != 0 {
 		t.Fatalf("member reads the named task %+v", a)
+	}
+}
+
+// An extension only moves a person's due forward (E1): the extension to
+// everyone who has not submitted leaves a later own due alone and must be
+// after the task's due; one person's must be ahead and not before the
+// task's; a task's due moved later than a person's own leaves nobody
+// behind (the person's due is the later of the two).
+func TestWorkspaceTaskExtensionsOnlyMoveForward(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	route := e.published(`{"title":"Ödev","dueAt":"2026-12-02T09:00:00Z","closeAt":"2026-12-03T09:00:00Z","submissionType":"none"}`)
+	due := func(who string) assignmentJSON {
+		t.Helper()
+		got := e.send("leader", fiber.MethodGet, e.assignmentOf(route, who), "")
+		wantStatus(t, who+"'s assignment", got, fiber.StatusOK, "")
+		return decode[assignmentJSON](t, got)
+	}
+	at := func(s string) time.Time {
+		v, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for _, c := range []struct{ name, body string }{
+		{"a past one", `{"dueAt":"2026-12-01T08:00:00Z"}`},
+		{"before the task's", `{"dueAt":"2026-12-01T20:00:00Z"}`},
+	} {
+		wantStatus(t, "nlpMember's own due "+c.name, e.send("leader", fiber.MethodPatch, e.assignmentOf(route, "nlpMember"), c.body), fiber.StatusBadRequest, "")
+	}
+	wantStatus(t, "nlpMember's own due", e.send("leader", fiber.MethodPatch, e.assignmentOf(route, "nlpMember"), `{"dueAt":"2026-12-06T09:00:00Z"}`), fiber.StatusOK, "")
+	wantStatus(t, "everyone's before the task's", e.send("leader", fiber.MethodPost, route+"/extensions", `{"dueAt":"2026-12-01T20:00:00Z"}`), fiber.StatusBadRequest, "")
+	got := e.send("leader", fiber.MethodPost, route+"/extensions", `{"dueAt":"2026-12-04T09:00:00Z"}`)
+	wantStatus(t, "everyone's", got, fiber.StatusOK, "")
+	if x := decode[workspace.Extensions](t, got); x.Updated != 3 {
+		t.Fatalf("extended %s, want 3: nlpMember's own later due stays", got.body)
+	}
+	if a := due("nlpMember"); !a.DueAt.Equal(at("2026-12-06T09:00:00Z")) || !a.CloseAt.Equal(at("2026-12-06T09:00:00Z")) {
+		t.Fatalf("nlpMember after everyone's extension %+v", a)
+	}
+	if a := due("member"); !a.DueAt.Equal(at("2026-12-04T09:00:00Z")) {
+		t.Fatalf("member after everyone's extension %+v", a)
+	}
+	// The task's due moves past both: nobody stays behind.
+	wantStatus(t, "move the task", e.send("leader", fiber.MethodPatch, route, `{"dueAt":"2026-12-10T09:00:00Z","closeAt":"2026-12-11T09:00:00Z"}`), fiber.StatusOK, "")
+	for _, who := range []string{"nlpMember", "member"} {
+		if a := due(who); !a.DueAt.Equal(at("2026-12-10T09:00:00Z")) || !a.CloseAt.Equal(at("2026-12-11T09:00:00Z")) {
+			t.Fatalf("%s after the task moved %+v", who, a)
+		}
+	}
+}
+
+// A review names the version it was given on: a newer one is 409
+// submission_changed, none 400 (K1). A return may extend the person's due
+// in the same step; an accept may not (K8). An excuse forgets the review
+// (K5).
+func TestWorkspaceTaskReviewNamesTheVersion(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	route := e.published(`{"title":"Okuma","dueAt":"2026-12-02T09:00:00Z","closeAt":"2026-12-02T10:00:00Z","submissionType":"text","maxScore":5}`)
+	wantStatus(t, "v1", e.send("member", fiber.MethodPost, route+"/submission", `{"text":"İlk"}`), fiber.StatusCreated, "")
+	wantStatus(t, "v2", e.send("member", fiber.MethodPost, route+"/submission", `{"text":"İkinci"}`), fiber.StatusCreated, "")
+	review := e.assignmentOf(route, "member") + "/review"
+	wantStatus(t, "no version", e.send("leader", fiber.MethodPost, review, `{"decision":"accept"}`), fiber.StatusBadRequest, "")
+	wantStatus(t, "an old version", e.send("leader", fiber.MethodPost, review, `{"version":1,"decision":"accept"}`), fiber.StatusConflict, workspace.CodeSubmissionChanged)
+	wantStatus(t, "accept with a due", e.send("leader", fiber.MethodPost, review, `{"version":2,"decision":"accept","dueAt":"2026-12-05T09:00:00Z"}`), fiber.StatusBadRequest, "")
+	// Past the close, a return with a new due lets the person send again.
+	e.now = time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC)
+	got := e.send("leader", fiber.MethodPost, review, `{"version":2,"decision":"return","comment":"Kaynak ekle","score":2,"dueAt":"2026-12-05T09:00:00Z"}`)
+	wantStatus(t, "return with a due", got, fiber.StatusOK, "")
+	if a := decode[assignmentJSON](t, got); a.Status != "returned" || a.ExtendedDueAt == nil || a.Score == nil || *a.Score != 2 {
+		t.Fatalf("returned %s", got.body)
+	}
+	got = e.send("member", fiber.MethodGet, route, "")
+	if a := decode[taskAnswer](t, got); a.Mine == nil || a.Mine.CanSubmit == nil || !*a.Mine.CanSubmit {
+		t.Fatalf("member after the return %s", got.body)
+	}
+	wantStatus(t, "v3", e.send("member", fiber.MethodPost, route+"/submission", `{"text":"Üçüncü"}`), fiber.StatusCreated, "")
+	// Excused: the review goes with the score.
+	got = e.send("leader", fiber.MethodPatch, e.assignmentOf(route, "member"), `{"excused":true}`)
+	wantStatus(t, "excuse", got, fiber.StatusOK, "")
+	if a := decode[struct {
+		assignmentJSON
+		ReviewedBy *string `json:"reviewedBy"`
+		ReviewedAt *string `json:"reviewedAt"`
+	}](t, got); a.ReviewedBy != nil || a.ReviewedAt != nil || a.Score != nil {
+		t.Fatalf("excused %s", got.body)
+	}
+	got = e.send("member", fiber.MethodGet, route, "")
+	if a := decode[taskAnswer](t, got); a.Mine == nil || a.Mine.CanSubmit == nil || *a.Mine.CanSubmit || a.Mine.SubmitRefusal != workspace.CodeAssignmentExcused {
+		t.Fatalf("member excused %s", got.body)
+	}
+}
+
+// Who left the task's scope submits nothing (ADR 0096 karar 11, K4): 403
+// not_in_scope, and canSubmit says so. A task for named people is no
+// Sub-team Leader's whose Sub-teams hold none of them (K2). Account
+// erasure under way: nobody being erased gets an assignment or an
+// attendance row (K3).
+func TestWorkspaceTaskScopeAndErasure(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	ctx := context.Background()
+	cv := e.ids[airlab+"/CV"]
+	route := e.published(`{"title":"CV ödevi","dueAt":"2026-12-08T20:59:00Z","submissionType":"none","scope":["` + cv + `"]}`)
+	if err := e.dir.RemoveMember(ctx, cv, e.people["cvMember"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.dir.AddMember(ctx, e.ids[airlab], e.people["cvMember"]); err != nil {
+		t.Fatal(err)
+	}
+	e.delegation.ForgetAll()
+	got := e.send("cvMember", fiber.MethodGet, route, "")
+	wantStatus(t, "cvMember reads their task", got, fiber.StatusOK, "")
+	if a := decode[taskAnswer](t, got); a.Mine == nil || a.Mine.CanSubmit == nil || *a.Mine.CanSubmit || a.Mine.SubmitRefusal != workspace.CodeNotInScope {
+		t.Fatalf("cvMember out of the scope %s", got.body)
+	}
+	wantStatus(t, "cvMember submits", e.send("cvMember", fiber.MethodPost, route+"/submission", `{}`), fiber.StatusForbidden, workspace.CodeNotInScope)
+	type work struct {
+		Tasks []struct {
+			Assignment assignmentJSON `json:"assignment"`
+		} `json:"tasks"`
+	}
+	if w := decode[work](t, e.send("cvMember", fiber.MethodGet, "/v1/users/me/work", "")); len(w.Tasks) != 1 || w.Tasks[0].Assignment.CanSubmit == nil ||
+		*w.Tasks[0].Assignment.CanSubmit || w.Tasks[0].Assignment.SubmitRefusal != workspace.CodeNotInScope {
+		t.Fatalf("cvMember's work %+v", w.Tasks)
+	}
+
+	// A task for NLP's person alone: the CV Leader has nobody of it.
+	named := e.task("leader", `{"title":"Kişiye","dueAt":"2026-12-08T20:59:00Z","submissionType":"none","people":["`+e.people["nlpMember"].String()+`"]}`)
+	wantStatus(t, "publish", e.send("leader", fiber.MethodPost, named+"/publish", ""), fiber.StatusOK, "")
+	wantStatus(t, "cvLeader reads it", e.send("cvLeader", fiber.MethodGet, named, ""), fiber.StatusNotFound, "")
+	wantStatus(t, "cvLeader's table", e.send("cvLeader", fiber.MethodGet, named+"/assignments", ""), fiber.StatusNotFound, "")
+	for _, task := range decode[[]taskAnswer](t, e.send("cvLeader", fiber.MethodGet, e.ws(airlab)+"/tasks", "")) {
+		if task.Title == "Kişiye" {
+			t.Fatalf("cvLeader lists the NLP person's task")
+		}
+	}
+
+	// dk asks for their account's erasure: no new assignment, no row at a
+	// meeting's close.
+	if _, err := user.NewPostgresStore(e.pool).RequestDeletion(ctx, e.people["dk"], nil); err != nil {
+		t.Fatal(err)
+	}
+	whole := e.published(`{"title":"Herkese","dueAt":"2026-12-08T20:59:00Z","submissionType":"none"}`)
+	for _, a := range decode[[]assignmentJSON](t, e.send("leader", fiber.MethodGet, whole+"/assignments", "")) {
+		if a.UserID != nil && *a.UserID == e.people["dk"].String() {
+			t.Fatalf("an assignment for an account being erased")
+		}
+	}
+	meeting := e.meeting("leader", airlab, ninetyTen)
+	wantStatus(t, "open", e.send("leader", fiber.MethodPost, meeting+"/open", ""), fiber.StatusOK, "")
+	wantStatus(t, "close", e.send("leader", fiber.MethodPost, meeting+"/close", ""), fiber.StatusOK, "")
+	var rows int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM team_meeting_attendance WHERE user_id = $1`, e.people["dk"]).Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("dk's attendance rows %d %v", rows, err)
+	}
+}
+
+// A ZIP (a notebook inside) is a submission file; a bare notebook (JSON)
+// is no file type of the purpose; a file the scan rejected gets no link
+// (410 media_rejected) (K6).
+func TestWorkspaceTaskZIPAndRejectedFiles(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	var archive bytes.Buffer
+	zw := zip.NewWriter(&archive)
+	w, err := zw.Create("hafta3.ipynb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte(`{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got := e.uploadFile("member", "hafta3.zip", archive.Bytes())
+	wantStatus(t, "a ZIP", got, fiber.StatusCreated, "")
+	zipped := decode[struct {
+		ID   string `json:"id"`
+		Type string `json:"type"`
+	}](t, got)
+	if zipped.Type != "application/zip" {
+		t.Fatalf("the ZIP %s", got.body)
+	}
+	wantStatus(t, "a bare notebook", e.uploadFile("member", "hafta3.ipynb", []byte(`{"cells":[],"nbformat":4}`)), fiber.StatusUnsupportedMediaType, "media_type_not_allowed")
+	wantStatus(t, "a broken ZIP", e.uploadFile("member", "bozuk.zip", []byte("PK\x03\x04 not a zip at all")), fiber.StatusUnsupportedMediaType, "media_type_not_allowed")
+
+	route := e.published(fileTask)
+	wantStatus(t, "submit the ZIP", e.send("member", fiber.MethodPost, route+"/submission", `{"files":["`+zipped.ID+`"]}`), fiber.StatusCreated, "")
+	ctx := context.Background()
+	claim, found, err := e.mediaStore.ClaimNextScan(ctx, time.Now().UTC(), uuid.Nil, func(media.Media) time.Duration { return time.Minute })
+	if err != nil || !found {
+		t.Fatalf("claim %v %v", found, err)
+	}
+	if done, err := e.mediaStore.RejectScanned(ctx, claim, media.ScanInfected, "Eicar-Test-Signature", time.Now().UTC()); err != nil || !done {
+		t.Fatalf("reject %v %v", done, err)
+	}
+	wantStatus(t, "the rejected file's link", e.send("member", fiber.MethodPost, e.assignmentOf(route, "member")+"/files/"+zipped.ID+"/link", ""),
+		fiber.StatusGone, "media_rejected")
+}
+
+// With TEAM_WORKSPACE off, no task route is served.
+func TestWorkspaceTasksOff(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "")
+	task := e.ws(airlab) + "/tasks/" + uuid.NewString()
+	member := e.people["member"].String()
+	for _, r := range []struct{ method, path, body string }{
+		{fiber.MethodGet, e.ws(airlab) + "/tasks", ""},
+		{fiber.MethodPost, e.ws(airlab) + "/tasks", fileTask},
+		{fiber.MethodGet, task, ""},
+		{fiber.MethodPatch, task, `{"title":"X"}`},
+		{fiber.MethodPost, task + "/publish", ""},
+		{fiber.MethodPost, task + "/archive", ""},
+		{fiber.MethodPost, task + "/restore", ""},
+		{fiber.MethodPost, task + "/extensions", `{"dueAt":"2026-12-20T20:00:00Z"}`},
+		{fiber.MethodPost, task + "/submission", `{}`},
+		{fiber.MethodGet, task + "/assignments", ""},
+		{fiber.MethodGet, task + "/assignments/" + member, ""},
+		{fiber.MethodPatch, task + "/assignments/" + member, `{"excused":true}`},
+		{fiber.MethodPost, task + "/assignments/" + member + "/review", `{"version":1,"decision":"accept"}`},
+		{fiber.MethodGet, task + "/assignments/" + member + "/comments", ""},
+		{fiber.MethodPost, task + "/assignments/" + member + "/comments", `{"body":"x"}`},
+		{fiber.MethodPost, task + "/assignments/" + member + "/files/" + uuid.NewString() + "/link", ""},
+	} {
+		for _, as := range []string{"leader", "yk"} {
+			wantStatus(t, as+" "+r.method+" "+r.path, e.send(as, r.method, r.path, r.body), fiber.StatusNotFound, "")
+		}
 	}
 }

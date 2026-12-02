@@ -106,7 +106,8 @@ func (s *Service) ledTeams(ctx context.Context, c *caller, team identity.Workspa
 }
 
 // ledPeople are the people of the Sub-teams the caller leads inside the
-// task's scope (their Leader groups too).
+// task's scope (their Leader groups too); of a task for named people, only
+// those named: a Leader whose Sub-teams hold none of them has nobody of it.
 func (s *Service) ledPeople(ctx context.Context, c *caller, team identity.WorkspaceGroup, t Task) (map[uuid.UUID]bool, error) {
 	subs, err := s.ledTeams(ctx, c, team)
 	if err != nil || len(subs) == 0 {
@@ -135,7 +136,9 @@ func (s *Service) ledPeople(ctx context.Context, c *caller, team identity.Worksp
 			return nil, unavailable(err)
 		}
 		for _, p := range people {
-			out[p.ID] = true
+			if len(t.People) == 0 || containsID(t.People, p.ID) {
+				out[p.ID] = true
+			}
 		}
 	}
 	return out, nil
@@ -259,6 +262,9 @@ func (s *Service) taskViews(ctx context.Context, c *caller, team identity.Worksp
 		v := viewOfTask(c, t, ta, byTask[t.ID], now)
 		if has {
 			my.fill(t, now)
+			if err := s.markSubmit(ctx, team, t, &my, c.id); err != nil {
+				return nil, err
+			}
 			v.Mine = &my
 		}
 		out = append(out, v)

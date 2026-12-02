@@ -143,6 +143,9 @@ func (s *Service) workTasks(ctx context.Context, c *caller, team identity.Worksp
 			continue
 		}
 		a.fill(t, now)
+		if err := s.markSubmit(ctx, team, t, &a, c.id); err != nil {
+			return nil, err
+		}
 		out = append(out, WorkTask{ID: t.ID, Title: t.Title, DueAt: t.DueAt, CloseAt: t.CloseAt, SubmissionType: t.SubmissionType,
 			MaxScore: t.MaxScore, Team: refOf(team), Assignment: a})
 	}

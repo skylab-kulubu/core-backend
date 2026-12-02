@@ -179,6 +179,15 @@ func (s *PostgresStore) PublishTask(ctx context.Context, teamID, id uuid.UUID, e
 	return tx.Commit(ctx)
 }
 
+// eraseFreeSQL is true while the account the column names is neither
+// being erased nor erased: from anonymize_core until Keycloak's identity is
+// deleted the person is still in their Groups, and a record that names
+// them must not come back (account erasure, ADR 0096 karar 15).
+func eraseFreeSQL(column string) string {
+	return `NOT EXISTS (SELECT 1 FROM account_deletion_requests dr WHERE dr.subject_id = ` + column + `)
+		AND NOT EXISTS (SELECT 1 FROM users du WHERE du.id = ` + column + ` AND du.account_state <> 'active')`
+}
+
 func insertAssignments(ctx context.Context, tx pgx.Tx, taskID uuid.UUID, people []uuid.UUID, now time.Time) error {
 	if len(people) == 0 {
 		return nil
@@ -186,6 +195,7 @@ func insertAssignments(ctx context.Context, tx pgx.Tx, taskID uuid.UUID, people 
 	_, err := tx.Exec(ctx, `
 		INSERT INTO team_task_assignments (id, task_id, user_id, created_at, updated_at)
 		SELECT gen_random_uuid(), $1, p.uid, $3, $3 FROM (SELECT DISTINCT unnest($2::uuid[]) AS uid) p
+		WHERE `+eraseFreeSQL("p.uid")+`
 		ON CONFLICT (task_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`, taskID, people, now)
 	return err
 }
@@ -267,7 +277,7 @@ func (s *PostgresStore) EnsureAssignment(ctx context.Context, taskID, userID uui
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO team_task_assignments (id, task_id, user_id, created_at, updated_at)
 		SELECT gen_random_uuid(), t.id, $2, $3, $3 FROM team_tasks t
-		WHERE t.id = $1 AND t.status = 'published' AND t.archived_at IS NULL AND t.due_at > $3
+		WHERE t.id = $1 AND t.status = 'published' AND t.archived_at IS NULL AND t.due_at > $3 AND `+eraseFreeSQL("$2::uuid")+`
 		ON CONFLICT (task_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`, taskID, userID, now)
 	return err
 }
@@ -463,10 +473,16 @@ func (s *PostgresStore) Submit(ctx context.Context, assignmentID uuid.UUID, kind
 	return sub, tx.Commit(ctx)
 }
 
-// Review writes a review of an assignment with a submission (submitted,
-// returned or accepted): its status, score and reviewer, and the review
-// in its conversation.
-func (s *PostgresStore) Review(ctx context.Context, assignmentID uuid.UUID, decision string, score *int, comment string, by uuid.UUID, now time.Time) error {
+// errSubmissionChanged: the review names a version that is not the
+// assignment's last any more.
+var errSubmissionChanged = errors.New("workspace: a newer version came meanwhile")
+
+// Review writes a review of an assignment's last version (version; a
+// submitted, returned or accepted assignment): its status, score and
+// reviewer, the person's own due when extension is set (a return's), and
+// the review in its conversation.
+func (s *PostgresStore) Review(ctx context.Context, assignmentID uuid.UUID, version int, decision string, score *int, comment string,
+	extension *time.Time, by uuid.UUID, now time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -481,6 +497,18 @@ func (s *PostgresStore) Review(ctx context.Context, assignmentID uuid.UUID, deci
 	}
 	if status != AssignmentSubmitted && status != AssignmentReturned && status != AssignmentAccepted {
 		return errAssignmentState{status: status}
+	}
+	var last int
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(max(version), 0) FROM team_task_submissions WHERE assignment_id = $1`, assignmentID).Scan(&last); err != nil {
+		return err
+	}
+	if last != version {
+		return errSubmissionChanged
+	}
+	if extension != nil {
+		if _, err := tx.Exec(ctx, `UPDATE team_task_assignments SET due_at = $2 WHERE id = $1`, assignmentID, *extension); err != nil {
+			return err
+		}
 	}
 	next := AssignmentAccepted
 	if decision == DecisionReturn {
@@ -518,7 +546,9 @@ func (s *PostgresStore) UpdateAssignment(ctx context.Context, assignmentID uuid.
 				WHEN status <> 'excused' THEN status
 				WHEN submitted_at IS NOT NULL THEN 'submitted'
 				ELSE 'assigned' END,
-			score = CASE WHEN $2 THEN NULL ELSE score END, updated_by = $3, updated_at = $4
+			score = CASE WHEN $2 THEN NULL ELSE score END,
+			reviewed_by = CASE WHEN $2 THEN NULL ELSE reviewed_by END,
+			reviewed_at = CASE WHEN $2 THEN NULL ELSE reviewed_at END, updated_by = $3, updated_at = $4
 			WHERE id = $1`, assignmentID, *excused, by, now); err != nil {
 			return err
 		}
@@ -526,11 +556,14 @@ func (s *PostgresStore) UpdateAssignment(ctx context.Context, assignmentID uuid.
 	return tx.Commit(ctx)
 }
 
-// ExtendMissing gives the task's people who have not submitted (assigned,
-// in the scope) the due, and answers how many.
+// ExtendMissing moves the due of the task's people who have not submitted
+// (assigned, in the scope) to due, only forward: a person whose own due is
+// later already keeps it. It answers how many moved.
 func (s *PostgresStore) ExtendMissing(ctx context.Context, taskID uuid.UUID, due time.Time, by uuid.UUID, now time.Time) (int, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE team_task_assignments SET due_at = $2, updated_by = $3, updated_at = $4
-		WHERE task_id = $1 AND status = 'assigned' AND NOT out_of_scope AND user_id IS NOT NULL`, taskID, due, by, now)
+	tag, err := s.pool.Exec(ctx, `UPDATE team_task_assignments a SET due_at = $2, updated_by = $3, updated_at = $4
+		FROM team_tasks t
+		WHERE t.id = a.task_id AND a.task_id = $1 AND a.status = 'assigned' AND NOT a.out_of_scope AND a.user_id IS NOT NULL
+		  AND GREATEST(COALESCE(a.due_at, t.due_at), t.due_at) < $2`, taskID, due, by, now)
 	if err != nil {
 		return 0, err
 	}

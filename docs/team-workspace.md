@@ -273,7 +273,8 @@ without HTML, ≤ 10 000), `dueAt` (RFC 3339; minutes), `closeAt` (optional,
 not before `dueAt`; `null` clears), `submissionType` (`file` | `link` |
 `text` | `none`: "Tamamladım"), `maxScore` (optional, 1–1000; `null` is no
 score), `leadersIncluded` (whether people only in the scope's Leader groups
-get an assignment; off), `scope` (Groups of the Team's tree as for a
+get an assignment; off by default, as Google Classroom's teachers get no
+assignment), `scope` (Groups of the Team's tree as for a
 meeting; none is the whole Team), `people` (optional: named people inside
 the scope, at most 200; the task is then for them alone). A new task needs
 `title`, `dueAt` and `submissionType`. Its **Season** is the one its due
@@ -314,11 +315,15 @@ one.
 | `accepted` (Kabul edildi) | reviewed and accepted (`late` still says how it came) |
 | `excused` (Muaf) | the person is excused |
 
-The person's **due** (`dueAt` in the assignment) is their own extension
-(`extendedDueAt`) or the task's. Their **close** (`closeAt`) is the task's
-close, moved to their extension when that is later: past it they cannot
-submit (`409 submission_closed`); a task without a close takes late
-submissions, marked late. No points are deducted.
+The person's **due** (`dueAt` in the assignment) is the later of the
+task's due and their own extension (`extendedDueAt`): a task's due moved
+later leaves nobody behind. Their **close** (`closeAt`) is the task's
+close, moved to their due when that is later: past it they cannot submit
+(`409 submission_closed`); a task without a close takes late
+submissions, marked late. No points are deducted. An extension only moves
+a due forward: one person's is ahead and not before the task's due, the
+one for everyone after the task's due (`400` otherwise), and it leaves a
+person whose own due is later as they are.
 
 **Submission** (`POST …/tasks/{id}/submission`, the person themselves,
 `201` with their assignment): each one is a new **version**; none is
@@ -336,13 +341,21 @@ kind:
 content is `400`. An excused person (`409 assignment_excused`) and an
 accepted submission (`409 assignment_accepted`) take no new version; a
 person without an assignment (one who joined after the due, or is no
-named person) is `403 not_assigned`; a draft or an archived task
-`409 task_not_open`.
+named person) is `403 not_assigned`; one no longer in the task's scope
+now (read from Keycloak, ADR 0096 karar 11: one's own work only inside
+the scope) is `403 not_in_scope`, their assignment kept; a draft or an
+archived task `409 task_not_open`. The caller's own assignment (`mine` in
+a task, `tasks[].assignment` in İşlerim, the detail) carries `canSubmit`
+and, when false, `submitRefusal`: the code a submission would answer now
+(`task_not_open`, `assignment_excused`, `assignment_accepted`,
+`submission_closed`, `not_in_scope`). Other people's assignments carry
+neither.
 
 **Files.** A file is uploaded first, as any Media, with
 `POST /v1/media` (multipart `purpose=team_submission`, `file`): private,
 encrypted, malware-scanned, 50 MiB at most, PDF, JPEG, PNG, DOCX or ZIP (a
-notebook, `.ipynb`, goes inside a ZIP); any person may upload while a
+ZIP is one whose directory reads; a notebook, `.ipynb`, goes inside a ZIP,
+a bare one is `415 media_type_not_allowed`); any person may upload while a
 workspace is open (`403 purpose_forbidden` with `TEAM_WORKSPACE=off` and
 for a service account). The answer's `id` goes into `files`. Until a
 submission links it, the upload waits 24 hours (removing a wrong file
@@ -363,21 +376,29 @@ token; every link and every open is in the access log
 (`media_read_links`, `media_read_link_opens`), as the other private Media's.
 
 **Review** (`POST …/assignments/{userId}/review`
-`{"decision": "accept" | "return", "comment"?, "score"?}`): by a reviewer
-(below); an assignment with a submission (`409 not_submitted`
-otherwise); `score` only when the task has a `maxScore`, 0 to it (`400`
-otherwise); a comment of at most 2 000 characters. It sets the status and
+`{"version", "decision": "accept" | "return", "comment"?, "score"?, "dueAt"?}`):
+by a reviewer (below); an assignment with a submission (`409
+not_submitted` otherwise). `version` is the version the reviewer opened
+(required): when a newer one came meanwhile the review is
+`409 submission_changed` (open it again). `score` only when the task has a
+`maxScore`, 0 to it (`400` otherwise); a comment of at most 2 000
+characters; `dueAt` only with `return`: the person's own new due in the
+same step, as an extension (ahead, not before the task's due; the panel
+offers it when the person's close has passed). It sets the status and
 score (`null` clears the score) and writes the review into the
 conversation (`decision`, `score`). A returned person submits again; a
 review may be given again.
 
 **One person's due** (`PATCH …/assignments/{userId}`
 `{"dueAt": "…" | null, "excused": true | false}`, a reviewer): an
-extension (`null` takes it back) and/or the excuse; taking the excuse back
-leaves `submitted` when they have a version, else `assigned` (an earlier
-review is not restored). **Everyone at once** (`POST …/extensions`
-`{"dueAt"}`, the task's managers, a due ahead): every assignment still
-`assigned` and in the scope gets that due; the answer is
+extension (`null` takes it back; ahead and not before the task's due,
+`400` otherwise) and/or the excuse. An excuse clears the score and the
+review (`reviewedBy`, `reviewedAt`); taking it back leaves `submitted`
+when they have a version, else `assigned` (the earlier review is not
+restored). **Everyone at once** (`POST …/extensions` `{"dueAt"}`, the
+task's managers, a due ahead and after the task's): every assignment
+still `assigned` and in the scope whose due is earlier gets that due; the
+answer is
 `{"updated": n, "dueAt"}` (AIR LAB's "reassign", without a copy of the
 task).
 
@@ -392,7 +413,7 @@ names (`erased: true`, "Silinmiş kullanıcı", for an erased author),
 | Who | Reads the task | Its table (`GET …/assignments`) | Reviews, extends, excuses | Manages (edit, publish, archive, `extensions`) | Own work |
 |---|---|---|---|---|---|
 | the scope's manager (a Leader of every scope Group, ADMIN, YK) | drafts too | everyone | everyone but themselves | yes | yes, if assigned |
-| a Sub-team's Leader who does not manage the whole scope | published | the people of the Sub-teams they lead inside the scope | those people | no | yes, if assigned |
+| a Sub-team's Leader who does not manage the whole scope | published, when the task is for one of the people of the Sub-teams they lead inside the scope (a named task: one of those named) | those people | those people | no | yes, if assigned |
 | a member of the scope | published (a named task: when named) | no (`403`); `mine` only | no | no | yes |
 | DK, `global:read` | drafts too | everyone (`canReview: false`) | no (`403`) | no (`403`) | in their own Team |
 | anyone else, a service account | no | no | no | no | no |
@@ -405,7 +426,13 @@ is `[]` for them); everyone who reads a task reads its `counts`.
 
 **İşlerim**: `GET /v1/users/me/work` answers `tasks`, the person's open
 assignments (`assigned`, `submitted`, `returned`) of published tasks due
-from 30 days ago on, by the person's own due.
+from 30 days ago on, by the person's own due, each with `canSubmit` (and
+`submitRefusal`).
+
+**Account erasure under way** (from `anonymize_core` until the identity is
+deleted in Keycloak the person is still in their Groups): nobody whose
+erasure was asked for, or who is anonymized, gets an assignment (publish,
+the job, a read) or a row at a meeting's close.
 
 **Errors** (RFC 9457 problems with `code`):
 
@@ -424,6 +451,8 @@ from 30 days ago on, by the person's own due.
 | 409 | `submission_closed` | past the person's close |
 | 409 | `assignment_excused`, `assignment_accepted` | a new version of an excused person, after acceptance |
 | 409 | `not_submitted` | a review without a submission |
+| 409 | `submission_changed` | a review of a version that is no longer the last |
+| 403 | `not_in_scope` | a submission of a person no longer in the task's scope |
 | 422 | `file_invalid` | a file not the caller's own for this task |
 | 409, 410 | `media_scanning`, `media_rejected` | a read link before the scan found the file clean |
 | 503 | `directory_unavailable` | Keycloak could not be read |
@@ -467,6 +496,7 @@ POST /v1/workspaces/7d1c…/tasks/{id}/submission
        "submissions": [{"id": "…", "version": 1, "kind": "file", "late": false, "submittedAt": "…", "contentRemoved": false,
                         "text": "Notebook ZIP içinde", "links": [],
                         "files": [{"mediaId": "9c3e…", "name": "odev.zip", "type": "application/zip", "size": 48213, "scan": "pending"}]}],
+       "canSubmit": true,
        "can": {"submit": true, "review": false, "comment": true}}
 ```
 
@@ -477,7 +507,7 @@ first, as above.
 
 ```
 POST /v1/workspaces/7d1c…/tasks/{id}/assignments/{userId}/review
-{"decision": "return", "comment": "Kayıp eğrisini de ekle", "score": null}
+{"version": 1, "decision": "return", "comment": "Kayıp eğrisini de ekle", "score": null, "dueAt": "2026-12-12T20:59:00Z"}
 → 200 {…the assignment…, "status": "returned", "state": "returned", "reviewedBy": "…", "reviewedAt": "…"}
 
 PATCH /v1/workspaces/7d1c…/tasks/{id}/assignments/{userId}
