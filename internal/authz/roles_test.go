@@ -107,6 +107,7 @@ var roleChecks = []struct {
 	{RoleSubjectRequestManage, Resource{Type: TypeSubjectRequest}, Update},
 	{RoleSubjectRequestManage, Resource{Type: TypeSubjectRequest}, Read},
 	{RoleURLModerator, Resource{Type: TypeFormLink}, Update},
+	{RoleWorkspaceManage, Resource{Type: TypeWorkspace}, Update},
 }
 
 func TestAuthorizer_RolesModeReadsTheRoleNotTheGroup(t *testing.T) {

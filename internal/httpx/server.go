@@ -40,6 +40,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticketpage"
 	"github.com/skylab-kulubu/core-backend/internal/ticketqr"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
 
 // UserSync is the user sync (docs/user-sync.md): JIT wakes it when it opens a
@@ -289,6 +290,11 @@ type Deps struct {
 	// counters (docs/certificate-rule.md), served on /v1/metrics. Nil
 	// leaves them out.
 	CertificateMetrics interface{ Prometheus() string }
+
+	// Workspace is the team workspace (docs/team-workspace.md): its routes
+	// while TEAM_WORKSPACE is pilot or on, and the capabilities' workspace
+	// field. Nil, or off, serves none: 404.
+	Workspace *workspace.Service
 
 	// Readiness is GET /v1/ready's database and shutdown check, asked
 	// before the account access gate (internal/health). Nil leaves the
@@ -646,7 +652,27 @@ func New(deps Deps) *fiber.App {
 		if deps.AttendanceMail != nil {
 			capabilities.WithAttendanceMail(deps.AttendanceMail)
 		}
+		if deps.Workspace != nil {
+			capabilities.WithWorkspace(deps.Workspace)
+		}
 		app.Get("/v1/users/me/capabilities", capabilities.Get)
+	}
+	// The team workspace (docs/team-workspace.md): mounted only while
+	// TEAM_WORKSPACE is pilot or on, so off answers every route 404.
+	if deps.Workspace != nil && deps.Workspace.Config().Enabled() {
+		ws := handlers.NewWorkspaceHandler(deps.Workspace)
+		app.Get("/v1/users/me/work", ws.MyWork)
+		app.Get("/v1/workspaces/:groupId", ws.Get)
+		app.Get("/v1/workspaces/:groupId/meeting-series", ws.ListSeries)
+		app.Post("/v1/workspaces/:groupId/meeting-series", ws.CreateSeries)
+		app.Patch("/v1/workspaces/:groupId/meeting-series/:seriesId", ws.UpdateSeries)
+		app.Delete("/v1/workspaces/:groupId/meeting-series/:seriesId", ws.ArchiveSeries)
+		app.Get("/v1/workspaces/:groupId/meetings", ws.ListMeetings)
+		app.Post("/v1/workspaces/:groupId/meetings", ws.CreateMeeting)
+		app.Get("/v1/workspaces/:groupId/meetings/:meetingId", ws.GetMeeting)
+		app.Patch("/v1/workspaces/:groupId/meetings/:meetingId", ws.UpdateMeeting)
+		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/cancel", ws.CancelMeeting)
+		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/restore", ws.RestoreMeeting)
 	}
 	app.Get("/v1/users/me/managed-groups", ident.ManagedGroups)
 	// The Team audit record, for the audit:read role (docs/team-audit.md).
