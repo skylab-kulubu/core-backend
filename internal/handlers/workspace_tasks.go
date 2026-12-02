@@ -20,7 +20,7 @@ func taskRoute(c fiber.Ctx) (authz.Principal, uuid.UUID, error) {
 	}
 	id, err := uuid.Parse(c.Params("taskId"))
 	if err != nil {
-		return p, uuid.Nil, problem(c, fiber.StatusNotFound, "Not Found")
+		return p, uuid.Nil, fiber.ErrNotFound
 	}
 	return p, id, nil
 }
@@ -33,7 +33,7 @@ func assignmentRoute(c fiber.Ctx) (authz.Principal, uuid.UUID, uuid.UUID, error)
 	}
 	person, err := uuid.Parse(c.Params("userId"))
 	if err != nil {
-		return p, id, uuid.Nil, problem(c, fiber.StatusNotFound, "Not Found")
+		return p, id, uuid.Nil, fiber.ErrNotFound
 	}
 	return p, id, person, nil
 }
