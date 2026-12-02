@@ -531,6 +531,7 @@ func TestWorkspaceMyWorkAndCapabilities(t *testing.T) {
 	wantStatus(t, "off work", off.send("member", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusNotFound, "")
 	wantStatus(t, "off workspace", off.send("leader", fiber.MethodGet, off.ws(airlab), ""), fiber.StatusNotFound, "")
 	wantStatus(t, "off create", off.send("yk", fiber.MethodPost, off.ws(airlab)+"/meetings", `{"title":"X","startsAt":"2026-12-02T15:00:00Z","durationMinutes":60}`), fiber.StatusNotFound, "")
+	wantStatus(t, "off check-in", off.checkIn("member", "123456"), fiber.StatusNotFound, "")
 	got := off.send("member", fiber.MethodGet, "/v1/users/me/capabilities", "")
 	if w := decode[caps](t, got).Workspace; w.Mode != workspace.ModeOff || len(w.Teams) != 0 || w.ClubOverview {
 		t.Errorf("off capabilities %s", got.body)
