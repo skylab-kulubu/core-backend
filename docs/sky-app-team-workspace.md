@@ -23,8 +23,10 @@ Every route takes the person's own Keycloak **access token** as
 Events and Tickets: the public client `skyapp` (Authorization Code with
 PKCE). Core checks the signature, `iss` (realm `e-skylab`, sandbox
 `e-skylab-sandbox`), an `aud` that contains `core`, and `typ: Bearer`
-([bearer-token-type.md](bearer-token-type.md)); anything else is `401`. An ID
-token or a refresh token is `401`.
+([bearer-token-type.md](bearer-token-type.md)); a token that fails any of
+them (expired, an ID token, a refresh token) is `401`: refresh and retry
+once. A request with no `Authorization` at all is answered as an anonymous
+caller, `403`.
 
 Core reads nothing of the workspace from the token: who is in which Team is
 read from Keycloak with core's own service account (kept a minute), so a

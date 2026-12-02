@@ -182,12 +182,17 @@ func (r contractResponse) json(t *testing.T) any {
 	return out
 }
 
-// call sends a request as as ("" sends no token) and keeps the headers.
+// call sends a request as as ("" sends no token, "bad" a token core does
+// not accept) and keeps the headers.
 func (e *workspaceEnv) call(as, method, path, body string) contractResponse {
 	e.t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	if as != "" {
+	switch as {
+	case "":
+	case "bad":
+		req.Header.Set("Authorization", "Bearer not-a-token")
+	default:
 		req.Header.Set("Authorization", "Bearer "+e.token(as))
 	}
 	resp, err := e.app.Test(req, fiber.TestConfig{Timeout: 0})
@@ -293,7 +298,8 @@ func TestSkyAppContract(t *testing.T) {
 	if _, refused := a["submitRefusal"]; a["canSubmit"] != true || refused || a["state"] != "assigned" {
 		t.Errorf("member's open assignment %v", a)
 	}
-	wantContractProblem(t, "work without a token", e.call("", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusUnauthorized, "", nil)
+	wantContractProblem(t, "work without a token", e.call("", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusForbidden, "", nil)
+	wantContractProblem(t, "work with a bad token", e.call("bad", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusUnauthorized, "", nil)
 
 	// The absence notice.
 	notice := meeting + "/absence-notice"
@@ -320,7 +326,8 @@ func TestSkyAppContract(t *testing.T) {
 		t.Errorf("checked in again %v", again)
 	}
 	wantContractProblem(t, "a service account", checkIn("service", `{"code":"`+code+`"}`), fiber.StatusForbidden, "", nil)
-	wantContractProblem(t, "no token", checkIn("", `{"code":"`+code+`"}`), fiber.StatusUnauthorized, "", nil)
+	wantContractProblem(t, "no token", checkIn("", `{"code":"`+code+`"}`), fiber.StatusForbidden, "", nil)
+	wantContractProblem(t, "a bad token", checkIn("bad", `{"code":"`+code+`"}`), fiber.StatusUnauthorized, "", nil)
 	e.now = e.now.Add(5 * time.Minute)
 	wantContractProblem(t, "an old code", checkIn("cvMember", `{"code":"`+code+`"}`), fiber.StatusUnprocessableEntity, workspace.CodeCodeExpired, nil)
 	cv := e.ids[airlab+"/CV"]
