@@ -127,7 +127,7 @@ type capabilitiesAnswer struct {
 	Features capabilityFeatures `json:"features"`
 	// Workspace is the team workspace's switch, the caller's workspaces
 	// with their role, and whether they see the club overview
-	// (docs/team-workspace.md): the panel's "Benim işlerim" and "Ekibim"
+	// (docs/team-workspace.md): the panel's "İşlerim" and "Ekibim"
 	// menu. A hint: every request is decided again.
 	Workspace workspace.Capabilities `json:"workspace"`
 }

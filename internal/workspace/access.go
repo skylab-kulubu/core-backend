@@ -15,6 +15,7 @@ import (
 // service account (identity.TeamDelegation), each answer kept a minute.
 type Directory interface {
 	WorkspaceGroup(ctx context.Context, id string) (identity.WorkspaceGroup, error)
+	WorkspaceGroupGone(ctx context.Context, id string) (bool, error)
 	WorkspaceManages(ctx context.Context, userID uuid.UUID, g identity.WorkspaceGroup) (bool, error)
 	WorkspaceMemberships(ctx context.Context, userID uuid.UUID) ([]identity.Group, error)
 	WorkspaceSubTeams(ctx context.Context, team identity.WorkspaceGroup) ([]identity.WorkspaceGroup, error)

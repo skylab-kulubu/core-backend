@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -154,8 +155,12 @@ func (s *Service) close(ctx context.Context, team identity.WorkspaceGroup, m Mee
 
 // expected are the people of m's scope now (its Groups and every Group
 // under them; the Leader groups when m counts its Leaders), each once. A
-// scope Group that is gone is left out; a scope left with none expects
-// nobody.
+// scope Group that is gone, no Team any more, or under another Team now,
+// is left out; a scope left with none expects nobody. fresh is the
+// close's: it reads the members again, and a scope Group whose own path is
+// still a Team's but that is not read as one of this Team's (a tree
+// changing under the read) is ErrUnavailable, as what the close freezes is
+// never decided on it.
 func (s *Service) expected(ctx context.Context, team identity.WorkspaceGroup, m Meeting, fresh bool) ([]identity.Person, error) {
 	groups := []identity.WorkspaceGroup{team}
 	if len(m.Scope) > 0 {
@@ -163,6 +168,11 @@ func (s *Service) expected(ctx context.Context, team identity.WorkspaceGroup, m 
 		for _, id := range m.Scope {
 			g, err := s.dir.WorkspaceGroup(ctx, id)
 			if errors.Is(err, identity.ErrNotFound) {
+				if fresh {
+					if err := s.gone(ctx, id); err != nil {
+						return nil, err
+					}
+				}
 				continue
 			}
 			if err != nil {
@@ -347,7 +357,9 @@ func (s *Service) CheckIn(ctx context.Context, p authz.Principal, in CheckInInpu
 		case closed:
 			return CheckInResult{}, problem(http.StatusConflict, CodeMeetingClosed, "the meeting's attendance is closed")
 		case expired:
-			return fail(CodeCodeExpired, "the code is no longer valid; enter the one on the screen now")
+			// A real code of an older slot (a slow network, a screenshot)
+			// tells a guesser nothing: it is taken back, not counted.
+			return CheckInResult{}, problem(http.StatusUnprocessableEntity, CodeCodeExpired, "the code is no longer valid; enter the one on the screen now")
 		}
 		return fail(CodeCodeInvalid, "no open meeting of your Teams has this code")
 	}
@@ -431,7 +443,8 @@ func (s *Service) Attendance(ctx context.Context, p authz.Principal, groupID str
 		return AttendanceView{}, err
 	}
 	byUser := map[uuid.UUID]AttendanceRow{}
-	var lines []AttendanceLine
+	// Never nil: a manager's list with nobody on it is [], not null.
+	lines := []AttendanceLine{}
 	for _, r := range rows {
 		if r.UserID != nil {
 			byUser[*r.UserID] = r
@@ -460,10 +473,17 @@ func (s *Service) Attendance(ctx context.Context, p authz.Principal, groupID str
 	}
 	out := AttendanceView{MeetingID: m.ID, Status: m.Status, Counts: map[string]int{
 		string(AttendancePresent): 0, string(AttendanceLate): 0, string(AttendanceExcused): 0,
-		string(AttendanceAbsent): 0, string(AttendancePending): 0, "notices": len(notices),
+		string(AttendanceAbsent): 0, string(AttendancePending): 0, "notices": 0,
 	}}
+	// The notices of the people on the list only: one sent by a person
+	// the scope no longer holds (narrowed since) is no one's here.
 	for _, l := range lines {
 		out.Counts[string(l.Status)]++
+		if l.UserID != nil {
+			if _, ok := notices[*l.UserID]; ok {
+				out.Counts["notices"]++
+			}
+		}
 	}
 	if a.InScope || byUser[c.id].UserID != nil {
 		views := []MeetingView{{Meeting: m, Can: map[string]bool{"self": a.InScope}}}
@@ -634,17 +654,26 @@ func (s *Service) closeDue(ctx context.Context) int {
 	return closed
 }
 
-// closeOutside closes a due meeting whose workspace is no longer open. A
-// Team still a top Team in Keycloak (it left the pilot) closes as any
-// other: the people of its scope now are expected. One whose Group is gone,
-// or is no top Team any more (moved under another Team), closes with the
-// rows it has: nobody else is expected, as nobody can be read.
+// closeOutside closes a due meeting whose workspace is no longer open, on
+// what Keycloak answers for certain. A Team still a top Team (it left the
+// pilot) closes as any other: the people of its scope now are expected.
+// One whose Group Keycloak no longer knows (deleted), whose own path is no
+// Team's (moved out of the members' tree, renamed a Leader group's name),
+// or that is under another top Team now (moved), closes with the rows it
+// has: nobody else is expected, as nobody can be read. Anything else
+// (Keycloak failing, a tree changing under the read) leaves the meeting
+// open for the next run, a day at most (closeStale).
 func (s *Service) closeOutside(ctx context.Context, m Meeting) error {
-	g, err := s.dir.WorkspaceGroup(ctx, m.TeamGroupID.String())
+	id := m.TeamGroupID.String()
+	g, err := s.dir.WorkspaceGroup(ctx, id)
 	switch {
 	case err == nil && g.TopTeam():
 		return s.close(ctx, g, m, nil)
-	case err != nil && !errors.Is(err, identity.ErrNotFound):
+	case errors.Is(err, identity.ErrNotFound):
+		if err := s.gone(ctx, id); err != nil {
+			return err
+		}
+	case err != nil:
 		return unavailable(err)
 	}
 	err = s.store.CloseMeeting(ctx, m.ID, nil, false, nil, s.now().UTC())
@@ -652,4 +681,42 @@ func (s *Service) closeOutside(ctx context.Context, m Meeting) error {
 		return problem(http.StatusConflict, CodeMeetingNotOpen, "the attendance is not open")
 	}
 	return err
+}
+
+// gone answers nil when the Group id is certainly no Team of this
+// workspace: a Group the workspace's read did not find is read again by id
+// alone, and Keycloak no longer knows it or its own path is no Team's.
+// One whose path is still a Team's (a tree changing under the read) or
+// that cannot be read is ErrUnavailable.
+func (s *Service) gone(ctx context.Context, id string) error {
+	gone, err := s.dir.WorkspaceGroupGone(ctx, id)
+	if err != nil {
+		return unavailable(err)
+	}
+	if !gone {
+		return unavailable(fmt.Errorf("group %s is still a Team in Keycloak but its ancestors disagree", id))
+	}
+	return nil
+}
+
+// StaleAfter is the safety net past a meeting's end (or its late opening):
+// an attendance still open then closes with the rows it has.
+const StaleAfter = 24 * time.Hour
+
+// closeStale closes every attendance still open a day past its end (or its
+// opening, if later): one whose Team or scope Keycloak never answered for
+// certain since, so the regular close left it. It closes with the rows it
+// has, nobody else expected, and each is logged. Not bound by the regular
+// close's batch, so such meetings never hold its places for long.
+func (s *Service) closeStale(ctx context.Context) int {
+	now := s.now().UTC()
+	ids, err := s.store.CloseStale(ctx, now.Add(-StaleAfter), now)
+	if err != nil {
+		s.logf("team workspace: stale attendance close: %v", err)
+		return 0
+	}
+	for _, id := range ids {
+		s.logf("team workspace: meeting %s closed a day past its end with the rows it has: its Team or scope could not be read for certain", id)
+	}
+	return len(ids)
 }

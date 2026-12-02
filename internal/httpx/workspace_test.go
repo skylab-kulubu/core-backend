@@ -462,7 +462,7 @@ func TestWorkspaceSeries(t *testing.T) {
 	wantStatus(t, "unknown field", e.send("leader", fiber.MethodPost, e.ws(airlab)+"/meeting-series", `{"title":"X","weekday":2,"startTime":"18:00","durationMinutes":60,"x":1}`), fiber.StatusBadRequest, "")
 }
 
-// "Benim işlerim" and the capabilities: each person's workspaces with
+// "İşlerim" and the capabilities: each person's workspaces with
 // their role, the meetings of their scopes; the switch off hides all.
 func TestWorkspaceMyWorkAndCapabilities(t *testing.T) {
 	t.Parallel()

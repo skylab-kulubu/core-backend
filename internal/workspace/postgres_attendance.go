@@ -122,6 +122,23 @@ func (s *PostgresStore) DueToClose(ctx context.Context, now time.Time) ([]Meetin
 	return collect(rows, scanMeeting)
 }
 
+// CloseStale closes, with the rows they have and nobody else expected, the
+// open attendances whose end (or opening, if later) is before before, and
+// answers their ids. No batch limit: the regular close's never holds them.
+func (s *PostgresStore) CloseStale(ctx context.Context, before, now time.Time) ([]uuid.UUID, error) {
+	rows, err := s.pool.Query(ctx, `
+		UPDATE team_meetings SET status = 'closed', closed_at = $2, closed_by = NULL, updated_at = $2
+		WHERE status = 'open' AND archived_at IS NULL AND greatest(ends_at, opened_at) < $1
+		RETURNING id`, before, now)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, func(row pgx.Row) (uuid.UUID, error) {
+		var id uuid.UUID
+		return id, row.Scan(&id)
+	})
+}
+
 // CheckInCandidates are the Teams' open meetings and those closed since
 // since: the meetings a code may name.
 func (s *PostgresStore) CheckInCandidates(ctx context.Context, teams []uuid.UUID, since time.Time) ([]Meeting, error) {
@@ -373,6 +390,9 @@ type Rate struct {
 	Excused  int        `json:"excused"`
 	Absent   int        `json:"absent"`
 	Rate     *float64   `json:"rate"`
+	// Current: SeasonID is the Season of now (the one today falls in, else
+	// the one active Season), as a meeting held now would take.
+	Current bool `json:"current"`
 }
 
 // Rates are the person's rates in the Teams, per Team and Season, from the

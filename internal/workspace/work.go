@@ -1,15 +1,18 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/season"
 )
 
-// WorkWindow is how far ahead "Benim işlerim" lists meetings.
+// WorkWindow is how far ahead "İşlerim" lists meetings.
 const WorkWindow = 14 * 24 * time.Hour
 
 // Work is GET /v1/users/me/work: the caller's workspaces and their
@@ -18,11 +21,12 @@ type Work struct {
 	Teams    []WorkTeam    `json:"teams"`
 	Meetings []WorkMeeting `json:"meetings"`
 	// AttendanceRates are the caller's own rates per Team and Season, from
-	// the closed meetings (ADR 0096 karar 4).
+	// the closed meetings (ADR 0096 karar 4): in the Teams' order, each
+	// Team's by Season start, oldest first; current marks today's Season.
 	AttendanceRates []Rate `json:"attendanceRates"`
 }
 
-// WorkMeeting is a meeting in "Benim işlerim", with its Team.
+// WorkMeeting is a meeting in "İşlerim", with its Team.
 type WorkMeeting struct {
 	MeetingView
 	Team TeamRef `json:"team"`
@@ -81,7 +85,49 @@ func (s *Service) MyWork(ctx context.Context, p authz.Principal) (Work, error) {
 	if out.AttendanceRates, err = s.store.Rates(ctx, c.id, ids); err != nil {
 		return Work{}, err
 	}
+	seasons, err := s.seasons.List(ctx, false)
+	if err != nil {
+		return Work{}, err
+	}
+	orderRates(out.AttendanceRates, ids, seasons, seasonFor(seasons, now))
 	return out, nil
+}
+
+// orderRates marks the rates of the current Season and puts them in the
+// Teams' order, each Team's by its Seasons' start, oldest first; a Season
+// without a start, then none, last.
+func orderRates(rates []Rate, teams []uuid.UUID, seasons []season.Season, current *uuid.UUID) {
+	starts := map[uuid.UUID]time.Time{}
+	for _, item := range seasons {
+		if item.StartDate != nil {
+			starts[item.ID] = *item.StartDate
+		}
+	}
+	rank := func(r Rate) (int, int, time.Time) {
+		team := slices.Index(teams, r.TeamID)
+		if r.SeasonID == nil {
+			return team, 2, time.Time{}
+		}
+		start, ok := starts[*r.SeasonID]
+		if !ok {
+			return team, 1, time.Time{}
+		}
+		return team, 0, start
+	}
+	for i := range rates {
+		rates[i].Current = current != nil && rates[i].SeasonID != nil && *rates[i].SeasonID == *current
+	}
+	slices.SortStableFunc(rates, func(a, b Rate) int {
+		ta, ka, sa := rank(a)
+		tb, kb, sb := rank(b)
+		if c := cmp.Compare(ta, tb); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(ka, kb); c != 0 {
+			return c
+		}
+		return sa.Compare(sb)
+	})
 }
 
 func sortWork(meetings []WorkMeeting) {
