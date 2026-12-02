@@ -666,7 +666,8 @@ func TestWorkspaceTaskReviewNamesTheVersion(t *testing.T) {
 // Sub-team Leader's whose Sub-teams hold none of them (K2). Account
 // erasure under way: nobody being erased gets an assignment or an
 // attendance row, at the close, by a check-in or a manager's mark (409
-// not_expected), and a row from before is not changed (K3).
+// not_expected), and a row from before is not changed; the list awaits
+// them nowhere (no pending line) (K3).
 func TestWorkspaceTaskScopeAndErasure(t *testing.T) {
 	t.Parallel()
 	e := newWorkspaceEnv(t, "pilot")
@@ -733,7 +734,16 @@ func TestWorkspaceTaskScopeAndErasure(t *testing.T) {
 		}
 	}
 	meeting := e.meeting("leader", airlab, ninetyTen)
+	if st, listed := e.statuses(meeting)["dk"]; listed {
+		t.Fatalf("dk awaited at a scheduled meeting: %q", st)
+	}
 	wantStatus(t, "open", e.send("leader", fiber.MethodPost, meeting+"/open", ""), fiber.StatusOK, "")
+	if st, listed := e.statuses(meeting)["dk"]; listed {
+		t.Fatalf("dk awaited at an open meeting: %q", st)
+	}
+	if st := e.statuses(meeting)["member"]; st != "pending" {
+		t.Fatalf("member at the open meeting %q", st)
+	}
 	wantStatus(t, "dk checks in being erased", e.checkIn("dk", e.code(meeting)), fiber.StatusConflict, workspace.CodeAttendanceNotRecorded)
 	wantStatus(t, "mark dk while open", mark(meeting), fiber.StatusConflict, workspace.CodeAttendanceNotRecorded)
 	wantStatus(t, "close", e.send("leader", fiber.MethodPost, meeting+"/close", ""), fiber.StatusOK, "")

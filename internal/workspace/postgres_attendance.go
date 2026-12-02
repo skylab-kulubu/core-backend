@@ -532,3 +532,28 @@ func eraseFree(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
 	}
 	return nil
 }
+
+// Erasing are those of ids whose account is being erased or is erased
+// (eraseFreeSQL false): no attendance line waits for them.
+func (s *PostgresStore) Erasing(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT e.uid FROM (SELECT DISTINCT unnest($1::uuid[]) AS uid) e
+		WHERE NOT (`+eraseFreeSQL("e.uid")+`)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	ids, err = collect(rows, func(row pgx.Row) (uuid.UUID, error) {
+		var id uuid.UUID
+		return id, row.Scan(&id)
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}

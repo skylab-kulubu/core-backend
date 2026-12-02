@@ -201,7 +201,8 @@ divide. Only closed meetings that are not archived count.
   `markedAt`, `notice`) only for its managers and Privileged readers, `[]`
   when nobody is on it; a member gets `rows: null` and their own `mine`.
   While the attendance is not closed the people of the scope now without a
-  row are `pending`. `notices` counts the notices of the people on the list
+  row are `pending`, but for one whose account's erasure was asked for or
+  who is anonymized (no row would be written for them). `notices` counts the notices of the people on the list
   only: one sent before the scope narrowed, by someone it no longer holds,
   is not counted (it stays until its 30 days, as any).
 - **Marks** (`PUT …/meetings/{id}/attendance/{userId}` `{"status"}`, the

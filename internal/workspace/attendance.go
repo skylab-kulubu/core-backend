@@ -463,9 +463,23 @@ func (s *Service) Attendance(ctx context.Context, p authz.Principal, groupID str
 	if err != nil && open {
 		return AttendanceView{}, err
 	}
+	// Nobody whose account is being erased is awaited: no row would be
+	// written for them (the close, a check-in, a mark).
+	var erasing map[uuid.UUID]bool
+	if open {
+		ids := make([]uuid.UUID, 0, len(expected))
+		for _, person := range expected {
+			if _, ok := byUser[person.ID]; !ok {
+				ids = append(ids, person.ID)
+			}
+		}
+		if erasing, err = s.store.Erasing(ctx, ids); err != nil {
+			return AttendanceView{}, err
+		}
+	}
 	for _, person := range expected {
 		names[person.ID] = person
-		if _, ok := byUser[person.ID]; !ok && open {
+		if _, ok := byUser[person.ID]; !ok && open && !erasing[person.ID] {
 			id := person.ID
 			lines = append(lines, AttendanceLine{UserID: &id, Status: AttendancePending})
 		}
