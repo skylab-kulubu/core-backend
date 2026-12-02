@@ -10,6 +10,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
@@ -44,14 +45,17 @@ var workspaceGroups = []identity.Group{
 var workspaceNow = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 
 type workspaceEnv struct {
-	t      *testing.T
-	app    *fiber.App
-	keys   *testauth.Bundle
-	dir    *identity.Memory
-	ids    map[string]string
-	people map[string]uuid.UUID
-	svc    *workspace.Service
-	now    time.Time
+	t          *testing.T
+	app        *fiber.App
+	keys       *testauth.Bundle
+	dir        *identity.Memory
+	ids        map[string]string
+	people     map[string]uuid.UUID
+	svc        *workspace.Service
+	now        time.Time
+	pool       *pgxpool.Pool
+	delegation *identity.TeamDelegation
+	az         authz.Authorizer
 }
 
 func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
@@ -65,7 +69,7 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 		VALUES ('00000000-0000-0000-0000-00000000005e', '2026-2027', '2026-09-01', '2027-06-30', true)`); err != nil {
 		t.Fatal(err)
 	}
-	e := &workspaceEnv{t: t, keys: testauth.New(t), dir: identity.NewMemory(), ids: map[string]string{}, people: map[string]uuid.UUID{}, now: workspaceNow}
+	e := &workspaceEnv{t: t, keys: testauth.New(t), dir: identity.NewMemory(), ids: map[string]string{}, people: map[string]uuid.UUID{}, now: workspaceNow, pool: pool}
 	for _, g := range workspaceGroups {
 		g.ID = uuid.NewString()
 		e.ids[g.Path] = g.ID
@@ -107,28 +111,14 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 	policy.TeamDelegation = true
 	az := authz.NewAuthorizer(policy)
 	delegation := identity.NewTeamDelegation(policy, e.dir, e.dir, identity.TeamDelegationOptions{})
-	config, err := workspace.ConfigFromEnv(func(name string) string {
-		switch name {
-		case workspace.ModeEnv:
-			return mode
-		case workspace.PilotTeamsEnv:
-			if mode == "pilot" {
-				return "airlab"
-			}
-		}
-		return ""
-	})
-	if err != nil {
-		t.Fatal(err)
+	e.delegation, e.az = delegation, az
+	pilot := ""
+	if mode == "pilot" {
+		pilot = "airlab"
 	}
-	e.svc, err = workspace.NewService(workspace.Options{
-		Config: config, Store: workspace.NewPostgresStore(pool), Dir: delegation, Authz: az,
-		Seasons: season.NewPostgresStore(pool), Now: func() time.Time { return e.now },
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: teamaudit.NewMemory(), Delegation: delegation}
+	e.svc = e.service(mode, pilot)
+	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: teamaudit.NewMemory(), Delegation: delegation,
+		TeamWorkspace: e.svc.Config().Opens}
 	deps := memoryDepsDecidedBy(e.dir, options, az)
 	deps.Users = user.NewService(users)
 	deps.Identity = identity.NewServiceWithOptions(identity.AuditedDirectory(e.dir, options.TeamAudit, nil), users, az, options)
@@ -137,6 +127,33 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 	deps.Workspace = e.svc
 	e.app = httpx.New(deps)
 	return e
+}
+
+// service is a workspace service on the env's database, directory and
+// clock with the switch mode and its pilot Teams: as another core with
+// another TEAM_WORKSPACE would run.
+func (e *workspaceEnv) service(mode, pilot string) *workspace.Service {
+	e.t.Helper()
+	config, err := workspace.ConfigFromEnv(func(name string) string {
+		switch name {
+		case workspace.ModeEnv:
+			return mode
+		case workspace.PilotTeamsEnv:
+			return pilot
+		}
+		return ""
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	svc, err := workspace.NewService(workspace.Options{
+		Config: config, Store: workspace.NewPostgresStore(e.pool), Dir: e.delegation, Authz: e.az,
+		Seasons: season.NewPostgresStore(e.pool), Now: func() time.Time { return e.now },
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return svc
 }
 
 func (e *workspaceEnv) token(name string) string {

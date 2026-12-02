@@ -96,6 +96,14 @@ Privileged) through `PUT /v1/groups/{id}/settings`
 
 A meeting copies the late setting when it is made.
 
+The two are a workspace's, so only a top Team whose workspace is open
+(`TEAM_WORKSPACE=on`, or `pilot` naming it) takes and answers them. Elsewhere
+(`off`, a Team outside the pilot, a Sub-team: the workspace reads only its
+top Team's) the route leaves them out of its answer and ignores them in a
+body; a body that sets nothing else is `400`, as an empty one. A value out
+of range is `400` either way. `GET /v1/groups/{id}` still shows the Group's
+attributes as they are.
+
 ## Meeting series
 
 A weekly series: `weekday` (1 Monday … 7 Sunday), `startTime` (`"18:00"`)
