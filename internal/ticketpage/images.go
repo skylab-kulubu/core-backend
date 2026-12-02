@@ -202,8 +202,8 @@ func Band(data []byte, crop *ticketimage.Crop) ([]byte, bool) {
 
 // posterMaxBytes bounds a theme's poster (theme.Look.PosterAspect): about
 // a third of the page's width in height, it takes more bytes than the band
-// and still leaves the PDF under the mail attachment's 512 KB with the map
-// and the fonts.
+// and still leaves the PDF under the ticket's 512 KB budget (the mail
+// attachment takes 2 MB) with the map and the fonts.
 const posterMaxBytes = 144 << 10
 
 // Poster cuts a theme's poster from an image: the whole image narrowed about

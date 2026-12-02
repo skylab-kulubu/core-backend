@@ -165,7 +165,7 @@ func TestCertificateMailWithoutThePDFWhenOff(t *testing.T) {
 	}
 }
 
-// A PDF over SkyNotify's 512 KB, one storage cannot read, or a mail SkyNotify
+// A PDF over SkyNotify's 2 MB, one storage cannot read, or a mail SkyNotify
 // refuses with the file: the mail still goes, without it (its verify link
 // is in it), under its own key, and the metric says why.
 func TestCertificateMailGoesWithoutThePDFItCannotCarry(t *testing.T) {

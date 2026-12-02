@@ -190,7 +190,7 @@ var certificateLabels = map[string]string{
 	certificate.StatusFailed:   "Hata",
 	certificate.StatusRevoked:  "İptal edildi",
 	certificate.StatusEligible: "Uygun, verilmedi",
-	certificate.StatusBelow:    "Eşik altı",
+	certificate.StatusBelow:    "Katılımı yetmedi",
 }
 
 func yesNo(v bool) string {
