@@ -43,9 +43,9 @@ A workspace is a **top Team**'s (`/UYELER/<area>/<team>`), named by its
 Keycloak Group id, never by its code: a rename or a move keeps its records.
 A Sub-team has no workspace of its own (404): it is a **scope**. Every
 record has a scope, a list of Groups of the Team's tree (its Sub-teams);
-none is the whole Team. A Leader group, an area, another Team's Group or a
-Group named twice is no scope (`400 scope_invalid`); at most 20 Groups. The
-Team's own id in a scope means the whole Team.
+none is the whole Team. A Leader group, an area or another Team's Group is
+no scope (`400 scope_invalid`); a Group named twice counts once; at most 20
+Groups. The Team's own id in a scope means the whole Team.
 
 ## Who
 

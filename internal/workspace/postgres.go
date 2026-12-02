@@ -193,7 +193,9 @@ func (s *PostgresStore) ActiveSeries(ctx context.Context) ([]Series, error) {
 // Materialize inserts the meetings of series for days, each with the
 // series' scope; a day that already has its meeting (one cancelled or
 // moved on its own included) is left as it is. It answers how many it
-// made.
+// made. A series archived or changed since it was read (its updated_at)
+// makes nothing: the meetings were planned from fields it no longer has,
+// and its edit brought its days to the new ones itself.
 func (s *PostgresStore) Materialize(ctx context.Context, series Series, meetings []Meeting) (int, error) {
 	if len(meetings) == 0 {
 		return 0, nil
@@ -205,14 +207,15 @@ func (s *PostgresStore) Materialize(ctx context.Context, series Series, meetings
 	defer tx.Rollback(ctx)
 	// The series is read under a share lock: an edit or an archive that
 	// committed meanwhile is seen, and one that waits sees these rows.
-	var archived bool
-	if err := tx.QueryRow(ctx, `SELECT archived_at IS NOT NULL FROM team_meeting_series WHERE id = $1 FOR SHARE`, series.ID).Scan(&archived); err != nil {
+	var archived, changed bool
+	if err := tx.QueryRow(ctx, `SELECT archived_at IS NOT NULL, updated_at <> $2 FROM team_meeting_series WHERE id = $1 FOR SHARE`,
+		series.ID, series.UpdatedAt).Scan(&archived, &changed); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, nil
 		}
 		return 0, err
 	}
-	if archived {
+	if archived || changed {
 		return 0, nil
 	}
 	made := 0
