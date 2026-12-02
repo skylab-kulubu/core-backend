@@ -7,7 +7,8 @@ refers to the Event, Session, Ticket, Check-in, door or certificate tables,
 and no Event reader sees a team meeting. Its attendance is its own
 (`team_meeting_attendance`), not a Check-in. Code: `internal/workspace`, the
 Keycloak reads in `internal/identity/workspace.go`, the routes in
-`internal/handlers/workspaces.go`.
+`internal/handlers/workspaces.go`. What sky-app calls, and the contract
+tests that fix it: [sky-app-team-workspace.md](sky-app-team-workspace.md).
 
 Contents: [switch](#switch-team_workspace) · [scopes](#a-workspace-and-its-scopes) ·
 [who](#who) · [Team settings](#team-settings) · [series](#meeting-series) ·
