@@ -10,6 +10,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
 
@@ -541,5 +542,72 @@ func TestWorkspaceRatesMarkTheCurrentSeason(t *testing.T) {
 	if len(rates) != 2 || rates[0].SeasonID != "00000000-0000-0000-0000-0000000000ff" || rates[0].Current ||
 		rates[1].SeasonID != "00000000-0000-0000-0000-00000000005e" || !rates[1].Current {
 		t.Fatalf("rates %s", got.body)
+	}
+}
+
+// A Group that Keycloak still has but whose own path is no Team's any more
+// is certainly no Team of the workspace: a top Team moved out of the
+// members' tree closes its meeting with the rows it has (the job), and a
+// scope Sub-team renamed a Leader group's name is left out of a manager's
+// close (200). A meeting whose scope Keycloak never answers for certain
+// closes a day past its end with its rows (the safety net).
+func TestWorkspaceCloseWhenTheGroupIsNoTeam(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "on")
+	ctx := context.Background()
+	web, cv, nlp := "/UYELER/ARGE/WEBLAB", airlab+"/CV", airlab+"/NLP"
+	webMeeting := e.meeting("webLeader", web, ninetyTen)
+	cvMeeting := e.meeting("leader", airlab, `{"title":"CV","startsAt":"2026-12-01T09:10:00Z","durationMinutes":60,"scope":["`+e.ids[cv]+`"]}`)
+	nlpMeeting := e.meeting("leader", airlab, `{"title":"NLP","startsAt":"2026-12-01T09:10:00Z","durationMinutes":60,"scope":["`+e.ids[nlp]+`"]}`)
+	wantStatus(t, "open WEBLAB", e.send("webLeader", fiber.MethodPost, webMeeting+"/open", ""), fiber.StatusOK, "")
+	for _, route := range []string{cvMeeting, nlpMeeting} {
+		wantStatus(t, "open", e.send("leader", fiber.MethodPost, route+"/open", ""), fiber.StatusOK, "")
+	}
+	wantStatus(t, "outsider checks in", e.checkIn("outsider", e.codeAs("webLeader", webMeeting)), fiber.StatusOK, "")
+	wantStatus(t, "cvMember checks in", e.checkIn("cvMember", e.code(cvMeeting)), fiber.StatusOK, "")
+	wantStatus(t, "nlpMember checks in", e.checkIn("nlpMember", e.code(nlpMeeting)), fiber.StatusOK, "")
+	rowsOf := func(route string) (string, string) {
+		t.Helper()
+		var status, rows string
+		if err := e.pool.QueryRow(ctx, `SELECT m.status, COALESCE((SELECT string_agg(a.status || ':' || a.source, ',' ORDER BY a.status) FROM team_meeting_attendance a WHERE a.meeting_id = m.id), '')
+			FROM team_meetings m WHERE m.id = $1`, route[strings.LastIndex(route, "/")+1:]).Scan(&status, &rows); err != nil {
+			t.Fatal(err)
+		}
+		return status, rows
+	}
+
+	// NLP takes a Leader group's name: its Group is no Team, so the
+	// manager's close leaves it out and expects nobody else.
+	if _, err := e.dir.UpdateGroup(ctx, identity.Group{ID: e.ids[nlp], Name: "KOORDINATORLER"}); err != nil {
+		t.Fatal(err)
+	}
+	e.delegation.ForgetAll()
+	wantStatus(t, "close the NLP meeting", e.send("leader", fiber.MethodPost, nlpMeeting+"/close", ""), fiber.StatusOK, "")
+	if status, rows := rowsOf(nlpMeeting); status != "closed" || rows != "present:code" {
+		t.Fatalf("the NLP meeting after its Sub-team's rename: %s, rows %q", status, rows)
+	}
+
+	// WEBLAB moves out of the members' tree; CV's chain breaks (still a
+	// Team by its path).
+	archive := identity.Group{ID: uuid.NewString(), Name: "ARSIV", Path: "/ARSIV"}
+	e.dir.PutGroup(archive)
+	if _, err := e.dir.MoveGroup(ctx, e.ids[web], archive.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.dir.SetGroupParent(e.ids[cv], uuid.NewString())
+	e.delegation.ForgetAll()
+	e.now = time.Date(2026, 12, 1, 12, 11, 0, 0, time.UTC)
+	e.svc.RunOnce(ctx)
+	if status, rows := rowsOf(webMeeting); status != "closed" || rows != "present:code" {
+		t.Fatalf("WEBLAB's meeting out of the members' tree: %s, rows %q", status, rows)
+	}
+	if status, _ := rowsOf(cvMeeting); status != "open" {
+		t.Fatalf("the CV meeting, its scope unsure, two hours on: %s", status)
+	}
+	// A day past its end, the safety net closes it with its rows.
+	e.now = time.Date(2026, 12, 2, 10, 11, 0, 0, time.UTC)
+	e.svc.RunOnce(ctx)
+	if status, rows := rowsOf(cvMeeting); status != "closed" || rows != "present:code" {
+		t.Fatalf("the CV meeting a day past its end: %s, rows %q", status, rows)
 	}
 }

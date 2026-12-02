@@ -225,11 +225,18 @@ divide. Only closed meetings that are not archived count.
   first run after the switch opens again.
   The close decides only on what Keycloak answers for certain. A Team's or
   a scope Group that the workspace's read does not find is read again by
-  id alone: only a 404 there (the Group deleted) counts as gone. Anything
-  else (Keycloak failing, a Group whose ancestors by id and by path
-  disagree while the tree changes, a Group that is no Team now) leaves the
-  meeting open: the job tries again at its next run (and logs it), a
-  manager's close is `503 directory_unavailable`.
+  id alone: it is certainly no Team of the workspace when Keycloak no
+  longer knows it (404) or when its own path is no Team's (moved out of
+  the members' tree, under a Privileged root or to an area's level, or
+  renamed `LIDERLER`/`KOORDINATORLER`). Such a Team's meeting closes with
+  the rows it has; such a scope Group is left out of the people expected.
+  A Group whose own path is still a Team's but whose ancestors by id and by
+  path disagree (the tree changing under the read), or Keycloak failing,
+  leaves the meeting open: the job tries again at its next run (and logs
+  it), a manager's close is `503 directory_unavailable`. The safety net: an
+  attendance still open a day past its end (or its late opening) closes at
+  the job's next run with the rows it has, nobody else expected, and is
+  logged; it is not bound by the regular close's batch of 200.
 - **Rates**: `GET /v1/users/me/work` answers `attendanceRates`, the
   person's own per Team and Season (`teamId`, `seasonId`, `present`,
   `late`, `excused`, `absent`, `rate`, `current`), in the Teams' order and
