@@ -63,6 +63,12 @@ const (
 	// keeps once pdf-tools has checked it (docs/certificate-fonts.md). A
 	// certificate font links the checked copy (RoleCertificateFont).
 	PurposeCertificateFont = "certificate_font"
+	// PurposeTeamSubmission is a file a person sends for a team task
+	// (docs/team-workspace.md "Tasks"): private, encrypted and scanned.
+	// Core links it to the person's submission (RoleTeamSubmission) once it
+	// has checked the person uploaded it for that assignment, and gives a
+	// read link only to the person and those who review it.
+	PurposeTeamSubmission = "team_submission"
 )
 
 // requiredPurposes are the purposes core refers to in code. A catalogue that
@@ -70,7 +76,7 @@ const (
 var requiredPurposes = []string{
 	PurposeLegacy, PurposeProfilePicture, PurposeEventCover, PurposeEventGallery, PurposeCertificateAsset,
 	PurposeCMSImage, PurposeCMSFile, PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest, PurposeClubFile,
-	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont,
+	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission,
 }
 
 // ErrCatalogueInvalid is a catalogue file core cannot read as one: a field it

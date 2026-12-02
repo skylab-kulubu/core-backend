@@ -316,6 +316,7 @@ The initial entries:
 | `event_cover`, `event_gallery` | event_editor | JPEG, PNG, WebP, GIF, SVG | 10 MiB | public | single-step | core |
 | `certificate_asset` | certificate_template_editor | PNG, JPEG, PDF | 20 MiB | private | single-step | core |
 | `certificate_font` | certificate_font_editor | TTF, OTF, WOFF2 (by the first bytes, kept as they came; [certificate-fonts.md](certificate-fonts.md)) | 10 MiB | private | single-step | core (a certificate font's file; a layout that uses it) |
+| `team_submission` | team_workspace (a person, no service account, while `TEAM_WORKSPACE` is pilot or on) | PDF, JPEG, PNG, DOCX, ZIP (a ZIP that is no DOCX; a notebook goes inside one), scanned | 50 MiB | private | single-step | core (a team task submission's files; [team-workspace.md](team-workspace.md#tasks)) |
 | `cms_image` | authenticated | JPEG, PNG, WebP, GIF, SVG | 10 MiB | public | single-step | cms (no service client yet) |
 | `cms_file` | authenticated | PDF | 20 MiB | public | single-step | cms (no service client yet) |
 | `answer_file` | authenticated | PDF, JPEG, PNG, DOCX | 50 MiB | private, scanned | single-step | forms |
@@ -1350,6 +1351,7 @@ anonymization and maintenance SQL:
 | Certificate template draft (`draft_layout` background and image elements) | `certificate_template` | `certificate_asset` |
 | Published certificate template version (`layout` and `asset_manifest`) | `certificate_template_version` | `certificate_asset` |
 | A certificate font's checked file (`certificate_fonts.media_id`, migration `20261127183000`) | `certificate_font` | `certificate_font` |
+| A team task submission's files (`team_task_submission_files.media_id`, migration `20261202120000`) | `team_task_submission` | `team_submission` |
 
 `owner_service` is `core` for all of them. Only a changed link is written: a
 record that still links a Media archived after it was linked can be saved as

@@ -155,7 +155,11 @@ type Policy struct {
 	// AppAssignments is whether the app assignment routes are on
 	// (APP_ASSIGNMENTS, app_assignments.go). Off, TypeAppAssignment allows
 	// nothing.
-	AppAssignments   bool
+	AppAssignments bool
+	// TeamWorkspace is whether a team workspace is open (TEAM_WORKSPACE
+	// pilot or on, docs/team-workspace.md). Off, nobody uploads for it
+	// (MediaUploaderTeamWorkspace).
+	TeamWorkspace    bool
 	EventPermissions map[string]map[Action][]Level
 }
 
@@ -228,6 +232,12 @@ const (
 	// for a guest Answer file). Core's own purposes (a video's frame) are
 	// uploaded by no caller: core stores them itself.
 	MediaUploaderServiceOnly MediaUploader = "service_only"
+	// MediaUploaderTeamWorkspace is any signed-in person, no service
+	// account, while a team workspace is open (Policy.TeamWorkspace): a
+	// team task's submission file (docs/team-workspace.md "Tasks"). Which
+	// assignment it belongs to, and that the uploader is its person, is
+	// checked when the submission links it.
+	MediaUploaderTeamWorkspace MediaUploader = "team_workspace"
 )
 
 // Known reports whether u is a rule the authorizer decides.

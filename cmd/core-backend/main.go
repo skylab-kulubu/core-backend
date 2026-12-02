@@ -260,6 +260,13 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("app assignments: %s (%s), %d apps", map[bool]string{false: "off", true: "on"}[appAssignments], authz.AppAssignmentsEnv, len(apps))
+	// The team workspace (TEAM_WORKSPACE, docs/team-workspace.md, ADR
+	// 0096): off unless set. It rests on Team managers, so pilot and on
+	// need team delegation; a value core cannot read stops startup.
+	workspaceConfig, err := workspace.ConfigFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
 	authzPolicy := authz.DefaultPolicy()
 	authzPolicy.RoleMode = roleMode
 	authzPolicy.PrivilegedRoots = privilegedRoots
@@ -267,6 +274,8 @@ func main() {
 	authzPolicy.TeamDelegation = teamDelegation
 	authzPolicy.LeaderTeamCodes = leaderTeamCodes
 	authzPolicy.AppAssignments = appAssignments
+	// A task's submission file is uploaded only while a workspace is open.
+	authzPolicy.TeamWorkspace = workspaceConfig.Enabled()
 	authzRoleMetrics := authz.NewRoleMetrics(log.Default(), time.Now)
 	// The Team code rule every Group create and rename passes
 	// (docs/team-codes.md), over the same roots.
@@ -1359,13 +1368,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// The team workspace (TEAM_WORKSPACE, docs/team-workspace.md, ADR
-	// 0096): off unless set. It rests on Team managers, so pilot and on
-	// need team delegation; a value core cannot read stops startup.
-	workspaceConfig, err := workspace.ConfigFromEnv(os.Getenv)
-	if err != nil {
-		log.Fatal(err)
-	}
 	if workspaceConfig.Enabled() && !delegation.On() {
 		log.Fatalf("%s=%s needs %s=on: the workspace's Leaders are Team managers", workspace.ModeEnv, workspaceConfig.Mode, authz.TeamDelegationEnv)
 	}
@@ -1374,6 +1376,8 @@ func main() {
 	if delegation != nil {
 		workspaceSvc, err = workspace.NewService(workspace.Options{
 			Config: workspaceConfig, Store: workspace.NewPostgresStore(pool), Dir: delegation, Authz: az, Seasons: seasons, Logf: log.Printf,
+			// A task's submission files (docs/team-workspace.md "Tasks").
+			Files: &workspace.SubmissionFiles{Store: mediaStore, Linker: media.NewLinker(mediaStore), Links: mediaSvc},
 		})
 		if err != nil {
 			log.Fatal(err)

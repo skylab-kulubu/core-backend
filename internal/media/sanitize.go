@@ -106,8 +106,10 @@ func isImage(data []byte) bool {
 // only for Media uploaded without a purpose. An SVG for a purpose that lists
 // it is stored sanitized (sanitizeSVG).
 //
-// ZIP and MP4 reach core only by Direct upload, which tells them from their
-// first bytes (detectDirectType): no single-step purpose names them.
+// MP4 reaches core only by Direct upload, which tells it from its first
+// bytes (detectDirectType). A ZIP that is no DOCX is ZIP: a private
+// single-step purpose may name it (a team task's submission); a public one
+// only by Direct upload (ErrCeilingZIP).
 func detectContentType(data []byte) string {
 	for _, format := range rasterFormats {
 		if format.detect(data) {
@@ -124,6 +126,9 @@ func detectContentType(data []byte) string {
 	// for markup in the first KiB.
 	if isDOCX(data) {
 		return docxType
+	}
+	if bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+		return zipType
 	}
 	if isSVG(data) {
 		return svgType

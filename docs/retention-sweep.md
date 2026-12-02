@@ -45,7 +45,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v16)
+## Rules (rule set v17)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` (ADR-0062). For `guest_identity`, an Event with none of them
@@ -191,6 +191,16 @@ The team workspace ([`team-workspace.md`](team-workspace.md#retention-and-erasur
 | `team_attendance_changes_age` | a `team_meeting_attendance_changes` row | `TeamAttendanceChangePeriod`, a year after `changed_at` | row deleted |
 | `team_attendance_people` | a `team_meeting_attendance` row that still names a person | once two Seasons that began after the meeting's Season (its end; a meeting without one: its start) have both ended, a day after the second's last day (`TeamAttendancePeopleSlack`); a Season without a start or an end, or archived, counts for nothing | `user_id` and `marked_by` emptied; the row stays as a count |
 | `team_checkin_failures_age` | a `team_checkin_failures` row: a wrong meeting code a person entered | `TeamCheckinFailurePeriod`, a day after `failed_at`, whatever `TEAM_WORKSPACE` says (the workspace job deletes them an hour old while it runs) | row deleted |
+
+Team tasks ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule set v17, ADR 0096 karar 15):
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `team_task_files` | a `team_task_submission_files` row: a file of a task submission | `TeamTaskFilePeriod`, a year after the task's Season ended (the day after its last day); a task without a Season, a year after its due | row deleted; its Media is detached and purged 30 days later as any detached Media |
+| `team_task_submission_content` | a `team_task_submissions` row not yet emptied | the same | `links` and `body` emptied, `content_removed_at` set; the version, its time and lateness stay |
+| `team_task_people` | a `team_task_assignments` row that still names a person | once two Seasons after the task's Season (its end; without one, its due) have both ended, a day after the second's last day (`TeamTaskPeopleSlack`), as `team_attendance_people` | `user_id`, `reviewed_by`, `updated_by` emptied; the row, its status and score stay as counts |
+| `team_task_comments` | a `team_task_comments` row (the conversation under an assignment, reviews included) | the same | row deleted |
+| `team_task_named_people` | a `team_task_people` row: a person a task named | the same | row deleted |
 
 ## Schedule, lock and periods
 

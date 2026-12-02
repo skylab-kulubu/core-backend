@@ -175,6 +175,32 @@ func (s *service) IssueReadLink(ctx context.Context, p authz.Principal, id uuid.
 	}
 }
 
+// IssueCoreReadLink gives a read link to a current private Media of the
+// core purpose once core's own decision (made by the caller, such as the
+// team workspace) lets onBehalfOf open it: only once its malware scan
+// found it clean (ScanRefusal otherwise). Any other Media, of another
+// purpose too, is ErrNotFound. Core records the link before it hands it
+// out, as core's for that person.
+func (s *service) IssueCoreReadLink(ctx context.Context, id uuid.UUID, purpose string, onBehalfOf uuid.UUID) (ReadLink, error) {
+	if s.private == nil {
+		return ReadLink{}, ErrPrivateMediaDisabled
+	}
+	if id == uuid.Nil || onBehalfOf == uuid.Nil {
+		return ReadLink{}, ErrInvalid
+	}
+	m, err := s.linkableMedia(ctx, id, authz.ProductCore)
+	if err != nil {
+		return ReadLink{}, err
+	}
+	if m.Purpose != purpose {
+		return ReadLink{}, ErrNotFound
+	}
+	if err := m.openable(); err != nil {
+		return ReadLink{}, err
+	}
+	return s.issueReadLink(ctx, m, authz.ProductCore, onBehalfOf)
+}
+
 // linkableMedia is a current private Media of a purpose the product owns.
 // Any other Media is refused as one that does not exist.
 func (s *service) linkableMedia(ctx context.Context, id uuid.UUID, product authz.Product) (Media, error) {

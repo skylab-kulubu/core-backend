@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"math"
 	"net/http"
 	"strconv"
@@ -21,11 +22,12 @@ import (
 // (docs/team-workspace.md). They are mounted only while TEAM_WORKSPACE is
 // pilot or on; off, every one is 404.
 type WorkspaceHandler struct {
-	svc *workspace.Service
+	svc  *workspace.Service
+	logf func(string, ...any)
 }
 
 func NewWorkspaceHandler(svc *workspace.Service) *WorkspaceHandler {
-	return &WorkspaceHandler{svc: svc}
+	return &WorkspaceHandler{svc: svc, logf: log.Printf}
 }
 
 // WorkspaceCapabilitiesSource answers the capabilities' workspace field

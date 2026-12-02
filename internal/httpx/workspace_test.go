@@ -1,6 +1,7 @@
 package httpx_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"strings"
@@ -14,12 +15,15 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
+	"github.com/skylab-kulubu/core-backend/internal/transit"
+	"github.com/skylab-kulubu/core-backend/internal/transit/transittest"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
@@ -56,6 +60,10 @@ type workspaceEnv struct {
 	pool       *pgxpool.Pool
 	delegation *identity.TeamDelegation
 	az         authz.Authorizer
+	// mediaStore and media are core's Media on the env's database, private
+	// Media on: a task's submission files.
+	mediaStore *media.PostgresStore
+	media      media.Service
 }
 
 func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
@@ -76,6 +84,9 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 		e.dir.PutGroup(g)
 	}
 	users := user.NewMemoryStore()
+	// The same people in core's database: their names on lists, and the
+	// active accounts a read link names.
+	postgresUsers := user.NewPostgresStore(pool)
 	for name, path := range map[string]string{
 		"leader":    "/UYELER/ARGE/AIRLAB/LIDERLER",
 		"member":    "/UYELER/ARGE/AIRLAB",
@@ -94,6 +105,9 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 		if _, _, err := users.Upsert(ctx, user.User{ID: id, Email: strings.ToLower(name) + "@example.test", FirstName: name, LastName: "K", Username: "u-" + name}); err != nil {
 			t.Fatal(err)
 		}
+		if _, _, err := postgresUsers.Upsert(ctx, user.User{ID: id, Email: strings.ToLower(name) + "@example.test", FirstName: name, LastName: "K", Username: "u-" + name}); err != nil {
+			t.Fatal(err)
+		}
 		if err := e.dir.AddMember(ctx, e.ids[path], id); err != nil {
 			t.Fatal(err)
 		}
@@ -109,9 +123,20 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 	}
 	policy := authz.DefaultPolicy()
 	policy.TeamDelegation = true
+	policy.TeamWorkspace = mode == "pilot" || mode == "on"
 	az := authz.NewAuthorizer(policy)
 	delegation := identity.NewTeamDelegation(policy, e.dir, e.dir, identity.TeamDelegationOptions{})
 	e.delegation, e.az = delegation, az
+	bao := transittest.NewServer(t)
+	e.mediaStore = media.NewPostgresStore(pool)
+	e.media = media.NewServiceWithOptions(e.mediaStore, media.NewMemoryBlob(), az, "", media.ServiceOptions{
+		Scans: idleScans{},
+		Private: &media.PrivateMedia{
+			Storage: media.NewPrivateStorage(media.NewMemoryBlob(), transit.New(bao.Config())),
+			LinkKey: bytes.Repeat([]byte{7}, 32), LinkOrigin: "https://api.example.test",
+			AccessLog: e.mediaStore, Now: func() time.Time { return e.now },
+		},
+	})
 	pilot := ""
 	if mode == "pilot" {
 		pilot = "airlab"
@@ -125,6 +150,7 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 	deps.ParseToken = e.keys.Parse()
 	deps.ManagedTeams = delegation
 	deps.Workspace = e.svc
+	deps.Media = e.media
 	e.app = httpx.New(deps)
 	return e
 }
@@ -149,6 +175,7 @@ func (e *workspaceEnv) service(mode, pilot string) *workspace.Service {
 	svc, err := workspace.NewService(workspace.Options{
 		Config: config, Store: workspace.NewPostgresStore(e.pool), Dir: e.delegation, Authz: e.az,
 		Seasons: season.NewPostgresStore(e.pool), Now: func() time.Time { return e.now },
+		Files: &workspace.SubmissionFiles{Store: e.mediaStore, Linker: media.NewLinker(e.mediaStore), Links: e.media},
 	})
 	if err != nil {
 		e.t.Fatal(err)

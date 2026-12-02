@@ -66,11 +66,13 @@ type caller struct {
 	groups   []identity.Group
 	read     bool
 	manages  map[string]bool
-	dir      Directory
+	// led are the Sub-teams the caller leads, by top Team (ledTeams).
+	led map[string][]identity.WorkspaceGroup
+	dir Directory
 }
 
 func (s *Service) callerOf(p authz.Principal) *caller {
-	c := &caller{p: p, dir: s.dir, manages: map[string]bool{}}
+	c := &caller{p: p, dir: s.dir, manages: map[string]bool{}, led: map[string][]identity.WorkspaceGroup{}}
 	id, err := uuid.Parse(p.ID)
 	c.person = err == nil && !p.ServiceAccount && p.Product == ""
 	if !c.person {

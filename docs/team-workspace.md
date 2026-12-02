@@ -11,7 +11,7 @@ Keycloak reads in `internal/identity/workspace.go`, the routes in
 
 Contents: [switch](#switch-team_workspace) · [scopes](#a-workspace-and-its-scopes) ·
 [who](#who) · [Team settings](#team-settings) · [series](#meeting-series) ·
-[meetings](#meetings) · [attendance](#attendance) · [routes](#routes) ·
+[meetings](#meetings) · [attendance](#attendance) · [tasks](#tasks) · [routes](#routes) ·
 [capabilities](#capabilities) · [data](#data) ·
 [retention and erasure](#retention-and-erasure) · [industry practice](#industry-practice)
 
@@ -237,6 +237,250 @@ while the workspace is open; the retention sweep's
 `team_checkin_failures_age` deletes those a day old whatever
 `TEAM_WORKSPACE` says.
 
+## Tasks
+
+A Team's task (ADR 0096 karar 5; AIR LAB's "görev/ödev"): its managers
+write a **draft**, then **publish** it; every person it is for gets their
+own **assignment**, and each submits, gets reviewed and talks under it on
+their own. One person's completion completes nobody else's. Code:
+`internal/workspace/task.go`, `tasks.go`, `assignments.go`,
+`postgres_tasks.go`; routes in `internal/handlers/workspace_tasks.go`.
+
+**Fields.** `title` (1–120), `description` (Markdown text the panel renders
+without HTML, ≤ 10 000), `dueAt` (RFC 3339; minutes), `closeAt` (optional,
+not before `dueAt`; `null` clears), `submissionType` (`file` | `link` |
+`text` | `none`: "Tamamladım"), `maxScore` (optional, 1–1000; `null` is no
+score), `leadersIncluded` (whether people only in the scope's Leader groups
+get an assignment; off), `scope` (Groups of the Team's tree as for a
+meeting; none is the whole Team), `people` (optional: named people inside
+the scope, at most 200; the task is then for them alone). A new task needs
+`title`, `dueAt` and `submissionType`. Its **Season** is the one its due
+falls in (else the one active Season, else none), set again when the due
+moves. `status` is `draft` or `published`; `archivedAt` marks an archived
+one.
+
+- A **draft** changes any field (`PATCH`). Published, only `title`,
+  `description`, `dueAt` and `closeAt` change; the type, score, Leaders,
+  scope and people are `409 task_not_editable`. An archived task does not
+  change.
+- **Publish** (`POST …/publish`): a draft whose due is ahead
+  (`409 task_due_passed`; `409 task_not_draft` when published already).
+  The people it is for now are read fresh from Keycloak and each gets an
+  assignment: the named people still in the scope, else everyone of the
+  scope (its Leader groups too only with `leadersIncluded`).
+- **The scope moves on**: until the task's due, the job (every 15 minutes)
+  and the person's own first read open an assignment for who joins the
+  scope; who leaves keeps theirs, `outOfScope: true` (not counted, but they
+  may still submit while they read the workspace). Past the task's due
+  nobody new is added.
+- **Archive** (`POST …/archive`, `/restore`): kept (and in reports), out of
+  the list unless `?archived=true`, read by its readers; no submission,
+  review, extension or comment (`409 task_not_open`). `409 task_archived` /
+  `task_not_archived` when it already is / is not.
+
+**Assignment.** Stored `status`: `assigned`, `submitted`, `returned`
+(Düzeltme istendi), `accepted`, `excused` (Muaf). What the panel shows is
+`state`, computed at each answer:
+
+| `state` | When |
+|---|---|
+| `assigned` (Atandı) | no submission, the person's due ahead |
+| `missing` (Eksik) | no submission, the person's due passed |
+| `submitted` (Teslim edildi) | the last version came by the person's due |
+| `late` (Geç) | the last version came after it (`late: true`, frozen at the submission) |
+| `returned` (Düzeltme istendi) | reviewed back; a new version is awaited |
+| `accepted` (Kabul edildi) | reviewed and accepted (`late` still says how it came) |
+| `excused` (Muaf) | the person is excused |
+
+The person's **due** (`dueAt` in the assignment) is their own extension
+(`extendedDueAt`) or the task's. Their **close** (`closeAt`) is the task's
+close, moved to their extension when that is later: past it they cannot
+submit (`409 submission_closed`); a task without a close takes late
+submissions, marked late. No points are deducted.
+
+**Submission** (`POST …/tasks/{id}/submission`, the person themselves,
+`201` with their assignment): each one is a new **version**; none is
+deleted (but by retention and account erasure). Its content is the task's
+kind:
+
+| `submissionType` | Body |
+|---|---|
+| `file` | `{"files": [mediaId, …], "text"?}`: 1–10 files |
+| `link` | `{"links": ["https://…", …], "text"?}`: 1–5 http(s) links of at most 500 characters (GitHub, Kaggle, Colab) |
+| `text` | `{"text": "…"}`: at most 10 000 characters |
+| `none` | `{}` or `{"text"?}`: "Tamamladım" |
+
+`text` beside a file, a link or "Tamamladım" is a note. Another kind's
+content is `400`. An excused person (`409 assignment_excused`) and an
+accepted submission (`409 assignment_accepted`) take no new version; a
+person without an assignment (one who joined after the due, or is no
+named person) is `403 not_assigned`; a draft or an archived task
+`409 task_not_open`.
+
+**Files.** A file is uploaded first, as any Media, with
+`POST /v1/media` (multipart `purpose=team_submission`, `file`): private,
+encrypted, malware-scanned, 50 MiB at most, PDF, JPEG, PNG, DOCX or ZIP (a
+notebook, `.ipynb`, goes inside a ZIP); any person may upload while a
+workspace is open (`403 purpose_forbidden` with `TEAM_WORKSPACE=off` and
+for a service account). The answer's `id` goes into `files`. Until a
+submission links it, the upload waits 24 hours (removing a wrong file
+before submitting is leaving it out). The submission takes only a
+`team_submission` Media **the caller uploaded** that is linked to nothing
+but this same assignment's earlier versions (a second version may keep a
+file): another person's file, one already sent for another task, or no
+such Media is the same `422 file_invalid`, which tells nothing of
+another's Media. A file shows `scan`: `pending` while the scan runs,
+`clean`, or `rejected` (the file is gone).
+
+**Read link** (`POST …/assignments/{userId}/files/{mediaId}/link`, `201
+{"url", "expiresAt"}`): for the person, their reviewers and Privileged
+readers; only for a file of that person's own versions (`404` otherwise),
+and only once clean (`409 media_scanning` with `retryAfterSeconds`,
+`410 media_rejected`). The link opens the file for five minutes without a
+token; every link and every open is in the access log
+(`media_read_links`, `media_read_link_opens`), as the other private Media's.
+
+**Review** (`POST …/assignments/{userId}/review`
+`{"decision": "accept" | "return", "comment"?, "score"?}`): by a reviewer
+(below); an assignment with a submission (`409 not_submitted`
+otherwise); `score` only when the task has a `maxScore`, 0 to it (`400`
+otherwise); a comment of at most 2 000 characters. It sets the status and
+score (`null` clears the score) and writes the review into the
+conversation (`decision`, `score`). A returned person submits again; a
+review may be given again.
+
+**One person's due** (`PATCH …/assignments/{userId}`
+`{"dueAt": "…" | null, "excused": true | false}`, a reviewer): an
+extension (`null` takes it back) and/or the excuse; taking the excuse back
+leaves `submitted` when they have a version, else `assigned` (an earlier
+review is not restored). **Everyone at once** (`POST …/extensions`
+`{"dueAt"}`, the task's managers, a due ahead): every assignment still
+`assigned` and in the scope gets that due; the answer is
+`{"updated": n, "dueAt"}` (AIR LAB's "reassign", without a copy of the
+task).
+
+**Conversation** (`GET|POST …/assignments/{userId}/comments`, `{"body"}`
+of 1–2 000 characters): the person and their reviewers write and read;
+Privileged readers read. Entries are oldest first, each with `authorId`,
+names (`erased: true`, "Silinmiş kullanıcı", for an erased author),
+`body`, `decision` and `score` (a review's), `createdAt`.
+
+**Who** (the task's scope decides as a meeting's, [Who](#who)):
+
+| Who | Reads the task | Its table (`GET …/assignments`) | Reviews, extends, excuses | Manages (edit, publish, archive, `extensions`) | Own work |
+|---|---|---|---|---|---|
+| the scope's manager (a Leader of every scope Group, ADMIN, YK) | drafts too | everyone | everyone but themselves | yes | yes, if assigned |
+| a Sub-team's Leader who does not manage the whole scope | published | the people of the Sub-teams they lead inside the scope | those people | no | yes, if assigned |
+| a member of the scope | published (a named task: when named) | no (`403`); `mine` only | no | no | yes |
+| DK, `global:read` | drafts too | everyone (`canReview: false`) | no (`403`) | no (`403`) | in their own Team |
+| anyone else, a service account | no | no | no | no | no |
+
+A task the caller does not read is `404`; one person's assignment, their
+conversation and their files are `404` for anyone but the person, their
+reviewers and Privileged readers. A member never sees another member's
+assignment, version, file or conversation, nor the named people (`people`
+is `[]` for them); everyone who reads a task reads its `counts`.
+
+**İşlerim**: `GET /v1/users/me/work` answers `tasks`, the person's open
+assignments (`assigned`, `submitted`, `returned`) of published tasks due
+from 30 days ago on, by the person's own due.
+
+**Errors** (RFC 9457 problems with `code`):
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | — | a field breaks its rule, an unknown field, another kind's content, a score without a maximum or above it |
+| 400 | `scope_invalid` | as for a meeting |
+| 400 | `people_invalid` | a named person not in the scope now, or more than 200 |
+| 403 | — | the caller reads it but may not do this (a member managing, DK writing) |
+| 403 | `not_assigned` | a submission without an assignment |
+| 404 | — | no such task or assignment, or one the caller does not read |
+| 409 | `task_not_draft`, `task_due_passed` | publish |
+| 409 | `task_not_editable` | a published task's draft-only field, or an archived task's |
+| 409 | `task_archived`, `task_not_archived` | archive, restore |
+| 409 | `task_not_open` | a draft or an archived task's submission, review, extension, comment |
+| 409 | `submission_closed` | past the person's close |
+| 409 | `assignment_excused`, `assignment_accepted` | a new version of an excused person, after acceptance |
+| 409 | `not_submitted` | a review without a submission |
+| 422 | `file_invalid` | a file not the caller's own for this task |
+| 409, 410 | `media_scanning`, `media_rejected` | a read link before the scan found the file clean |
+| 503 | `directory_unavailable` | Keycloak could not be read |
+
+### Task requests
+
+```
+POST /v1/workspaces/7d1c…/tasks
+{"title": "Hafta 3 ödevi", "description": "CNN eğitimi; notebook ZIP içinde.", "dueAt": "2026-12-08T20:59:00Z",
+ "closeAt": "2026-12-10T20:59:00Z", "submissionType": "file", "maxScore": 10, "scope": ["1a2b…"]}
+→ 201 {"id": "…", "teamId": "7d1c…", "seasonId": "…", "title": "Hafta 3 ödevi", "description": "…",
+       "dueAt": "2026-12-08T20:59:00Z", "closeAt": "2026-12-10T20:59:00Z", "submissionType": "file", "maxScore": 10,
+       "leadersIncluded": false, "status": "draft", "publishedAt": null, "scope": ["1a2b…"], "people": [],
+       "createdBy": "…", "createdAt": "…", "updatedAt": "…",
+       "can": {"manage": true, "review": true, "self": false, "readAssignments": true},
+       "counts": {"assigned": 0, "missing": 0, "submitted": 0, "late": 0, "returned": 0, "accepted": 0, "excused": 0, "outOfScope": 0, "total": 0},
+       "mine": null}
+
+POST /v1/workspaces/7d1c…/tasks/{id}/publish
+→ 200 {…the task…, "status": "published", "publishedAt": "…", "counts": {…, "assigned": 12, "total": 12}}
+
+GET /v1/workspaces/7d1c…/tasks?status=published&scope=1a2b…&season=…&archived=true
+→ 200 [{…a task as above…, "mine": {…the caller's assignment, as below…} | null}]
+```
+
+`can.manage`: edits, publishes, archives, extends everyone; `can.review`:
+reviews somebody; `can.readAssignments`: reads the table; `can.self`: has an
+assignment. `counts` count the assignments by `state` (out-of-scope ones
+only in `outOfScope`; `total` the rest).
+
+```
+POST /v1/media   (multipart: purpose=team_submission, file=@odev.zip)
+→ 201 {"id": "9c3e…", "purpose": "team_submission", "status": "scanning", …}
+
+POST /v1/workspaces/7d1c…/tasks/{id}/submission
+{"files": ["9c3e…"], "text": "Notebook ZIP içinde"}
+→ 201 {"id": "…", "taskId": "…", "userId": "…", "firstName": "Ayşe", "lastName": "Y", "erased": false,
+       "status": "submitted", "state": "submitted", "dueAt": "2026-12-08T20:59:00Z", "extendedDueAt": null,
+       "closeAt": "2026-12-10T20:59:00Z", "outOfScope": false, "submittedAt": "…", "late": false, "versions": 1,
+       "score": null, "reviewedBy": null, "reviewedAt": null, "createdAt": "…", "updatedAt": "…", "canReview": false,
+       "submissions": [{"id": "…", "version": 1, "kind": "file", "late": false, "submittedAt": "…", "contentRemoved": false,
+                        "text": "Notebook ZIP içinde", "links": [],
+                        "files": [{"mediaId": "9c3e…", "name": "odev.zip", "type": "application/zip", "size": 48213, "scan": "pending"}]}],
+       "can": {"submit": true, "review": false, "comment": true}}
+```
+
+`GET …/tasks/{id}/assignments` answers the lines (an assignment with
+`firstName`, `lastName`, `erased`, `canReview`; no `submissions`), by name;
+`GET …/assignments/{userId}` one person's with every version, newest
+first, as above.
+
+```
+POST /v1/workspaces/7d1c…/tasks/{id}/assignments/{userId}/review
+{"decision": "return", "comment": "Kayıp eğrisini de ekle", "score": null}
+→ 200 {…the assignment…, "status": "returned", "state": "returned", "reviewedBy": "…", "reviewedAt": "…"}
+
+PATCH /v1/workspaces/7d1c…/tasks/{id}/assignments/{userId}
+{"dueAt": "2026-12-12T20:59:00Z"}          (or {"excused": true}, {"dueAt": null})
+→ 200 {…the assignment…, "extendedDueAt": "2026-12-12T20:59:00Z", "dueAt": "2026-12-12T20:59:00Z", "closeAt": "2026-12-12T20:59:00Z"}
+
+POST /v1/workspaces/7d1c…/tasks/{id}/extensions
+{"dueAt": "2026-12-12T20:59:00Z"}
+→ 200 {"updated": 3, "dueAt": "2026-12-12T20:59:00Z"}
+
+POST /v1/workspaces/7d1c…/tasks/{id}/assignments/{userId}/comments
+{"body": "Eğriyi ekledim"}
+→ 201 {"id": "…", "authorId": "…", "firstName": "Ayşe", "lastName": "Y", "erased": false, "body": "Eğriyi ekledim",
+       "decision": null, "score": null, "createdAt": "…"}
+
+POST /v1/workspaces/7d1c…/tasks/{id}/assignments/{userId}/files/9c3e…/link
+→ 201 {"url": "https://api…/v1/media/9c3e…/content?token=…", "expiresAt": "…"}
+→ 409 {"code": "media_scanning", "retryAfterSeconds": …, …}
+
+GET /v1/users/me/work
+→ {…, "tasks": [{"id": "…", "title": "Hafta 3 ödevi", "dueAt": "…", "closeAt": "…", "submissionType": "file",
+                 "maxScore": 10, "team": {"id": "7d1c…", "code": "AIRLAB", …},
+                 "assignment": {…the caller's assignment, without names and submissions…}}]}
+```
+
 ## Routes
 
 Every route needs a person's token; all answers are `no-store` JSON, errors
@@ -263,6 +507,17 @@ RFC 9457 problems (`code` where named). Keycloak that cannot be read is
 | `GET /v1/workspaces/{groupId}/meetings/{id}/attendance/changes` | managers and Privileged readers |
 | `PUT /v1/workspaces/{groupId}/meetings/{id}/attendance/{userId}` | managers of its scope |
 | `PUT`, `DELETE /v1/workspaces/{groupId}/meetings/{id}/absence-notice` | the person, in its scope |
+| `GET /v1/workspaces/{groupId}/tasks?status=&season=&scope=&archived=` | readers; each task as [Tasks](#tasks) says |
+| `POST /v1/workspaces/{groupId}/tasks` | managers of the scope given |
+| `GET /v1/workspaces/{groupId}/tasks/{id}` | its readers |
+| `PATCH /v1/workspaces/{groupId}/tasks/{id}` | managers of its scope (and of the new one) |
+| `POST /v1/workspaces/{groupId}/tasks/{id}/publish`, `/archive`, `/restore`, `/extensions` | managers of its scope |
+| `POST /v1/workspaces/{groupId}/tasks/{id}/submission` | the person, with an assignment |
+| `GET /v1/workspaces/{groupId}/tasks/{id}/assignments` | managers, a Sub-team's Leader (their people), Privileged readers |
+| `GET /v1/workspaces/{groupId}/tasks/{id}/assignments/{userId}` | the person, their reviewers, Privileged readers |
+| `PATCH /v1/workspaces/{groupId}/tasks/{id}/assignments/{userId}`, `POST …/review` | their reviewers |
+| `GET`, `POST /v1/workspaces/{groupId}/tasks/{id}/assignments/{userId}/comments` | the person and their reviewers (read: Privileged readers too) |
+| `POST /v1/workspaces/{groupId}/tasks/{id}/assignments/{userId}/files/{mediaId}/link` | the person, their reviewers, Privileged readers |
 
 `from` and `to` are RFC 3339 times (a meeting ending after `from`, starting
 before `to`); `status` a comma-separated list; `scope` a Group id (the
@@ -376,6 +631,18 @@ The code secret is a column of its meeting, not encrypted: whoever reads
 the database can write attendance rows directly, so encrypting the secret
 would guard nothing they could not do anyway.
 
+Migration `20261202120000_team_tasks`: `team_tasks` (a draft or
+published; `module_id` and `source_meeting_id` for later tickets),
+`team_task_scope`, `team_task_people` (named people),
+`team_task_assignments` (one named row per person and task,
+`team_task_assignments_person_idx`; rows without a person are counts),
+`team_task_submissions` (versions), `team_task_submission_files` (its
+statement triggers write each file's Media attachment, role
+`team_submission`, owner `team_task_submission`), `team_task_comments`
+(the conversation, reviews among it); the Media role tables learn
+`team_submission`. The down refuses while a task is kept and takes back
+only its own role rows.
+
 ## Retention and erasure
 
 The retention sweep ([retention-sweep.md](retention-sweep.md), dry run
@@ -389,6 +656,21 @@ code records go; their attendance rows and the changes about them stay
 without them; every row they created, changed, cancelled, archived,
 opened, closed or marked forgets them (the panel shows "Silinmiş
 kullanıcı").
+
+Tasks (rule set v17): `team_task_files` and `team_task_submission_content`
+(a submission's files, links and text a year after the task's Season
+ended, or its due without a Season; the version, its time and lateness
+stay; a file's Media is detached and purged 30 days later),
+`team_task_people` (an assignment loses its person, reviewer and writer
+once two Seasons after the task's have ended; status and score stay as
+counts), `team_task_comments` and `team_task_named_people` (the
+conversations and the named people, at the same time). Account erasure:
+the person's submissions (their files' links with them: the Media are
+detached, and `erase_profile_media` purges their own uploads at once,
+`team_submission` being personal), the conversations under their
+assignments, every entry they wrote elsewhere and their naming in tasks
+go; their assignments stay as counts without them; every task and
+assignment they created, changed, reviewed or archived forgets them.
 
 ## Industry practice
 
@@ -414,3 +696,17 @@ no duration (Teams' meeting report measures it); a person's wrong codes are
 limited (five in ten minutes), which Moodle leaves to the password; the
 limit is kept in Postgres, not Redis (core's only Redis is the access
 gate's, which may be off).
+
+Tasks match Google Classroom's and Microsoft Teams for Education's
+assignments: each student's own work and status, a due from which
+"missing" and "turned in late" are read (never stored), a return for
+revision and an optional grade out of a maximum, private comments between
+the student and the teacher, drafts published later, students who join
+the class before the due getting it; Canvas' and Moodle's per-student due
+("extension") and an optional close after which nothing is accepted
+(Teams' "close date"). Deviations: one kind of submission per task, a text
+note beside it; a person's extension moves their close too (Canvas'
+per-student "until"); every submission is a new version, none withdrawn
+(no "unsubmit"); no rubric, no late penalty, no group submission; the
+reviewer may be a Sub-team's Leader for their Sub-team's people; files
+are scanned and opened through five-minute links, each logged.
