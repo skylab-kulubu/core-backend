@@ -144,7 +144,8 @@ The order, as the Session door's, all before any code is read:
 
 1. No such Event, or a draft the caller may not see: `404` (the list's
    `date` is read after the door's rule: a bad one is `400
-   entry_date_invalid`).
+   entry_date_invalid`). An archived Event is `404` to read (summary,
+   list), as its Tickets are; to write it is step 2's `event_archived`.
 2. To write: a draft, a cancelled or archived Event, or one that ended over
    a day ago (the Ticket QR's own window): `403 event_closed` with
    `reason` (`event_not_published`, `event_cancelled`, `event_archived`,

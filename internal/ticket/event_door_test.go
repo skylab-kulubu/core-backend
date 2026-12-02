@@ -146,6 +146,32 @@ func TestEventDoorAuthorization(t *testing.T) {
 	}
 }
 
+// An archived Event's door takes no entry: event_closed event_archived to
+// who may use it, not 404 (docs/venue-entry.md); its entries are read as
+// any archived Event's Tickets are, not at all (404).
+func TestEventDoorArchived(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	d := newVenueDoor(t, nil)
+	if err := d.events.Archive(ctx, d.ev.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	err := d.svc.AuthorizeEventDoor(ctx, d.staff, d.ev.ID)
+	var closed *ticket.EventClosedError
+	if !errors.As(err, &closed) || closed.Reason != "event_archived" || !errors.Is(err, ticket.ErrEventClosed) {
+		t.Fatalf("door staff: %v", err)
+	}
+	if _, err := d.svc.EnterUser(ctx, weblabLead, d.ev.ID, d.memberID); !errors.As(err, &closed) || closed.Reason != "event_archived" {
+		t.Fatalf("the team's Leader scanning: %v", err)
+	}
+	if _, err := d.svc.EntrySummary(ctx, d.staff, d.ev.ID); !errors.Is(err, ticket.ErrNotFound) {
+		t.Fatalf("summary: %v", err)
+	}
+	if _, err := d.svc.ListEntries(ctx, d.staff, d.ev.ID, firstDay); !errors.Is(err, ticket.ErrNotFound) {
+		t.Fatalf("list: %v", err)
+	}
+}
+
 // A draft, a cancelled Event and one ended over a day ago take no entry:
 // event_closed with the reason, before the door's own rule.
 func TestEventDoorClosed(t *testing.T) {
