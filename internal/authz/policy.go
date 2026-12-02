@@ -16,6 +16,9 @@ const (
 	Issue    Action = "ISSUE"
 	Revoke   Action = "REVOKE"
 	Assign   Action = "ASSIGN"
+	// Approve is approving a News version for publishing (TypeNews,
+	// news:approve).
+	Approve Action = "APPROVE"
 	// ReadFull is reading a record whole, beyond what a limited reader
 	// sees: a User's full card (profile, Groups, roles) and every Team's
 	// members on the dashboard. Privileged readers (DK, global:read) and
@@ -69,6 +72,13 @@ const (
 	// Team's own Leaders and members are decided by the workspace package
 	// from what core reads from Keycloak, never here.
 	TypeWorkspace Type = "WORKSPACE"
+	// TypeNews is News (docs/news-workflow.md, ADR 0099) as Privileged
+	// decides it: Read and List for every News (news:manage, news:approve,
+	// DK and global:read), Approve for news:approve, every other action for
+	// writing every Team's and the club's News (news:manage). A Team's own
+	// Leaders and members are decided by the news package from what core
+	// reads from Keycloak, never here.
+	TypeNews Type = "NEWS"
 )
 
 type Level string

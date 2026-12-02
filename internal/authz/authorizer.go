@@ -169,6 +169,20 @@ func (a *authorizer) Allow(p Principal, r Resource, action Action) bool {
 			return a.privilegedRead(p, RoleWorkspaceManage)
 		}
 		return a.privileged(p, RoleWorkspaceManage)
+	case TypeNews:
+		// People only: a service account writes and reads no News here (the
+		// publisher is core itself, ticket 10). A Privileged reader (DK,
+		// global:read) reads every News and changes none (ADR-0077).
+		if p.Product != "" || p.ServiceAccount {
+			return false
+		}
+		switch action {
+		case Read, List:
+			return a.privilegedRead(p, RoleNewsManage) || a.privileged(p, RoleNewsApprove)
+		case Approve:
+			return a.privileged(p, RoleNewsApprove)
+		}
+		return a.privileged(p, RoleNewsManage)
 	case TypeTeam:
 		return action == Read
 	case TypeGroup:
