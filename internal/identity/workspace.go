@@ -101,6 +101,29 @@ func (d *TeamDelegation) WorkspaceGroup(ctx context.Context, id string) (Workspa
 	return out, nil
 }
 
+// WorkspaceGroupGone reports whether the Group id is certainly no Team of a
+// workspace any more, read alone and never kept: Keycloak no longer knows
+// it (404), or its own path, as Keycloak answers it, is no Team's (moved
+// out of the members' tree, under a Privileged root or to an area's level,
+// or renamed a Leader group's name). A Group whose own path is still a
+// Team's but whose ancestors disagree with it (a tree changing under the
+// read) is not gone. WorkspaceGroup's ErrNotFound alone does not tell
+// these apart, and the workspace's close freezes nothing on the last
+// (docs/team-workspace.md "Attendance").
+func (d *TeamDelegation) WorkspaceGroupGone(ctx context.Context, id string) (bool, error) {
+	if d == nil {
+		return false, errNoDelegation
+	}
+	g, parent, err := d.reads.GroupNode(ctx, id)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return true, nil
+	case err != nil:
+		return false, err
+	}
+	return !d.isTeam(nodeOf(g, parent)), nil
+}
+
 // minTopTeamSegments is the number of "/" in a top Team's path:
 // /UYELER/<area>/<team>.
 const minTopTeamSegments = 3

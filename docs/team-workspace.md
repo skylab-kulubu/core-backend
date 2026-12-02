@@ -1,8 +1,8 @@
 # Team workspace
 
-A Team's own working place in the panel ("Ekibim", "Benim işlerim"; e-skylab
-ADR 0096): its meeting series and meetings, and (next) their attendance,
-tasks, polls and reports. **A team meeting is no Event**: nothing here
+A Team's own working place in the panel ("Ekibim", "İşlerim"; e-skylab
+ADR 0096): its meeting series and meetings with their attendance, its
+tasks with their submissions and reviews, and (next) polls and reports. **A team meeting is no Event**: nothing here
 refers to the Event, Session, Ticket, Check-in, door or certificate tables,
 and no Event reader sees a team meeting. Its attendance is its own
 (`team_meeting_attendance`), not a Check-in. Code: `internal/workspace`, the
@@ -182,7 +182,7 @@ divide. Only closed meetings that are not archived count.
   |---|---|---|
   | `200 {"meeting": {id, title, startsAt, endsAt, team}, "status", "markedAt", "already"}` | the code is open at one meeting of their scopes | no |
   | `422 code_invalid` | not six digits, or no open meeting of their Teams has it | yes |
-  | `422 code_expired` | an open meeting's code of an older slot, within 10 minutes | yes |
+  | `422 code_expired` | an open meeting's real code of an older slot, within 10 minutes (a slow network, a photo of the screen) | no: it tells a guesser nothing |
   | `409 meeting_closed` | the code of a meeting closed in the last 10 minutes | no |
   | `403 not_in_scope` | the meeting is not their scope's | no |
   | `409 ambiguous` + `options` | the code is open at two meetings of their scopes (one in a million): send again with `meetingId` | no |
@@ -197,9 +197,12 @@ divide. Only closed meetings that are not archived count.
 - **The list** (`GET …/meetings/{id}/attendance`): `counts` (`present`,
   `late`, `excused`, `absent`, `pending`, `notices`) for everyone who reads
   the meeting; `rows` (each person's `userId`, names, `status`, `source`,
-  `markedAt`, `notice`) only for its managers and Privileged readers; a
-  member gets `rows: null` and their own `mine`. While the attendance is
-  not closed the people of the scope now without a row are `pending`.
+  `markedAt`, `notice`) only for its managers and Privileged readers, `[]`
+  when nobody is on it; a member gets `rows: null` and their own `mine`.
+  While the attendance is not closed the people of the scope now without a
+  row are `pending`. `notices` counts the notices of the people on the list
+  only: one sent before the scope narrowed, by someone it no longer holds,
+  is not counted (it stays until its 30 days, as any).
 - **Marks** (`PUT …/meetings/{id}/attendance/{userId}` `{"status"}`, the
   meeting's managers; DK `403`): while open, for a person of the scope now
   or with a row; once closed, only for a person with a row
@@ -220,19 +223,38 @@ divide. Only closed meetings that are not archived count.
   (the Group deleted, or moved under another Team) with the rows it has,
   nobody else expected. With `off` no job runs: such meetings close at its
   first run after the switch opens again.
+  The close decides only on what Keycloak answers for certain. A Team's or
+  a scope Group that the workspace's read does not find is read again by
+  id alone: it is certainly no Team of the workspace when Keycloak no
+  longer knows it (404) or when its own path is no Team's (moved out of
+  the members' tree, under a Privileged root or to an area's level, or
+  renamed `LIDERLER`/`KOORDINATORLER`). Such a Team's meeting closes with
+  the rows it has; such a scope Group is left out of the people expected.
+  A Group whose own path is still a Team's but whose ancestors by id and by
+  path disagree (the tree changing under the read), or Keycloak failing,
+  leaves the meeting open: the job tries again at its next run (and logs
+  it), a manager's close is `503 directory_unavailable`. The safety net: an
+  attendance still open a day past its end (or its late opening) closes at
+  the job's next run with the rows it has, nobody else expected, and is
+  logged; it is not bound by the regular close's batch of 200.
 - **Rates**: `GET /v1/users/me/work` answers `attendanceRates`, the
   person's own per Team and Season (`teamId`, `seasonId`, `present`,
-  `late`, `excused`, `absent`, `rate`); each meeting in a list carries
+  `late`, `excused`, `absent`, `rate`, `current`), in the Teams' order and
+  each Team's by its Seasons' start, oldest first (a Season without a start,
+  then no Season, last). `current` marks the Season of today: the one today
+  falls in, else the one active Season, as a meeting held now would take; each meeting in a list carries
   `mine` (`status`, `source`, `markedAt`, `notice`, `awaitingCode`: open
-  and no row yet), so "Benim işlerim" shows the code field and a member's
+  and no row yet), so "İşlerim" shows the code field and a member's
   own history. Nobody sees another member's rate.
 
 The wrong codes are counted in Postgres (`team_checkin_failures`), so every
 replica counts the same. An attempt is counted before its code is looked
 at, under a transaction advisory lock on the person's id: five sent at once
 never pass together, a right guess among them included; an attempt that
-turns out right, or refused for another reason (closed, not in scope,
-ambiguous, Keycloak), is taken back. The job deletes the rows an hour old
+turns out right, or refused for another reason (an older slot's real code,
+closed, not in scope, ambiguous, Keycloak), is taken back. An old code is
+no guess: members on a slow classroom network who send the code they saw a
+minute ago are not locked out. The job deletes the rows an hour old
 while the workspace is open; the retention sweep's
 `team_checkin_failures_age` deletes those a day old whatever
 `TEAM_WORKSPACE` says.
@@ -581,14 +603,15 @@ POST /v1/workspaces/check-in
 → 422 {"type": "about:blank", "title": "Unprocessable Entity", "status": 422, "code": "code_expired", "detail": "…", "instance": "/v1/workspaces/check-in"}
 ```
 
-### Benim işlerim
+### İşlerim
 
 ```
 GET /v1/users/me/work
 → {"teams": [{"id": "7d1c…", "code": "AIRLAB", "path": "…", "displayName": {"tr": "AIR LAB"}, "role": "member"}],
    "meetings": [{…a meeting as above…, "mine": {"status": "pending", "notice": null, "awaitingCode": true},
                  "team": {"id": "7d1c…", "code": "AIRLAB", "path": "…", "displayName": {…}}}],
-   "attendanceRates": [{"teamId": "7d1c…", "seasonId": "…", "present": 7, "late": 2, "excused": 1, "absent": 1, "rate": 0.818}]}
+   "attendanceRates": [{"teamId": "7d1c…", "seasonId": "…", "present": 7, "late": 2, "excused": 1, "absent": 1, "rate": 0.818, "current": true}],
+   "tasks": [{…an open assignment, [Task requests](#task-requests)…}]}
 ```
 
 `teams` are the open workspaces of the Teams the person is in or leads,
@@ -606,7 +629,7 @@ and the next 14 days whose scope they read, by start.
  "clubOverview": false}
 ```
 
-`teams` as in "Benim işlerim" (`[]` off, for a service account, and when
+`teams` as in "İşlerim" (`[]` off, for a service account, and when
 Keycloak cannot be read: logged as `{"event":"workspace_teams",…}`);
 `clubOverview` is the Privileged read decision (ADMIN, YK, DK). ADMIN and
 YK are no Team's members by being Privileged: they reach a Team's workspace
