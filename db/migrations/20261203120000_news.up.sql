@@ -181,6 +181,9 @@ CREATE INDEX IF NOT EXISTS news_version_media_media_idx ON news_version_media (m
 CREATE TABLE IF NOT EXISTS news_events (
     id                 UUID        PRIMARY KEY,
     news_id            UUID        NOT NULL,
+    -- The News's owner Team when the row was written (none: the club): a
+    -- Team's record stays readable by Team after the News is purged.
+    owner_team_group_id UUID,
     version_id         UUID,
     version_number     INTEGER,
     kind               TEXT        NOT NULL,
@@ -210,6 +213,7 @@ CREATE TABLE IF NOT EXISTS news_events (
 COMMENT ON TABLE news_events IS
     'News audit record (docs/news-workflow.md): who did what to which News and version, when, on what basis. Ids and codes; a free note. Append-only: account erasure only drops the person (actor_id, note), the retention sweep deletes rows three years old (ticket 18).';
 CREATE INDEX IF NOT EXISTS news_events_news_idx ON news_events (news_id, occurred_at);
+CREATE INDEX IF NOT EXISTS news_events_owner_idx ON news_events (owner_team_group_id, occurred_at) WHERE owner_team_group_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS news_events_actor_idx ON news_events (actor_id) WHERE actor_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS news_events_occurred_idx ON news_events (occurred_at);
 

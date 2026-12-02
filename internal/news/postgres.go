@@ -302,8 +302,9 @@ type ListQuery struct {
 	OwnerTeams []uuid.UUID
 	// PendingStates: only News whose waiting version is in one of them.
 	PendingStates []string
-	// State: draft, leader_review, …, live, or trashed (StateTrashed);
-	// without it, the trash is left out.
+	// State: the latest version's state (draft, leader_review, …, live),
+	// as View.State answers it, or trashed (StateTrashed); without it,
+	// the trash is left out.
 	State    string
 	Kind     string
 	SeasonID *uuid.UUID
@@ -344,17 +345,11 @@ func (s *PostgresStore) List(ctx context.Context, q ListQuery) ([]News, error) {
 	if q.PendingStates != nil {
 		where = append(where, `EXISTS (SELECT 1 FROM news_versions pv WHERE pv.id = n.pending_version_id AND pv.state = ANY(`+arg(q.PendingStates)+`::text[]))`)
 	}
-	switch q.State {
-	case "":
-	case StateTrashed:
-	case StateDraft:
-		where = append(where, `n.draft_version_id IS NOT NULL`)
-	case StateLeaderReview, StateInReview, StateApproved:
-		where = append(where, `EXISTS (SELECT 1 FROM news_versions sv WHERE sv.id = n.pending_version_id AND sv.state = `+arg(q.State)+`)`)
-	case StateLive:
-		where = append(where, `EXISTS (SELECT 1 FROM news_versions sv WHERE sv.id = n.live_version_id AND sv.state = 'live')`)
-	default:
-		where = append(where, `EXISTS (SELECT 1 FROM news_versions sv WHERE sv.news_id = n.id AND sv.state = `+arg(q.State)+`)`)
+	// A state is the latest version's (the draft, else the one waiting,
+	// else the live one): the state an answer shows (View.State).
+	if q.State != "" && q.State != StateTrashed {
+		where = append(where, `EXISTS (SELECT 1 FROM news_versions sv
+			WHERE sv.id = COALESCE(n.draft_version_id, n.pending_version_id, n.live_version_id) AND sv.state = `+arg(q.State)+`)`)
 	}
 	if q.State == StateTrashed {
 		where = append(where, `n.trashed_at IS NOT NULL`)
@@ -497,7 +492,7 @@ func (s *PostgresStore) SlugTaken(ctx context.Context, slug string) (bool, error
 // ticket 09's).
 func (s *PostgresStore) Events(ctx context.Context, newsID uuid.UUID) ([]Event, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, news_id, version_id, version_number, kind, occurred_at, actor_id, actor_basis,
-		actor_via_group_id, source, surfaces, email_decision, self_approved, note, correlation_id
+		actor_via_group_id, source, surfaces, email_decision, self_approved, note, correlation_id, owner_team_group_id
 		FROM news_events WHERE news_id = $1 ORDER BY occurred_at, id`, newsID)
 	if err != nil {
 		return nil, err
@@ -506,7 +501,7 @@ func (s *PostgresStore) Events(ctx context.Context, newsID uuid.UUID) ([]Event, 
 		var e Event
 		var basis *string
 		err := row.Scan(&e.ID, &e.NewsID, &e.VersionID, &e.VersionNumber, &e.Kind, &e.OccurredAt, &e.ActorID, &basis,
-			&e.ActorViaGroupID, &e.Source, &e.Surfaces, &e.EmailDecision, &e.SelfApproved, &e.Note, &e.CorrelationID)
+			&e.ActorViaGroupID, &e.Source, &e.Surfaces, &e.EmailDecision, &e.SelfApproved, &e.Note, &e.CorrelationID, &e.OwnerTeamID)
 		if basis != nil {
 			e.ActorBasis = *basis
 		}
@@ -523,9 +518,9 @@ func insertEvent(ctx context.Context, q querier, e Event) error {
 		basis = &e.ActorBasis
 	}
 	_, err := q.Exec(ctx, `INSERT INTO news_events (id, news_id, version_id, version_number, kind, occurred_at, actor_id,
-		actor_basis, actor_via_group_id, source, surfaces, email_decision, self_approved, note, correlation_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+		actor_basis, actor_via_group_id, source, surfaces, email_decision, self_approved, note, correlation_id, owner_team_group_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
 		e.ID, e.NewsID, e.VersionID, e.VersionNumber, e.Kind, e.OccurredAt, e.ActorID, basis, e.ActorViaGroupID, e.Source,
-		e.Surfaces, e.EmailDecision, e.SelfApproved, e.Note, e.CorrelationID)
+		e.Surfaces, e.EmailDecision, e.SelfApproved, e.Note, e.CorrelationID, e.OwnerTeamID)
 	return err
 }

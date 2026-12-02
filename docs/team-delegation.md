@@ -246,7 +246,9 @@ attributes (`GET /v1/groups/{id}`).
   ADR 0099): the Team's Leader, a Leader of a Team above and Privileged;
   a protected Group Privileged's alone. The News decisions read it from
   the Team's own Group by id, kept a minute and forgotten by core's own
-  write, as the team workspace reads its Groups.
+  write, as the team workspace reads its Groups. Taken and answered only while
+  `NEWS_WORKFLOW` is on (as the workspace's two follow `TEAM_WORKSPACE`):
+  off, a body of it alone is `400` and the answer leaves it out.
 
 ## Role rules
 

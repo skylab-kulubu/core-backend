@@ -2,6 +2,7 @@ package news
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -124,7 +125,7 @@ func (s *Service) Preview(ctx context.Context, p authz.Principal, id uuid.UUID, 
 			out.Surfaces = append(out.Surfaces, ProjectedTarget{Key: key, Name: surface.Name, URL: surface.URL})
 		}
 	}
-	out.CanonicalURL = s.canonical(owner, v.Surfaces, out.Slug)
+	out.CanonicalURL = s.canonical(owner, n.Kind, v.Surfaces, out.Slug)
 	return out, nil
 }
 
@@ -142,32 +143,36 @@ func teamName(g identity.WorkspaceGroup) string {
 }
 
 // canonical is the News page's address (spec §4.5): the owner Team's own
-// site when the News targets it, else the main site, else none.
-func (s *Service) canonical(owner *identity.WorkspaceGroup, targets []string, slug string) string {
+// site when the News targets it and the site has News pages, else the main
+// site when targeted, else none. The page path follows the kind
+// (/haberler/…, /duyurular/…).
+func (s *Service) canonical(owner *identity.WorkspaceGroup, kind string, targets []string, slug string) string {
 	var own []string
 	if owner != nil {
 		own = s.surfaces.OwnTeamSurfaces(owner.Path)
 	}
-	pick := ""
+	page := func(key string) string {
+		x, ok := s.surfaces.Get(key)
+		if !ok || x.URL == "" || x.Paths[kind] == "" {
+			return ""
+		}
+		return x.URL + strings.Replace(x.Paths[kind], "{slug}", slug, 1)
+	}
 	for _, key := range targets {
-		for _, o := range own {
-			if key == o && pick == "" {
-				pick = key
+		if slices.Contains(own, key) {
+			if address := page(key); address != "" {
+				return address
 			}
 		}
 	}
-	if pick == "" {
-		for _, key := range targets {
-			if x, _ := s.surfaces.Get(key); x.Everyone && x.URL != "" && pick == "" {
-				pick = key
+	for _, key := range targets {
+		if x, _ := s.surfaces.Get(key); x.Everyone {
+			if address := page(key); address != "" {
+				return address
 			}
 		}
 	}
-	x, ok := s.surfaces.Get(pick)
-	if !ok || x.URL == "" {
-		return ""
-	}
-	return x.URL + strings.Replace(x.NewsPath, "{slug}", slug, 1)
+	return ""
 }
 
 // candidateSlug is the slug title would get now: Slugify, made unique with
@@ -237,7 +242,7 @@ func (s *Service) CapabilitiesFor(ctx context.Context, p authz.Principal) (Capab
 		}
 	}
 	var err error
-	if !c.reader {
+	{
 		var teams []identity.PersonTeam
 		teams, err = s.dir.PersonTeams(ctx, c.id)
 		if err != nil {

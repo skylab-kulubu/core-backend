@@ -3,10 +3,12 @@ package httpx_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,6 +71,30 @@ type newsEnv struct {
 	season     uuid.UUID
 	clock      sync.Mutex
 	ticks      int
+	// down makes the News decisions' Keycloak reads fail.
+	down atomic.Bool
+}
+
+// newsDirectory is the delegation's reads, failing while down.
+type newsDirectory struct {
+	*identity.TeamDelegation
+	down *atomic.Bool
+}
+
+var errKeycloakDown = errors.New("keycloak: connection refused")
+
+func (d newsDirectory) WorkspaceGroup(ctx context.Context, id string) (identity.WorkspaceGroup, error) {
+	if d.down.Load() {
+		return identity.WorkspaceGroup{}, errKeycloakDown
+	}
+	return d.TeamDelegation.WorkspaceGroup(ctx, id)
+}
+
+func (d newsDirectory) WorkspaceMemberships(ctx context.Context, userID uuid.UUID) ([]identity.Group, error) {
+	if d.down.Load() {
+		return nil, errKeycloakDown
+	}
+	return d.TeamDelegation.WorkspaceMemberships(ctx, userID)
 }
 
 // now moves a second on each read, so that the lists' order (the latest
@@ -113,9 +139,11 @@ func newNewsEnv(t *testing.T, mode news.Mode) *newsEnv {
 		"webLeader": {"/UYELER/ARGE/WEBLAB/LIDERLER"},
 		"outsider":  {"/UYELER/ARGE/WEBLAB"},
 		"yk":        {"/UYELER/YK"},
-		// DK also leads AIRLAB: a reader writes nothing (ADR-0077).
-		"dk":    {"/UYELER/DK", newsAirlab + "/LIDERLER"},
-		"admin": {"/ADMIN"},
+		// DK's member who leads AIRLAB writes its News as its Leader
+		// (ADR-0077 karar 7); dkOnly is DK alone and writes nothing.
+		"dk":     {"/UYELER/DK", newsAirlab + "/LIDERLER"},
+		"dkOnly": {"/UYELER/DK"},
+		"admin":  {"/ADMIN"},
 	} {
 		id := uuid.New()
 		e.people[name] = id
@@ -145,13 +173,14 @@ func newNewsEnv(t *testing.T, mode news.Mode) *newsEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc, err := news.NewService(news.Options{Mode: mode, Store: news.NewPostgresStore(pool), Dir: e.delegation, Authz: az,
+	svc, err := news.NewService(news.Options{Mode: mode, Store: news.NewPostgresStore(pool), Dir: newsDirectory{e.delegation, &e.down}, Authz: az,
 		Events: event.NewPostgresStore(pool), Seasons: season.NewPostgresStore(pool), Surfaces: surfaces,
 		Now: e.now})
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: e.audit, Delegation: e.delegation}
+	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: e.audit, Delegation: e.delegation,
+		NewsWorkflow: mode == news.ModeOn}
 	deps := memoryDepsDecidedBy(e.dir, options, az)
 	deps.Users = user.NewService(users)
 	deps.Identity = identity.NewServiceWithOptions(identity.AuditedDirectory(e.dir, e.audit, nil), users, az, options)
@@ -279,6 +308,16 @@ func TestNewsOffServesNothing(t *testing.T) {
 	if n := caps["news"].(map[string]any); n["mode"] != "off" || len(n["writableTeams"].([]any)) != 0 {
 		t.Errorf("capabilities %v", n)
 	}
+	// The Team setting is neither taken nor answered while the switch is
+	// off, as the workspace's settings.
+	wantStatus(t, "the setting alone", e.setting("leader", newsAirlab, `{"newsMemberAuthoring":"members"}`).rawResponse, 400, "")
+	got := e.setting("leader", newsAirlab, `{"competitionManagers":"leaders","newsMemberAuthoring":"members"}`)
+	if got.status != 200 || string(got.body) != `{"competitionManagers":"leaders"}` {
+		t.Errorf("off: %d %s", got.status, got.body)
+	}
+	if g, _ := e.dir.GetGroup(context.Background(), e.ids[newsAirlab]); g.Attributes[identity.TeamAttrNewsMemberAuthoring] != "" {
+		t.Errorf("written while off: %v", g.Attributes)
+	}
 }
 
 // Who writes and who reads (spec §6.1, ADR 0099 karar 6): the owner Team's
@@ -299,11 +338,16 @@ func TestNewsAuthorizationMatrix(t *testing.T) {
 		{"member", newsAirlab, 403, news.CodeMemberAuthoringOff}, {"cvMember", newsAirlab, 403, news.CodeMemberAuthoringOff},
 		// A Sub-team's Leader is a member of the Team above.
 		{"cvLeader", newsAirlab, 403, news.CodeMemberAuthoringOff}, {"webLeader", newsAirlab, 403, news.CodeNotWritable},
-		{"outsider", newsAirlab, 403, news.CodeNotWritable}, {"dk", newsAirlab, 403, news.CodeNotWritable},
+		{"outsider", newsAirlab, 403, news.CodeNotWritable}, {"dk", newsAirlab, 201, ""},
+		{"dkOnly", newsAirlab, 403, news.CodeNotWritable},
 		{"service", newsAirlab, 403, news.CodeNotWritable}, {"", newsAirlab, 401, ""},
 		{"cvLeader", newsCV, 201, ""}, {"leader", newsCV, 201, ""}, {"cvMember", newsCV, 403, news.CodeMemberAuthoringOff},
 		{"member", newsCV, 403, news.CodeNotWritable},
 		{"yk", "", 201, ""}, {"admin", "", 201, ""}, {"leader", "", 403, news.CodeNotWritable}, {"dk", "", 403, news.CodeNotWritable},
+		{"dkOnly", "", 403, news.CodeNotWritable},
+		// A protected Sub-team's Leaders above lead it no more (Manages); YK
+		// writes its News.
+		{"leader", newsAirlab + "/SECURE", 403, news.CodeNotWritable}, {"yk", newsAirlab + "/SECURE", 201, ""},
 	} {
 		wantStatus(t, c.as+" creates for "+c.team, e.create(c.as, c.team, haber).rawResponse, c.status, c.code)
 	}
@@ -315,7 +359,7 @@ func TestNewsAuthorizationMatrix(t *testing.T) {
 		as     string
 		status int
 	}{
-		{"leader", 200}, {"coord", 200}, {"yk", 200}, {"admin", 200}, {"dk", 200},
+		{"leader", 200}, {"coord", 200}, {"yk", 200}, {"admin", 200}, {"dk", 200}, {"dkOnly", 200},
 		{"member", 404}, {"cvLeader", 404}, {"cvMember", 404}, {"webLeader", 404}, {"outsider", 404}, {"service", 404}, {"", 401},
 	} {
 		wantStatus(t, c.as+" reads", e.send(c.as, fiber.MethodGet, path, "").rawResponse, c.status, "")
@@ -326,18 +370,28 @@ func TestNewsAuthorizationMatrix(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"coord", 200, ""}, {"dk", 403, news.CodeNotWritable}, {"webLeader", 404, ""}, {"member", 404, ""}, {"cvLeader", 404, ""},
+		{"coord", 200, ""}, {"dk", 200, ""}, {"dkOnly", 403, news.CodeNotWritable}, {"webLeader", 404, ""}, {"member", 404, ""},
+		{"cvLeader", 404, ""},
 		{"service", 404, ""},
 	} {
 		current := e.send("leader", fiber.MethodGet, path, "").etag
 		wantStatus(t, c.as+" edits", e.patch(c.as, id, current, `{"summary":"`+c.as+`"}`).rawResponse, c.status, c.code)
 	}
 	wantStatus(t, "another Team's Leader trashes", e.send("webLeader", fiber.MethodPost, path+"/trash", "").rawResponse, 404, "")
-	wantStatus(t, "DK trashes", e.send("dk", fiber.MethodPost, path+"/trash", "").rawResponse, 403, news.CodeNotWritable)
+	wantStatus(t, "DK alone trashes", e.send("dkOnly", fiber.MethodPost, path+"/trash", "").rawResponse, 403, news.CodeNotWritable)
 	_ = created
 
 	// A Sub-team's News: its Leader and the Leader above read and write it.
+	// The audit row names the Team whose Leader group grants the write.
+	above, _ := e.mustCreate("leader", newsCV, haber)
+	if ev := newsEventsOf(t, e.pool, above); len(ev) != 1 || ev[0].basis != news.BasisLeader || ev[0].via != e.ids[newsAirlab] ||
+		ev[0].owner != e.ids[newsCV] {
+		t.Errorf("the Leader above's row %+v", ev)
+	}
 	cv, _ := e.mustCreate("cvLeader", newsCV, haber)
+	if ev := newsEventsOf(t, e.pool, cv); len(ev) != 1 || ev[0].via != e.ids[newsCV] {
+		t.Errorf("CV's Leader's row %+v", ev)
+	}
 	for _, as := range []string{"cvLeader", "leader", "yk"} {
 		current := e.send(as, fiber.MethodGet, "/v1/news/"+cv, "")
 		wantStatus(t, as+" reads CV's", current.rawResponse, 200, "")
@@ -385,7 +439,7 @@ func TestNewsMemberAuthoringSetting(t *testing.T) {
 
 	mine, created := e.mustCreate("member", newsAirlab, haber)
 	if ev := newsEventsOf(t, e.pool, mine); len(ev) != 1 || ev[0].kind != "created" || ev[0].basis != news.BasisMember ||
-		ev[0].via != e.ids[newsAirlab] || ev[0].actor != e.people["member"].String() {
+		ev[0].via != e.ids[newsAirlab] || ev[0].actor != e.people["member"].String() || ev[0].owner != e.ids[newsAirlab] {
 		t.Errorf("audit %+v", ev)
 	}
 	wantStatus(t, "a member edits their own", e.patch("member", mine, created.etag, `{"summary":"benim"}`).rawResponse, 200, "")
@@ -455,7 +509,7 @@ func TestNewsDraftPatch(t *testing.T) {
 	id, created := e.mustCreate("leader", newsAirlab, `{"kind":"haber","title":"İlk","summary":"Özet","tags":["ai","etkinlik"],
 		"links":[{"url":"https://example.test/a","label":"Kaynak"}]}`)
 	d := draftOf(t, created)
-	if s := d["surfaces"].([]any); len(s) != 3 || s[0] != "ana-site" || s[1] != "uygulama" || s[2] != "arge" {
+	if s := d["surfaces"].([]any); len(s) != 4 || s[0] != "ana-site" || s[1] != "uygulama" || s[2] != "artlab" || s[3] != "arge" {
 		t.Errorf("default surfaces %v", s)
 	}
 	if created.etag != `"1"` {
@@ -484,11 +538,11 @@ func TestNewsDraftPatch(t *testing.T) {
 		}
 		return r
 	}
-	step("a surface of another Team", "leader", `{"surfaces":["ana-site","artlab"]}`, 422, news.CodeSurfaceNotAllowed)
+	step("a surface of another Team", "leader", `{"surfaces":["ana-site","yildizjam"]}`, 422, news.CodeSurfaceNotAllowed)
 	step("no such surface", "leader", `{"surfaces":["gecekodu"]}`, 422, news.CodeSurfaceNotAllowed)
-	step("YK adds any surface", "yk", `{"surfaces":["ana-site","artlab"]}`, 200, "")
+	step("YK adds any surface", "yk", `{"surfaces":["ana-site","yildizjam"]}`, 200, "")
 	step("the Leader keeps what YK added", "leader", `{"title":"Üçüncü"}`, 200, "")
-	step("the Leader narrows it", "leader", `{"surfaces":["artlab"]}`, 200, "")
+	step("the Leader narrows it", "leader", `{"surfaces":["yildizjam"]}`, 200, "")
 	step("a draft Event", "leader", `{"eventId":"`+e.draftEvent.String()+`"}`, 422, news.CodeEventNotPublished)
 	step("no Event", "leader", `{"eventId":"`+uuid.NewString()+`"}`, 422, news.CodeEventNotPublished)
 	step("a published Event", "leader", `{"eventId":"`+e.published.String()+`","seasonId":"`+e.season.String()+`"}`, 200, "")
@@ -600,7 +654,8 @@ func TestNewsTrashAndLists(t *testing.T) {
 		map[string]string{"If-Match": `"9"`}).rawResponse, 412, news.CodeVersionConflict)
 	same("the trash is left out", list("leader", "?view=team", 200), cv, a)
 	same("the trash", list("leader", "?view=team&state=trashed", 200), b)
-	if ev := newsEventsOf(t, e.pool, b); len(ev) != 2 || ev[1].kind != "trashed" || ev[1].basis != news.BasisLeader {
+	if ev := newsEventsOf(t, e.pool, b); len(ev) != 2 || ev[1].kind != "trashed" || ev[1].basis != news.BasisLeader ||
+		ev[1].via != e.ids[newsAirlab] || ev[1].owner != e.ids[newsAirlab] {
 		t.Errorf("audit %+v", ev)
 	}
 
@@ -621,7 +676,7 @@ func TestNewsPreviewAndCapabilities(t *testing.T) {
 	wantStatus(t, "preview", r.rawResponse, 200, "")
 	p := newsDoc(t, r)
 	if p["author"] != "AIRLAB · Yapay Zekâ" || p["slug"] != "cagri-senligi-basliyor" || p["slugFixed"] != false ||
-		p["canonicalUrl"] != "https://arge.yildizskylab.com/haberler/cagri-senligi-basliyor" || p["ownerTeam"] != "AIRLAB" ||
+		p["canonicalUrl"] != "https://artlab.yildizskylab.com/haberler/cagri-senligi-basliyor" || p["ownerTeam"] != "AIRLAB" ||
 		p["body"] != "<h2>Ne?</h2><p>Bir şenlik.</p>" {
 		t.Errorf("preview %s", r.body)
 	}
@@ -635,6 +690,20 @@ func TestNewsPreviewAndCapabilities(t *testing.T) {
 	if p := newsDoc(t, e.send("yk", fiber.MethodGet, "/v1/news/"+club+"/preview", "")); p["author"] != news.ClubAuthor ||
 		p["canonicalUrl"] != "https://yildizskylab.com/haberler/cagri-senligi-basliyor" {
 		t.Errorf("the club's preview %v", p)
+	}
+	// A duyuru's page; a Team whose own site has no News pages (AR-GE)
+	// points at the main site; a News on no site with pages has none.
+	duyuru, _ := e.mustCreate("yk", "", `{"kind":"duyuru","title":"Genel kurul"}`)
+	if p := newsDoc(t, e.send("yk", fiber.MethodGet, "/v1/news/"+duyuru+"/preview", "")); p["canonicalUrl"] != "https://yildizskylab.com/duyurular/genel-kurul" {
+		t.Errorf("a duyuru's page %v", p["canonicalUrl"])
+	}
+	web, _ := e.mustCreate("webLeader", "/UYELER/ARGE/WEBLAB", `{"kind":"haber","title":"Web"}`)
+	if p := newsDoc(t, e.send("webLeader", fiber.MethodGet, "/v1/news/"+web+"/preview", "")); p["canonicalUrl"] != "https://yildizskylab.com/haberler/web" {
+		t.Errorf("WEBLAB's page %v", p["canonicalUrl"])
+	}
+	only, _ := e.mustCreate("yk", "", `{"kind":"haber","title":"Uygulama","surfaces":["uygulama","skydays","arge"]}`)
+	if p := newsDoc(t, e.send("yk", fiber.MethodGet, "/v1/news/"+only+"/preview", "")); p["canonicalUrl"] != "" {
+		t.Errorf("no page %v", p["canonicalUrl"])
 	}
 
 	caps := func(as string) map[string]any {
@@ -664,19 +733,23 @@ func TestNewsPreviewAndCapabilities(t *testing.T) {
 	if c := caps("yk"); c["canApprove"] != true || c["canManage"] != true || len(c["surfaces"].([]any)) != 6 {
 		t.Errorf("yk %v", c)
 	}
-	if c := caps("dk"); c["canReadAll"] != true || c["canManage"] != false || len(c["writableTeams"].([]any)) != 0 {
+	if c := caps("dk"); c["canReadAll"] != true || c["canManage"] != false || c["canApprove"] != false ||
+		strings.Join(teams(c, "writableTeams"), ",") != "AIRLAB:leader,CV:leader" {
 		t.Errorf("dk %v", c)
+	}
+	if c := caps("dkOnly"); c["canReadAll"] != true || c["canManage"] != false || len(c["writableTeams"].([]any)) != 0 {
+		t.Errorf("dkOnly %v", c)
 	}
 }
 
 type newsEventRow struct {
-	kind, basis, via, actor string
+	kind, basis, via, actor, owner string
 }
 
 func newsEventsOf(t *testing.T, pool *pgxpool.Pool, id string) []newsEventRow {
 	t.Helper()
 	rows, err := pool.Query(context.Background(), `SELECT kind, COALESCE(actor_basis, ''), COALESCE(actor_via_group_id::text, ''),
-		COALESCE(actor_id::text, '') FROM news_events WHERE news_id = $1 ORDER BY occurred_at, kind`, id)
+		COALESCE(actor_id::text, ''), COALESCE(owner_team_group_id::text, '') FROM news_events WHERE news_id = $1 ORDER BY occurred_at, kind`, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -684,10 +757,112 @@ func newsEventsOf(t *testing.T, pool *pgxpool.Pool, id string) []newsEventRow {
 	var out []newsEventRow
 	for rows.Next() {
 		var r newsEventRow
-		if err := rows.Scan(&r.kind, &r.basis, &r.via, &r.actor); err != nil {
+		if err := rows.Scan(&r.kind, &r.basis, &r.via, &r.actor, &r.owner); err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, r)
 	}
 	return out
+}
+
+// The edges: Keycloak that cannot be read decides nothing (503); two
+// writes of the same revision, one wins; a member trashes their own draft;
+// the editor hears of the images the body lost; a body too large is
+// refused unread; ?state= is the state an answer shows.
+func TestNewsEdges(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	id, made := e.mustCreate("leader", newsAirlab, haber)
+
+	// Two writes of the same revision at once: one 200, one 412.
+	results := make(chan int, 2)
+	var wg sync.WaitGroup
+	for i := range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results <- e.patch("leader", id, made.etag, `{"summary":"yarış `+string(rune('a'+i))+`"}`).status
+		}()
+	}
+	wg.Wait()
+	close(results)
+	got := map[int]int{}
+	for status := range results {
+		got[status]++
+	}
+	if got[200] != 1 || got[412] != 1 {
+		t.Errorf("two writes of one revision: %v", got)
+	}
+
+	current := e.send("leader", fiber.MethodGet, "/v1/news/"+id, "")
+	r := e.patch("leader", id, current.etag, `{"body":"<p>a</p><img src=\"https://evil.example/x.png\" alt=\"x\"><img src=\"https://cdn.example.test/y.png\">"}`)
+	wantStatus(t, "a body with foreign images", r.rawResponse, 200, "")
+	warnings, _ := newsDoc(t, r)["warnings"].([]any)
+	if len(warnings) != 1 || warnings[0].(map[string]any)["code"] != news.WarnBodyImagesRemoved || warnings[0].(map[string]any)["count"] != float64(2) ||
+		draftOf(t, r)["body"] != "<p>a</p>" {
+		t.Errorf("warnings %s", r.body)
+	}
+	if w := newsDoc(t, e.send("leader", fiber.MethodGet, "/v1/news/"+id, ""))["warnings"]; w != nil {
+		t.Errorf("a read warns %v", w)
+	}
+	big := `{"summary":"` + strings.Repeat("x", news.MaxBody) + `","body":"` + strings.Repeat("y", 500000) + `"}`
+	wantStatus(t, "a body over 512 KiB", e.patch("leader", id, r.etag, big).rawResponse, 413, "news_body_too_large")
+	wantStatus(t, "a create over 512 KiB", e.create("leader", newsAirlab, `{"kind":"haber","title":"x","body":"`+strings.Repeat("y", 600000)+`"}`).rawResponse,
+		413, "news_body_too_large")
+
+	// A member trashes their own draft.
+	wantStatus(t, "open", e.setting("leader", newsAirlab, `{"newsMemberAuthoring":"members"}`).rawResponse, 200, "")
+	mine, _ := e.mustCreate("member", newsAirlab, haber)
+	wantStatus(t, "a member trashes their own", e.send("member", fiber.MethodPost, "/v1/news/"+mine+"/trash", "").rawResponse, 200, "")
+	wantStatus(t, "a member trashes the Leader's", e.send("member", fiber.MethodPost, "/v1/news/"+id+"/trash", "").rawResponse, 404, "")
+
+	// ?state= is the latest version's state; the queue lists the waiting
+	// version (ticket 09 writes it; here by hand).
+	ctx := context.Background()
+	waiting, _ := e.mustCreate("leader", newsAirlab, `{"kind":"haber","title":"Bekleyen"}`)
+	both, _ := e.mustCreate("leader", newsAirlab, `{"kind":"haber","title":"İkisi"}`)
+	for _, n := range []string{waiting, both} {
+		v := uuid.New()
+		if _, err := e.pool.Exec(ctx, `INSERT INTO news_versions (id, news_id, number, state, title, created_at, updated_at)
+			VALUES ($1, $2, 2, 'in_review', 'x', now(), now())`, v, n); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.pool.Exec(ctx, `UPDATE news SET pending_version_id = $2 WHERE id = $1`, n, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE news SET draft_version_id = NULL WHERE id = $1`, waiting); err != nil {
+		t.Fatal(err)
+	}
+	ids := func(as, query string) string {
+		t.Helper()
+		var page struct {
+			Items []struct {
+				ID           string `json:"id"`
+				State        string `json:"state"`
+				PendingState string `json:"pendingState"`
+			} `json:"items"`
+		}
+		r := e.send(as, fiber.MethodGet, "/v1/news"+query, "")
+		if err := json.Unmarshal(r.body, &page); err != nil {
+			t.Fatalf("%s: %s", query, r.body)
+		}
+		var out []string
+		for _, item := range page.Items {
+			out = append(out, item.ID+":"+item.State+":"+item.PendingState)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := ids("leader", "?view=team&state=in_review"); got != waiting+":in_review:in_review" {
+		t.Errorf("?state=in_review %s", got)
+	}
+	if got := ids("yk", "?view=queue"); got != both+":draft:in_review,"+waiting+":in_review:in_review" {
+		t.Errorf("the queue %s", got)
+	}
+
+	// Keycloak cannot be read: nothing is decided.
+	e.down.Store(true)
+	r = e.send("leader", fiber.MethodGet, "/v1/news/"+id, "")
+	wantStatus(t, "Keycloak cannot be read", r.rawResponse, 503, "directory_unavailable")
+	wantStatus(t, "a write while it cannot", e.create("leader", newsAirlab, haber).rawResponse, 503, "directory_unavailable")
 }

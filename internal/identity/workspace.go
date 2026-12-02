@@ -133,17 +133,30 @@ const minTopTeamSegments = 3
 // it, g not protected). Their Leader groups are kept TTL. Privileged is
 // the caller's to decide (authz.TypeWorkspace).
 func (d *TeamDelegation) WorkspaceManages(ctx context.Context, userID uuid.UUID, g WorkspaceGroup) (bool, error) {
+	via, err := d.WorkspaceManagesVia(ctx, userID, g)
+	return via != "", err
+}
+
+// WorkspaceManagesVia is WorkspaceManages with the Team whose Leader group
+// grants it (authz.ManageDecision.ViaTeamID: g itself or the nearest Team
+// above it): "" when userID does not manage g. The News audit record names
+// it (docs/news-workflow.md).
+func (d *TeamDelegation) WorkspaceManagesVia(ctx context.Context, userID uuid.UUID, g WorkspaceGroup) (string, error) {
 	if !d.On() || g.ID == "" {
-		return false, nil
+		return "", nil
 	}
 	m, err := d.manager(ctx, userID, false)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	if len(m.LeaderGroups) == 0 {
-		return false, nil
+		return "", nil
 	}
-	return d.policy.Manages(m, g.managed).Allowed, nil
+	decision := d.policy.Manages(m, g.managed)
+	if !decision.Allowed {
+		return "", nil
+	}
+	return decision.ViaTeamID, nil
 }
 
 // WorkspaceMemberships are the Groups userID is directly in, with their

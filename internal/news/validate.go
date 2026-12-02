@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/season"
@@ -42,7 +43,7 @@ type MediaRef struct {
 // of its answer is refused. Until ticket 11 wires one, a version names no
 // Media at all.
 type MediaCheck interface {
-	NewsMedia(ctx context.Context, ownerTeam *uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]MediaRef, error)
+	NewsMedia(ctx context.Context, p authz.Principal, ownerTeam *uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]MediaRef, error)
 }
 
 // check is one write's validation: what the caller may set and what was
@@ -62,57 +63,88 @@ type check struct {
 // duyuru's end, and the Media (none before ticket 11). What the caller may
 // not set (another surface, a featured time, a past publication) is
 // refused only when they change it: a Leader's edit keeps what YK set.
-func (k check) validate(ctx context.Context, next Content) (Content, error) {
+func (k check) validate(ctx context.Context, next Content) (Content, []Warning, error) {
 	next = next.normalized()
+	// Every count and length a loop below walks is checked first.
+	if err := counts(next); err != nil {
+		return Content{}, nil, err
+	}
 	var err error
 	if next.Title, err = plainText("title", next.Title, MaxTitle, false); err != nil {
-		return Content{}, err
+		return Content{}, nil, err
 	}
 	if next.Title == "" {
-		return Content{}, fieldProblem(422, CodeFieldInvalid, "title", "a News has a title")
+		return Content{}, nil, fieldProblem(422, CodeFieldInvalid, "title", "a News has a title")
 	}
 	if next.Summary, err = plainText("summary", next.Summary, MaxSummary, true); err != nil {
-		return Content{}, err
+		return Content{}, nil, err
 	}
 	if next.Credits, err = plainText("credits", next.Credits, MaxCredits, false); err != nil {
-		return Content{}, err
+		return Content{}, nil, err
 	}
 	if next.ChangeNote, err = plainText("changeNote", next.ChangeNote, MaxChangeNote, true); err != nil {
-		return Content{}, err
+		return Content{}, nil, err
 	}
 	if err := k.links(&next); err != nil {
-		return Content{}, err
+		return Content{}, nil, err
 	}
 	if next.Tags, err = tags(next.Tags); err != nil {
-		return Content{}, err
+		return Content{}, nil, err
 	}
 	if err := k.surfaces(next.Surfaces); err != nil {
-		return Content{}, err
+		return Content{}, nil, err
 	}
 	if err := k.linked(ctx, &next); err != nil {
-		return Content{}, err
+		return Content{}, nil, err
 	}
 	if err := k.schedule(&next); err != nil {
-		return Content{}, err
+		return Content{}, nil, err
 	}
 	if err := k.seo(&next); err != nil {
-		return Content{}, err
+		return Content{}, nil, err
 	}
 	if err := email(next.Email); err != nil {
-		return Content{}, err
+		return Content{}, nil, err
 	}
 	images, err := k.media(ctx, &next)
 	if err != nil {
-		return Content{}, err
+		return Content{}, nil, err
 	}
-	if len(next.Body) > MaxBodyInput {
-		return Content{}, fieldProblem(422, CodeFieldInvalid, "body", "the body is too long")
-	}
-	next.Body = SanitizeBody(next.Body, func(src string) bool { return images[src] })
+	var dropped int
+	next.Body, dropped = sanitizeBody(next.Body, func(src string) bool { return images[src] })
 	if utf8.RuneCountInString(next.Body) > MaxBody {
-		return Content{}, fieldProblem(422, CodeFieldInvalid, "body", "the body is too long")
+		return Content{}, nil, fieldProblem(422, CodeFieldInvalid, "body", "the body is too long")
 	}
-	return next, nil
+	var warnings []Warning
+	if dropped > 0 {
+		warnings = append(warnings, Warning{Code: WarnBodyImagesRemoved, Field: "body", Count: dropped,
+			Detail: "the body shows only this version's own News images, each with an alternative text"})
+	}
+	return next, warnings, nil
+}
+
+// counts refuses, before any loop walks them, lists longer than a version
+// takes and a body longer than it reads.
+func counts(c Content) error {
+	switch {
+	case len(c.Body) > MaxBodyInput:
+		return fieldProblem(422, CodeFieldInvalid, "body", "the body is too long")
+	case len(c.Tags) > MaxTags:
+		return fieldProblem(422, CodeFieldInvalid, "tags", "at most 8 tags")
+	case len(c.Links) > MaxLinks:
+		return fieldProblem(422, CodeFieldInvalid, "links", "at most 10 links")
+	case len(c.Gallery) > MaxGallery:
+		return fieldProblem(422, CodeFieldInvalid, "gallery", "at most 40 photos")
+	case len(c.Attachments) > MaxAttachments:
+		return fieldProblem(422, CodeFieldInvalid, "attachments", "at most 10 files")
+	case len(c.RelatedTeamIDs) > MaxRelatedTeams:
+		return fieldProblem(422, CodeFieldInvalid, "relatedTeamIds", "at most 10 Teams")
+	case len(c.Surfaces) > MaxSurfaces:
+		return fieldProblem(422, CodeFieldInvalid, "surfaces", "too many surfaces")
+	case c.Email != nil && len(c.Email.Audience.TeamIDs) > MaxEmailTeams:
+		return fieldProblem(422, CodeFieldInvalid, "email", "at most 20 Teams")
+	}
+	return nil
 }
 
 // plainText trims a text field and refuses one too long or with control
@@ -196,19 +228,22 @@ func (k check) links(c *Content) error {
 }
 
 func tags(in []string) ([]string, error) {
+	if len(in) > MaxTags {
+		return nil, fieldProblem(422, CodeFieldInvalid, "tags", "at most 8 tags")
+	}
 	out := []string{}
+	seen := map[string]bool{}
 	for _, t := range in {
 		t, err := plainText("tags", t, MaxTag, false)
 		if err != nil {
 			return nil, err
 		}
-		if t == "" || slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, t) }) {
+		key := strings.ToLower(t)
+		if t == "" || seen[key] {
 			continue
 		}
+		seen[key] = true
 		out = append(out, t)
-	}
-	if len(out) > MaxTags {
-		return nil, fieldProblem(422, CodeFieldInvalid, "tags", "at most 8 tags")
 	}
 	return out, nil
 }
@@ -412,8 +447,10 @@ func mediaTexts(c *Content) error {
 // ticket 11) a version names none.
 func (k check) media(ctx context.Context, c *Content) (map[string]bool, error) {
 	var ids []uuid.UUID
+	seen := map[uuid.UUID]bool{}
 	add := func(id uuid.UUID) {
-		if !slices.Contains(ids, id) {
+		if !seen[id] {
+			seen[id] = true
 			ids = append(ids, id)
 		}
 	}
@@ -428,9 +465,6 @@ func (k check) media(ctx context.Context, c *Content) (map[string]bool, error) {
 	}
 	if c.SEO != nil && c.SEO.OGImageMediaID != nil {
 		add(*c.SEO.OGImageMediaID)
-	}
-	if len(c.Gallery) > MaxGallery || len(c.Attachments) > MaxAttachments {
-		return nil, fieldProblem(422, CodeFieldInvalid, "gallery", "at most 40 photos and 10 files")
 	}
 	if err := mediaTexts(c); err != nil {
 		return nil, err
@@ -448,7 +482,7 @@ func (k check) media(ctx context.Context, c *Content) (map[string]bool, error) {
 			owner = &id
 		}
 	}
-	refs, err := k.s.media.NewsMedia(ctx, owner, ids)
+	refs, err := k.s.media.NewsMedia(ctx, k.c.p, owner, ids)
 	if err != nil {
 		return nil, err
 	}

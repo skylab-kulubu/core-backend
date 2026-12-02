@@ -22,8 +22,9 @@ type TeamSettings struct {
 	// NewsMemberAuthoring is who writes the Team's News ("Haber
 	// yazabilenler", TeamAttrNewsMemberAuthoring; docs/news-workflow.md,
 	// ADR 0099 karar 6): NewsAuthoringLeaders, the default, or
-	// NewsAuthoringMembers.
-	NewsMemberAuthoring string `json:"newsMemberAuthoring"`
+	// NewsAuthoringMembers. nil (left out) while NEWS_WORKFLOW is off
+	// (Options.NewsWorkflow), as the workspace's settings are.
+	NewsMemberAuthoring *string `json:"newsMemberAuthoring,omitempty"`
 	// MeetingLateMinutes is how many minutes after a team meeting's start
 	// a check-in counts as Late (TeamAttrMeetingLateMinutes,
 	// docs/team-workspace.md): 0 to 240, 10 by default. It and
@@ -107,13 +108,18 @@ type TeamSettingsChange struct {
 }
 
 // TeamSettingsOf are the settings g's attributes hold; workspace adds the
-// team workspace's (a top Team whose workspace is open).
-func TeamSettingsOf(g Group, workspace bool) TeamSettings {
+// team workspace's (a top Team whose workspace is open), news the News
+// setting (NEWS_WORKFLOW on).
+func TeamSettingsOf(g Group, workspace, news bool) TeamSettings {
 	managers := CompetitionManagersLeaders
 	if authz.CompetitionManageValue(g.Attributes[authz.TeamAttrCompetitionManage]) {
 		managers = CompetitionManagersMembers
 	}
-	out := TeamSettings{CompetitionManagers: managers, NewsMemberAuthoring: NewsMemberAuthoringOf(g.Attributes)}
+	out := TeamSettings{CompetitionManagers: managers}
+	if news {
+		authoring := NewsMemberAuthoringOf(g.Attributes)
+		out.NewsMemberAuthoring = &authoring
+	}
 	if workspace {
 		late, excused := MeetingLateMinutesOf(g.Attributes), AbsenceNoticeExcusedOf(g.Attributes)
 		out.MeetingLateMinutes, out.AbsenceNoticeExcused = &late, &excused
@@ -170,7 +176,8 @@ func (c TeamSettingsChange) writeTo(attrs map[string]string) {
 // two settings are a top Team's whose workspace is open (TeamWorkspace):
 // elsewhere (the switch off, a Team outside the pilot, a Sub-team) they
 // are ignored and left out of the answer, and a change of nothing else is
-// 400 too.
+// 400 too. The News setting is taken and answered only while
+// NEWS_WORKFLOW is on, the same way.
 // The kept Owner team tree is forgotten, so the decisions follow at once in
 // this process and, told through Postgres, at the next decision in the
 // others (within a minute if they did not hear it).
@@ -186,9 +193,12 @@ func (s *service) SetTeamSettings(ctx context.Context, p authz.Principal, groupR
 		change := change
 		if !workspace {
 			change.MeetingLateMinutes, change.AbsenceNoticeExcused = nil, nil
-			if !change.sets() {
-				return TeamSettings{}, ErrInvalid
-			}
+		}
+		if !s.newsWorkflow {
+			change.NewsMemberAuthoring = nil
+		}
+		if !change.sets() {
+			return TeamSettings{}, ErrInvalid
 		}
 		defer s.forgetTeamTree()
 		// The team workspace reads the settings from the Groups it keeps.
@@ -203,7 +213,7 @@ func (s *service) SetTeamSettings(ctx context.Context, p authz.Principal, groupR
 		if err != nil {
 			return TeamSettings{}, err
 		}
-		return TeamSettingsOf(updated, workspace), nil
+		return TeamSettingsOf(updated, workspace, s.newsWorkflow), nil
 	}
 	if err := s.allow(p, authz.TypeGroup, authz.Update); err == nil {
 		// As a Privileged attribute write (UpdateGroup): no lock.

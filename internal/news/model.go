@@ -323,10 +323,25 @@ func (n News) Latest() *Version {
 	}
 }
 
+// Warning is something a write took out of what was sent (View.Warnings).
+type Warning struct {
+	Code   string `json:"code"`
+	Field  string `json:"field"`
+	Count  int    `json:"count,omitempty"`
+	Detail string `json:"detail"`
+}
+
+// WarnBodyImagesRemoved: the body had images a News may not show (not one
+// of this version's own news_image Media, or without an alternative text).
+const WarnBodyImagesRemoved = "news_body_images_removed"
+
 // Event is an audit row (news_events).
 type Event struct {
-	ID              uuid.UUID  `json:"id"`
-	NewsID          uuid.UUID  `json:"newsId"`
+	ID     uuid.UUID `json:"id"`
+	NewsID uuid.UUID `json:"newsId"`
+	// OwnerTeamID is the News's owner Team when the row was written: the
+	// Team's record outlives the News (the trash's purge).
+	OwnerTeamID     *uuid.UUID `json:"ownerTeamId,omitempty"`
 	VersionID       *uuid.UUID `json:"versionId,omitempty"`
 	VersionNumber   *int       `json:"versionNumber,omitempty"`
 	Kind            string     `json:"kind"`

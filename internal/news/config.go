@@ -57,11 +57,13 @@ type Surface struct {
 	Key string `json:"key"`
 	// Name is what the panel shows.
 	Name string `json:"name"`
-	// URL is the site's root, NewsPath the News page under it with {slug}
-	// (the canonical address the publisher writes, ticket 10). Both empty
-	// for a surface without pages (SkyApp).
-	URL      string `json:"url,omitempty"`
-	NewsPath string `json:"newsPath,omitempty"`
+	// URL is the site's root and Paths its News pages under it by kind
+	// (haber, duyuru), each with {slug}: the canonical address the
+	// publisher writes (ticket 10). None for a surface whose site shows
+	// no News page of its own (SkyApp; a site that is not ours or has no
+	// News pages yet): such a surface is never canonical.
+	URL   string            `json:"url,omitempty"`
+	Paths map[string]string `json:"paths,omitempty"`
 	// OwnerTeams are the Team codes whose News may target the surface: a
 	// Team whose path names one of them (the Team, or a Team or area above
 	// it), case aside. Everyone opens it to every author.
@@ -108,8 +110,8 @@ func ParseSurfaces(data []byte) (Surfaces, error) {
 			return nil, fmt.Errorf("%w: %s named twice", ErrSurfacesInvalid, s.Key)
 		case strings.TrimSpace(s.Name) == "":
 			return nil, fmt.Errorf("%w: %s has no name", ErrSurfacesInvalid, s.Key)
-		case (s.URL == "") != (s.NewsPath == ""):
-			return nil, fmt.Errorf("%w: %s: url and newsPath go together", ErrSurfacesInvalid, s.Key)
+		case (s.URL == "") != (len(s.Paths) == 0):
+			return nil, fmt.Errorf("%w: %s: url and paths go together", ErrSurfacesInvalid, s.Key)
 		case !s.Everyone && len(s.OwnerTeams) == 0:
 			return nil, fmt.Errorf("%w: %s: no Team targets it", ErrSurfacesInvalid, s.Key)
 		}
@@ -120,8 +122,14 @@ func ParseSurfaces(data []byte) (Surfaces, error) {
 				strings.HasSuffix(s.URL, "/") {
 				return nil, fmt.Errorf("%w: %s: url %q is not an https root", ErrSurfacesInvalid, s.Key, s.URL)
 			}
-			if !strings.HasPrefix(s.NewsPath, "/") || strings.Count(s.NewsPath, "{slug}") != 1 {
-				return nil, fmt.Errorf("%w: %s: newsPath %q needs one {slug}", ErrSurfacesInvalid, s.Key, s.NewsPath)
+			if len(s.Paths) != 2 {
+				return nil, fmt.Errorf("%w: %s: paths names haber and duyuru", ErrSurfacesInvalid, s.Key)
+			}
+			for _, kind := range []string{KindHaber, KindDuyuru} {
+				path := s.Paths[kind]
+				if !strings.HasPrefix(path, "/") || strings.Count(path, "{slug}") != 1 {
+					return nil, fmt.Errorf("%w: %s: the %s path %q needs one {slug}", ErrSurfacesInvalid, s.Key, kind, path)
+				}
 			}
 		}
 		for _, code := range s.OwnerTeams {

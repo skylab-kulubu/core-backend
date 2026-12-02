@@ -52,6 +52,16 @@ func TestSanitizeBody(t *testing.T) {
 	if got := SanitizeBody(`<img src="`+own+`" alt="a">`, nil); got != "" {
 		t.Errorf("no images allowed: %q", got)
 	}
+	// The editor is told how many images went.
+	for in, want := range map[string]int{
+		`<p>a</p>`: 0, `<img src="` + own + `" alt="a">`: 0,
+		`<img src="https://evil.example/x.png" alt="x"><img src="` + own + `"><img src="` + own + `" alt="a">`: 2,
+		`<script>"<img src=x>"</script>`: 0, `<svg><img src="` + own + `" alt="a"></svg>`: 1,
+	} {
+		if _, got := sanitizeBody(in, image); got != want {
+			t.Errorf("%q: %d removed, want %d", in, got, want)
+		}
+	}
 }
 
 func TestSlugify(t *testing.T) {
@@ -105,8 +115,29 @@ func TestSurfaces(t *testing.T) {
 	if got := strings.Join(surfaces.TeamSurfaces("/UYELER/ORGANIZASYON/ARTLAB/TASARIM"), ","); got != "ana-site,uygulama,artlab" {
 		t.Errorf("ARTLAB's Sub-team: %s", got)
 	}
-	if got := strings.Join(surfaces.TeamSurfaces("/UYELER/ARGE/AIRLAB"), ","); got != "ana-site,uygulama,arge" {
-		t.Errorf("an ARGE Team: %s", got)
+	// The Site editor rule's Teams (CONTEXT, ADR-0056): AIRLAB edits
+	// ARTLAB's site, GAMELAB YıldızJam's, SKYSEC SkyDays'.
+	for path, want := range map[string]string{
+		"/UYELER/ARGE/AIRLAB":            "ana-site,uygulama,artlab,arge",
+		"/UYELER/ARGE/GAMELAB":           "ana-site,uygulama,yildizjam,arge",
+		"/UYELER/ARGE/SKYSEC/CTF":        "ana-site,uygulama,skydays,arge",
+		"/UYELER/ORGANIZASYON/YILDIZJAM": "ana-site,uygulama,yildizjam",
+		"/UYELER/ORGANIZASYON/SKYDAYS":   "ana-site,uygulama,skydays",
+		"/UYELER/ORGANIZASYON/GECEKODU":  "ana-site,uygulama",
+	} {
+		if got := strings.Join(surfaces.TeamSurfaces(path), ","); got != want {
+			t.Errorf("%s: %s, want %s", path, got, want)
+		}
+	}
+	// SkyDays' site is not ours and AR-GE's has no News pages: neither is
+	// ever canonical.
+	for _, key := range []string{"skydays", "arge", "uygulama"} {
+		if x, _ := surfaces.Get(key); x.URL != "" || len(x.Paths) != 0 {
+			t.Errorf("%s has pages: %+v", key, x)
+		}
+	}
+	if x, _ := surfaces.Get("ana-site"); x.Paths[KindHaber] != "/haberler/{slug}" || x.Paths[KindDuyuru] != "/duyurular/{slug}" {
+		t.Errorf("the main site's pages %v", x.Paths)
 	}
 	if got := strings.Join(surfaces.TeamSurfaces(""), ","); got != "ana-site,uygulama" {
 		t.Errorf("the club: %s", got)
@@ -119,8 +150,10 @@ func TestSurfaces(t *testing.T) {
 		"twice":         `{"surfaces":[{"key":"a","name":"A","everyone":true},{"key":"a","name":"B","everyone":true}]}`,
 		"bad key":       `{"surfaces":[{"key":"Ana Site","name":"A","everyone":true}]}`,
 		"no name":       `{"surfaces":[{"key":"a","everyone":true}]}`,
-		"http root":     `{"surfaces":[{"key":"a","name":"A","url":"http://x.test","newsPath":"/h/{slug}","everyone":true}]}`,
-		"no slug":       `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","newsPath":"/h","everyone":true}]}`,
+		"http root":     `{"surfaces":[{"key":"a","name":"A","url":"http://x.test","paths":{"haber":"/h/{slug}","duyuru":"/d/{slug}"},"everyone":true}]}`,
+		"no slug":       `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","paths":{"haber":"/h","duyuru":"/d/{slug}"},"everyone":true}]}`,
+		"one kind":      `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","paths":{"haber":"/h/{slug}"},"everyone":true}]}`,
+		"another kind":  `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","paths":{"haber":"/h/{slug}","blog":"/b/{slug}"},"everyone":true}]}`,
 		"url alone":     `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","everyone":true}]}`,
 		"nobody":        `{"surfaces":[{"key":"a","name":"A"}]}`,
 		"path code":     `{"surfaces":[{"key":"a","name":"A","ownerTeams":["/UYELER/X"]}]}`,

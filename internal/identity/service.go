@@ -125,6 +125,7 @@ type service struct {
 	appStats              *appStatsCache
 	teamPage              *TeamPageVisibility
 	teamWorkspace         func(code string) bool
+	newsWorkflow          bool
 	clock                 func() time.Time
 }
 
@@ -224,6 +225,11 @@ type Options struct {
 	// (meetingLateMinutes, absenceNoticeExcused; docs/team-workspace.md
 	// "Team settings"). Nil opens none, as TEAM_WORKSPACE=off.
 	TeamWorkspace func(code string) bool
+	// NewsWorkflow is whether the News routes are on (NEWS_WORKFLOW,
+	// docs/news-workflow.md): only then do the Team settings take and
+	// answer newsMemberAuthoring. Off, as the workspace's settings with
+	// TEAM_WORKSPACE off.
+	NewsWorkflow bool
 }
 
 // MembershipNotifier hears of membership changes made through the service.
@@ -315,6 +321,7 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 		appStats:              newAppStatsCache(options.Now),
 		teamPage:              options.TeamPage,
 		teamWorkspace:         options.TeamWorkspace,
+		newsWorkflow:          options.NewsWorkflow,
 		clock:                 options.Now,
 	}
 	if shared, ok := options.GroupCache.(*SharedGroupCache); ok {

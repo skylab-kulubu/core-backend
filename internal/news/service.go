@@ -99,9 +99,16 @@ func refOf(g identity.WorkspaceGroup) *TeamRef {
 type View struct {
 	News
 	OwnerTeam *TeamRef `json:"ownerTeam"`
-	// State is the trash's, else the latest version's (Latest).
-	State string          `json:"state"`
-	Can   map[string]bool `json:"can"`
+	// State is the trash's, else the latest version's (Latest): what
+	// ?state= filters by. PendingState is the waiting version's, when one
+	// waits (the review and approval queues list by it).
+	State        string          `json:"state"`
+	PendingState string          `json:"pendingState,omitempty"`
+	Can          map[string]bool `json:"can"`
+	// Warnings are what a write took out of what was sent and the editor
+	// should know (an image the body may not show); only on a write's
+	// answer.
+	Warnings []Warning `json:"warnings,omitempty"`
 }
 
 func stateOf(n News) string {
@@ -114,8 +121,15 @@ func stateOf(n News) string {
 	return StateDraft
 }
 
+func pendingStateOf(n News) string {
+	if n.Pending != nil {
+		return n.Pending.State
+	}
+	return ""
+}
+
 func (s *Service) view(ctx context.Context, c *caller, n News, a Access) (View, error) {
-	v := View{News: n, State: stateOf(n), Can: map[string]bool{
+	v := View{News: n, State: stateOf(n), PendingState: pendingStateOf(n), Can: map[string]bool{
 		"read": a.Read, "write": a.Write && n.TrashedAt == nil,
 		"trash":        a.Write && n.TrashedAt == nil && n.LiveVersionID == nil && n.PendingVersionID == nil && n.Inscribed.State == InscribedNone,
 		"leaderReview": a.LeaderReview, "approve": a.Approve, "manage": a.Manage,
@@ -149,7 +163,7 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in CreateInput)
 		return View{}, fieldProblem(422, CodeFieldInvalid, "kind", "kind is haber or duyuru")
 	}
 	c := s.callerOf(p)
-	basis, owner, err := c.createAccess(ctx, in.OwnerTeamID)
+	a, owner, err := c.createAccess(ctx, in.OwnerTeamID)
 	if err != nil {
 		return View{}, err
 	}
@@ -170,22 +184,21 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in CreateInput)
 		end := start.Add(DefaultAnnouncementLife).Truncate(time.Second)
 		content.ExpiresAt = &end
 	}
-	content, err = check{s: s, c: c, kind: in.Kind, owner: owner, now: now}.validate(ctx, content)
+	content, warnings, err := check{s: s, c: c, kind: in.Kind, owner: owner, now: now}.validate(ctx, content)
 	if err != nil {
 		return View{}, err
 	}
 	n := News{ID: uuid.New(), Kind: in.Kind, OwnerTeamID: in.OwnerTeamID, Source: SourcePanel, CreatedBy: &c.id, CreatedAt: now}
 	draft := Version{ID: uuid.New(), Number: 1, State: StateDraft, CreatedBy: &c.id, CreatedAt: now, Content: content}
 	ev := Event{ID: uuid.New(), NewsID: n.ID, VersionID: &draft.ID, VersionNumber: &draft.Number, Kind: EventCreated,
-		OccurredAt: now, ActorID: &c.id, ActorBasis: basis, Source: SourcePanel, Surfaces: content.Surfaces,
-		CorrelationID: correlationID(ctx)}
-	if basis != BasisManager && in.OwnerTeamID != nil {
-		ev.ActorViaGroupID = in.OwnerTeamID
-	}
+		OccurredAt: now, ActorID: &c.id, ActorBasis: a.Basis, ActorViaGroupID: a.Via, OwnerTeamID: in.OwnerTeamID,
+		Source: SourcePanel, Surfaces: content.Surfaces, CorrelationID: correlationID(ctx)}
 	if err := s.store.Create(ctx, n, draft, ev); err != nil {
 		return View{}, err
 	}
-	return s.Get(ctx, p, n.ID)
+	v, err := s.Get(ctx, p, n.ID)
+	v.Warnings = warnings
+	return v, err
 }
 
 // read reads n for the caller: ErrNotFound when they may not read it.
@@ -269,7 +282,7 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		}
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
-	next, err = check{s: s, c: c, kind: n.Kind, owner: owner, before: base, now: now}.validate(ctx, next)
+	next, warnings, err := check{s: s, c: c, kind: n.Kind, owner: owner, before: base, now: now}.validate(ctx, next)
 	if err != nil {
 		return View{}, err
 	}
@@ -282,7 +295,9 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 	case err != nil:
 		return View{}, err
 	}
-	return s.view(ctx, c, saved, a)
+	v, err := s.view(ctx, c, saved, a)
+	v.Warnings = warnings
+	return v, err
 }
 
 // applyPatch merges patch (RFC 7396) over base and reads the result back
@@ -348,7 +363,7 @@ func mergePatch(target any, patch any) any {
 // the record's.
 func (s *Service) Trash(ctx context.Context, p authz.Principal, id uuid.UUID, revision *int64) (View, error) {
 	c := s.callerOf(p)
-	_, a, err := s.read(ctx, c, id)
+	n, a, err := s.read(ctx, c, id)
 	if err != nil {
 		return View{}, err
 	}
@@ -357,7 +372,7 @@ func (s *Service) Trash(ctx context.Context, p authz.Principal, id uuid.UUID, re
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
 	ev := Event{ID: uuid.New(), NewsID: id, Kind: EventTrashed, OccurredAt: now, ActorID: &c.id, ActorBasis: a.Basis,
-		Source: SourcePanel, CorrelationID: correlationID(ctx)}
+		ActorViaGroupID: a.Via, OwnerTeamID: n.OwnerTeamID, Source: SourcePanel, CorrelationID: correlationID(ctx)}
 	trashed, err := s.store.Trash(ctx, id, revision, c.id, now, ev)
 	switch {
 	case errors.Is(err, ErrRevision):
@@ -407,21 +422,22 @@ type Page struct {
 
 // Summary is a News in a list.
 type Summary struct {
-	ID          uuid.UUID       `json:"id"`
-	Kind        string          `json:"kind"`
-	OwnerTeamID *uuid.UUID      `json:"ownerTeamId"`
-	OwnerTeam   *TeamRef        `json:"ownerTeam"`
-	Slug        *string         `json:"slug"`
-	State       string          `json:"state"`
-	Title       string          `json:"title"`
-	Surfaces    []string        `json:"surfaces"`
-	PublishAt   *time.Time      `json:"publishAt"`
-	CreatedBy   *uuid.UUID      `json:"createdBy,omitempty"`
-	CreatedAt   time.Time       `json:"createdAt"`
-	UpdatedAt   time.Time       `json:"updatedAt"`
-	Revision    int64           `json:"revision"`
-	Live        bool            `json:"live"`
-	Can         map[string]bool `json:"can"`
+	ID           uuid.UUID       `json:"id"`
+	Kind         string          `json:"kind"`
+	OwnerTeamID  *uuid.UUID      `json:"ownerTeamId"`
+	OwnerTeam    *TeamRef        `json:"ownerTeam"`
+	Slug         *string         `json:"slug"`
+	State        string          `json:"state"`
+	PendingState string          `json:"pendingState,omitempty"`
+	Title        string          `json:"title"`
+	Surfaces     []string        `json:"surfaces"`
+	PublishAt    *time.Time      `json:"publishAt"`
+	CreatedBy    *uuid.UUID      `json:"createdBy,omitempty"`
+	CreatedAt    time.Time       `json:"createdAt"`
+	UpdatedAt    time.Time       `json:"updatedAt"`
+	Revision     int64           `json:"revision"`
+	Live         bool            `json:"live"`
+	Can          map[string]bool `json:"can"`
 }
 
 var states = []string{StateDraft, StateLeaderReview, StateInReview, StateApproved, StateLive, StateSuperseded, StateReturned,
@@ -513,7 +529,8 @@ func (s *Service) List(ctx context.Context, p authz.Principal, params ListParams
 
 func summaryOf(v View) Summary {
 	out := Summary{ID: v.ID, Kind: v.Kind, OwnerTeamID: v.OwnerTeamID, OwnerTeam: v.OwnerTeam, Slug: v.Slug, State: v.State,
-		CreatedBy: v.CreatedBy, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, Revision: v.Revision, Live: v.LiveVersionID != nil,
+		PendingState: v.PendingState,
+		CreatedBy:    v.CreatedBy, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, Revision: v.Revision, Live: v.LiveVersionID != nil,
 		Can: v.Can, Surfaces: []string{}}
 	if latest := v.Latest(); latest != nil {
 		out.Title, out.Surfaces, out.PublishAt = latest.Title, latest.Surfaces, latest.PublishAt
@@ -548,9 +565,6 @@ func parseCursor(raw string) (Cursor, error) {
 // ledTeams are the Teams the caller leads now (with those below them), as
 // the decision reads them: their ids.
 func (s *Service) ledTeams(ctx context.Context, c *caller) ([]uuid.UUID, error) {
-	if c.reader {
-		return []uuid.UUID{}, nil
-	}
 	teams, err := s.dir.PersonTeams(ctx, c.id)
 	if err != nil {
 		return nil, unavailable(err)

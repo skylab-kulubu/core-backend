@@ -15,7 +15,7 @@ import (
 // each answer kept a minute and forgotten by core's own Group writes.
 type Directory interface {
 	WorkspaceGroup(ctx context.Context, id string) (identity.WorkspaceGroup, error)
-	WorkspaceManages(ctx context.Context, userID uuid.UUID, g identity.WorkspaceGroup) (bool, error)
+	WorkspaceManagesVia(ctx context.Context, userID uuid.UUID, g identity.WorkspaceGroup) (string, error)
 	WorkspaceMemberships(ctx context.Context, userID uuid.UUID) ([]identity.Group, error)
 	PersonTeams(ctx context.Context, userID uuid.UUID) ([]identity.PersonTeam, error)
 }
@@ -30,11 +30,17 @@ type Access struct {
 	Read bool `json:"read"`
 	// Write: editing the draft and trashing a News never published. The
 	// owner Team's Leaders and those above them, news:manage, and the
-	// author while the Team lets its members write. DK never.
+	// author while the Team lets its members write. DK writes as nothing
+	// more than that: a DK member who leads a Team writes its News as its
+	// Leader (ADR-0077 karar 7), never as DK.
 	Write bool `json:"write"`
 	// Basis is what Write rests on: BasisManager, BasisLeader or
 	// BasisMember; "" without Write.
 	Basis string `json:"-"`
+	// Via is the Group the right comes from, for the audit record: the
+	// Team whose Leader group grants a Leader (the owner Team or one above
+	// it), the owner Team for a member; nil for news:manage.
+	Via *uuid.UUID `json:"-"`
 	// MemberAuthoringOff: the caller is the author, a member of the owner
 	// Team, and would write if the Team let its members write.
 	MemberAuthoringOff bool `json:"-"`
@@ -53,8 +59,10 @@ type TeamAccess struct {
 	Team identity.WorkspaceGroup
 	// Leader: a Leader or coordinator of the Team or of a Team above it,
 	// read from Keycloak now (authz.Policy.Manages: a protected Group's
-	// Leaders are not, as in the team workspace).
-	Leader bool
+	// Leaders are not, as in the team workspace). LeaderVia is the Team
+	// whose Leader group grants it.
+	Leader    bool
+	LeaderVia *uuid.UUID
 	// Member: in the Team's Group or a Group under it.
 	Member bool
 	// MembersWrite: the Team's own setting lets its members write
@@ -69,14 +77,14 @@ type caller struct {
 	id     uuid.UUID
 	person bool
 	// manage, approve: news:manage and news:approve, as the role mode reads
-	// them. readAll: every News's reader (those two, DK, global:read).
-	// reader: a Privileged reader alone (DK), who writes nothing.
-	manage, approve, readAll, reader bool
-	dir                              Directory
-	groups                           []identity.Group
-	groupsRead                       bool
-	teams                            map[uuid.UUID]teamEntry
-	access                           map[uuid.UUID]TeamAccess
+	// them (never DK's). readAll: every News's reader (those two, DK,
+	// global:read). A DK member's own Team roles are decided as anyone's.
+	manage, approve, readAll bool
+	dir                      Directory
+	groups                   []identity.Group
+	groupsRead               bool
+	teams                    map[uuid.UUID]teamEntry
+	access                   map[uuid.UUID]TeamAccess
 }
 
 type teamEntry struct {
@@ -95,7 +103,6 @@ func (s *Service) callerOf(p authz.Principal) *caller {
 	c.manage = s.az.Allow(p, authz.Resource{Type: authz.TypeNews}, authz.Update)
 	c.approve = s.az.Allow(p, authz.Resource{Type: authz.TypeNews}, authz.Approve)
 	c.readAll = s.az.Allow(p, authz.Resource{Type: authz.TypeNews}, authz.Read)
-	c.reader = !c.manage && s.az.Permitted(p, authz.RoleGlobalRead)
 	return c
 }
 
@@ -143,56 +150,59 @@ func (c *caller) teamAccess(ctx context.Context, g identity.WorkspaceGroup) (Tea
 	if !c.person {
 		return a, nil
 	}
-	leads, err := c.dir.WorkspaceManages(ctx, c.id, g)
+	via, err := c.dir.WorkspaceManagesVia(ctx, c.id, g)
 	if err != nil {
 		return TeamAccess{}, unavailable(err)
+	}
+	if v, err := uuid.Parse(via); err == nil {
+		a.Leader, a.LeaderVia = true, &v
 	}
 	groups, err := c.memberships(ctx)
 	if err != nil {
 		return TeamAccess{}, err
 	}
-	a.Leader = leads
 	a.Member = slices.ContainsFunc(groups, func(m identity.Group) bool { return g.Contains(m.Path) })
 	c.access[id] = a
 	return a, nil
 }
 
 // createAccess decides a new News of owner (nil: the club's): the basis
-// the caller writes it on, or the refusal. A Team that is not one (or not
-// any more) is 422 news_team_invalid, for news:manage too.
-func (c *caller) createAccess(ctx context.Context, owner *uuid.UUID) (string, *identity.WorkspaceGroup, error) {
-	if !c.person || c.reader && !c.manage {
-		return "", nil, problem(403, CodeNotWritable, "you may not write News")
+// the caller writes it on and the Group it comes from, or the refusal. A
+// Team that is not one (or not any more) is 422 news_team_invalid, for
+// news:manage too.
+func (c *caller) createAccess(ctx context.Context, owner *uuid.UUID) (Access, *identity.WorkspaceGroup, error) {
+	if !c.person {
+		return Access{}, nil, problem(403, CodeNotWritable, "you may not write News")
 	}
 	if owner == nil {
 		if c.manage {
-			return BasisManager, nil, nil
+			return Access{Write: true, Basis: BasisManager}, nil, nil
 		}
-		return "", nil, problem(403, CodeNotWritable, "only news:manage writes the club's News")
+		return Access{}, nil, problem(403, CodeNotWritable, "only news:manage writes the club's News")
 	}
 	g, found, err := c.team(ctx, *owner)
 	if err != nil {
-		return "", nil, err
+		return Access{}, nil, err
 	}
 	if !found {
-		return "", nil, fieldProblem(422, CodeTeamInvalid, "ownerTeamId", "the owner Team is no Team")
+		return Access{}, nil, fieldProblem(422, CodeTeamInvalid, "ownerTeamId", "the owner Team is no Team")
 	}
 	if c.manage {
-		return BasisManager, &g, nil
+		return Access{Write: true, Basis: BasisManager}, &g, nil
 	}
 	a, err := c.teamAccess(ctx, g)
 	if err != nil {
-		return "", nil, err
+		return Access{}, nil, err
 	}
 	switch {
 	case a.Leader:
-		return BasisLeader, &g, nil
+		return Access{Write: true, Basis: BasisLeader, Via: a.LeaderVia}, &g, nil
 	case a.Member && a.MembersWrite:
-		return BasisMember, &g, nil
+		return Access{Write: true, Basis: BasisMember, Via: owner}, &g, nil
 	case a.Member:
-		return "", nil, problem(403, CodeMemberAuthoringOff, "the Team's Leaders write its News; its members do not")
+		return Access{}, nil, problem(403, CodeMemberAuthoringOff, "the Team's Leaders write its News; its members do not")
 	}
-	return "", nil, problem(403, CodeNotWritable, "you may not write this Team's News")
+	return Access{}, nil, problem(403, CodeNotWritable, "you may not write this Team's News")
 }
 
 // newsAccess decides the caller on n.
@@ -206,7 +216,7 @@ func (c *caller) newsAccess(ctx context.Context, n News) (Access, error) {
 	}
 	// YK decides a member's version before the Leader has too (spec §6.1).
 	a.LeaderReview = c.manage || c.approve
-	if n.OwnerTeamID == nil || c.reader {
+	if n.OwnerTeamID == nil {
 		return a, nil
 	}
 	g, found, err := c.team(ctx, *n.OwnerTeamID)
@@ -222,13 +232,13 @@ func (c *caller) newsAccess(ctx context.Context, n News) (Access, error) {
 	case t.Leader:
 		a.Read, a.LeaderReview = true, true
 		if !a.Write {
-			a.Write, a.Basis = true, BasisLeader
+			a.Write, a.Basis, a.Via = true, BasisLeader, t.LeaderVia
 		}
 	case t.Member && mine:
 		a.Read = true
 		if t.MembersWrite {
 			if !a.Write {
-				a.Write, a.Basis = true, BasisMember
+				a.Write, a.Basis, a.Via = true, BasisMember, n.OwnerTeamID
 			}
 		} else if !a.Write {
 			a.MemberAuthoringOff = true

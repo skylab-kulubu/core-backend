@@ -33,11 +33,40 @@ var bodyPolicy = sync.OnceValue(func() *bluemonday.Policy {
 // (ticket 11) and it has an alternative text; nil keeps no image. Readers
 // clean again (spec §4.4): this is core's guard, not theirs.
 func SanitizeBody(raw string, image func(src string) bool) string {
+	clean, _ := sanitizeBody(raw, image)
+	return clean
+}
+
+// sanitizeBody is SanitizeBody with the number of images it took out: the
+// editor's warning (WarnBodyImagesRemoved).
+func sanitizeBody(raw string, image func(src string) bool) (string, int) {
+	sent := countImages(raw)
 	clean := bodyPolicy().Sanitize(raw)
-	if !strings.Contains(clean, "<img") {
-		return strings.TrimSpace(clean)
+	if strings.Contains(clean, "<img") {
+		clean = dropImages(clean, image)
 	}
-	return strings.TrimSpace(dropImages(clean, image))
+	clean = strings.TrimSpace(clean)
+	return clean, max(sent-countImages(clean), 0)
+}
+
+// countImages counts the img tags of a body as an HTML parser reads them
+// (one inside a script's text is no tag).
+func countImages(body string) int {
+	if !strings.Contains(strings.ToLower(body), "<img") {
+		return 0
+	}
+	n := 0
+	z := html.NewTokenizer(strings.NewReader(body))
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return n
+		case html.StartTagToken, html.SelfClosingTagToken:
+			if name, _ := z.TagName(); string(name) == "img" {
+				n++
+			}
+		}
+	}
 }
 
 // dropImages takes out every img whose src image does not allow, or that

@@ -75,6 +75,20 @@ func newsID(c fiber.Ctx) (uuid.UUID, error) {
 	return id, nil
 }
 
+// MaxNewsBody is the largest body a News write reads (512 KiB): a version
+// is far smaller (a body of at most 200 000 bytes before cleaning, short
+// lists), so a larger one is refused before it is parsed.
+const MaxNewsBody = 512 << 10
+
+// newsBodyTooLarge refuses a body over MaxNewsBody: 413
+// news_body_too_large.
+func newsBodyTooLarge(c fiber.Ctx) bool { return len(c.Body()) > MaxNewsBody }
+
+func tooLarge(c fiber.Ctx) error {
+	return problemWithFields(c, fiber.StatusRequestEntityTooLarge, "Content Too Large",
+		"a News write is at most 512 KiB", "news_body_too_large", fiber.Map{"max": MaxNewsBody})
+}
+
 // etag is a News's entity tag: its revision, a strong tag.
 func etag(revision int64) string { return `"` + strconv.FormatInt(revision, 10) + `"` }
 
@@ -114,6 +128,9 @@ func (h *NewsHandler) Create(c fiber.Ctx) error {
 	p, ctx, err := newsCaller(c)
 	if err != nil {
 		return err
+	}
+	if newsBodyTooLarge(c) {
+		return tooLarge(c)
 	}
 	var in news.CreateInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
@@ -185,6 +202,9 @@ func (h *NewsHandler) PatchDraft(c fiber.Ctx) error {
 	id, err := newsID(c)
 	if err != nil {
 		return newsError(c, err)
+	}
+	if newsBodyTooLarge(c) {
+		return tooLarge(c)
 	}
 	revision, err := ifMatch(c, true)
 	if err != nil {

@@ -2492,6 +2492,7 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		  AND to_regclass('public.news_version_media') IS NOT NULL
 		  AND to_regclass('public.news_events') IS NOT NULL
 		  AND to_regclass('public.news_versions_one_draft_idx') IS NOT NULL
+		  AND to_regclass('public.news_events_owner_idx') IS NOT NULL
 		  AND (
 			SELECT count(*) FROM pg_constraint
 			WHERE conrelid = to_regclass('public.news')

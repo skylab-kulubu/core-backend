@@ -15,7 +15,8 @@ it.
 `NEWS_WORKFLOW`: `off` (the default; every route below answers `404`, the
 capabilities' `news.mode` is `off`) or `on`. Any other value stops startup,
 and so does `on` with `TEAM_DELEGATION` off: a News's Leaders are Team
-managers. The Team setting below is written whatever the switch says.
+managers. The Team setting below is taken and answered only while the
+switch is on, as the team workspace's settings follow theirs.
 
 ## Records (migration `20261203120000`)
 
@@ -24,7 +25,7 @@ managers. The Team setting below is written whatever the switch says.
 | `news` | A News: `kind` (`haber`, `duyuru`; never changes), `owner_team_group_id` (the owner Team's Keycloak Group id; `NULL` is the club, SKY LAB), `slug` (fixed at the first approval, ticket 09), `source` (`panel`, `skyapp`, `import`, `system`), `created_by`, `revision` (the entity tag), the pointers `draft_version_id`, `pending_version_id`, `live_version_id`, inscribed's side (`published_slug`, `inscribed_version`, `inscribed_state` `none`/`live`/`archived`, `inscribed_synced_at`; only the publisher writes them), and `unpublished_*`, `archived_*`, `trashed_*`. |
 | `news_versions` | A version: `number` (1, 2, …), `state`, every field of spec §4.1 (`title` ≤ 120, `summary` ≤ 280, `body` sanitized HTML, `cover`, `gallery` ≤ 40, `attachments` ≤ 10, `links` ≤ 10, `cta`, `event_id` → `events`, `season_id` → `seasons`, `form_url`, `related_team_ids` ≤ 10, `tags` ≤ 8, `surfaces`, `publish_at`, `expires_at`, `featured_until`, `seo`, `credits`, `email`, `change_note`) and the workflow's columns (`submitted_*`, `leader_reviewed_*`, `decided_*`, `decision_note`, `self_approved`, `approved_surfaces`, `approved_email`). One draft per News; a pointer names only a version of its own News. |
 | `news_version_media` | A version's Media by role (`cover`, `gallery`, `attachment`, `body`, `og`). Empty until ticket 11. |
-| `news_events` | The audit record, append-only: kind, News, version, actor, basis (`leader`, `member`, `manager`, `approver`, `system`, `import`), the Team it was done for, source, surfaces, e-mail decision, `self_approved`, note, the publisher's result, the request's id. A row is never changed but to drop its person (`actor_id`, `note` to `NULL`: account erasure) and is deleted only by the retention sweep. No foreign key: a row outlives its News. |
+| `news_events` | The audit record, append-only: kind, News, version, actor, basis (`leader`, `member`, `manager`, `approver`, `system`, `import`), the Team it was done for, source, surfaces, e-mail decision, `self_approved`, note, the publisher's result, the request's id, and the News's owner Team when it was written (`owner_team_group_id`: a Team's record stays readable by Team after the trash's purge). The Team "it was done for" (`actor_via_group_id`) is the Group the right came from: for a Leader the Team whose Leader group grants it (the owner Team or one above it), for a member the owner Team, none for `news:manage`. A row is never changed but to drop its person (`actor_id`, `note` to `NULL`: account erasure) and is deleted only by the retention sweep. No foreign key: a row outlives its News. |
 
 The version states are `draft` (the one being written), `leader_review`,
 `in_review`, `approved`, `live`, `superseded`, `returned`, `rejected`,
@@ -48,7 +49,7 @@ paths, and from Privileged's answer (`authz.TypeNews`).
 | Another Team's Leader or member, a Sub-team's Leader on the Team above (unless a member there) | nothing | nothing: `404` |
 | `news:manage` (ADMIN, YK) | every News, the club's included | every News |
 | `news:approve` (ADMIN, YK) | nothing more (approving is ticket 09's) | every News |
-| DK, `global:read` | nothing, even as a Team's Leader (ADR-0077): `403 news_not_writable` | every News |
+| DK, `global:read` | nothing as DK (no approval, no management): `403 news_not_writable`. A DK member who leads a Team, or is a member of one that lets members write, writes that Team's News on that ground like anyone (ADR-0077 karar 7) | every News |
 | a service account | nothing | nothing |
 | no token | `401` | `401` |
 
@@ -81,11 +82,16 @@ Every route is `Cache-Control: no-store`. A News answer carries
 | Route | What |
 |---|---|
 | `POST /v1/news` | `{kind, ownerTeamId?, title, …fields}` → `201` with the News and its first draft. Surfaces left out are the default (the owner Team's own sites, `ana-site`, `uygulama`); a duyuru's `expiresAt` left out is 30 days after its publication (or now). A `created` audit row. |
-| `GET /v1/news?view=&state=&team=&kind=&season=&limit=&cursor=` | `{items, nextCursor}`, the latest change first, 50 a page (at most 100). `view`: `mine` (the default: the caller's own), `team` (the Teams the caller leads and those below), `review` (members' versions waiting for a Leader: the caller's Teams; every Team's for YK), `queue` (versions waiting for YK: `news:approve`, else `403 news_view_not_allowed`), `all` (YK, DK, else `403 news_view_not_allowed`). `state` is a version state or `trashed`; the trash is left out otherwise. |
+| `GET /v1/news?view=&state=&team=&kind=&season=&limit=&cursor=` | `{items, nextCursor}`, the latest change first, 50 a page (at most 100). `view`: `mine` (the default: the caller's own), `team` (the Teams the caller leads and those below), `review` (members' versions waiting for a Leader: the caller's Teams; every Team's for YK), `queue` (versions waiting for YK: `news:approve`, else `403 news_view_not_allowed`), `all` (YK, DK, else `403 news_view_not_allowed`). `state` is the state an answer shows: the latest version's (the draft, else the waiting one, else the live one) or `trashed`; the trash is left out otherwise. An item also carries `pendingState` (the waiting version's), by which `review` and `queue` list. |
 | `GET /v1/news/{id}` | the News with its `draft`, `pending` and `live` versions, `ownerTeam`, `state` and `can` (`read`, `write`, `trash`, `leaderReview`, `approve`, `manage`). |
 | `PATCH /v1/news/{id}/draft` | A JSON merge patch (RFC 7396) over the draft with `If-Match`: a field left out keeps its value, `null` clears it, an object merges, a list is replaced whole. Without `If-Match` (or with `*` or a weak tag) `428 news_if_match_required`; any other tag than the current revision's `412 news_version_conflict`. `kind` and `ownerTeamId` are `422 news_kind_immutable`; an unknown field `400 invalid_body`. With no draft (the last version submitted or live, ticket 09) the patch starts a new draft from it; the live version stays live. Autosave writes over the one draft and writes no audit row. |
 | `POST /v1/news/{id}/trash` | A News never published and not waiting for a decision goes to the trash (`If-Match` optional): `409 news_not_trashable` otherwise, `409 news_trashed` twice. A `trashed` audit row. The trash is purged after 30 days (ticket 18); a News in it is read but not edited. |
 | `GET /v1/news/{id}/preview?version=latest\|draft\|pending\|live` | The version as its readers would get it (`news.Projection`): the byline (the owner Team's code and name, "SKY LAB" for the club), the owner Team's and related Teams' codes, the slug (fixed, else what the title would get now), the surfaces with their names, the canonical address. No person, no workflow field. Whoever reads the News. |
+
+A write (`POST`, `PATCH`) over 512 KiB is `413 news_body_too_large`,
+refused before it is read. A write's answer carries `warnings` when it took
+something out of what was sent: `news_body_images_removed` (`field: body`,
+`count`) for images the body may not show.
 
 ## Checks (spec §4.1, §4.4, §5)
 
@@ -131,13 +137,18 @@ Fixed at the first approval (ticket 09).
 ## Surfaces
 
 `config/news-surfaces.json`, carried in the binary and checked at startup:
-key, name, the site's root and News page path (`/haberler/{slug}`), the
-Team codes that target it (a Team whose path names the code: the Team, a
-Team or area above it), or `everyone`. First list: `ana-site`, `uygulama`
-(everyone), `artlab` (`ARTLAB`), `yildizjam` (`YILDIZJAM`), `skydays`
-(`SKYDAYS`), `arge` (the `ARGE` area). `gecekodu` comes with ticket 22. The
-canonical address is the owner Team's own site when targeted, else the main
-site.
+key, name, the site's root and its News pages by kind (`paths`:
+`haber` `/haberler/{slug}`, `duyuru` `/duyurular/{slug}`; none for a site
+without News pages of its own), the Team codes that target it (a Team whose
+path names the code: the Team, a Team or area above it), or `everyone`.
+The Team codes are the Site editor rule's (CONTEXT, ADR-0056's addendum).
+First list: `ana-site`, `uygulama` (everyone), `artlab` (`AIRLAB`,
+`ARTLAB`), `yildizjam` (`GAMELAB`, `YILDIZJAM`), `skydays` (`SKYSEC`,
+`SKYDAYS`; not our site, no pages), `arge` (the `ARGE` area; no News pages
+yet). `gecekodu` comes with ticket 22. The canonical address is the owner
+Team's own site when targeted and it has News pages, else the main site
+when targeted, else none. The roots are production's; the sandbox's and
+which sites have pages are ticket 10's.
 
 ## Capabilities
 
@@ -165,6 +176,7 @@ cannot be read answers none and is logged.
 | 422 | `news_schedule_invalid`, `news_expires_required` | the times |
 | 422 | `news_media_invalid` | a Media the version may not name |
 | 422 | `news_kind_immutable` | `kind` or `ownerTeamId` in a patch |
+| 413 | `news_body_too_large` | a write over 512 KiB (`max`) |
 | 428 | `news_if_match_required` | a draft write without one ETag |
 | 503 | `directory_unavailable` | Keycloak could not be read; nothing was decided |
 
@@ -183,7 +195,8 @@ The spec's `news.alt_required`, `news.not_pending` and
 - **10 (publisher):** `Projection` is the shape to map to inscribed's
   record (spec §4.2); `news.inscribed_*` and `published_slug` are its
   columns; the outbox `news_publications` is its migration.
-- **11 (Media):** implement `news.MediaCheck` (purposes `news_image`,
+- **11 (Media):** implement `news.MediaCheck` (it is given the caller, the
+  owner Team and the ids; purposes `news_image`,
   `news_file`; PDF only for files) and pass it as `Options.Media`; write
   `news_version_media` with the attachment triggers; the body keeps an
   `img` whose address the check answers.
@@ -209,5 +222,6 @@ HTML allowlist sanitization (OWASP). Deviations: a Team's News is invisible
 as well); a member's own draft stays readable to them after the Team closes
 member writing, but not editable (SharePoint keeps a contributor's draft
 editable while they keep the right; here the right is gone with the
-setting); and DK, though a Team's Leader, writes no News (ADR-0077's reader
-rule over the Team's).
+setting); and DK as such writes nothing, while a DK member keeps their own
+Team's rights (ADR-0077 karar 7, Entra's Global Reader with a separate
+group membership).

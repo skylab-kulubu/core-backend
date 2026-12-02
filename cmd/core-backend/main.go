@@ -1435,6 +1435,7 @@ func main() {
 		AppAssignments:        appAssignments,
 		TeamPage:              &identity.TeamPageVisibility{Consents: consents},
 		TeamWorkspace:         workspaceConfig.Opens,
+		NewsWorkflow:          newsMode == news.ModeOn,
 	})
 	terms.UseMemberships(identityService)
 	// Keycloak's console changes in the same record (docs/console-audit.md,
