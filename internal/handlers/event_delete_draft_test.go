@@ -31,4 +31,9 @@ func TestEventDeleteOnlyDraftHTTP(t *testing.T) {
 	requireStatus(t, leader, fiber.MethodPost, "/v1/events/"+draft.ID.String()+"/restore", fiber.StatusOK)
 	requireStatus(t, manager, fiber.MethodDelete, "/v1/events/"+published.ID.String(), fiber.StatusNoContent)
 	requireStatus(t, leader, fiber.MethodGet, "/v1/events/"+published.ID.String(), fiber.StatusNotFound)
+	// Bringing it back is event:manage's too
+	if status, body := sendEventJSON(t, leader, fiber.MethodPost, "/v1/events/"+published.ID.String()+"/restore", ""); status != fiber.StatusConflict || body["code"] != "event_not_draft" {
+		t.Fatalf("leader restore of published: %d %v", status, body)
+	}
+	requireStatus(t, manager, fiber.MethodPost, "/v1/events/"+published.ID.String()+"/restore", fiber.StatusOK)
 }

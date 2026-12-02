@@ -2413,6 +2413,39 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 	20261127120000: `
 		SELECT 1 FROM information_schema.columns
 		WHERE table_schema = 'public' AND table_name = 'certificates' AND column_name = 'co_organizer_teams'`,
+	// The team workspace's meeting series and meetings
+	// (docs/team-workspace.md): the four tables and the one meeting per
+	// series and day.
+	20261201120000: `
+		SELECT 1
+		WHERE to_regclass('public.team_meeting_series') IS NOT NULL
+		  AND to_regclass('public.team_meeting_series_scope') IS NOT NULL
+		  AND to_regclass('public.team_meetings') IS NOT NULL
+		  AND to_regclass('public.team_meeting_scope') IS NOT NULL
+		  AND to_regclass('public.team_meetings_occurrence_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.team_meetings') AND conname = 'team_meetings_status_check' AND convalidated
+		  )`,
+	// A team meeting's attendance (docs/team-workspace.md "Attendance"):
+	// the meeting's five columns and their check, the four tables and the
+	// one row per person.
+	20261201130000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'team_meetings'
+			  AND column_name IN ('opened_at', 'opened_by', 'closed_at', 'closed_by', 'code_secret')
+		) = 5
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.team_meetings') AND conname = 'team_meetings_attendance_check' AND convalidated
+		  )
+		  AND to_regclass('public.team_meeting_attendance') IS NOT NULL
+		  AND to_regclass('public.team_meeting_attendance_person_idx') IS NOT NULL
+		  AND to_regclass('public.team_meeting_attendance_changes') IS NOT NULL
+		  AND to_regclass('public.team_absence_notices') IS NOT NULL
+		  AND to_regclass('public.team_checkin_failures') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

@@ -63,6 +63,12 @@ const (
 	// TypeAppAssignment is an app's assignments to Groups and people
 	// (docs/app-assignments.md): Read lists them, Update changes them.
 	TypeAppAssignment Type = "APP_ASSIGNMENT"
+	// TypeWorkspace is a Team workspace's records (docs/team-workspace.md)
+	// as Privileged decides them: Read for every Team's (DK, global:read),
+	// every other action for managing every Team's (workspace:manage). A
+	// Team's own Leaders and members are decided by the workspace package
+	// from what core reads from Keycloak, never here.
+	TypeWorkspace Type = "WORKSPACE"
 )
 
 type Level string

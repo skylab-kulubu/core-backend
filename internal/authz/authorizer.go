@@ -158,6 +158,17 @@ func (a *authorizer) Allow(p Principal, r Resource, action Action) bool {
 		return action == Read && p.Product == "" && !p.ServiceAccount && hasRole(p, RoleAuditRead)
 	case TypeAppAssignment:
 		return a.allowAppAssignment(p, action)
+	case TypeWorkspace:
+		// People only: a service account manages and reads no Team's
+		// workspace. A Privileged reader (DK, global:read) reads every
+		// Team's and changes none (ADR-0077).
+		if p.Product != "" || p.ServiceAccount {
+			return false
+		}
+		if action == Read || action == List {
+			return a.privilegedRead(p, RoleWorkspaceManage)
+		}
+		return a.privileged(p, RoleWorkspaceManage)
 	case TypeTeam:
 		return action == Read
 	case TypeGroup:

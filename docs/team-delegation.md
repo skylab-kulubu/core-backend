@@ -174,8 +174,11 @@ nothing changes.
 ## Team settings
 
 `PUT /v1/groups/{id}/settings` `{"competitionManagers": "leaders" |
-"members"}` writes a Team's own settings as its Group's attributes and
-answers all of them. A field left out keeps its value; at least one is
+"members", "meetingLateMinutes": 0–240, "absenceNoticeExcused": true |
+false}` writes a Team's own settings as its Group's attributes and
+answers all of them (the last two are the team workspace's, taken and
+answered only on a top Team whose workspace is open:
+[team-workspace.md](team-workspace.md#team-settings)). A field left out keeps its value; at least one is
 given; an unknown field or value is `400`, so the attributes that stay
 Privileged's (`public_listing`, `public_leaders`, `team_door_scan`) are not
 written here. The other attributes stay as they are. The Team's
@@ -587,6 +590,7 @@ Code: `internal/identity/person_teams.go` (`PersonTeams`), the route
 | a managed tree | 60 s | every core membership write |
 | a person's Teams (`/internal/v1/users/{sub}/teams`) | 60 s (a failure is not kept) | every core membership write, renames, role mapping writes |
 | the realm's Groups (Owner team inheritance, Team settings) | 60 s (a failure 10 s) | core's renames, attribute writes and Team settings writes |
+| a Group by id with its chain, a person's direct Groups (the team workspace, [team-workspace.md](team-workspace.md#who)) | 60 s (a failure is not kept) | core's membership writes of that person, renames, role mapping writes |
 
 Writes never use a kept caller, target or protection: they read all three
 fresh.
