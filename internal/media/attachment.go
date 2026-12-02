@@ -50,6 +50,10 @@ const (
 	// 20261127183000; docs/certificate-fonts.md). The font owns the link;
 	// a layout that uses it links the same Media as a certificate asset.
 	RoleCertificateFont Role = "certificate_font"
+	// RoleTeamSubmission is a file of a person's team task submission
+	// (team_task_submission_files.media_id, migration 20261202120000;
+	// docs/team-workspace.md "Tasks"). The submission owns the link.
+	RoleTeamSubmission Role = "team_submission"
 )
 
 // The roles another product's records give a Media, through the service
@@ -95,6 +99,7 @@ var rolePurposes = map[authz.Product]map[Role][]string{
 		RoleEventMap:         {PurposeEventMap},
 		RoleEventTicketImage: {PurposeEventCover, PurposeEventGallery},
 		RoleCertificateFont:  {PurposeCertificateFont},
+		RoleTeamSubmission:   {PurposeTeamSubmission},
 	},
 	authz.ProductForms: {RoleFormsAnswer: {PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest}},
 	authz.ProductCMS:   {RoleCMSImage: {PurposeCMSImage}, RoleCMSFile: {PurposeCMSFile}},
@@ -106,12 +111,14 @@ var rolePurposes = map[authz.Product]map[Role][]string{
 // purposes are sent by Direct upload (club files also scanned), which a
 // legacy upload never was, a video's poster, a video's frame, an Event's
 // map (which core makes itself), its ticket image and a certificate font
-// (checked by pdf-tools first). The database keeps a copy
-// (media_roles_without_legacy, migrations 20260928160000, 20260929140000,
-// 20260929160000, 20261122160000, 20261127183000 and 20261127190000); a
-// test keeps the two equal.
+// (checked by pdf-tools first) and a team task submission's file. The
+// database keeps a copy (media_roles_without_legacy, migrations
+// 20260928160000, 20260929140000, 20260929160000, 20261122160000,
+// 20261127183000, 20261127190000 and 20261202120000); a test keeps the two
+// equal.
 var rolesWithoutLegacy = map[authz.Product][]Role{
-	authz.ProductCore: {RoleEventFile, RoleEventVideo, RoleEventVideoPoster, RoleEventVideoFrame, RoleEventMap, RoleEventTicketImage, RoleCertificateFont},
+	authz.ProductCore: {RoleEventFile, RoleEventVideo, RoleEventVideoPoster, RoleEventVideoFrame, RoleEventMap, RoleEventTicketImage, RoleCertificateFont,
+		RoleTeamSubmission},
 }
 
 // fits reports whether a Media of the purpose may play the product's role.

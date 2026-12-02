@@ -12,8 +12,10 @@ import (
 // of the next eight weeks are made (spec "Seri": the night's job; it runs
 // more often, so a Season's new end is seen the same day), the attendances
 // left open two hours past their end are closed (those still open a day
-// past it, with the rows they have), and the wrong code records an hour
-// old go. A run inserts only the days that have no meeting
+// past it, with the rows they have), every published task whose due is
+// ahead opens the assignments of who joined its scope and marks who left,
+// and the wrong code records an hour old go. A run inserts only the days
+// that have no meeting
 // yet and closes only what is still open: replicas running it at once
 // change nothing twice.
 const JobInterval = 15 * time.Minute
@@ -68,6 +70,9 @@ func (s *Service) RunOnce(ctx context.Context) {
 		s.logf("team workspace: closed %d attendances left open two hours past their end", closed)
 	}
 	s.closeStale(ctx)
+	if opened := s.syncTasks(ctx); opened > 0 {
+		s.logf("team workspace: task job opened %d assignments for people who joined a task's scope", opened)
+	}
 	if err := s.store.PruneFailures(ctx, s.now().UTC().Add(-time.Hour)); err != nil {
 		s.logf("team workspace: wrong code record cleanup: %v", err)
 	}

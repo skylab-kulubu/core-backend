@@ -76,3 +76,78 @@ func TestAnonymizationEmptiesTheTeamWorkspace(t *testing.T) {
 		t.Fatalf("named %d rows %d notices %d failures %d other's changes %d actors %d", named, rows, notices, failures, changesNamed, actors)
 	}
 }
+
+// Account erasure in team tasks (ADR 0096 karar 15): the person's
+// submissions (with their files' links: the Media are detached), the
+// conversation under their assignment, every entry they wrote elsewhere
+// and their naming in a task go; their assignment stays as a count
+// without them; every record they wrote forgets them. Another person's
+// assignment, submission and own words stay.
+func TestAnonymizationEmptiesTheTeamTasks(t *testing.T) {
+	pool := testpostgres.Start(t)
+	ctx := context.Background()
+	if err := migrate.Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	users := user.NewPostgresStore(pool)
+	person, other := uuid.New(), uuid.New()
+	for id, email := range map[uuid.UUID]string{person: "kisi@example.test", other: "baska@example.test"} {
+		if _, _, err := user.NewService(users).Ensure(ctx, id, user.Profile{Email: email}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	task, mine, theirs, mySub, theirSub, file := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO team_tasks (id, team_group_id, title, due_at, submission_type, status, published_at, created_by, updated_by, archived_by, archived_at, created_at, updated_at)
+			VALUES ($1, gen_random_uuid(), 'Ödev', now(), 'file', 'published', now(), $2, $2, $2, now(), now(), now())`, []any{task, person}},
+		{`INSERT INTO team_task_people (task_id, user_id) VALUES ($1, $2), ($1, $3)`, []any{task, person, other}},
+		{`INSERT INTO team_task_assignments (id, task_id, user_id, status, reviewed_by, updated_by, created_at, updated_at) VALUES
+			($1, $3, $4, 'accepted', $5, $5, now(), now()), ($2, $3, $5, 'accepted', $4, $4, now(), now())`, []any{mine, theirs, task, person, other}},
+		{`INSERT INTO team_task_submissions (id, assignment_id, version, kind, body, late, submitted_at) VALUES
+			($1, $3, 1, 'file', 'benim notum', false, now()), ($2, $4, 1, 'file', 'onun notu', false, now())`, []any{mySub, theirSub, mine, theirs}},
+		{`INSERT INTO media (id, file_name, file_type, file_url, file_size, kind, purpose, status, uploaded_by)
+			VALUES ($1, 'odev.pdf', 'application/pdf', $2, 8, 'FILE', 'team_submission', 'pending', $3)`, []any{file, "files/" + file.String(), person}},
+		{`INSERT INTO team_task_submission_files (submission_id, media_id, position) VALUES ($1, $2, 0)`, []any{mySub, file}},
+		{`INSERT INTO team_task_comments (id, assignment_id, author_id, body, created_at) VALUES
+			(gen_random_uuid(), $1, $2, 'benim sorum', now()), (gen_random_uuid(), $1, $3, 'cevap', now()),
+			(gen_random_uuid(), $4, $2, 'yorumum', now()), (gen_random_uuid(), $4, $3, 'kendi notu', now())`, []any{mine, person, other, theirs}},
+	} {
+		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := users.RequestDeletion(ctx, person, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := users.AnonymizeAccount(ctx, person, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+	var named, assignments, submissions, comments, people, actors int
+	var status string
+	if err := pool.QueryRow(ctx, `
+		SELECT (SELECT count(*) FROM team_task_assignments WHERE user_id = $1 OR reviewed_by = $1 OR updated_by = $1)
+		     + (SELECT count(*) FROM team_task_comments WHERE author_id = $1)
+		     + (SELECT count(*) FROM team_task_people WHERE user_id = $1),
+		       (SELECT count(*) FROM team_task_assignments),
+		       (SELECT count(*) FROM team_task_submissions),
+		       (SELECT count(*) FROM team_task_comments),
+		       (SELECT count(*) FROM team_task_people),
+		       (SELECT count(*) FROM team_tasks WHERE created_by = $1 OR updated_by = $1 OR archived_by = $1),
+		       (SELECT status FROM media WHERE id = $2)`, person, file).
+		Scan(&named, &assignments, &submissions, &comments, &people, &actors, &status); err != nil {
+		t.Fatal(err)
+	}
+	// Left: both assignments (one without a person), the other's
+	// submission, the other's own entry in their thread, their naming.
+	if named != 0 || assignments != 2 || submissions != 1 || comments != 1 || people != 1 || actors != 0 || status != "detached" {
+		t.Fatalf("named %d assignments %d submissions %d comments %d people %d actors %d file %s",
+			named, assignments, submissions, comments, people, actors, status)
+	}
+	var theirStatus string
+	if err := pool.QueryRow(ctx, `SELECT status FROM team_task_assignments WHERE id = $1 AND user_id = $2`, theirs, other).Scan(&theirStatus); err != nil || theirStatus != "accepted" {
+		t.Fatalf("the other's assignment: %s %v", theirStatus, err)
+	}
+}

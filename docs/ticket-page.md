@@ -269,10 +269,12 @@ tarifi QR kodu"), the code real text.
   License 1.1, `OFL.txt`). Static fonts stay text in the PDF; a variable
   font would become Type 3 glyphs. The renderer reaches nothing outside
   the page: fonts, images and QRs are inline.
-- **Size:** under 512 KB, the mail attachment's limit (ADR 0082 decision
-  6). What Gotenberg receives for a long three-day ticket with a cover and
-  a map stays under it (`TestDocumentSize`); Chromium embeds the images as
-  they are and only the glyphs used. Measured with Chromium 2026-11-22:
+- **Size:** under 512 KB, the ticket's budget (ADR 0082 decision 6 set it
+  at the mail attachment's limit of the time; SkyNotify takes 2 MB since
+  core #500, the budget stays). What Gotenberg receives for a long
+  three-day ticket with a cover and a map stays under it
+  (`TestDocumentSize`); Chromium embeds the images as they are and only
+  the glyphs used. Measured with Chromium 2026-11-22:
   see the PR; to be measured again on the sandbox's Gotenberg.
 - **Look, Kurumsal** (`internal/ticket/theme`): black on white, the club's
   purple (`#7C3AED`) for the head's rule and a band without a cover. The QR

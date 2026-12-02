@@ -29,9 +29,17 @@ func (e *EventClosedError) Unwrap() error { return ErrEventClosed }
 // see); to write (write), an *EventClosedError for a draft, a cancelled or
 // archived Event or one ended over a day ago (the Ticket QR's own window),
 // then ErrForbidden unless p may take check-ins at its door (canUseDoor);
-// to read, who may read its Tickets reads too (DK).
+// to read, who may read its Tickets reads too (DK). An archived Event is
+// read for the write alone, to answer event_archived; to read it is
+// ErrNotFound, as its Tickets are.
 func (s *service) eventDoor(ctx context.Context, p authz.Principal, eventID uuid.UUID, write bool) (event.Event, error) {
-	ev, err := s.eventOf(ctx, eventID)
+	var ev event.Event
+	var err error
+	if write {
+		ev, err = s.eventOfIncludingArchived(ctx, eventID)
+	} else {
+		ev, err = s.eventOf(ctx, eventID)
+	}
 	if err != nil {
 		return event.Event{}, err
 	}

@@ -51,7 +51,8 @@ const (
 	// read its code).
 	CodeMeetingNotOpen = "meeting_not_open"
 	// CodeAttendanceNotRecorded: a manager marks someone neither in the
-	// scope (while open) nor recorded (once closed).
+	// scope (while open) nor recorded (once closed); or a mark or a
+	// check-in for a person whose account is being erased or is erased.
 	CodeAttendanceNotRecorded = "not_expected"
 	// The check-in's refusals (POST /v1/workspaces/check-in).
 	CodeCodeInvalid   = "code_invalid"
