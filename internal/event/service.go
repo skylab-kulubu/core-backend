@@ -368,7 +368,7 @@ func (s *service) ListLifecycle(ctx context.Context, p authz.Principal, ownerTea
 	}
 	visible := make([]Event, 0, len(events))
 	for _, item := range events {
-		if s.authz.Allow(p, s.eventResource(item, authz.TypeEvent), authz.Delete) {
+		if s.authz.Allow(p, s.eventResource(item, authz.TypeEvent), authz.Delete) && s.mayRestore(p, item) {
 			visible = append(visible, item)
 		}
 	}
@@ -609,6 +609,14 @@ func (s *service) Delete(ctx context.Context, p authz.Principal, id uuid.UUID) e
 	return nil
 }
 
+// mayRestore: an archived published or cancelled Event is brought back,
+// and listed among the archived, only by who holds event:manage (YK,
+// ADMIN), as only they archive it (ADR 0066, decision 3); an archived
+// draft by its editors. An Event not archived is no one's to restore.
+func (s *service) mayRestore(p authz.Principal, e Event) bool {
+	return e.ArchivedAt == nil || e.Status == StatusDraft || s.authz.Permitted(p, authz.RoleEventManage)
+}
+
 func (s *service) Restore(ctx context.Context, p authz.Principal, id uuid.UUID) (_ Event, err error) {
 	defer func() { err = s.shownTo(ctx, &p, err) }()
 	existing, err := s.store.GetIncludingArchived(ctx, id)
@@ -617,6 +625,9 @@ func (s *service) Restore(ctx context.Context, p authz.Principal, id uuid.UUID) 
 	}
 	if !s.authz.Allow(p, s.eventResource(existing, authz.TypeEvent), authz.Delete) {
 		return Event{}, ErrForbidden
+	}
+	if !s.mayRestore(p, existing) {
+		return Event{}, ErrNotDraft
 	}
 	// Its forms were released when it was archived: one taken since by
 	// another place keeps it archived (one place per form).

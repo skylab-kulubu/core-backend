@@ -75,6 +75,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/transit"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 	"github.com/skylab-kulubu/core-backend/internal/usersync"
+	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
 
 func main() {
@@ -1358,6 +1359,29 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// The team workspace (TEAM_WORKSPACE, docs/team-workspace.md, ADR
+	// 0096): off unless set. It rests on Team managers, so pilot and on
+	// need team delegation; a value core cannot read stops startup.
+	workspaceConfig, err := workspace.ConfigFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if workspaceConfig.Enabled() && !delegation.On() {
+		log.Fatalf("%s=%s needs %s=on: the workspace's Leaders are Team managers", workspace.ModeEnv, workspaceConfig.Mode, authz.TeamDelegationEnv)
+	}
+	log.Printf("team workspace: %s (%s)", workspaceConfig, workspace.ModeEnv)
+	var workspaceSvc *workspace.Service
+	if delegation != nil {
+		workspaceSvc, err = workspace.NewService(workspace.Options{
+			Config: workspaceConfig, Store: workspace.NewPostgresStore(pool), Dir: delegation, Authz: az, Seasons: seasons, Logf: log.Printf,
+		})
+		if err != nil {
+			log.Fatal(err)
+		}
+		if workspaceConfig.Enabled() {
+			worker("team workspace series", workspaceSvc.Maintain(workers, workspace.JobInterval))
+		}
+	}
 	identityService := identity.NewServiceWithOptions(auditedDir, users, az, identity.Options{
 		AccountErasureEnabled: workerEnabled,
 		AccessProjector:       accessProjector,
@@ -1379,6 +1403,7 @@ func main() {
 		AuditRecords:          teamAudit,
 		AppAssignments:        appAssignments,
 		TeamPage:              &identity.TeamPageVisibility{Consents: consents},
+		TeamWorkspace:         workspaceConfig.Opens,
 	})
 	terms.UseMemberships(identityService)
 	// Keycloak's console changes in the same record (docs/console-audit.md,
@@ -1491,6 +1516,7 @@ func main() {
 		CertificateMetrics:        certificateMetrics,
 		TicketImages:              ticketImages,
 		MapRegions:                &mapregion.Service{Store: mapRegions, Authz: az, Address: media.ConfiguredAddresses().Object},
+		Workspace:                 workspaceSvc,
 	})
 
 	addr := os.Getenv("PORT")
