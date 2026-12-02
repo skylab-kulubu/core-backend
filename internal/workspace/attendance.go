@@ -273,21 +273,31 @@ func (s *Service) CheckIn(ctx context.Context, p authz.Principal, in CheckInInpu
 		return CheckInResult{}, ErrInvalid
 	}
 	now := s.now().UTC()
-	failures, oldest, err := s.store.Failures(ctx, c.id, now.Add(-FailureWindow))
+	// The attempt counts as a wrong code before its code is looked at, under
+	// the person's lock: five sent at once never pass together. Unless it
+	// turns out wrong, it is taken back.
+	taken, oldest, err := s.store.ReserveAttempt(ctx, c.id, now, now.Add(-FailureWindow), MaxFailures)
 	if err != nil {
 		return CheckInResult{}, err
 	}
-	if failures >= MaxFailures {
+	if !taken {
 		wait := oldest.Add(FailureWindow).Sub(now)
 		if wait < time.Second {
 			wait = time.Second
 		}
 		return CheckInResult{}, &RateLimitError{RetryAfter: wait}
 	}
-	fail := func(code, detail string) (CheckInResult, error) {
-		if err := s.store.AddFailure(ctx, c.id, now); err != nil {
-			return CheckInResult{}, err
+	wrong := false
+	defer func() {
+		if wrong {
+			return
 		}
+		if err := s.store.ReleaseAttempt(context.WithoutCancel(ctx), c.id, now); err != nil {
+			s.logf("team workspace: check-in attempt not taken back: %v", err)
+		}
+	}()
+	fail := func(code, detail string) (CheckInResult, error) {
+		wrong = true
 		return CheckInResult{}, problem(http.StatusUnprocessableEntity, code, detail)
 	}
 	code := strings.TrimSpace(in.Code)

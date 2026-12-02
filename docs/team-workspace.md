@@ -178,7 +178,7 @@ divide. Only closed meetings that are not archived count.
   | `409 meeting_closed` | the code of a meeting closed in the last 10 minutes | no |
   | `403 not_in_scope` | the meeting is not their scope's | no |
   | `409 ambiguous` + `options` | the code is open at two meetings of their scopes (one in a million): send again with `meetingId` | no |
-  | `429 rate_limited` + `Retry-After`, `retryAfterSeconds` | five wrong codes in the last ten minutes | — |
+  | `429 rate_limited` + `Retry-After`, `retryAfterSeconds` | five wrong codes in the last ten minutes (attempts sent at once included) | — |
 
 - **Absence notice** (`PUT …/meetings/{id}/absence-notice` `{"note"}`,
   `DELETE` to take it back): the person themselves, in the scope, while the
@@ -215,7 +215,14 @@ divide. Only closed meetings that are not archived count.
   own history. Nobody sees another member's rate.
 
 The wrong codes are counted in Postgres (`team_checkin_failures`), so every
-replica counts the same; the job deletes the rows an hour old.
+replica counts the same. An attempt is counted before its code is looked
+at, under a transaction advisory lock on the person's id: five sent at once
+never pass together, a right guess among them included; an attempt that
+turns out right, or refused for another reason (closed, not in scope,
+ambiguous, Keycloak), is taken back. The job deletes the rows an hour old
+while the workspace is open; the retention sweep's
+`team_checkin_failures_age` deletes those a day old whatever
+`TEAM_WORKSPACE` says.
 
 ## Routes
 

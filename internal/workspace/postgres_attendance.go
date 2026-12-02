@@ -438,20 +438,46 @@ func (s *PostgresStore) People(ctx context.Context, ids []uuid.UUID) (map[uuid.U
 	return out, rows.Err()
 }
 
-// Failures counts the person's wrong codes since since, with the oldest.
-func (s *PostgresStore) Failures(ctx context.Context, userID uuid.UUID, since time.Time) (int, time.Time, error) {
+// ReserveAttempt takes one check-in attempt of the person: under a lock of
+// theirs (a transaction advisory lock on their id), it counts their wrong
+// codes since since and, below max, writes this attempt as one more and
+// answers true. At max it writes nothing and answers false with the
+// oldest. The attempt is counted before its code is looked at, so attempts
+// sent at once never pass the limit together (a right guess among them
+// included); an attempt that turns out right, or refused for another
+// reason, takes its row back (ReleaseAttempt).
+func (s *PostgresStore) ReserveAttempt(ctx context.Context, userID uuid.UUID, at, since time.Time, max int) (bool, time.Time, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, time.Time{}, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('team_checkin_failures/' || $1::text, 0))`, userID); err != nil {
+		return false, time.Time{}, err
+	}
 	var n int
 	var oldest *time.Time
-	err := s.pool.QueryRow(ctx, `SELECT count(*), min(failed_at) FROM team_checkin_failures WHERE user_id = $1 AND failed_at >= $2`, userID, since).Scan(&n, &oldest)
-	if err != nil || oldest == nil {
-		return n, time.Time{}, err
+	if err := tx.QueryRow(ctx, `SELECT count(*), min(failed_at) FROM team_checkin_failures WHERE user_id = $1 AND failed_at >= $2`,
+		userID, since).Scan(&n, &oldest); err != nil {
+		return false, time.Time{}, err
 	}
-	return n, *oldest, nil
+	if n >= max {
+		if oldest == nil {
+			return false, at, nil
+		}
+		return false, *oldest, nil
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO team_checkin_failures (user_id, failed_at) VALUES ($1, $2)`, userID, at); err != nil {
+		return false, time.Time{}, err
+	}
+	return true, time.Time{}, tx.Commit(ctx)
 }
 
-// AddFailure counts one wrong code.
-func (s *PostgresStore) AddFailure(ctx context.Context, userID uuid.UUID, at time.Time) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO team_checkin_failures (user_id, failed_at) VALUES ($1, $2)`, userID, at)
+// ReleaseAttempt takes back one attempt ReserveAttempt wrote at at: the
+// check-in was no wrong code.
+func (s *PostgresStore) ReleaseAttempt(ctx context.Context, userID uuid.UUID, at time.Time) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM team_checkin_failures WHERE ctid IN (
+		SELECT ctid FROM team_checkin_failures WHERE user_id = $1 AND failed_at = $2 LIMIT 1)`, userID, at)
 	return err
 }
 
