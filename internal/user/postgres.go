@@ -747,6 +747,22 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE team_meetings SET archived_by = NULL WHERE archived_by = $1`,
 		`UPDATE team_meetings SET opened_by = NULL WHERE opened_by = $1`,
 		`UPDATE team_meetings SET closed_by = NULL WHERE closed_by = $1`,
+		// Team tasks (docs/team-workspace.md "Tasks"): the person's
+		// submissions (their files' links with them: the Media are
+		// detached, and their uploads purged by erase_profile_media), the
+		// conversations under their assignments and every entry they wrote
+		// go, as their naming in a task; their assignments stay as counts
+		// without them, and every record forgets them as its writer.
+		`DELETE FROM team_task_submissions WHERE assignment_id IN (SELECT id FROM team_task_assignments WHERE user_id = $1)`,
+		`DELETE FROM team_task_comments WHERE assignment_id IN (SELECT id FROM team_task_assignments WHERE user_id = $1)`,
+		`DELETE FROM team_task_comments WHERE author_id = $1`,
+		`DELETE FROM team_task_people WHERE user_id = $1`,
+		`UPDATE team_task_assignments SET user_id = NULL WHERE user_id = $1`,
+		`UPDATE team_task_assignments SET reviewed_by = NULL WHERE reviewed_by = $1`,
+		`UPDATE team_task_assignments SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_tasks SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_tasks SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_tasks SET archived_by = NULL WHERE archived_by = $1`,
 	}
 	for _, statement := range statements {
 		if _, err := tx.Exec(ctx, statement, id); err != nil {

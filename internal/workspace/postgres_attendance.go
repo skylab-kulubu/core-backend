@@ -98,7 +98,8 @@ func (s *PostgresStore) CloseMeeting(ctx context.Context, id uuid.UUID, expected
 			NULL, $4
 		FROM (SELECT DISTINCT unnest($2::uuid[]) AS uid) e
 		LEFT JOIN team_absence_notices n ON n.meeting_id = $1 AND n.user_id = e.uid
-		WHERE NOT EXISTS (SELECT 1 FROM team_meeting_attendance a WHERE a.meeting_id = $1 AND a.user_id = e.uid)`,
+		WHERE NOT EXISTS (SELECT 1 FROM team_meeting_attendance a WHERE a.meeting_id = $1 AND a.user_id = e.uid)
+		  AND `+eraseFreeSQL("e.uid")+``,
 		id, expected, excuse, now); err != nil {
 		return err
 	}

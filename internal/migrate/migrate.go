@@ -2446,6 +2446,45 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		  AND to_regclass('public.team_meeting_attendance_changes') IS NOT NULL
 		  AND to_regclass('public.team_absence_notices') IS NOT NULL
 		  AND to_regclass('public.team_checkin_failures') IS NOT NULL`,
+	// A Team's tasks (docs/team-workspace.md "Tasks"): the seven tables,
+	// the one assignment per person, the statement triggers that write the
+	// submission files' Media attachments, and the role tables that know
+	// their role.
+	20261202120000: `
+		SELECT 1
+		WHERE to_regclass('public.team_tasks') IS NOT NULL
+		  AND to_regclass('public.team_task_scope') IS NOT NULL
+		  AND to_regclass('public.team_task_people') IS NOT NULL
+		  AND to_regclass('public.team_task_assignments') IS NOT NULL
+		  AND to_regclass('public.team_task_assignments_person_idx') IS NOT NULL
+		  AND to_regclass('public.team_task_submissions') IS NOT NULL
+		  AND to_regclass('public.team_task_submission_files') IS NOT NULL
+		  AND to_regclass('public.team_task_comments') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM (VALUES
+				('team_task_submission_files_attachments_insert', 4),
+				('team_task_submission_files_attachments_update', 16),
+				('team_task_submission_files_attachments_delete', 8)
+			) expected(trigger_name, trigger_type)
+			JOIN pg_trigger actual
+			  ON actual.tgrelid = to_regclass('public.team_task_submission_files')
+			 AND actual.tgname = expected.trigger_name
+			 AND actual.tgtype = expected.trigger_type
+			 AND actual.tgenabled = 'O'
+			 AND NOT actual.tgisinternal
+			 AND actual.tgfoid = to_regprocedure('public.sync_core_media_attachments()')
+			 AND strpos(encode(actual.tgargs, 'escape'), 'team_submission') > 0
+		  ) = 3
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_role_purposes'
+			  AND prosrc LIKE '%(''core'', ''team_submission'', ''team_submission'')%'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_roles_without_legacy'
+			  AND prosrc LIKE '%(''core'', ''team_submission'')%'
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

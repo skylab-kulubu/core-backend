@@ -161,26 +161,31 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 		related string
 		version int
 	}{
-		"guest_phone":                 {90 * day, ActionScrub, "tickets", "", 2},
-		"guest_identity":              {730 * day, ActionScrub, "tickets", "certificates", 5},
-		"door_staff":                  {90 * day, ActionDelete, "event_door_staff", "", 1},
-		"url_hits_scrub":              {365 * day, ActionScrub, "url_hits", "", 3},
-		"read_link_ip":                {365 * day, ActionScrub, "media_read_link_opens", "", 1},
-		"team_audit_age":              {3 * 365 * day, ActionDelete, "team_audit_records", "", 1},
-		"feedback_invites_age":        {90 * day, ActionDelete, "feedback_invites", "", 1},
-		"feedback_mails_age":          {90 * day, ActionDelete, "feedback_mails", "", 1},
-		"tracking_changes_age":        {3 * 365 * day, ActionDelete, "communication_tracking_changes", "", 1},
-		"subject_requests_age":        {3 * 365 * day, ActionDelete, "subject_requests", "", 1},
-		"management_terms_age":        {3 * 365 * day, ActionDelete, "management_membership_terms", "", 1},
-		"event_change_notices_age":    {3 * 365 * day, ActionDelete, "event_change_notice_choices", "", 1},
-		"co_organizer_people":         {90 * day, ActionDelete, "event_co_organizers", "", 1},
-		"form_respondents":            {2 * 365 * day, ActionDelete, "event_form_respondents", "", 1},
-		"linked_guest_details":        {2 * 365 * day, ActionScrub, "tickets", "", 1},
-		"door_undos_age":              {3 * 365 * day, ActionDelete, "door_undos", "", 1},
-		"team_absence_notes":          {30 * day, ActionDelete, "team_absence_notices", "", 1},
-		"team_attendance_changes_age": {365 * day, ActionDelete, "team_meeting_attendance_changes", "", 1},
-		"team_attendance_people":      {day, ActionScrub, "team_meeting_attendance", "", 1},
-		"team_checkin_failures_age":   {day, ActionDelete, "team_checkin_failures", "", 1},
+		"guest_phone":                  {90 * day, ActionScrub, "tickets", "", 2},
+		"guest_identity":               {730 * day, ActionScrub, "tickets", "certificates", 5},
+		"door_staff":                   {90 * day, ActionDelete, "event_door_staff", "", 1},
+		"url_hits_scrub":               {365 * day, ActionScrub, "url_hits", "", 3},
+		"read_link_ip":                 {365 * day, ActionScrub, "media_read_link_opens", "", 1},
+		"team_audit_age":               {3 * 365 * day, ActionDelete, "team_audit_records", "", 1},
+		"feedback_invites_age":         {90 * day, ActionDelete, "feedback_invites", "", 1},
+		"feedback_mails_age":           {90 * day, ActionDelete, "feedback_mails", "", 1},
+		"tracking_changes_age":         {3 * 365 * day, ActionDelete, "communication_tracking_changes", "", 1},
+		"subject_requests_age":         {3 * 365 * day, ActionDelete, "subject_requests", "", 1},
+		"management_terms_age":         {3 * 365 * day, ActionDelete, "management_membership_terms", "", 1},
+		"event_change_notices_age":     {3 * 365 * day, ActionDelete, "event_change_notice_choices", "", 1},
+		"co_organizer_people":          {90 * day, ActionDelete, "event_co_organizers", "", 1},
+		"form_respondents":             {2 * 365 * day, ActionDelete, "event_form_respondents", "", 1},
+		"linked_guest_details":         {2 * 365 * day, ActionScrub, "tickets", "", 1},
+		"door_undos_age":               {3 * 365 * day, ActionDelete, "door_undos", "", 1},
+		"team_absence_notes":           {30 * day, ActionDelete, "team_absence_notices", "", 1},
+		"team_attendance_changes_age":  {365 * day, ActionDelete, "team_meeting_attendance_changes", "", 1},
+		"team_attendance_people":       {day, ActionScrub, "team_meeting_attendance", "", 1},
+		"team_checkin_failures_age":    {day, ActionDelete, "team_checkin_failures", "", 1},
+		"team_task_files":              {365 * day, ActionDelete, "team_task_submission_files", "", 1},
+		"team_task_submission_content": {365 * day, ActionScrub, "team_task_submissions", "", 1},
+		"team_task_people":             {day, ActionScrub, "team_task_assignments", "", 1},
+		"team_task_comments":           {day, ActionDelete, "team_task_comments", "", 1},
+		"team_task_named_people":       {day, ActionDelete, "team_task_people", "", 1},
 	}
 	sweeps := 0
 	for _, rule := range Rules(Config{Mode: ModeApply, Period: 90 * day, MediaRecoveryWindow: 30 * day}, Schema{}) {
@@ -193,7 +198,7 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 			t.Fatalf("%s: %s %s %s %s v%d", rule.Name, rule.Period, rule.Action, rule.Table, rule.RelatedTable, rule.Version)
 		}
 	}
-	if sweeps != len(want) || RuleSetVersion != 16 {
+	if sweeps != len(want) || RuleSetVersion != 17 {
 		t.Fatalf("%d sweep rules, set v%d", sweeps, RuleSetVersion)
 	}
 }
@@ -353,7 +358,7 @@ func TestConsentRulesFollowTheConsentLifecycle(t *testing.T) {
 		t.Fatalf("%d consent rules", found)
 	}
 	names := RuleNames(config)
-	if len(names) != 29 || names[19] != "team_absence_notes" || names[20] != "team_attendance_changes_age" || names[21] != "team_attendance_people" || names[22] != "team_checkin_failures_age" || names[17] != "linked_guest_details" || names[18] != "door_undos_age" || names[5] != "consent_pending" || names[8] != "team_audit_age" || names[9] != "feedback_invites_age" || names[10] != "feedback_mails_age" || names[11] != "tracking_changes_age" || names[12] != "subject_requests_age" || names[13] != "management_terms_age" || names[14] != "event_change_notices_age" || names[15] != "co_organizer_people" || names[16] != "form_respondents" {
+	if len(names) != 34 || names[23] != "team_task_files" || names[27] != "team_task_named_people" || names[19] != "team_absence_notes" || names[20] != "team_attendance_changes_age" || names[21] != "team_attendance_people" || names[22] != "team_checkin_failures_age" || names[17] != "linked_guest_details" || names[18] != "door_undos_age" || names[5] != "consent_pending" || names[8] != "team_audit_age" || names[9] != "feedback_invites_age" || names[10] != "feedback_mails_age" || names[11] != "tracking_changes_age" || names[12] != "subject_requests_age" || names[13] != "management_terms_age" || names[14] != "event_change_notices_age" || names[15] != "co_organizer_people" || names[16] != "form_respondents" {
 		t.Fatalf("names %v", names)
 	}
 }

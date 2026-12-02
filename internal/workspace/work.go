@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 )
 
@@ -24,6 +25,22 @@ type Work struct {
 	// the closed meetings (ADR 0096 karar 4): in the Teams' order, each
 	// Team's by Season start, oldest first; current marks today's Season.
 	AttendanceRates []Rate `json:"attendanceRates"`
+	// Tasks are the caller's open assignments (assigned, submitted,
+	// returned) of published tasks due from 30 days ago on, by the
+	// person's own due.
+	Tasks []WorkTask `json:"tasks"`
+}
+
+// WorkTask is an open assignment in "İşlerim", with its task and Team.
+type WorkTask struct {
+	ID             uuid.UUID      `json:"id"`
+	Title          string         `json:"title"`
+	DueAt          time.Time      `json:"dueAt"`
+	CloseAt        *time.Time     `json:"closeAt"`
+	SubmissionType SubmissionType `json:"submissionType"`
+	MaxScore       *int           `json:"maxScore"`
+	Team           TeamRef        `json:"team"`
+	Assignment     Assignment     `json:"assignment"`
 }
 
 // WorkMeeting is a meeting in "İşlerim", with its Team.
@@ -45,7 +62,7 @@ func (s *Service) MyWork(ctx context.Context, p authz.Principal) (Work, error) {
 	if err != nil {
 		return Work{}, err
 	}
-	out := Work{Teams: teams, Meetings: []WorkMeeting{}, AttendanceRates: []Rate{}}
+	out := Work{Teams: teams, Meetings: []WorkMeeting{}, AttendanceRates: []Rate{}, Tasks: []WorkTask{}}
 	if len(teams) == 0 {
 		return out, nil
 	}
@@ -76,7 +93,13 @@ func (s *Service) MyWork(ctx context.Context, p authz.Principal) (Work, error) {
 		for _, v := range views {
 			out.Meetings = append(out.Meetings, WorkMeeting{MeetingView: v, Team: refOf(team)})
 		}
+		tasks, err := s.workTasks(ctx, c, team, now)
+		if err != nil {
+			return Work{}, err
+		}
+		out.Tasks = append(out.Tasks, tasks...)
 	}
+	slices.SortStableFunc(out.Tasks, func(a, b WorkTask) int { return a.Assignment.DueAt.Compare(b.Assignment.DueAt) })
 	sortWork(out.Meetings)
 	ids := make([]uuid.UUID, 0, len(teams))
 	for _, t := range teams {
@@ -90,6 +113,42 @@ func (s *Service) MyWork(ctx context.Context, p authz.Principal) (Work, error) {
 		return Work{}, err
 	}
 	orderRates(out.AttendanceRates, ids, seasons, seasonFor(seasons, now))
+	return out, nil
+}
+
+// workTasks are the caller's open assignments of team's published tasks
+// due from WorkTaskLookback ago on: theirs opened first where the task is
+// for them now (ensureMine).
+func (s *Service) workTasks(ctx context.Context, c *caller, team identity.WorkspaceGroup, now time.Time) ([]WorkTask, error) {
+	from := now.Add(-WorkTaskLookback)
+	tasks, err := s.store.ListTasks(ctx, TaskFilter{Teams: []uuid.UUID{uuid.MustParse(team.ID)}, Statuses: []TaskStatus{TaskPublished}, DueFrom: &from})
+	if err != nil || len(tasks) == 0 {
+		return nil, err
+	}
+	if err := s.ensureMine(ctx, c, team, tasks); err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, 0, len(tasks))
+	for _, t := range tasks {
+		ids = append(ids, t.ID)
+	}
+	mine, err := s.store.MyAssignments(ctx, c.id, ids)
+	if err != nil {
+		return nil, err
+	}
+	var out []WorkTask
+	for _, t := range tasks {
+		a, ok := mine[t.ID]
+		if !ok || a.Status == AssignmentAccepted || a.Status == AssignmentExcused {
+			continue
+		}
+		a.fill(t, now)
+		if err := s.markSubmit(ctx, team, t, &a, c.id); err != nil {
+			return nil, err
+		}
+		out = append(out, WorkTask{ID: t.ID, Title: t.Title, DueAt: t.DueAt, CloseAt: t.CloseAt, SubmissionType: t.SubmissionType,
+			MaxScore: t.MaxScore, Team: refOf(team), Assignment: a})
+	}
 	return out, nil
 }
 
