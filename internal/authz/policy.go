@@ -134,6 +134,12 @@ type Resource struct {
 	// name no Event and let such a person in. The media service reads it
 	// with the request's context.
 	CoOrganizerSeat bool
+	// NewsAuthor says, for Upload on TypeMedia, that the caller writes
+	// News now (MediaUploaderNewsAuthor): NEWS_WORKFLOW is on and they
+	// lead a Team, belong to one that lets its members write, or hold
+	// news:manage (docs/news-workflow.md). It is read from Keycloak, so the
+	// media service asks the News service with the request's context.
+	NewsAuthor bool
 }
 
 type Policy struct {
@@ -248,6 +254,12 @@ const (
 	// assignment it belongs to, and that the uploader is its person, is
 	// checked when the submission links it.
 	MediaUploaderTeamWorkspace MediaUploader = "team_workspace"
+	// MediaUploaderNewsAuthor is a person (no service account) who writes
+	// News now (Resource.NewsAuthor): a News image or file
+	// (docs/news-workflow.md "Media"). Off while NEWS_WORKFLOW is off.
+	// Which News the Media ends up on, and that the uploader may put it
+	// there, is checked when a version names it.
+	MediaUploaderNewsAuthor MediaUploader = "news_author"
 )
 
 // Known reports whether u is a rule the authorizer decides.

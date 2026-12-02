@@ -105,6 +105,16 @@ type service struct {
 	// coSeats tells who holds a Co-organizer seat (CoOrganizerSeats); nil
 	// is nobody.
 	coSeats CoOrganizerSeats
+	// newsAuthors tells who writes News now (NewsAuthors); nil is nobody.
+	newsAuthors NewsAuthors
+}
+
+// NewsAuthors tells whether p writes News now (the News service): the
+// upload rule authz.MediaUploaderNewsAuthor, read from Keycloak with the
+// request's context. It answers false while NEWS_WORKFLOW is off, and when
+// it cannot read Keycloak.
+type NewsAuthors interface {
+	NewsAuthor(ctx context.Context, p authz.Principal) bool
 }
 
 // CoOrganizerSeats tells whether p holds a seat on some current Event as
@@ -152,6 +162,9 @@ type ServiceOptions struct {
 	// editor's upload rules (docs/co-organizers.md); nil leaves them to the
 	// Owner teams' editors.
 	CoOrganizerSeats CoOrganizerSeats
+	// NewsAuthors decides the News purposes' upload rule
+	// (authz.MediaUploaderNewsAuthor); nil refuses them to everyone.
+	NewsAuthors NewsAuthors
 }
 
 // PrivateMedia is what private Media needs (docs/media-lifecycle.md).
@@ -195,6 +208,7 @@ func NewServiceWithOptions(media Store, blobs BlobStore, az authz.Authorizer, pu
 		media: media, blobs: blobs, objects: objects, authz: az, addresses: addresses, uploadStagingGrace: grace,
 		decoding: decoding, serviceProducts: options.ServiceProducts, private: options.Private,
 		direct: options.Direct, scans: options.Scans, coSeats: options.CoOrganizerSeats,
+		newsAuthors: options.NewsAuthors,
 	}
 }
 
@@ -268,6 +282,12 @@ func (s *service) purposeRefusal(ctx context.Context, p authz.Principal, purpose
 	// (docs/co-organizers.md), read only then.
 	if !allowed && s.coSeats != nil && coOrganizerRule(purpose.Uploader) && s.coSeats.HasCoOrganizerSeat(ctx, p) {
 		resource.CoOrganizerSeat = true
+		allowed = s.authz.Allow(p, resource, authz.Upload)
+	}
+	// Who writes News is read from Keycloak by the News service: asked
+	// only for a News purpose.
+	if !allowed && s.newsAuthors != nil && purpose.Uploader == authz.MediaUploaderNewsAuthor && s.newsAuthors.NewsAuthor(ctx, p) {
+		resource.NewsAuthor = true
 		allowed = s.authz.Allow(p, resource, authz.Upload)
 	}
 	if !allowed {

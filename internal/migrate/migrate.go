@@ -2505,6 +2505,40 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			  AND tgenabled = 'O'
 			  AND NOT tgisinternal
 		  )`,
+	// A News version's Media (docs/news-workflow.md "Media"): the body's
+	// images, the links' foreign key, the triggers that write the links
+	// from the version and their Media attachments, the News Media's
+	// detached window and the role tables that know the News roles.
+	20261203183000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'news_versions' AND column_name = 'body_images'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.news_version_media') AND conname = 'news_version_media_media_fk'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND tgenabled = 'O'
+			  AND (tgrelid = to_regclass('public.news_versions') AND tgname IN ('news_versions_media_insert', 'news_versions_media_update')
+			    OR tgrelid = to_regclass('public.news_version_media') AND tgname IN ('news_version_media_attachments_insert',
+			      'news_version_media_attachments_update', 'news_version_media_attachments_delete'))
+		  ) = 5
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc WHERE proname = 'media_attachment_status' AND prosrc LIKE '%news_image%'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_role_purposes'
+			  AND prosrc LIKE '%(''core'', ''news_attachment'', ''news_file'')%'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_roles_without_legacy'
+			  AND prosrc LIKE '%(''core'', ''news_attachment'')%'
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
