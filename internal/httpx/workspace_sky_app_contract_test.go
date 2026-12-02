@@ -298,7 +298,7 @@ func TestSkyAppContract(t *testing.T) {
 	if _, refused := a["submitRefusal"]; a["canSubmit"] != true || refused || a["state"] != "assigned" {
 		t.Errorf("member's open assignment %v", a)
 	}
-	wantContractProblem(t, "work without a token", e.call("", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusForbidden, "", nil)
+	wantContractProblem(t, "work without a token", e.call("", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusUnauthorized, "", nil)
 	wantContractProblem(t, "work with a bad token", e.call("bad", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusUnauthorized, "", nil)
 
 	// The absence notice.
@@ -326,7 +326,7 @@ func TestSkyAppContract(t *testing.T) {
 		t.Errorf("checked in again %v", again)
 	}
 	wantContractProblem(t, "a service account", checkIn("service", `{"code":"`+code+`"}`), fiber.StatusForbidden, "", nil)
-	wantContractProblem(t, "no token", checkIn("", `{"code":"`+code+`"}`), fiber.StatusForbidden, "", nil)
+	wantContractProblem(t, "no token", checkIn("", `{"code":"`+code+`"}`), fiber.StatusUnauthorized, "", nil)
 	wantContractProblem(t, "a bad token", checkIn("bad", `{"code":"`+code+`"}`), fiber.StatusUnauthorized, "", nil)
 	e.now = e.now.Add(5 * time.Minute)
 	wantContractProblem(t, "an old code", checkIn("cvMember", `{"code":"`+code+`"}`), fiber.StatusUnprocessableEntity, workspace.CodeCodeExpired, nil)
@@ -419,6 +419,9 @@ func TestSkyAppContract(t *testing.T) {
 
 	// Past the person's close.
 	closing := e.published(`{"title":"Bugün","dueAt":"2026-12-01T10:00:00Z","closeAt":"2026-12-01T11:00:00Z","submissionType":"none"}`)
+	// A task with no close: past its due a late one is taken, but not from
+	// whoever joined after the due.
+	late := e.published(`{"title":"Geç olur","dueAt":"2026-12-01T10:00:00Z","submissionType":"none"}`)
 	last := e.code(meeting)
 
 	// The close: the rate in İşlerim, the closed meeting's code and notice.
@@ -434,6 +437,52 @@ func TestSkyAppContract(t *testing.T) {
 
 	e.now = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	wantContractProblem(t, "past the close", e.call("member", fiber.MethodPost, closing+"/submission", `{}`), fiber.StatusConflict, workspace.CodeSubmissionClosed, nil)
+
+	// Joined after the due: they read the task, with no assignment.
+	if err := e.dir.AddMember(context.Background(), e.ids[airlab], e.people["outsider"]); err != nil {
+		t.Fatal(err)
+	}
+	e.delegation.ForgetAll()
+	wantContractProblem(t, "joined after the due", e.call("outsider", fiber.MethodPost, late+"/submission", `{}`), fiber.StatusForbidden, workspace.CodeNotAssigned, nil)
+
+	// Archived: kept and read, but nothing is sent under it.
+	wantStatus(t, "archive", e.send("leader", fiber.MethodPost, late+"/archive", ""), fiber.StatusOK, "")
+	wantContractProblem(t, "an archived task", e.call("member", fiber.MethodPost, late+"/submission", `{}`), fiber.StatusConflict, workspace.CodeTaskNotOpen, nil)
+	wantContractProblem(t, "a comment under an archived task", e.call("member", fiber.MethodPost, e.assignmentOf(late, "member")+"/comments", `{"body":"x"}`),
+		fiber.StatusConflict, workspace.CodeTaskNotOpen, nil)
+}
+
+// A refused route stops there: without a token every route is 401, and a
+// path id that is no UUID is 404 before the body is read (an unknown field
+// would be 400) or the service is asked.
+func TestWorkspaceRouteRefusalsStop(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	task := e.ws(airlab) + "/tasks/" + uuid.NewString()
+	for _, r := range []struct{ method, path string }{
+		{fiber.MethodGet, "/v1/users/me/work"},
+		{fiber.MethodPost, "/v1/workspaces/check-in"},
+		{fiber.MethodGet, e.ws(airlab)},
+		{fiber.MethodGet, e.ws(airlab) + "/meetings"},
+		{fiber.MethodPost, e.ws(airlab) + "/meetings"},
+		{fiber.MethodPut, e.ws(airlab) + "/meetings/" + uuid.NewString() + "/absence-notice"},
+		{fiber.MethodGet, e.ws(airlab) + "/tasks"},
+		{fiber.MethodPost, task + "/submission"},
+		{fiber.MethodPost, task + "/assignments/" + uuid.NewString() + "/comments"},
+	} {
+		wantContractProblem(t, "no token "+r.method+" "+r.path, e.call("", r.method, r.path, `{"code":"123456"}`), fiber.StatusUnauthorized, "", nil)
+	}
+	for _, r := range []struct{ method, path string }{
+		{fiber.MethodPut, e.ws(airlab) + "/meetings/not-a-uuid/absence-notice"},
+		{fiber.MethodPut, e.ws(airlab) + "/meetings/not-a-uuid/attendance/" + uuid.NewString()},
+		{fiber.MethodPatch, e.ws(airlab) + "/meetings/not-a-uuid"},
+		{fiber.MethodPost, e.ws(airlab) + "/tasks/not-a-uuid/submission"},
+		{fiber.MethodPatch, e.ws(airlab) + "/tasks/not-a-uuid"},
+		{fiber.MethodPost, task + "/assignments/not-a-uuid/comments"},
+		{fiber.MethodPost, task + "/assignments/not-a-uuid/review"},
+	} {
+		wantContractProblem(t, "bad id "+r.method+" "+r.path, e.call("leader", r.method, r.path, `{"unknown":1}`), fiber.StatusNotFound, "", nil)
+	}
 }
 
 // With TEAM_WORKSPACE off the app hides the feature: the capabilities say

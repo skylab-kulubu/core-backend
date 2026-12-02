@@ -82,10 +82,16 @@ func workspaceError(c fiber.Ctx, err error) error {
 	return err
 }
 
+// workspaceCaller is the route's caller; without one, fiber.ErrUnauthorized,
+// which the handler returns and the error handler answers 401. The
+// route helpers return their refusals as errors, not as an answer already
+// written: writing one returns nil, and the handler would go on with an
+// empty caller or id and answer again over it (a request without a token
+// was 403).
 func workspaceCaller(c fiber.Ctx) (authz.Principal, error) {
 	p, err := caller(c)
 	if err != nil {
-		return p, problem(c, fiber.StatusUnauthorized, "Unauthorized")
+		return p, fiber.ErrUnauthorized
 	}
 	return p, nil
 }
@@ -266,7 +272,7 @@ func meetingRoute(c fiber.Ctx) (authz.Principal, uuid.UUID, error) {
 	}
 	id, err := uuid.Parse(c.Params("meetingId"))
 	if err != nil {
-		return p, uuid.Nil, problem(c, fiber.StatusNotFound, "Not Found")
+		return p, uuid.Nil, fiber.ErrNotFound
 	}
 	return p, id, nil
 }

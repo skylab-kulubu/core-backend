@@ -24,9 +24,8 @@ Events and Tickets: the public client `skyapp` (Authorization Code with
 PKCE). Core checks the signature, `iss` (realm `e-skylab`, sandbox
 `e-skylab-sandbox`), an `aud` that contains `core`, and `typ: Bearer`
 ([bearer-token-type.md](bearer-token-type.md)); a token that fails any of
-them (expired, an ID token, a refresh token) is `401`: refresh and retry
-once. A request with no `Authorization` at all is answered as an anonymous
-caller, `403`.
+them (expired, an ID token, a refresh token) is `401`, and so is a request
+with no token at all: refresh and retry once.
 
 Core reads nothing of the workspace from the token: who is in which Team is
 read from Keycloak with core's own service account (kept a minute), so a
@@ -46,8 +45,8 @@ default scope `skyapp-core-audience` with one Audience mapper
 
 ## Conventions
 
-- **JSON** in and out; every answer is `Cache-Control: no-store`. Unknown
-  body fields are `400`.
+- **JSON** in and out; every successful answer is `Cache-Control: no-store`
+  (and the `503` below). Unknown body fields are `400`.
 - **Errors** are RFC 9457 problems (`application/problem+json`):
   `type`, `title`, `status`, `detail`, `instance`, and `code` where one is
   named. **Decide on `status` and `code`**; `title` and `detail` are English
@@ -75,7 +74,9 @@ default scope `skyapp-core-audience` with one Audience mapper
 
 `TEAM_WORKSPACE` is `off`, `pilot` (some Teams) or `on`
 ([team-workspace.md](team-workspace.md#switch-team_workspace)). The app asks
-`GET /v1/users/me/capabilities` once after sign-in and on resume:
+`GET /v1/users/me/capabilities` once after sign-in and on resume.
+Production runs `off` today; the pilot will open with AIR LAB first, so the
+app must ship with the feature hidden and show it only when this says so:
 
 ```
 GET /v1/users/me/capabilities
@@ -153,12 +154,17 @@ POST /v1/workspaces/check-in
 
 `code`: six digits (strip the space the panel shows, "482 913"); `via`:
 `code` (typed) or `qr` (scanned), optional; `meetingId`: only to answer
-`ambiguous`. `status` is `present` or `late`; `already: true` means they had
-a row already (theirs or a Leader's) and it was kept: show it as success.
+`ambiguous`. A new check-in's `status` is `present` or `late`.
+`already: true` means they had a row already and it was kept: their own
+check-in, or a Leader's mark, so `status` may then be any of the four
+(`present`, `late`, `excused`, `absent`). Show what it says ("Yoklaman
+zaten alınmış: Mazeretli") rather than a plain success; a Leader's `excused`
+or `absent` is changed only by the Leader.
 
 | Status | `code` | Show | Then |
 |---|---|---|---|
-| 200 | — | "Yoklamaya katıldın" (`present`) / "Geç katıldın" (`late`) | refresh İşlerim |
+| 200 | — | `already: false`: "Yoklamaya katıldın" (`present`) / "Geç katıldın" (`late`); `already: true`: the kept `status`, whichever of the four | refresh İşlerim |
+| 400 | — | an unknown body field, a `via` other than `code` or `qr` (an app bug, not the person's) | fix the request; not counted |
 | 422 | `code_invalid` | the code is wrong | let them type again; it counts toward the limit |
 | 422 | `code_expired` | the code has changed | ask for the code on the screen now; not counted |
 | 409 | `meeting_closed` | the attendance is closed | — |
@@ -188,7 +194,12 @@ so a scan is good for 30 to 60 seconds, then `422 code_expired`.
 
 Proposal for sky-app:
 
-1. **In-app scanner** (works today, needs nothing from anyone): when the
+Not live yet: production runs `TEAM_WORKSPACE=off` and the panel's
+`/my-work/check-in` page is not in production. The pilot will open with AIR
+LAB first; until then the sandbox is where this can be tried. What follows
+is how it will work.
+
+1. **In-app scanner** (will need nothing from anyone else): when the
    scanned text is an `https` URL whose host is `admin.yildizskylab.com`
    (or `sandbox-admin.…` in the sandbox build) and whose path is
    `/my-work/check-in`, take `code` (six digits), and send
@@ -199,13 +210,22 @@ Proposal for sky-app:
    and an App Link (Android) of sky-app, so the system opens the app with the
    URL. Show the code and one "Katıldım" button before sending, as the panel
    does: a link can be opened by a preview without the person. This needs
-   the panel (core-frontend) to serve `/.well-known/apple-app-site-association`
-   (sky-app's Team ID and bundle id, path `/my-work/check-in`) and
-   `/.well-known/assetlinks.json` (package name and signing certificate
-   SHA-256): Mobile Lab gives the ids, the panel's owner adds the files.
-   Without the app, the same link opens the panel's page, which works on its
-   own.
-3. Do not put sky-app's custom scheme (`com.yildizskylab.skyapp:`) in the
+   two sides:
+   - **sky-app (Mobile Lab):** the domain in the app as well. Today the app
+     claims only `app.yildizskylab.com` (iOS `applinks:app.yildizskylab.com`
+     in `Runner.entitlements`, Android's `autoVerify` intent filter for that
+     host). It would add `applinks:admin.yildizskylab.com` (and
+     `sandbox-admin.…` for the sandbox build) and an Android intent filter
+     for `https://admin.yildizskylab.com` with `pathPrefix="/my-work/check-in"`.
+   - **The panel (core-frontend):** serve
+     `/.well-known/apple-app-site-association` (sky-app's Team ID and bundle
+     id, path `/my-work/check-in`) and `/.well-known/assetlinks.json`
+     (package name and signing certificate SHA-256): Mobile Lab gives the
+     ids, the panel's owner adds the files.
+
+   Without the app, the same link will open the panel's page, which works
+   on its own.
+3. Do not put sky-app's custom scheme (`com.yildizskylab.app:`) in the
    QR: a person without the app could not open it.
 
 ## Absence notice
@@ -367,13 +387,42 @@ This page and the contract tests grow with each of them.
 
 `internal/httpx/workspace_sky_app_contract_test.go` runs the routes above
 through core's real router, authorization and PostgreSQL, as a member of a
-pilot Team, and fixes for each answer the fields named here with their JSON
-types (a string, an RFC 3339 time, a UUID, a whole number, a boolean, an
-object, an array, or `null` where it says so), the error statuses and
-`code`s, `retryAfterSeconds` with `Retry-After`, and the `off` behaviour
-(capabilities `mode: off` with `teams: []`, `404` on every route).
-Extra fields pass: adding one is no break. `ambiguous` cannot be reached
-through the API on purpose (a one-in-a-million code collision), so
-`internal/handlers/workspace_contract_test.go` fixes its answer, and the
-rate limit's rounding, at the handler. A change that breaks one of them is
-a change for Mobile Lab: update this page and tell them.
+pilot Team (`TestSkyAppContract`), and fixes:
+
+- **Fields:** each field of the capabilities' `workspace`, İşlerim (its
+  teams, meetings with `can`, `mine` and `team`, rates, tasks with their
+  assignment), the check-in, the absence notice, a task in the list and
+  alone (`can`, `counts`, `mine`), the person's own assignment with its
+  versions and files, the upload's `id`, `name`, `type`, `size`, `purpose`
+  and `status`, the read link and a comment, by name and JSON type (a
+  string, an RFC 3339 time, a UUID, a whole number, a boolean, an object,
+  an array, or `null` where it says so). Extra fields pass: adding one is no
+  break. `Cache-Control: no-store` on the successful answers.
+- **Refusals, status and `code`:** `401` without a token or with a bad one,
+  `403` for a service account; `400` for an unknown field, a `via` other
+  than `code`/`qr`, a note too long, another kind's content; check-in
+  `code_invalid`, `code_expired`, `not_in_scope` (when the two meetings'
+  codes differ, as they do but once in a million), `rate_limited` with
+  `retryAfterSeconds` and `Retry-After`, `not_expected`, `meeting_closed`;
+  the notice's `meeting_not_editable`; the upload's
+  `media_type_not_allowed` (`allowedTypes`); the submission's
+  `file_invalid`, `assignment_accepted` (and `submitRefusal`),
+  `submission_closed`, `not_assigned`, `task_not_open` (a comment too); the
+  read link's `media_scanning` with `retryAfterSeconds` and `Retry-After`.
+- **Off** (`TestSkyAppContractOff`): capabilities `mode: off` with
+  `teams: []`, `404` on the routes, the upload `403 purpose_forbidden`.
+- `TestWorkspaceRouteRefusalsStop`: `401` without a token on every route
+  kind, `404` for a path id that is no UUID, before the body is read.
+
+`ambiguous` cannot be reached through the API on purpose (a code collision
+of one in a million), so `internal/handlers/workspace_contract_test.go`
+fixes its `options` and the rate limit's rounding at the handler.
+
+Named on this page but **not** fixed by these contract tests (read from
+the code):
+`assignment_excused`, a submission's `not_in_scope`, `media_too_large`,
+`media_rate_limited`, `media_rejected` and a file's `scan: rejected`,
+`503 directory_unavailable`, the bare `413` past the body limit.
+
+A change that breaks one of the tests is a change for Mobile Lab: update
+this page and tell them.
