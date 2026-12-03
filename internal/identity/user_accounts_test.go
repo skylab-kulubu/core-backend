@@ -944,3 +944,51 @@ func TestNoAccountMailGoesToTheClubDomain(t *testing.T) {
 		}
 	}
 }
+
+// An address the club's or a school's domain hides behind letters that
+// IDNA maps onto it (a fullwidth letter, a zero-width space) is no address
+// here: the domain takes ASCII alone, punycode (xn--) included. A trailing
+// dot names the same domain.
+func TestLookalikeDomainsAreNoAddress(t *testing.T) {
+	f := newAccountsFixture(t)
+	p := asYK(f)
+	ctx := accountActor(p)
+	for _, c := range []struct {
+		address, code string
+	}{
+		{"ada@ｙildizskylab.com", identity.AccountEmailInvalid},
+		{"ada@yildizskylab.com​", identity.AccountEmailInvalid},
+		{"ada@std.ｙildiz.edu.tr", identity.AccountEmailInvalid},
+		{"ada@bücher.example.com", identity.AccountEmailInvalid},
+		{"ada@xn--bcher-kva.yildizskylab.com", identity.AccountClubDomain},
+	} {
+		if err := f.svc.ChangeEmail(ctx, p, f.member, identity.EmailChange{Address: c.address}); accountCode(err) != c.code {
+			t.Fatalf("%q: %v", c.address, err)
+		}
+	}
+	if err := f.svc.ChangeEmail(ctx, p, f.member, identity.EmailChange{Address: "ada@yildizskylab.com."}); err == nil {
+		t.Fatal("trailing dot accepted")
+	}
+	for _, address := range []string{"ada@yildizskylab.com.", "Ada@Lists.YildizSkyLab.COM.", "ada@xn--bcher-kva.yildizskylab.com"} {
+		if !identity.IsClubDomain(address) {
+			t.Fatalf("%q is not the club's domain", address)
+		}
+	}
+	if !identity.IsSchoolDomain("ada@std.yildiz.edu.tr.") {
+		t.Fatal("school domain with a trailing dot")
+	}
+	if identity.IsClubDomain("ada@notyildizskylab.com.") || identity.IsClubDomain("ada@yildizskylab.com.tr") {
+		t.Fatal("another domain is the club's")
+	}
+
+	// A Primary e-mail Keycloak holds with a trailing dot gets no mail.
+	u, _ := f.accounts.Get(f.member)
+	u.Email = "Ada@YildizSkyLab.com."
+	f.accounts.PutAccount(u)
+	if err := f.svc.SendPasswordMail(ctx, p, f.member); accountCode(err) != identity.AccountClubDomain {
+		t.Fatalf("password mail: %v", err)
+	}
+	if err := f.svc.SendVerificationMail(ctx, p, f.member); accountCode(err) != identity.AccountClubDomain {
+		t.Fatalf("verification mail: %v", err)
+	}
+}
