@@ -141,7 +141,7 @@ func TestHTTPInscribed(t *testing.T) {
 	if item, err := c.Archive(ctx, "a", 2); err != nil || !item.IsArchived || !strings.Contains(seen[len(seen)-1], "DELETE /cms/collections/news/a?version=2") {
 		t.Errorf("archive %+v %v %q", item, err, seen[len(seen)-1])
 	}
-	if item, err := c.Restore(ctx, "a"); err != nil || item.Version != 4 || !strings.Contains(seen[len(seen)-1], "POST /cms/collections/news/a/restore") {
+	if item, err := c.Restore(ctx, "a", 2); err != nil || item.Version != 4 || !strings.Contains(seen[len(seen)-1], "POST /cms/collections/news/a/restore?version=2") {
 		t.Errorf("restore %+v %v", item, err)
 	}
 	if _, err := c.List(ctx, true, 20, ListPage); err != nil || !strings.Contains(seen[len(seen)-1], "GET /cms/collections/news/?archived=true&limit=20&offset=20&sort=slug") {

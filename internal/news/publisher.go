@@ -22,8 +22,13 @@ const (
 	// PublisherInterval is how often it looks for due jobs.
 	PublisherInterval = 10 * time.Second
 	// publisherLease is how long a core holds a job it took: longer than
-	// the few calls a job makes (CallTimeout each).
+	// the few calls a job makes (CallTimeout each), which jobBudget bounds.
 	publisherLease = 2 * time.Minute
+	jobBudget      = publisherLease - 30*time.Second
+	// TeamChangedDelay is how long after a Team's rename its News are
+	// written again: the Team reads core keeps (a minute, TEAM_DELEGATION's
+	// cache) have the new name by then.
+	TeamChangedDelay = 90 * time.Second
 	// publisherBatch is how many jobs one pass takes at most.
 	publisherBatch = 100
 	// SyncFailingAfter is how long a News's job fails before the panel
@@ -126,7 +131,11 @@ func (s *Service) runJob(ctx context.Context, j job, lease time.Time, report *Pu
 	if err != nil {
 		return s.failed(ctx, j, lease, "core", 0, jobResult{}, report)
 	}
-	r, err := s.publish(ctx, j, n)
+	// One attempt ends well inside its lease: no other core takes the job
+	// while this one still writes.
+	attempt, cancel := context.WithTimeout(ctx, jobBudget)
+	r, err := s.publish(attempt, j, n)
+	cancel()
 	if ctx.Err() != nil {
 		// Stopping: the job goes back as it was.
 		return s.store.releaseJob(context.WithoutCancel(ctx), j, lease)
@@ -146,6 +155,9 @@ func (s *Service) runJob(ctx context.Context, j job, lease time.Time, report *Pu
 		r.Events[i].ID, r.Events[i].NewsID, r.Events[i].OwnerTeamID = uuid.New(), n.ID, n.OwnerTeamID
 		r.Events[i].OccurredAt, r.Events[i].ActorBasis, r.Events[i].Source = now, BasisSystem, SourceSystem
 		r.Events[i].VersionID, r.Events[i].VersionNumber = j.VersionID, j.VersionNumber
+		if r.Written != nil {
+			r.Events[i].VersionID, r.Events[i].VersionNumber = &r.Written.ID, &r.Written.Number
+		}
 	}
 	held, err := s.store.finishJob(ctx, j, lease, now, r)
 	if err != nil || !held {
@@ -237,25 +249,30 @@ func (s *Service) publish(ctx context.Context, j job, n News) (jobResult, error)
 // yazma"): with the version core last saw, else none (a record core never
 // wrote). A 409 on the version (an answer lost, or a write someone else
 // made) reads the record: the same data is done; other data is drift, and
-// core's is written over it with the version read. An archived record is
-// restored first. A record gone from inscribed is written again (inscribed
-// creates it whatever version is sent).
+// core's is written over it with the version read (what was found is kept
+// with the job, and YK is told). An archived record is restored first. A
+// record gone from inscribed is written again (inscribed creates it
+// whatever version is sent). A record core never wrote is read before it
+// is touched: one another wrote (its coreId is not the News) is neither
+// restored nor overwritten; the job stops. A record this attempt restored
+// is archived again when the attempt fails after it: readers never get
+// the old data back.
 func (s *Service) publishLive(ctx context.Context, j job, n News, slug string) (jobResult, error) {
-	rec, err := s.record(ctx, n, *n.Live)
+	live := *n.Live
+	rec, err := s.record(ctx, n, live)
 	if err != nil {
 		return jobResult{}, err
 	}
-	out := jobResult{Slug: slug, Data: rec.JSON, Digest: rec.Digest, State: InscribedLive}
+	out := jobResult{Slug: slug, Data: rec.JSON, Digest: rec.Digest, State: InscribedLive, Written: &live}
 	if rec.Waiting > 0 {
-		if follow, err := s.mediaFollowUp(ctx, j); err != nil {
+		follow, err := s.mediaFollowUp(ctx, live.ID)
+		if err != nil {
 			return out, err
-		} else if follow != nil {
-			out.FollowUp = follow
 		}
+		out.FollowUp = follow
 	}
 	known := n.Inscribed.State != InscribedNone && n.Inscribed.Version != nil
-	force := j.Reason == ReasonReapplied
-	if !force && known && n.Inscribed.State == InscribedLive && n.Inscribed.Digest != nil && *n.Inscribed.Digest == rec.Digest {
+	if !j.Force && known && n.Inscribed.State == InscribedLive && n.Inscribed.Digest != nil && *n.Inscribed.Digest == rec.Digest {
 		out.Outcome, out.Version = OutcomeUnchanged, n.Inscribed.Version
 		return out, nil
 	}
@@ -265,49 +282,99 @@ func (s *Service) publishLive(ctx context.Context, j job, n News, slug string) (
 		version = &v
 	}
 	out.Expected = version
+	// What core wrote, or tried to, since inscribed last answered: a
+	// record holding one of these is core's own write, not drift.
 	ours := map[string]bool{rec.Digest: true}
 	if n.Inscribed.Digest != nil {
 		ours[*n.Inscribed.Digest] = true
 	}
-	if j.DataDigest != nil {
-		ours[*j.DataDigest] = true
+	for _, d := range j.Tried {
+		ours[d] = true
 	}
-	drift, restored := false, false
-	if n.Inscribed.State == InscribedArchived {
-		item, err := s.inscribed.Restore(ctx, slug)
-		switch class, _ := classOf(err); {
-		case err == nil:
-			version, restored = &item.Version, true
-		case class == FailNotFound:
+	var undo *int64
+	restored := false
+	fail := func(err error) (jobResult, error) {
+		if undo != nil {
+			if _, aerr := s.inscribed.Archive(context.WithoutCancel(ctx), slug, *undo); aerr != nil {
+				s.logf("news publisher: %s: %s was restored but not written, and archiving it again failed: %v", n.ID, slug, aerr)
+			}
+		}
+		return out, err
+	}
+	restore := func(at int64) error {
+		item, err := s.inscribed.Restore(ctx, slug, at)
+		if c, _ := classOf(err); c == FailConflict {
+			cur, gerr := s.inscribed.Get(ctx, slug)
+			if gerr != nil {
+				return gerr
+			}
+			item, err = s.inscribed.Restore(ctx, slug, cur.Version)
+		}
+		if err != nil {
+			return err
+		}
+		v := item.Version
+		version, undo, restored = &v, &v, true
+		return nil
+	}
+	owned := func(cur InscribedItem) error {
+		if !known && !coreRecord(cur.Data, n.ID) {
+			return &InscribedError{Status: 409, Class: FailTaken}
+		}
+		return nil
+	}
+	if n.Inscribed.State == InscribedArchived && known {
+		if err := restore(*n.Inscribed.Version); err != nil {
+			if c, _ := classOf(err); c != FailNotFound {
+				return fail(err)
+			}
+			// Gone from inscribed: written anew.
 			version = nil
-		default:
-			return out, err
 		}
 	}
+	var found *InscribedItem
 	for try := 0; try < 4; try++ {
 		item, err := s.inscribed.Put(ctx, slug, rec.JSON, version)
 		if err == nil {
+			undo = nil
 			out.Version = &item.Version
 			switch {
-			case drift:
-				out.Outcome = OutcomeDrift
+			case found != nil:
+				out.Outcome, out.Found = OutcomeDrift, []byte(found.Data)
 			case known && !restored && version != nil && item.Version <= *version:
 				// inscribed created the record anew: it was gone.
 				out.Outcome = OutcomeRecreated
 			default:
 				out.Outcome = OutcomeWritten
 			}
-			out.Events = append(out.Events, s.syncEvent(out, j))
+			ev := s.syncEvent(out, j)
+			if found != nil {
+				ev.Sync["foundVersion"], ev.Sync["foundDigest"] = found.Version, dataDigest(found.Data)
+			}
+			out.Events = append(out.Events, ev)
 			return out, nil
 		}
 		class, _ := classOf(err)
 		switch {
 		case class == FailArchived:
-			item, err := s.inscribed.Restore(ctx, slug)
-			if err != nil {
-				return out, err
+			// Archived there: read first when core never wrote it, then
+			// restored with the version inscribed named.
+			var ie *InscribedError
+			errors.As(err, &ie)
+			at := ie.Version
+			if !known || at == nil {
+				cur, gerr := s.inscribed.Get(ctx, slug)
+				if gerr != nil {
+					return fail(gerr)
+				}
+				if err := owned(cur); err != nil {
+					return fail(err)
+				}
+				at = &cur.Version
 			}
-			version, restored = &item.Version, true
+			if err := restore(*at); err != nil {
+				return fail(err)
+			}
 			continue
 		case class == FailConflict, class == FailInvalid && version == nil:
 			// The version core sent is not inscribed's (or the record is
@@ -317,46 +384,44 @@ func (s *Service) publishLive(ctx context.Context, j job, n News, slug string) (
 				if c, _ := classOf(gerr); c == FailNotFound && class == FailInvalid {
 					// No record: the 400 was the data's (the collection's
 					// fields): the definition is not v3.
-					return out, err
+					return fail(err)
 				}
-				return out, gerr
+				return fail(gerr)
 			}
 			got := dataDigest(cur.Data)
 			if got == rec.Digest {
-				if cur.IsArchived {
-					restoredItem, rerr := s.inscribed.Restore(ctx, slug)
-					if rerr != nil {
-						return out, rerr
-					}
-					cur.Version = restoredItem.Version
-				}
 				// The write went through; its answer was lost.
+				if cur.IsArchived {
+					if err := restore(cur.Version); err != nil {
+						return fail(err)
+					}
+					cur.Version = *version
+				}
+				undo = nil
 				out.Outcome, out.Version = OutcomeLostResponse, &cur.Version
 				out.Events = append(out.Events, s.syncEvent(out, j))
 				return out, nil
 			}
-			if !known && !coreRecord(cur.Data, n.ID) {
-				// A record core never wrote holds the slug: it is not
-				// overwritten; a person looks (the job stops).
-				return out, &InscribedError{Status: 409, Class: FailTaken}
+			if err := owned(cur); err != nil {
+				return fail(err)
 			}
-			if !ours[got] {
-				drift = true
+			if !ours[got] && found == nil {
+				c := cur
+				found = &c
 			}
 			if cur.IsArchived {
-				restoredItem, rerr := s.inscribed.Restore(ctx, slug)
-				if rerr != nil {
-					return out, rerr
+				if err := restore(cur.Version); err != nil {
+					return fail(err)
 				}
-				cur.Version, restored = restoredItem.Version, true
+				continue
 			}
 			v := cur.Version
 			version = &v
 			continue
 		}
-		return out, err
+		return fail(err)
 	}
-	return out, &InscribedError{Class: FailConflict}
+	return fail(&InscribedError{Class: FailConflict})
 }
 
 // publishOff takes the record off the readers (spec §9.1: archived in
@@ -451,11 +516,8 @@ func coreRecord(data []byte, id uuid.UUID) bool {
 
 // mediaFollowUp is when to look again for files still being scanned: nil
 // once the publisher has looked mediaFollowUpsMax times.
-func (s *Service) mediaFollowUp(ctx context.Context, j job) (*time.Time, error) {
-	if j.VersionID == nil {
-		return nil, nil
-	}
-	n, err := s.store.mediaFollowUps(ctx, *j.VersionID)
+func (s *Service) mediaFollowUp(ctx context.Context, versionID uuid.UUID) (*time.Time, error) {
+	n, err := s.store.mediaFollowUps(ctx, versionID)
 	if err != nil || n >= mediaFollowUpsMax {
 		return nil, err
 	}

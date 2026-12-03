@@ -19,7 +19,9 @@ SET LOCAL lock_timeout = '5s';
 --     failure, or a job that stopped): the panel's "Yayın bekliyor".
 --   * news_consistency_checks: the nightly (and on demand) comparison of
 --     inscribed with core: counts and ids only.
---   * news_notices.kind sync_failing (news.sync-failing, to YK).
+--   * news_notices.kind sync_failing (news.sync-failing, to YK) and
+--     sync_drift (news.sync-drift: a record someone else wrote, written
+--     over by core).
 --
 -- The release before neither reads nor writes the new table and columns.
 -- No row is written by this migration: a News that went live before the
@@ -69,6 +71,9 @@ CREATE TABLE IF NOT EXISTS news_publications (
     data_digest       TEXT,
     expected_version  BIGINT,
     inscribed_version BIGINT,
+    -- The record someone else had written that the publisher wrote core's
+    -- over (drift): kept with the job, for YK to see what was there.
+    overwritten       JSONB,
     -- How it ended: written, unchanged, lost_response, drift, recreated,
     -- archived, missing, superseded, skipped, stopped.
     outcome           TEXT,
@@ -83,7 +88,8 @@ CREATE TABLE IF NOT EXISTS news_publications (
     CONSTRAINT news_publications_error_check CHECK (last_error IS NULL OR last_error ~ '^[a-z_]{1,40}$'),
     CONSTRAINT news_publications_outcome_check CHECK (outcome IS NULL OR outcome ~ '^[a-z_]{1,40}$'),
     CONSTRAINT news_publications_digest_check CHECK (data_digest IS NULL OR data_digest ~ '^[0-9a-f]{64}$'),
-    CONSTRAINT news_publications_data_check CHECK (data IS NULL OR jsonb_typeof(data) = 'object'),
+    CONSTRAINT news_publications_data_check CHECK ((data IS NULL OR jsonb_typeof(data) = 'object')
+        AND (overwritten IS NULL OR jsonb_typeof(overwritten) = 'object')),
     -- A job names a version of its own News.
     CONSTRAINT news_publications_version_fk FOREIGN KEY (news_id, version_id)
         REFERENCES news_versions (news_id, id) ON DELETE CASCADE
@@ -142,8 +148,10 @@ COMMENT ON TABLE news_consistency_checks IS
 CREATE UNIQUE INDEX IF NOT EXISTS news_consistency_checks_night_idx ON news_consistency_checks (night) WHERE night IS NOT NULL;
 CREATE INDEX IF NOT EXISTS news_consistency_checks_started_idx ON news_consistency_checks (started_at DESC);
 
--- The publisher's notice to YK: a News's publication failed an hour, or
--- stopped (news.sync-failing).
+-- The publisher's notices to YK: a News's publication failed an hour, or
+-- stopped (news.sync-failing); a record someone else wrote was written
+-- over (news.sync-drift).
 ALTER TABLE news_notices DROP CONSTRAINT IF EXISTS news_notices_kind_check;
 ALTER TABLE news_notices ADD CONSTRAINT news_notices_kind_check CHECK (kind IN (
-    'review_requested', 'approval_requested', 'reminder', 'decided', 'dropped', 'published', 'restricted', 'sync_failing'));
+    'review_requested', 'approval_requested', 'reminder', 'decided', 'dropped', 'published', 'restricted', 'sync_failing',
+    'sync_drift'));

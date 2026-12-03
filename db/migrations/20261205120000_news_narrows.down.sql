@@ -13,3 +13,4 @@ LANGUAGE sql STABLE AS $$
           AND (COALESCE(r.seo, '{}'::jsonb) - 'ogImageMediaId') = (COALESCE(v.seo, '{}'::jsonb) - 'ogImageMediaId'))
 $$;
 COMMENT ON FUNCTION news_version_narrows(news_versions) IS NULL;
+DROP FUNCTION IF EXISTS news_jsonb_subsequence(jsonb, jsonb);

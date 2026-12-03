@@ -26,7 +26,9 @@ type Inscribed interface {
 	// record core never wrote, else the version core expects.
 	Put(ctx context.Context, slug string, data []byte, version *int64) (InscribedItem, error)
 	Archive(ctx context.Context, slug string, version int64) (InscribedItem, error)
-	Restore(ctx context.Context, slug string) (InscribedItem, error)
+	// Restore brings an archived record back, at the version it was
+	// archived with (docs/collections.md asks for it; 2.1.0 reads none).
+	Restore(ctx context.Context, slug string, version int64) (InscribedItem, error)
 	// List reads a page of the live records, or of the archived ones.
 	List(ctx context.Context, archived bool, offset, limit int) (InscribedPage, error)
 }
@@ -153,9 +155,9 @@ func (h *HTTPInscribed) Archive(ctx context.Context, slug string, version int64)
 	return out, nil
 }
 
-func (h *HTTPInscribed) Restore(ctx context.Context, slug string) (InscribedItem, error) {
+func (h *HTTPInscribed) Restore(ctx context.Context, slug string, version int64) (InscribedItem, error) {
 	var out InscribedItem
-	return out, h.call(ctx, http.MethodPost, h.item(slug)+"/restore", nil, maxItemAnswer, &out)
+	return out, h.call(ctx, http.MethodPost, h.item(slug)+"/restore?version="+strconv.FormatInt(version, 10), nil, maxItemAnswer, &out)
 }
 
 func (h *HTTPInscribed) List(ctx context.Context, archived bool, offset, limit int) (InscribedPage, error) {

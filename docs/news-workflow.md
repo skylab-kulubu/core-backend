@@ -37,8 +37,8 @@ live version `restricted_from_version_id`, which needs none), YK's terms
 and `approved_email`, `published_at`, `reminded_at`, `featured_ended_at`, and
 `news_notices` (below). The publisher's (`20261205130000`) adds
 `news_publications` (the outbox), `news_consistency_checks`, the record's
-`inscribed_digest` and `sync_failing_since`, and the notice kind
-`sync_failing` ([Publisher](#publisher)); `20261205120000` makes the
+`inscribed_digest` and `sync_failing_since`, and the notice kinds
+`sync_failing` and `sync_drift` ([Publisher](#publisher)); `20261205120000` makes the
 narrowing check hold the Media and the terms too (below).
 
 The version states are `draft` (the one being written), `leader_review` (a
@@ -79,8 +79,10 @@ left its draft or a notice is kept (`20261204120000`).
   `news_version_narrows`): the version it narrows went out (an approval,
   `live` or `superseded`); its title, summary, body, links, call to action,
   Event, Season, form, related Teams, tags, credits and search texts are
-  that version's; its gallery, attachments and body images are a part of
-  that version's (`<@`), its cover and share image the same or none, its
+  that version's; its gallery, attachments and body images are that
+  version's with some left out, in their order, each item unchanged
+  (`news_jsonb_subsequence`, as `news.Classify`), its cover and share image
+  the same or none, its
   surfaces (its own and its approved ones) a part of that version's terms,
   its end the same or earlier (or set where there was none), its featuring
   the same or shorter (none once that version's ended), its e-mail the same
@@ -473,7 +475,11 @@ locked for the claim (`FOR UPDATE SKIP LOCKED`), and leases it (2 minutes):
 one core publishes a News at a time, a newer job waits for the lease. The
 News's older jobs, waiting or stopped, are superseded: a job only says the
 News changed; the record's state now decides what inscribed gets (the live
-version written, or the record taken off). Each call has 5 seconds.
+version written, or the record taken off). A re-apply a newer job
+superseded still holds (the record is written whatever core last wrote),
+and what the News's jobs tried to write since inscribed last answered
+counts as core's own (an answer lost in a superseded job is no drift).
+Each call has 5 seconds, an attempt 90 (well inside its lease).
 
 | Situation | What the publisher does |
 |---|---|
@@ -482,8 +488,8 @@ version written, or the record taken off). Each call has 5 seconds.
 | the same data as core last wrote | nothing (its digest is `news.inscribed_digest`; a re-apply writes anyway) |
 | taken off | `DELETE …/{slug}?version=` (inscribed archives; nothing is deleted) |
 | archived there, live in core | `POST …/{slug}/restore`, then `PUT` |
-| `409` on the version, or `400` "version required" | read the record: the same data is done (`lost_response`: the answer was lost); a record core wrote whose data is other is **drift**: core's data is written over it with the version read, `sync_drift` row, alarm; a record core never wrote (its `coreId` is not the News) is never overwritten: the job stops |
-| `409 archived` | restore, then `PUT` |
+| `409` on the version, or `400` "version required" | read the record: the same data is done (`lost_response`: the answer was lost); a record core wrote whose data is other is **drift**: core's data is written over it with the version read; what was found is kept (its version and digest on the `sync_drift` row, its data in the job's `overwritten`) and YK is told (`news.sync-drift`); a record core never wrote (its `coreId` is not the News) is neither overwritten nor restored: the job stops |
+| `409 archived` | restore (`?version=`; a record core never wrote is read first, as above), then `PUT`; a record this attempt restored and could not write is archived again at once, so readers never get the old data back |
 | the record gone (inscribed creates it again whatever version is sent) | written again: `sync_recreated` row, alarm |
 | gone when taken off (`404`) | nothing to take off: `sync_missing` row, alarm |
 | `401` | a new token, once; then the job stops |
@@ -515,8 +521,11 @@ publisher looks again 2 minutes later, doubling, at most 12 times), one the
 scan rejected (never written), one archived or purged.
 
 **A Team renamed or moved** (ADR-0065: its code, its display name, its
-place) gives every published News a `team_changed` job; one whose record
-reads the same costs no write.
+place) gives every published News a `team_changed` job, due 90 seconds
+later (the Team reads core keeps, a minute, have the new name by then);
+one whose record reads the same costs no write. The watch sits beneath the
+Team audit record (`identity.AuditedDirectory` over it), and only while
+the switch is on.
 
 **Configuration.** `NEWS_INSCRIBED_URL` (inscribed's internal base with its
 `/cms` prefix, as `ACCOUNT_ERASURE_CMS_URL`), `NEWS_PUBLISHER_CLIENT_ID`
@@ -526,7 +535,10 @@ others); the token comes from core's realm (`KEYCLOAK_URL`,
 `KEYCLOAK_REALM`). With `NEWS_WORKFLOW` off nothing runs. On without
 `NEWS_INSCRIBED_URL`, the jobs wait in `news_publications` (startup says
 so); a URL without the secret, or without the realm, stops startup naming
-the variable.
+the variable. **Order of the opening:** the collection's write rule
+narrowed to the publisher (ticket 07: `azp = core-news-publisher`) comes
+before the publisher is turned on, so that no one else writes what core
+publishes; drift is the alarm if it ever happens.
 
 ## Consistency
 
@@ -582,6 +594,7 @@ notification per batch:
 | `published` | `news.published` | the submitter | live |
 | `restricted` | `news.restricted-digest` | `news:approve` | restrictive changes and unpublishing, gathered until 09:00 Europe/Istanbul |
 | `sync_failing` | `news.sync-failing` | `news:approve` | a News's publication failed an hour, or stopped (the failure's class as the decision); once per failure, gathered |
+| `sync_drift` | `news.sync-drift` | `news:approve` | the publisher found a News's record written by someone else and wrote core's over it (what it found is kept with the job); gathered |
 
 The templates and the
 `Notifier` (resolving a Team's Leaders and the approvers to people, sending
@@ -672,4 +685,6 @@ the database's log (Debezium's change data capture): one table, a few jobs
 a day, no broker to run; the newest job of a News supersedes the older ones
 (the relay writes the record's state now, not each change in turn: a
 reader only ever sees the latest); a record inscribed holds that core never
-wrote is never overwritten or archived, only reported.
+wrote is never overwritten, restored or archived, only reported; one core
+wrote and someone else changed is written over (core's state wins), what
+was found kept and YK told.

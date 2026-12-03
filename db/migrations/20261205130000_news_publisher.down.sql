@@ -15,7 +15,7 @@ BEGIN
 END
 $$;
 
-DELETE FROM news_notices WHERE kind = 'sync_failing';
+DELETE FROM news_notices WHERE kind IN ('sync_failing', 'sync_drift');
 ALTER TABLE news_notices DROP CONSTRAINT IF EXISTS news_notices_kind_check;
 ALTER TABLE news_notices ADD CONSTRAINT news_notices_kind_check CHECK (kind IN (
     'review_requested', 'approval_requested', 'reminder', 'decided', 'dropped', 'published', 'restricted'));

@@ -28,6 +28,12 @@ type job struct {
 	NextAttemptAt time.Time
 	FirstFailedAt *time.Time
 	DataDigest    *string
+	// Force: a re-apply asked since inscribed last answered (this job's,
+	// or one it superseded): core's record is written whatever core last
+	// wrote. Tried are the digests the News's jobs tried to write since
+	// then: a record holding one is core's own write (an answer lost).
+	Force bool
+	Tried []string
 }
 
 const jobColumns = `id, news_id, op, reason, version_id, version_number, created_at, seq, state, attempts, next_attempt_at,
@@ -75,6 +81,17 @@ func (s *PostgresStore) claimJob(ctx context.Context, now, lease time.Time, skip
 		if err != nil {
 			return err
 		}
+		// Since the News's last done job: a re-apply asked, and what was
+		// tried (superseded jobs included).
+		var tried []string
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(bool_or(reason = 'reapplied'), false),
+				COALESCE(array_agg(DISTINCT data_digest) FILTER (WHERE data_digest IS NOT NULL), '{}')
+			FROM news_publications WHERE news_id = $1 AND state <> 'done'
+			  AND seq > COALESCE((SELECT max(seq) FROM news_publications WHERE news_id = $1 AND state = 'done'), 0)`,
+			newsID).Scan(&newest.Force, &tried); err != nil {
+			return err
+		}
+		newest.Tried = tried
 		tag, err := tx.Exec(ctx, `UPDATE news_publications SET state = 'superseded', outcome = 'superseded', done_at = $3,
 			claimed_until = NULL WHERE news_id = $1 AND seq < $2 AND state IN ('pending', 'stopped')`, newsID, newest.Seq, now)
 		if err != nil {
@@ -102,9 +119,13 @@ type jobResult struct {
 	State   string
 	Version *int64
 	Slug    string
-	// Data and Digest are the record written (nil for an archive).
-	Data   []byte
-	Digest string
+	// Data and Digest are the record written (nil for an archive);
+	// Written its version, Found the record someone else had written
+	// over it (drift).
+	Data    []byte
+	Digest  string
+	Written *Version
+	Found   []byte
 	// Expected is the version core expected.
 	Expected *int64
 	// Events are the audit rows it writes (sync results, alarms).
@@ -142,10 +163,14 @@ func (s *PostgresStore) finishJob(ctx context.Context, j job, lease, now time.Ti
 		if r.Digest != "" {
 			digest = &r.Digest
 		}
+		var found any
+		if r.Found != nil {
+			found = string(r.Found)
+		}
 		tag, err := tx.Exec(ctx, `UPDATE news_publications SET state = 'done', outcome = $3, done_at = $4, claimed_until = NULL,
 			data = COALESCE($5::jsonb, data), data_digest = COALESCE($6, data_digest), expected_version = $7, inscribed_version = $8,
-			last_error = NULL, last_status = NULL WHERE id = $1 AND claimed_until = $2`,
-			j.ID, lease, r.Outcome, now, data, digest, r.Expected, r.Version)
+			overwritten = $9::jsonb, last_error = NULL, last_status = NULL WHERE id = $1 AND claimed_until = $2`,
+			j.ID, lease, r.Outcome, now, data, digest, r.Expected, r.Version, found)
 		if err != nil {
 			return err
 		}
@@ -172,9 +197,16 @@ func (s *PostgresStore) finishJob(ctx context.Context, j job, lease, now time.Ti
 				return err
 			}
 		}
-		if r.FollowUp != nil {
+		if r.Outcome == OutcomeDrift {
+			// Someone else had written the record: YK is told.
+			if err := insertNotice(ctx, tx, Notice{ID: uuid.New(), Kind: NoticeSyncDrift, NewsID: j.NewsID, VersionID: j.VersionID,
+				VersionNumber: j.VersionNumber, Audience: AudienceApprovers, Decision: OutcomeDrift, CreatedAt: now, DueAt: now}); err != nil {
+				return err
+			}
+		}
+		if r.FollowUp != nil && r.Written != nil {
 			next := Publication{ID: uuid.New(), NewsID: j.NewsID, Op: PublishUpsert, Reason: ReasonMediaReady,
-				VersionID: j.VersionID, VersionNumber: j.VersionNumber, At: now}
+				VersionID: &r.Written.ID, VersionNumber: &r.Written.Number, At: now}
 			if err := insertPublication(ctx, tx, next, *r.FollowUp); err != nil {
 				return err
 			}
@@ -295,14 +327,14 @@ func (s *PostgresStore) pruneJobs(ctx context.Context, before time.Time) (int64,
 }
 
 // enqueue writes a job outside a transition (the publisher's own: a
-// re-apply, a refresh, a Team renamed), with its audit row when ev is
-// given, the News locked for it.
-func (s *PostgresStore) enqueue(ctx context.Context, job Publication, ev *Event) error {
+// re-apply, a refresh, a Team renamed), due at due, with its audit row
+// when ev is given, the News locked for it.
+func (s *PostgresStore) enqueue(ctx context.Context, job Publication, due time.Time, ev *Event) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM news WHERE id = $1 FOR UPDATE`, job.NewsID); err != nil {
 			return err
 		}
-		if err := insertPublication(ctx, tx, job, job.At); err != nil {
+		if err := insertPublication(ctx, tx, job, due); err != nil {
 			return err
 		}
 		if ev != nil {

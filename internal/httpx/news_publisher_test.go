@@ -202,7 +202,7 @@ func TestNewsPublisherWritesTheRecord(t *testing.T) {
 	e.mustAction("leader", id, "submit", "")
 	e.approve("yk", id, "")
 	e.publish(0)
-	wantCalls(t, "back", fake.takeCalls(), "POST "+slug+" restore", "PUT "+slug+" version=2")
+	wantCalls(t, "back", fake.takeCalls(), "POST "+slug+" restore version=2", "PUT "+slug+" version=2")
 	if rec := fake.record(slug); rec.archived || rec.data["summary"] != "Yeniden" || rec.version != 3 {
 		t.Errorf("back %+v", rec)
 	}
@@ -210,9 +210,13 @@ func TestNewsPublisherWritesTheRecord(t *testing.T) {
 	// A Team renamed (or anything else asking for a refresh) writes only
 	// what changed: here nothing, so nothing is sent; a Season renamed
 	// since changes the record.
+	// Its job waits for the Team reads to forget the old name.
 	ctx := context.Background()
 	e.service(nil).TeamsChanged(ctx)
-	if r := e.publish(0); r.Unchanged != 1 || r.Written != 0 {
+	if r := e.publish(0); r != (news.PublisherReport{}) {
+		t.Errorf("a Team's job before its time %+v", r)
+	}
+	if r := e.publish(2 * time.Minute); r.Unchanged != 1 || r.Written != 0 {
 		t.Errorf("an unchanged record %+v", r)
 	}
 	wantCalls(t, "unchanged", fake.takeCalls())
@@ -220,7 +224,7 @@ func TestNewsPublisherWritesTheRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.service(nil).TeamsChanged(ctx)
-	e.publish(0)
+	e.publish(4 * time.Minute)
 	wantCalls(t, "a renamed Season", fake.takeCalls(), "PUT "+slug+" version=3")
 	if fake.record(slug).data["seasonName"] != "2026-2027 Güz" {
 		t.Errorf("seasonName %v", fake.record(slug).data["seasonName"])
@@ -273,6 +277,21 @@ func TestNewsPublisherLostAnswerAndDrift(t *testing.T) {
 	if !slices.Contains(e.kinds(id), news.EventSyncDrift) {
 		t.Errorf("no drift row: %v", e.kinds(id))
 	}
+	// What was found is kept: its version and digest on the row, its data
+	// with the job; YK is told.
+	var foundVersion float64
+	var overwritten string
+	if err := e.pool.QueryRow(context.Background(), `SELECT (sync->>'foundVersion')::float8 FROM news_events
+		WHERE news_id = $1 AND kind = 'sync_drift'`, id).Scan(&foundVersion); err != nil || foundVersion != 2 {
+		t.Errorf("the drift row's found version %v %v", foundVersion, err)
+	}
+	if err := e.pool.QueryRow(context.Background(), `SELECT overwritten->>'title' FROM news_publications
+		WHERE news_id = $1 AND outcome = 'drift'`, id).Scan(&overwritten); err != nil || overwritten != "Başkası yazdı" {
+		t.Errorf("the job's overwritten record %q %v", overwritten, err)
+	}
+	if notes := newsNoticesOf(t, e, id); !slices.ContainsFunc(notes, func(n string) bool { return strings.HasPrefix(n, news.NoticeSyncDrift+"/approvers") }) {
+		t.Errorf("YK not told of the drift: %v", notes)
+	}
 	if m := e.pub.Prometheus(); !strings.Contains(m, `skylab_news_publications_total{outcome="drift"} 1`) ||
 		!strings.Contains(m, `skylab_news_publications_total{outcome="written"} 2`) {
 		t.Errorf("metrics %s", m)
@@ -306,7 +325,7 @@ func TestNewsPublisherRecreatesRestoresAndStops(t *testing.T) {
 	if r := e.publish(0); r.Written != 1 {
 		t.Errorf("archived pass %+v", r)
 	}
-	wantCalls(t, "archived in inscribed", fake.takeCalls(), "PUT "+slug+" version=1", "POST "+slug+" restore", "PUT "+slug+" version=1")
+	wantCalls(t, "archived in inscribed", fake.takeCalls(), "PUT "+slug+" version=1", "POST "+slug+" restore version=1", "PUT "+slug+" version=1")
 	if rec := fake.record(slug); rec.archived || rec.data["expiresAt"] == nil {
 		t.Errorf("restored %+v", rec)
 	}
@@ -708,4 +727,106 @@ func TestNewsSchedulerLogsWhatAFailedPassDid(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// A record restored and then not written (the PUT refused, timed out) is
+// archived again at once: readers never get the old data back (ticket
+// 10's review). The next attempt restores and writes it.
+func TestNewsPublisherArchivesAgainWhenTheWriteFails(t *testing.T) {
+	t.Parallel()
+	e, fake, _ := newsPublishingEnv(t)
+	id := e.livePublished(newsAirlab, fullHaber)
+	slug := e.slugOf(id)
+	e.publish(0)
+	e.mustAction("leader", id, "unpublish", "")
+	e.publish(0)
+	etag := e.send("leader", fiber.MethodGet, "/v1/news/"+id, "").etag
+	e.patch("leader", id, etag, `{"summary":"Yeniden","changeNote":"yeniden yayın"}`)
+	e.mustAction("leader", id, "submit", "")
+	e.approve("yk", id, "")
+	fake.takeCalls()
+	fake.set(func(f *fakeInscribed) { f.refuse = 1 })
+	if r := e.publish(0); r.Retried != 1 {
+		t.Fatalf("refused pass %+v", r)
+	}
+	wantCalls(t, "restored, refused, archived again", fake.takeCalls(),
+		"POST "+slug+" restore version=1", "PUT "+slug+" version=1", "DELETE "+slug+" version=1")
+	if rec := fake.record(slug); !rec.archived || rec.data["summary"] != "Kısa özet" {
+		t.Errorf("the old record is back: %+v", rec)
+	}
+	if r := e.publish(2 * time.Minute); r.Written != 1 {
+		t.Errorf("the retry %+v", r)
+	}
+	if rec := fake.record(slug); rec.archived || rec.data["summary"] != "Yeniden" {
+		t.Errorf("after the retry %+v", rec)
+	}
+}
+
+// A record core never wrote that holds the slug (another's, live or
+// archived) is never overwritten, restored or taken off: the job stops and
+// a person looks (ticket 10's review).
+func TestNewsPublisherNeverTakesAnotherRecord(t *testing.T) {
+	t.Parallel()
+	e, fake, _ := newsPublishingEnv(t)
+	for _, archived := range []bool{false, true} {
+		id, _ := e.mustCreate("leader", newsAirlab, fmt.Sprintf(`{"kind":"haber","title":"Yabancı kayıt %t","summary":"s","body":"<p>b</p>"}`, archived))
+		e.mustAction("leader", id, "submit", "")
+		e.approve("yk", id, "")
+		slug := e.slugOf(id)
+		fake.set(func(f *fakeInscribed) {
+			f.items[slug] = &fakeRecord{data: map[string]any{"title": "Elle", "body": "<p>x</p>"}, version: 3, archived: archived}
+		})
+		fake.takeCalls()
+		if r := e.publish(0); r.Stopped != 1 || r.Written != 0 {
+			t.Fatalf("archived %t: %+v", archived, r)
+		}
+		rec := fake.record(slug)
+		if rec.version != 3 || rec.archived != archived || rec.data["title"] != "Elle" {
+			t.Errorf("archived %t: another's record touched: %+v", archived, rec)
+		}
+		if j := lastJob(t, e.newsJobs(id)); j.state != news.JobStopped || j.lastError != news.FailTaken {
+			t.Errorf("archived %t: job %+v", archived, j)
+		}
+		for _, call := range fake.takeCalls() {
+			if strings.HasPrefix(call, "POST") || strings.HasPrefix(call, "DELETE") || strings.HasSuffix(call, "version=3") {
+				t.Errorf("archived %t: %s", archived, call)
+			}
+		}
+	}
+}
+
+// YK's re-apply is kept when a newer job takes its place before it runs:
+// core's record is written whatever core last wrote. A write whose answer
+// was lost in a job a newer one superseded is core's own, not drift.
+func TestNewsPublisherKeepsAReapplyAndWhatItTried(t *testing.T) {
+	t.Parallel()
+	e, fake, _ := newsPublishingEnv(t)
+	id := e.livePublished(newsAirlab, fullHaber)
+	slug := e.slugOf(id)
+	e.publish(0)
+	fake.write(slug, func(d map[string]any) { d["summary"] = "elle" })
+	if got := e.send("yk", fiber.MethodPost, "/v1/news/consistency-check", `{"reapply":true}`); got.status != 200 {
+		t.Fatalf("re-apply %d %s", got.status, got.body)
+	}
+	e.service(nil).TeamsChanged(context.Background())
+	if r := e.publish(0); r.Superseded != 1 || r.Written != 1 || r.Drifts != 1 {
+		t.Errorf("the re-apply lost: %+v", r)
+	}
+	if fake.record(slug).data["summary"] != "Kısa özet" {
+		t.Errorf("summary %v", fake.record(slug).data["summary"])
+	}
+
+	// An answer lost, then a newer change before the retry.
+	other := e.livePublished(newsAirlab, `{"kind":"haber","title":"Kayıp yanıt","summary":"s","body":"<p>b</p>"}`)
+	fake.set(func(f *fakeInscribed) { f.lose = 1 })
+	if r := e.publish(0); r.Retried != 1 {
+		t.Fatalf("lost pass %+v", r)
+	}
+	e.mustAction("leader", other, "restrict", `{"surfaces":["ana-site"]}`)
+	if r := e.publish(0); r.Written != 1 || r.Drifts != 0 || r.Superseded != 1 {
+		t.Errorf("own write taken for drift: %+v", r)
+	}
+	if fmt.Sprint(fake.record(e.slugOf(other)).data["surfaces"]) != "[ana-site]" {
+		t.Errorf("surfaces %v", fake.record(e.slugOf(other)).data["surfaces"])
+	}
 }

@@ -147,26 +147,32 @@ func TestNewsNarrowsMigration(t *testing.T) {
 		"the featuring shortened": {"approved_featured_until": "now() + interval '1 day'"},
 		"the end kept":            {"expires_at": "(SELECT expires_at FROM news_versions WHERE id = '" + r.String() + "')"},
 		"every photo and file":    {"gallery": "'[]'", "attachments": "'[]'", "body_images": "'{}'"},
+		"the photos kept in order": {"gallery": `'[{"mediaId":"` + a + `","alt":"x"},{"mediaId":"` + b + `"}]'`,
+			"body_images": "ARRAY['" + a + "', '" + b + "']::uuid[]"},
 	} {
 		if err := narrowing(set); err != nil {
 			t.Errorf("%s refused: %v", name, err)
 		}
 	}
 	for name, set := range map[string]map[string]string{
-		"a photo added":         {"gallery": `'[{"mediaId":"` + a + `","alt":"x"},{"mediaId":"` + c + `"}]'`},
-		"a photo's text":        {"gallery": `'[{"mediaId":"` + a + `","alt":"başka"}]'`},
-		"a file added":          {"attachments": `'[{"mediaId":"` + f1 + `","label":"Bir"},{"mediaId":"` + f2 + `","label":"Üç"}]'`},
-		"a body image added":    {"body_images": "ARRAY['" + c + "']::uuid[]"},
-		"another cover":         {"cover": `'{"mediaId":"` + b + `","alt":"Kapak"}'`},
-		"another share image":   {"seo": `'{"metaTitle":"m","ogImageMediaId":"` + a + `"}'`},
-		"a surface added":       {"surfaces": "'{ana-site,artlab}'", "approved_surfaces": "'{ana-site,artlab}'"},
-		"YK's surfaces widened": {"surfaces": "'{ana-site}'", "approved_surfaces": "'{ana-site,arge}'"},
-		"the end later":         {"expires_at": "now() + interval '30 days'"},
-		"the end cleared":       {"expires_at": "NULL"},
-		"the featuring longer":  {"approved_featured_until": "now() + interval '20 days'"},
-		"another e-mail":        {"approved_email": `'{"requested":true,"format":"full"}'`},
-		"another time":          {"approved_publish_at": "now() + interval '1 day'"},
-		"a text changed":        {"title": "'Başka'"},
+		"a photo added":             {"gallery": `'[{"mediaId":"` + a + `","alt":"x"},{"mediaId":"` + c + `"}]'`},
+		"a photo's text":            {"gallery": `'[{"mediaId":"` + a + `","alt":"başka"}]'`},
+		"a photo's text dropped":    {"gallery": `'[{"mediaId":"` + a + `"}]'`},
+		"the photos reordered":      {"gallery": `'[{"mediaId":"` + b + `"},{"mediaId":"` + a + `","alt":"x"}]'`},
+		"a file's label dropped":    {"attachments": `'[{"mediaId":"` + f2 + `"}]'`},
+		"the body images reordered": {"body_images": "ARRAY['" + b + "', '" + a + "']::uuid[]"},
+		"a file added":              {"attachments": `'[{"mediaId":"` + f1 + `","label":"Bir"},{"mediaId":"` + f2 + `","label":"Üç"}]'`},
+		"a body image added":        {"body_images": "ARRAY['" + c + "']::uuid[]"},
+		"another cover":             {"cover": `'{"mediaId":"` + b + `","alt":"Kapak"}'`},
+		"another share image":       {"seo": `'{"metaTitle":"m","ogImageMediaId":"` + a + `"}'`},
+		"a surface added":           {"surfaces": "'{ana-site,artlab}'", "approved_surfaces": "'{ana-site,artlab}'"},
+		"YK's surfaces widened":     {"surfaces": "'{ana-site}'", "approved_surfaces": "'{ana-site,arge}'"},
+		"the end later":             {"expires_at": "now() + interval '30 days'"},
+		"the end cleared":           {"expires_at": "NULL"},
+		"the featuring longer":      {"approved_featured_until": "now() + interval '20 days'"},
+		"another e-mail":            {"approved_email": `'{"requested":true,"format":"full"}'`},
+		"another time":              {"approved_publish_at": "now() + interval '1 day'"},
+		"a text changed":            {"title": "'Başka'"},
 	} {
 		if err := narrowing(set); err == nil || !strings.Contains(err.Error(), "news_versions_restricted") {
 			t.Errorf("%s: %v, want news_versions_restricted", name, err)

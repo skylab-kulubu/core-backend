@@ -306,12 +306,12 @@ func (s *Service) compare(ctx context.Context, report *ConsistencyReport, by *Ev
 		switch {
 		case len(kinds) == 0:
 		case by != nil:
-			if err := s.reapply(ctx, n, *by, ReasonReapplied); err != nil {
+			if err := s.reapply(ctx, n, *by, ReasonReapplied, 0); err != nil {
 				return err
 			}
 			report.Reapplied++
 		case len(kinds) == 1 && slices.Contains(selfMending, kinds[0]):
-			if err := s.reapply(ctx, n, Event{}, ReasonRefreshed); err != nil {
+			if err := s.reapply(ctx, n, Event{}, ReasonRefreshed, 0); err != nil {
 				return err
 			}
 			report.Refreshed++
@@ -381,7 +381,7 @@ func (s *Service) compareOne(ctx context.Context, n News, slug string, there map
 // reapply gives n a job that writes core's state over inscribed's: the
 // live version (written whatever inscribed holds, ReasonReapplied), or the
 // record taken off. by is the audit row's who (zero: core itself, no row).
-func (s *Service) reapply(ctx context.Context, n News, by Event, reason string) error {
+func (s *Service) reapply(ctx context.Context, n News, by Event, reason string, after time.Duration) error {
 	now := s.now().UTC().Truncate(time.Microsecond)
 	job := Publication{ID: uuid.New(), NewsID: n.ID, Op: PublishArchive, Reason: reason, At: now}
 	var version *Version
@@ -400,14 +400,15 @@ func (s *Service) reapply(ctx context.Context, n News, by Event, reason string) 
 		e.VersionID, e.VersionNumber, e.Source = job.VersionID, job.VersionNumber, SourcePanel
 		ev = &e
 	}
-	return s.store.enqueue(ctx, job, ev)
+	return s.store.enqueue(ctx, job, now.Add(after), ev)
 }
 
-// TeamsChanged gives every published News a job (ReasonTeamChanged): a
-// Team was renamed or moved (ADR-0065), so a byline, a Team code or a
-// canonical address may read otherwise now. A record whose data does not
-// change costs no write (its digest is the one written). It never fails
-// the caller's request: an error is logged.
+// TeamsChanged gives every published News a job (ReasonTeamChanged),
+// due TeamChangedDelay later (the Team reads core keeps have the new name
+// by then): a Team was renamed or moved (ADR-0065), so a byline, a Team
+// code or a canonical address may read otherwise now. A record whose data
+// does not change costs no write (its digest is the one written). It
+// never fails the caller's request: an error is logged.
 func (s *Service) TeamsChanged(ctx context.Context) {
 	if s == nil || !s.Enabled() {
 		return
@@ -418,7 +419,7 @@ func (s *Service) TeamsChanged(ctx context.Context) {
 		return
 	}
 	for _, n := range list {
-		if err := s.reapply(ctx, n, Event{}, ReasonTeamChanged); err != nil {
+		if err := s.reapply(ctx, n, Event{}, ReasonTeamChanged, TeamChangedDelay); err != nil {
 			s.logf("news publisher: a Team changed, but %s got no job: %v", n.ID, err)
 		}
 	}

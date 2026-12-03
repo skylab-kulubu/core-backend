@@ -33,10 +33,12 @@ type fakeInscribed struct {
 	items map[string]*fakeRecord
 	calls []string
 	// down: every call 503; hang: every call waits this long first; lose:
-	// the next writes go through and answer 502; forbid: writes 403.
+	// the next writes go through and answer 502; refuse: the next PUTs
+	// answer 500 and write nothing; forbid: writes 403.
 	down   bool
 	hang   time.Duration
 	lose   int
+	refuse int
 	forbid bool
 	// accept is the token inscribed takes.
 	accept string
@@ -168,6 +170,11 @@ func (f *fakeInscribed) serve(w http.ResponseWriter, r *http.Request) {
 		if !f.allowed(w, r, true) {
 			return
 		}
+		if f.refuse > 0 {
+			f.refuse--
+			w.WriteHeader(500)
+			return
+		}
 		for k := range body.Data {
 			if !newsV3Fields[k] {
 				problemAnswer(w, 400, "", nil)
@@ -221,7 +228,7 @@ func (f *fakeInscribed) serve(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"collectionKey": "news", "slug": slug, "version": rec.version, "references": 0})
 		}
 	case r.Method == http.MethodPost && restore:
-		f.calls = append(f.calls, "POST "+slug+" restore")
+		f.calls = append(f.calls, "POST "+slug+" restore version="+r.URL.Query().Get("version"))
 		if !f.allowed(w, r, true) {
 			return
 		}

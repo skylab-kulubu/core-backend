@@ -2573,7 +2573,7 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		SELECT 1 FROM pg_proc
 		WHERE proname = 'news_version_narrows'
 		  AND prosrc LIKE '%r.approval IS NOT NULL AND r.state IN (''live'', ''superseded'')%'
-		  AND prosrc LIKE '%v.gallery <@ r.gallery%'
+		  AND prosrc LIKE '%news_jsonb_subsequence(v.gallery, r.gallery)%'
 		  AND prosrc LIKE '%v.approved_publish_at IS NOT DISTINCT FROM%'`,
 	// The News publisher (docs/news-workflow.md "Publisher"): the outbox and
 	// its guard, the consistency checks, the record's digest and failure
@@ -2596,7 +2596,11 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		  AND EXISTS (
 			SELECT 1 FROM pg_constraint
 			WHERE conrelid = to_regclass('public.news_notices') AND conname = 'news_notices_kind_check'
-			  AND pg_get_constraintdef(oid) LIKE '%sync_failing%'
+			  AND pg_get_constraintdef(oid) LIKE '%sync_drift%'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'news_publications' AND column_name = 'overwritten'
 		  )`,
 }
 

@@ -1350,8 +1350,11 @@ func main() {
 		log.Fatal(err)
 	}
 	// The Group writes of the identity routes go through the Team audit
-	// record (docs/team-audit.md): no row, no change.
-	auditedDir := identity.AuditedDirectory(dir, teamAudit, log.Printf)
+	// record (docs/team-audit.md): no row, no change. Beneath it, while
+	// NEWS_WORKFLOW is on, a Team renamed or moved gives the published
+	// News a publisher job (ADR-0065; docs/news-workflow.md "Publisher").
+	newsTeams := &newsTeamWatch{}
+	auditedDir := identityDirectory(dir, teamAudit, newsMode, newsTeams, log.Printf)
 	// Team delegation's reads (docs/team-delegation.md) go to the directory
 	// itself: the Group by id with its parent, the caller's Groups, role
 	// mappings. Off, its decisions refuse every Leader.
@@ -1437,6 +1440,7 @@ func main() {
 			log.Fatal(err)
 		}
 		newsAuthors.svc = newsSvc
+		newsTeams.news = newsSvc
 		// The workflow's scheduler (docs/news-workflow.md "Scheduler"):
 		// approved versions at their time, ends, featurings, reminders,
 		// drops and the notices. Off, it does nothing.
@@ -1445,10 +1449,7 @@ func main() {
 		// switch, or without NEWS_INSCRIBED_URL.
 		worker("news publisher", newsSvc.RunPublisher(workers))
 	}
-	// A Team renamed or moved changes the published News's bylines,
-	// codes and canonical addresses: each gets a publisher job
-	// (ADR-0065; ticket 10).
-	identityService := identity.NewServiceWithOptions(newsTeamWatch{Directory: auditedDir, news: newsSvc}, users, az, identity.Options{
+	identityService := identity.NewServiceWithOptions(auditedDir, users, az, identity.Options{
 		AccountErasureEnabled: workerEnabled,
 		AccessProjector:       accessProjector,
 		GroupCache:            groupCache,
@@ -1914,15 +1915,35 @@ func newsPublisher(getenv func(string) string, mode news.Mode) (news.Inscribed, 
 		Tokens: &erasure.ClientCredentials{TokenURL: tokenURL, ClientID: config.ClientID, HTTP: client, Secret: config.Secret}}, nil
 }
 
-// newsTeamWatch is the identity service's directory, telling the News
-// publisher of a Team renamed (its code or display name) or moved once
-// the write went through. It never fails the write.
-type newsTeamWatch struct {
-	identity.Directory
-	news *news.Service
+// identityDirectory is the identity service's directory: dir beneath the
+// Team audit record (identity.AuditedDirectory, which the service relies
+// on to write its leader and delete rows), with watch between them while
+// NEWS_WORKFLOW is on; off, nothing is put between them.
+func identityDirectory(dir identity.Directory, audit teamaudit.Writer, mode news.Mode, watch *newsTeamWatch,
+	logf func(string, ...any)) identity.Directory {
+	inner := dir
+	if mode == news.ModeOn {
+		watch.Directory = dir
+		inner = watch
+	}
+	return identity.AuditedDirectory(inner, audit, logf)
 }
 
-func (w newsTeamWatch) UpdateGroup(ctx context.Context, g identity.Group) (identity.Group, error) {
+// teamNews is what newsTeamWatch tells (news.Service).
+type teamNews interface {
+	Enabled() bool
+	TeamsChanged(ctx context.Context)
+}
+
+// newsTeamWatch tells the News publisher of a Team renamed (its code or
+// display name) or moved once the directory took the write. It never
+// fails the write. news is set once the News service is made (nil: none).
+type newsTeamWatch struct {
+	identity.Directory
+	news teamNews
+}
+
+func (w *newsTeamWatch) UpdateGroup(ctx context.Context, g identity.Group) (identity.Group, error) {
 	if w.news == nil || !w.news.Enabled() {
 		return w.Directory.UpdateGroup(ctx, g)
 	}
@@ -1938,7 +1959,7 @@ func (w newsTeamWatch) UpdateGroup(ctx context.Context, g identity.Group) (ident
 	return updated, err
 }
 
-func (w newsTeamWatch) MoveGroup(ctx context.Context, id, parentID string) (identity.Group, error) {
+func (w *newsTeamWatch) MoveGroup(ctx context.Context, id, parentID string) (identity.Group, error) {
 	moved, err := w.Directory.MoveGroup(ctx, id, parentID)
 	if err == nil && w.news != nil && w.news.Enabled() {
 		w.news.TeamsChanged(context.WithoutCancel(ctx))
