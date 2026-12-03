@@ -609,7 +609,9 @@ an hour) and given up after a day (`failed`).
 - **13 (Notify):** seed the templates above and implement `news.Notifier`.
 - **14, 15 (panel):** `can` (`submit`, `withdraw`, `forward`, `decide`,
   `restrict`, `unpublish`, `archive`, `unarchive`), `publication`,
-  `pendingState`, `lastDecided`, the history and audit routes.
+  `pendingState`, `lastDecided`, the history and audit routes; the
+  publisher's `inscribed.failingSince` ("Yayın bekliyor") and the
+  consistency check's routes ("core'u yeniden uygula": `reapply`).
 - **18 (retention and erasure):** never-published versions a year after
   their last change; trashed News (with their Media) after 30 days;
   `news_events` three years; account erasure sets `news.created_by`,
