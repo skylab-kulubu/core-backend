@@ -280,6 +280,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// The sandbox's sites live elsewhere (NEWS_SURFACE_ROOTS): the
+	// canonical addresses the publisher writes follow them.
+	if newsSurfaces, err = newsSurfaces.WithRoots(os.Getenv(news.SurfaceRootsEnv)); err != nil {
+		log.Fatal(err)
+	}
 	authzPolicy := authz.DefaultPolicy()
 	authzPolicy.RoleMode = roleMode
 	authzPolicy.PrivilegedRoots = privilegedRoots
@@ -1345,8 +1350,11 @@ func main() {
 		log.Fatal(err)
 	}
 	// The Group writes of the identity routes go through the Team audit
-	// record (docs/team-audit.md): no row, no change.
-	auditedDir := identity.AuditedDirectory(dir, teamAudit, log.Printf)
+	// record (docs/team-audit.md): no row, no change. Beneath it, while
+	// NEWS_WORKFLOW is on, a Team renamed or moved gives the published
+	// News a publisher job (ADR-0065; docs/news-workflow.md "Publisher").
+	newsTeams := &newsTeamWatch{}
+	auditedDir := identityDirectory(dir, teamAudit, newsMode, newsTeams, log.Printf)
 	// Team delegation's reads (docs/team-delegation.md) go to the directory
 	// itself: the Group by id with its parent, the caller's Groups, role
 	// mappings. Off, its decisions refuse every Leader.
@@ -1410,22 +1418,36 @@ func main() {
 	var newsSvc *news.Service
 	if delegation != nil {
 		newsStore := news.NewPostgresStore(pool)
+		newsInscribed, err := newsPublisher(os.Getenv, newsMode)
+		if err != nil {
+			log.Fatal(err)
+		}
 		newsSvc, err = news.NewService(news.Options{
 			Mode: newsMode, Store: newsStore, Dir: delegation, Authz: az,
 			Events: events, Seasons: seasons, Surfaces: newsSurfaces, Logf: log.Printf,
 			// A version's Media: news_image and news_file Media the writer
-			// uploaded, or that another version of the News links.
+			// uploaded, or that another version of the News links; the
+			// publisher reads their addresses from it too.
 			Media: news.MediaLookup{Media: mediaStore, Linked: newsStore,
 				Addresses: media.Addresses{Base: cdnBase, Mode: imageAddressMode, Catalogue: mediaPurposes}},
+			// The publisher's outbox (docs/news-workflow.md "Publisher"):
+			// every transition's job in its transaction, whether a
+			// publisher runs or not (without one, they wait).
+			Outbox:    news.PostgresOutbox{},
+			Inscribed: newsInscribed,
 		})
 		if err != nil {
 			log.Fatal(err)
 		}
 		newsAuthors.svc = newsSvc
+		newsTeams.news = newsSvc
 		// The workflow's scheduler (docs/news-workflow.md "Scheduler"):
 		// approved versions at their time, ends, featurings, reminders,
 		// drops and the notices. Off, it does nothing.
 		worker("news scheduler", newsSvc.RunScheduler(workers))
+		// The publisher and the nightly consistency check: off with the
+		// switch, or without NEWS_INSCRIBED_URL.
+		worker("news publisher", newsSvc.RunPublisher(workers))
 	}
 	identityService := identity.NewServiceWithOptions(auditedDir, users, az, identity.Options{
 		AccountErasureEnabled: workerEnabled,
@@ -1863,4 +1885,90 @@ type newsUploaders struct {
 
 func (n *newsUploaders) NewsAuthor(ctx context.Context, p authz.Principal) bool {
 	return n.svc != nil && n.svc.NewsAuthor(ctx, p)
+}
+
+// newsPublisher is the News publisher's inscribed (docs/news-workflow.md
+// "Publisher"): nil while NEWS_WORKFLOW is off or NEWS_INSCRIBED_URL
+// unset (the jobs wait in the outbox), else inscribed with the
+// core-news-publisher client's token from core's realm. A variable that
+// does not read stops startup, naming it.
+func newsPublisher(getenv func(string) string, mode news.Mode) (news.Inscribed, error) {
+	if mode != news.ModeOn {
+		log.Printf("news publisher: off (%s=%s)", news.ModeEnv, mode)
+		return nil, nil
+	}
+	config, err := news.PublisherConfigFromEnv(getenv)
+	if err != nil {
+		return nil, err
+	}
+	if config == nil {
+		log.Printf("news publisher: off (%s unset): the jobs wait in news_publications", news.InscribedURLEnv)
+		return nil, nil
+	}
+	tokenURL, ok := keycloakTokenURL(getenv)
+	if !ok {
+		return nil, fmt.Errorf("%s needs KEYCLOAK_URL and KEYCLOAK_REALM: the publisher's token comes from core's realm", news.InscribedURLEnv)
+	}
+	client := &http.Client{Timeout: news.CallTimeout}
+	log.Printf("news publisher: on (%s, client %s)", news.InscribedURLEnv, config.ClientID)
+	return &news.HTTPInscribed{BaseURL: config.BaseURL, HTTP: client,
+		Tokens: &erasure.ClientCredentials{TokenURL: tokenURL, ClientID: config.ClientID, HTTP: client, Secret: config.Secret}}, nil
+}
+
+// identityDirectory is the identity service's directory: dir beneath the
+// Team audit record (identity.AuditedDirectory, which the service relies
+// on to write its leader and delete rows), with watch between them while
+// NEWS_WORKFLOW is on; off, nothing is put between them.
+func identityDirectory(dir identity.Directory, audit teamaudit.Writer, mode news.Mode, watch *newsTeamWatch,
+	logf func(string, ...any)) identity.Directory {
+	inner := dir
+	if mode == news.ModeOn {
+		watch.Directory = dir
+		inner = watch
+	}
+	return identity.AuditedDirectory(inner, audit, logf)
+}
+
+// teamNews is what newsTeamWatch tells (news.Service).
+type teamNews interface {
+	Enabled() bool
+	TeamsChanged(ctx context.Context)
+}
+
+// newsTeamWatch tells the News publisher of a Team renamed (its code or
+// display name) or moved once the directory took the write. It never
+// fails the write. news is set once the News service is made (nil: none).
+type newsTeamWatch struct {
+	identity.Directory
+	news teamNews
+}
+
+func (w *newsTeamWatch) UpdateGroup(ctx context.Context, g identity.Group) (identity.Group, error) {
+	if w.news == nil || !w.news.Enabled() {
+		return w.Directory.UpdateGroup(ctx, g)
+	}
+	ref := g.ID
+	if ref == "" {
+		ref = g.Path
+	}
+	old, oldErr := w.Directory.GetGroup(ctx, ref)
+	updated, err := w.Directory.UpdateGroup(ctx, g)
+	if err == nil && (oldErr != nil || teamNamed(old) != teamNamed(updated)) {
+		w.news.TeamsChanged(context.WithoutCancel(ctx))
+	}
+	return updated, err
+}
+
+func (w *newsTeamWatch) MoveGroup(ctx context.Context, id, parentID string) (identity.Group, error) {
+	moved, err := w.Directory.MoveGroup(ctx, id, parentID)
+	if err == nil && w.news != nil && w.news.Enabled() {
+		w.news.TeamsChanged(context.WithoutCancel(ctx))
+	}
+	return moved, err
+}
+
+// teamNamed is what of a Group a published News shows: its name (the
+// Team code) and its display names.
+func teamNamed(g identity.Group) string {
+	return g.Name + "\x00" + g.Attributes["display_name_tr"] + "\x00" + g.Attributes["display_name_en"]
 }

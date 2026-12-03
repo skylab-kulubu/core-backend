@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,9 +30,17 @@ type Options struct {
 	// Media checks the Media a version names (ticket 11); nil refuses
 	// every Media.
 	Media MediaCheck
-	// Outbox takes the publisher's jobs (ticket 10); nil keeps none
-	// (NoOutbox).
+	// Outbox takes the publisher's jobs (ticket 10): PostgresOutbox; nil
+	// keeps none (NoOutbox).
 	Outbox Outbox
+	// Inscribed is the news collection the publisher writes (ticket 10);
+	// nil: no publisher runs (the jobs wait in the outbox) and no
+	// consistency check.
+	Inscribed Inscribed
+	// Addresses answers a live version's Media addresses for the
+	// publisher; nil: Media, when it answers them (MediaLookup), else no
+	// Media is written.
+	Addresses MediaAddresses
 	// Notifier sends the notices through Notify (ticket 13); nil logs and
 	// counts them as unsent.
 	Notifier Notifier
@@ -42,19 +51,24 @@ type Options struct {
 
 // Service decides and keeps News.
 type Service struct {
-	mode     Mode
-	store    *PostgresStore
-	dir      Directory
-	az       authz.Authorizer
-	events   Events
-	seasons  Seasons
-	surfaces Surfaces
-	media    MediaCheck
-	outbox   Outbox
-	notifier Notifier
-	logf     func(string, ...any)
-	metrics  *metrics
-	now      func() time.Time
+	mode      Mode
+	store     *PostgresStore
+	dir       Directory
+	az        authz.Authorizer
+	events    Events
+	seasons   Seasons
+	surfaces  Surfaces
+	media     MediaCheck
+	outbox    Outbox
+	inscribed Inscribed
+	addresses MediaAddresses
+	notifier  Notifier
+	logf      func(string, ...any)
+	metrics   *metrics
+	now       func() time.Time
+	// nightSeen is the last night (its date) whose consistency check this
+	// core ran or found taken.
+	nightSeen atomic.Value
 }
 
 // NewService wires a Service; a nil Now is time.Now.
@@ -71,12 +85,17 @@ func NewService(o Options) (*Service, error) {
 	if o.Outbox == nil {
 		o.Outbox = NoOutbox{}
 	}
+	if o.Addresses == nil {
+		if a, ok := o.Media.(MediaAddresses); ok {
+			o.Addresses = a
+		}
+	}
 	if o.Logf == nil {
 		o.Logf = log.Printf
 	}
 	return &Service{mode: o.Mode, store: o.Store, dir: o.Dir, az: o.Authz, events: o.Events, seasons: o.Seasons,
-		surfaces: o.Surfaces, media: o.Media, outbox: o.Outbox, notifier: o.Notifier, logf: o.Logf, metrics: newMetrics(),
-		now: o.Now}, nil
+		surfaces: o.Surfaces, media: o.Media, outbox: o.Outbox, inscribed: o.Inscribed, addresses: o.Addresses, notifier: o.Notifier,
+		logf: o.Logf, metrics: newMetrics(), now: o.Now}, nil
 }
 
 // Mode is the switch the service runs with.
@@ -197,7 +216,7 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in CreateInput)
 		if owner != nil {
 			path = owner.Path
 		}
-		content.Surfaces = s.surfaces.TeamSurfaces(path)
+		content.Surfaces = s.surfaces.DefaultSurfaces(path)
 	}
 	if in.Kind == KindDuyuru && content.ExpiresAt == nil {
 		start := now

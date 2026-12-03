@@ -129,9 +129,27 @@ func TestSurfaces(t *testing.T) {
 			t.Errorf("%s: %s, want %s", path, got, want)
 		}
 	}
-	// SkyDays' site is not ours and AR-GE's has no News pages: neither is
-	// ever canonical.
-	for _, key := range []string{"skydays", "arge", "uygulama"} {
+	// A Lab's News may choose the event site it runs; the organising Team's
+	// News targets it by default (orchestrator 2026-12-02); the AR-GE area's
+	// Teams target AR-GE's site.
+	for path, want := range map[string]string{
+		"/UYELER/ARGE/AIRLAB":            "ana-site,uygulama,arge",
+		"/UYELER/ARGE/SKYSEC/CTF":        "ana-site,uygulama,arge",
+		"/UYELER/ORGANIZASYON/ARTLAB":    "ana-site,uygulama,artlab",
+		"/UYELER/ORGANIZASYON/YILDIZJAM": "ana-site,uygulama,yildizjam",
+		"/UYELER/ORGANIZASYON/GECEKODU":  "ana-site,uygulama",
+		"":                               "ana-site,uygulama",
+	} {
+		if got := strings.Join(surfaces.DefaultSurfaces(path), ","); got != want {
+			t.Errorf("default of %s: %s, want %s", path, got, want)
+		}
+	}
+	if got := strings.Join(surfaces.OwnTeamSurfaces("/UYELER/ARGE/AIRLAB"), ","); got != "arge" {
+		t.Errorf("AIRLAB's own sites: %s", got)
+	}
+	// SkyDays' site is not ours; AR-GE's, ARTLAB's and YıldızJam's have no
+	// News pages yet (ticket 23): none is ever canonical.
+	for _, key := range []string{"skydays", "arge", "uygulama", "artlab", "yildizjam"} {
 		if x, _ := surfaces.Get(key); x.URL != "" || len(x.Paths) != 0 {
 			t.Errorf("%s has pages: %+v", key, x)
 		}
@@ -159,6 +177,7 @@ func TestSurfaces(t *testing.T) {
 		"path code":     `{"surfaces":[{"key":"a","name":"A","ownerTeams":["/UYELER/X"]}]}`,
 		"unknown field": `{"surfaces":[{"key":"a","name":"A","everyone":true,"x":1}]}`,
 		"two documents": `{"surfaces":[{"key":"a","name":"A","everyone":true}]}{}`,
+		"default alone": `{"surfaces":[{"key":"a","name":"A","ownerTeams":["X"],"defaultTeams":["Y"]}]}`,
 	} {
 		if _, err := ParseSurfaces([]byte(body)); err == nil {
 			t.Errorf("%s: read", name)

@@ -18,26 +18,22 @@
     {
       "key": "artlab",
       "name": "ARTLAB",
-      "url": "https://artlab.yildizskylab.com",
-      "paths": {
-        "haber": "/haberler/{slug}",
-        "duyuru": "/duyurular/{slug}"
-      },
       "ownerTeams": [
         "AIRLAB",
+        "ARTLAB"
+      ],
+      "defaultTeams": [
         "ARTLAB"
       ]
     },
     {
       "key": "yildizjam",
       "name": "YıldızJam",
-      "url": "https://yildizjam.yildizskylab.com",
-      "paths": {
-        "haber": "/haberler/{slug}",
-        "duyuru": "/duyurular/{slug}"
-      },
       "ownerTeams": [
         "GAMELAB",
+        "YILDIZJAM"
+      ],
+      "defaultTeams": [
         "YILDIZJAM"
       ]
     },
@@ -47,12 +43,18 @@
       "ownerTeams": [
         "SKYSEC",
         "SKYDAYS"
+      ],
+      "defaultTeams": [
+        "SKYDAYS"
       ]
     },
     {
       "key": "arge",
       "name": "AR-GE",
       "ownerTeams": [
+        "ARGE"
+      ],
+      "defaultTeams": [
         "ARGE"
       ]
     }

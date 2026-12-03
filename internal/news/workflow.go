@@ -152,6 +152,7 @@ func (s *Service) transitionOf(ctx context.Context, p authz.Principal, id uuid.U
 		return View{}, err
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
+	var warnings []Warning
 	saved, err := s.store.transition(ctx, id, now, s.outbox, func(w *wtx) error {
 		switch {
 		case revision != nil && w.n.Revision != *revision:
@@ -159,7 +160,9 @@ func (s *Service) transitionOf(ctx context.Context, p authz.Principal, id uuid.U
 		case w.n.TrashedAt != nil:
 			return problem(409, CodeTrashed, "the News is in the trash")
 		}
-		return fn(w, c, a)
+		err := fn(w, c, a)
+		warnings = w.warnings
+		return err
 	})
 	if errors.Is(err, ErrMediaGone) {
 		return View{}, problem(422, CodeMediaInvalid, "a Media of the version can no longer be linked")
@@ -167,7 +170,9 @@ func (s *Service) transitionOf(ctx context.Context, p authz.Principal, id uuid.U
 	if err != nil {
 		return View{}, err
 	}
-	return s.view(ctx, c, saved, a)
+	v, err := s.view(ctx, c, saved, a)
+	v.Warnings = warnings
+	return v, err
 }
 
 func notArchived(w *wtx) error {
