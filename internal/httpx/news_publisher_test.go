@@ -809,7 +809,7 @@ func TestNewsPublisherKeepsAReapplyAndWhatItTried(t *testing.T) {
 		t.Fatalf("re-apply %d %s", got.status, got.body)
 	}
 	e.service(nil).TeamsChanged(context.Background())
-	if r := e.publish(0); r.Superseded != 1 || r.Written != 1 || r.Drifts != 1 {
+	if r := e.publish(2 * time.Minute); r.Superseded != 1 || r.Written != 1 || r.Drifts != 1 {
 		t.Errorf("the re-apply lost: %+v", r)
 	}
 	if fake.record(slug).data["summary"] != "Kısa özet" {
@@ -819,11 +819,11 @@ func TestNewsPublisherKeepsAReapplyAndWhatItTried(t *testing.T) {
 	// An answer lost, then a newer change before the retry.
 	other := e.livePublished(newsAirlab, `{"kind":"haber","title":"Kayıp yanıt","summary":"s","body":"<p>b</p>"}`)
 	fake.set(func(f *fakeInscribed) { f.lose = 1 })
-	if r := e.publish(0); r.Retried != 1 {
+	if r := e.publish(2 * time.Minute); r.Retried != 1 {
 		t.Fatalf("lost pass %+v", r)
 	}
 	e.mustAction("leader", other, "restrict", `{"surfaces":["ana-site"]}`)
-	if r := e.publish(0); r.Written != 1 || r.Drifts != 0 || r.Superseded != 1 {
+	if r := e.publish(2 * time.Minute); r.Written != 1 || r.Drifts != 0 || r.Superseded != 1 {
 		t.Errorf("own write taken for drift: %+v", r)
 	}
 	if fmt.Sprint(fake.record(e.slugOf(other)).data["surfaces"]) != "[ana-site]" {

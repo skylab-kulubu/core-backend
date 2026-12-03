@@ -51,11 +51,12 @@ func scanJob(row pgx.Row) (job, error) {
 	return j, err
 }
 
-// claimJob takes the newest job of the next News that has one due, no
+// claimJob takes the newest due job of the next News that has one, no
 // other core publishing it (its News locked for the claim, SKIP LOCKED: a
 // transition writing a newer job waits a moment, or this core passes the
 // News over), skip aside. The News's older jobs, waiting or stopped, are
-// superseded: the newest says what readers get now. The job is leased to
+// superseded: the newest says what readers get now; a job written for
+// later stays for its time. The job is leased to
 // this core until lease, its attempts counted. ErrNotFound: none is due.
 func (s *PostgresStore) claimJob(ctx context.Context, now, lease time.Time, skip []uuid.UUID) (job, int, error) {
 	var out job
@@ -76,8 +77,10 @@ func (s *PostgresStore) claimJob(ctx context.Context, now, lease time.Time, skip
 		if err != nil {
 			return err
 		}
+		// The newest due job: one written for later (a Team's rename, a
+		// file's scan) waits for its time; the older ones go with it.
 		newest, err := scanJob(tx.QueryRow(ctx, `SELECT `+jobColumns+` FROM news_publications
-			WHERE news_id = $1 AND state = 'pending' ORDER BY seq DESC LIMIT 1`, newsID))
+			WHERE news_id = $1 AND state = 'pending' AND next_attempt_at <= $2 ORDER BY seq DESC LIMIT 1`, newsID, now))
 		if err != nil {
 			return err
 		}

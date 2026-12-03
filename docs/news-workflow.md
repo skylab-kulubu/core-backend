@@ -470,7 +470,8 @@ and `media_ready`. A transition and its job commit or roll back together;
 the database refuses a job for a version that may not go out (above).
 
 **The worker** (`Service.RunPublisher`, every 10 seconds on every core;
-`PublishPass` once). It takes the newest due job of a News, its News row
+`PublishPass` once). It takes the newest due job of a News (one written
+for later, a Team's rename or a file's scan, waits for its time), its News row
 locked for the claim (`FOR UPDATE SKIP LOCKED`), and leases it (2 minutes):
 one core publishes a News at a time, a newer job waits for the lease. The
 News's older jobs, waiting or stopped, are superseded: a job only says the
