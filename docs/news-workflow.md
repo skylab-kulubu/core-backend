@@ -7,9 +7,10 @@ waiting for a decision, never leaves core. This document covers the
 foundation (sky_lab_genel `.scratch/icerik-platformu` ticket 08: the
 records, who writes them, the Team setting, the draft routes) and the
 workflow (ticket 09: submission, the Leader's review, YK's approval, the
-restrictive change, the schedule, the audit routes and the notices). The
-publisher (ticket 10), the Media purposes (ticket 11), "publish and e-mail"
-(ticket 12) and retention and erasure (ticket 18) build on it.
+restrictive change, the schedule, the audit routes and the notices) and the
+publisher (ticket 10: the outbox, inscribed's record, the consistency
+check). The Media purposes (ticket 11), "publish and e-mail" (ticket 12) and
+retention and erasure (ticket 18) build on it.
 
 ## Switch
 
@@ -34,7 +35,11 @@ versions' `approval` (`approved` by YK, or `restricted`: a narrowing of the
 live version `restricted_from_version_id`, which needs none), YK's terms
 `approved_publish_at` and `approved_featured_until` beside `approved_surfaces`
 and `approved_email`, `published_at`, `reminded_at`, `featured_ended_at`, and
-`news_notices` (below).
+`news_notices` (below). The publisher's (`20261205130000`) adds
+`news_publications` (the outbox), `news_consistency_checks`, the record's
+`inscribed_digest` and `sync_failing_since`, and the notice kind
+`sync_failing` ([Publisher](#publisher)); `20261205120000` makes the
+narrowing check hold the Media and the terms too (below).
 
 The version states are `draft` (the one being written), `leader_review` (a
 member's, before the Team's Leaders), `in_review` (before YK), `approved`
@@ -71,13 +76,25 @@ left its draft or a notice is kept (`20261204120000`).
   never change after it. `news_version_publishable(version)` is what the
   publisher's outbox (ticket 10) checks every job with.
 - **A restrictive change only narrows** (`news_versions_restricted`,
-  `news_version_narrows`): its title, summary, body, links, call to action,
+  `news_version_narrows`): the version it narrows went out (an approval,
+  `live` or `superseded`); its title, summary, body, links, call to action,
   Event, Season, form, related Teams, tags, credits and search texts are
-  those of the version it narrows (its share image may go).
+  that version's; its gallery, attachments and body images are a part of
+  that version's (`<@`), its cover and share image the same or none, its
+  surfaces (its own and its approved ones) a part of that version's terms,
+  its end the same or earlier (or set where there was none), its featuring
+  the same or shorter (none once that version's ended), its e-mail the same
+  or none, its publication time the same (`20261205120000`).
 - **The pointers** (`news_pointers`, checked at commit): the draft names a
   draft, the pending version one waiting (`leader_review`, `in_review`,
   `approved`), the live one a live version with an approval; a record has at
   most one live version (`news_versions_one_live_idx`) and points at it.
+- **A publisher's job names only a version that may go out**
+  (`news_publications_publishable`, `news_version_publishable()`): a
+  draft's or a version in review's job is refused; a job names a version of
+  its own News (`news_publications_version_fk`), an upsert names one, and
+  a job is written once (`news_publications_job`: only its progress
+  changes).
 
 ## Who
 
@@ -252,16 +269,24 @@ published. Only an approved version's addresses go to inscribed (ticket
 `config/news-surfaces.json`, carried in the binary and checked at startup:
 key, name, the site's root and its News pages by kind (`paths`:
 `haber` `/haberler/{slug}`, `duyuru` `/duyurular/{slug}`; none for a site
-without News pages of its own), the Team codes that target it (a Team whose
-path names the code: the Team, a Team or area above it), or `everyone`.
-The Team codes are the Site editor rule's (CONTEXT, ADR-0056's addendum).
-First list: `ana-site`, `uygulama` (everyone), `artlab` (`AIRLAB`,
-`ARTLAB`), `yildizjam` (`GAMELAB`, `YILDIZJAM`), `skydays` (`SKYSEC`,
-`SKYDAYS`; not our site, no pages), `arge` (the `ARGE` area; no News pages
-yet). `gecekodu` comes with ticket 22. The canonical address is the owner
-Team's own site when targeted and it has News pages, else the main site
-when targeted, else none. The roots are production's; the sandbox's and
-which sites have pages are ticket 10's.
+without News pages of its own), the Team codes that may target it
+(`ownerTeams`: a Team whose path names the code: the Team, a Team or area
+above it), or `everyone`, and among them the Teams whose own site it is
+(`defaultTeams`). The Team codes are the Site editor rule's (CONTEXT,
+ADR-0056's addendum). First list: `ana-site`, `uygulama` (everyone),
+`artlab` (`AIRLAB` may choose it, `ARTLAB`'s own), `yildizjam` (`GAMELAB`
+may choose it, `YILDIZJAM`'s own), `skydays` (`SKYSEC` may choose it,
+`SKYDAYS`'s own; not our site), `arge` (the `ARGE` area's own). Only
+`ana-site` has News pages today; ARTLAB's and YıldızJam's come with ticket
+23, `gecekodu` with ticket 22. A new News targets, when its author names
+none, the surfaces open to everyone and its Team's own sites
+(`DefaultSurfaces`): a Lab's News goes to an event's site only when chosen
+(orchestrator, 2026-12-02). The canonical address is the owner Team's own
+site when targeted and it has News pages, else the main site when
+targeted, else none. The roots are production's; `NEWS_SURFACE_ROOTS`
+(`key=https://root,…`) moves those with pages for another environment (the
+sandbox's sites); a key that is no surface with pages, or a root that is
+not an https root, stops startup.
 
 ## Capabilities
 
@@ -313,6 +338,9 @@ cannot be read answers none and is logged.
 | 422 | `news_note_required` | returning and rejecting say why |
 | 422 | `news_not_restrictive` | `/restrict` asked for more than a narrowing |
 | 422 | `news_email_not_requested` | YK approves an e-mail the version did not ask for |
+| 403 | `news_not_manager` | the consistency check is `news:manage`'s (reading its report: YK, DK) |
+| 503 | `news_publisher_off` | no publisher is configured (`NEWS_INSCRIBED_URL`): nothing to compare |
+| 503 | `news_inscribed_unavailable` | inscribed could not be read to its end; `report` holds what the check had |
 
 ## Transitions
 
@@ -342,8 +370,10 @@ is `409 news_version_changed`, none `409 news_not_pending` (two YK approvals
 at once: one `200`, the other `409`). A returned, rejected, withdrawn or
 dropped version is never lost: it comes back as the draft when the News has
 none (a Media gone since it was written, archived, purged or rejected by
-the malware scan, is left out: the draft could not link it), and `GET
-/v1/news/{id}` answers it as `lastDecided` with its note. A Media a
+the malware scan, is left out: the draft could not link it; the
+transition's answer warns `news_media_left_out` with the count, and a
+`media_left_out` audit row names them), and `GET /v1/news/{id}` answers it
+as `lastDecided` with its note. A Media a
 transition cannot link any more is `422 news_media_invalid`, never a
 `500`. A
 Leader who stops leading writes no more; what waits for the Team stays and
@@ -413,24 +443,127 @@ injected in tests).
 
 A record whose step fails (its transaction undone) is logged, counted
 (`kind="failed"`) and passed over until the next pass; the other records,
-the other steps, the notices and the pruning go on.
+the other steps, the notices and the pruning go on. A pass that failed
+somewhere logs what it did beside the failure.
 
 Counters at `/v1/metrics` while the switch is on:
 `skylab_news_transitions_total{kind}` (published, expired, featured_ended,
 reminded, dropped, restricted, unpublished, failed) and
 `skylab_news_notices_total{kind,outcome}`.
 
-## Publisher's jobs (ticket 10)
+## Publisher
 
-`news.Outbox.Enqueue(ctx, tx, news.Publication)` runs in the transition's
-transaction: `upsert` (a version went live: approval, restrictive change,
-featuring's end), `archive` (unpublished, expired, archived) with the
-reason and the version. A job names only a version
-`news_version_publishable()` holds for; the publisher reads it
-(`Store.Version`, `Version.Terms`, `Projection`) and writes the whole
-record. Until ticket 10 the service keeps none (`NoOutbox`): the record's
-pointers, `publication` and the audit rows say what it has to catch up
-with.
+Ticket 10, spec §9.1, ADR 0099 karar 4. inscribed's `news` collection is the
+one published store; core alone writes it, with its own Keycloak client
+(`core-news-publisher`, ticket 06: client credentials, `content:read`,
+`content:write`, `aud ∋ skycms`; the collection's write rule allows that
+`azp` only, ticket 07).
+
+**The outbox** (`news_publications`). Every transition that changes what
+readers get writes a job in its own transaction (`news.PostgresOutbox`):
+`upsert` (approved at its time, a restrictive change, the featuring's end),
+`archive` (unpublished, expired, archived) with the reason and the version;
+the publisher's own reasons are `reapplied`, `refreshed`, `team_changed`
+and `media_ready`. A transition and its job commit or roll back together;
+the database refuses a job for a version that may not go out (above).
+
+**The worker** (`Service.RunPublisher`, every 10 seconds on every core;
+`PublishPass` once). It takes the newest due job of a News, its News row
+locked for the claim (`FOR UPDATE SKIP LOCKED`), and leases it (2 minutes):
+one core publishes a News at a time, a newer job waits for the lease. The
+News's older jobs, waiting or stopped, are superseded: a job only says the
+News changed; the record's state now decides what inscribed gets (the live
+version written, or the record taken off). Each call has 5 seconds.
+
+| Situation | What the publisher does |
+|---|---|
+| a record core never wrote | `PUT /cms/collections/news/{slug}` with the whole data and no version |
+| a record core wrote | `PUT` with the version core last saw (`news.inscribed_version`) |
+| the same data as core last wrote | nothing (its digest is `news.inscribed_digest`; a re-apply writes anyway) |
+| taken off | `DELETE …/{slug}?version=` (inscribed archives; nothing is deleted) |
+| archived there, live in core | `POST …/{slug}/restore`, then `PUT` |
+| `409` on the version, or `400` "version required" | read the record: the same data is done (`lost_response`: the answer was lost); a record core wrote whose data is other is **drift**: core's data is written over it with the version read, `sync_drift` row, alarm; a record core never wrote (its `coreId` is not the News) is never overwritten: the job stops |
+| `409 archived` | restore, then `PUT` |
+| the record gone (inscribed creates it again whatever version is sent) | written again: `sync_recreated` row, alarm |
+| gone when taken off (`404`) | nothing to take off: `sync_missing` row, alarm |
+| `401` | a new token, once; then the job stops |
+| `403`, `404` on the collection, `409 moved`/`alias`/`taken` | the job stops (`stopped`, `sync_stopped` row, alarm): a person fixes it, then a re-apply |
+| a timeout, no connection, `5xx` | tried again 1, 2, 5, 10, 30 minutes later, then hourly |
+
+On success core keeps `inscribed_state`, `inscribed_version`, the digest
+and `published_slug`, a `synced` (or `sync_archived`) audit row with the
+version, and the job keeps the data it wrote and its digest (SHA-256 of
+the canonical JSON: sorted keys, no null field). A job that has failed an
+hour, or stopped, marks the News `sync_failing_since` (the answer's
+`inscribed.failingSince`: the panel's "Yayın bekliyor") and tells YK once
+(`news.sync-failing`); success clears it. inscribed down: the transitions
+go on, the jobs wait and drain once, in order, when it is back. Done jobs
+are kept 30 days.
+
+**The record** (spec §4.2) is the live version with YK's terms (`Terms`,
+`Projection`): `title`, `summary`, `body`, `heroImage`/`heroAlt` (the
+cover's `page` address), `gallery` (`url`, `alt`, `caption`),
+`attachments` (`url`, `label`, `type`, `sizeBytes`), `links` (`href`,
+`label`), `cta`, `tags`, `author` (the owner Team's byline, "SKY LAB" for
+the club), `featured`/`featuredUntil`, `kind`, `publishedAt`/`expiresAt`
+(UTC `Z`), `ownerTeam`/`ownerTeamName`, `relatedTeams` (codes), `eventId`,
+`seasonId`/`seasonName`, `formUrl`, `surfaces`, `audience` (`herkes`),
+`canonicalUrl`, `metaTitle`/`metaDescription`/`ogImage`, `credits`,
+`coreId`, `coreVersion`. No workflow field and no person (a test). A Media
+without a public address is left out: a file still being scanned (the
+publisher looks again 2 minutes later, doubling, at most 12 times), one the
+scan rejected (never written), one archived or purged.
+
+**A Team renamed or moved** (ADR-0065: its code, its display name, its
+place) gives every published News a `team_changed` job; one whose record
+reads the same costs no write.
+
+**Configuration.** `NEWS_INSCRIBED_URL` (inscribed's internal base with its
+`/cms` prefix, as `ACCOUNT_ERASURE_CMS_URL`), `NEWS_PUBLISHER_CLIENT_ID`
+(default `core-news-publisher`), `NEWS_PUBLISHER_CLIENT_SECRET` (an OpenBao
+reference, ADR-0049; read for every token request, rotated with the
+others); the token comes from core's realm (`KEYCLOAK_URL`,
+`KEYCLOAK_REALM`). With `NEWS_WORKFLOW` off nothing runs. On without
+`NEWS_INSCRIBED_URL`, the jobs wait in `news_publications` (startup says
+so); a URL without the secret, or without the realm, stops startup naming
+the variable.
+
+## Consistency
+
+`POST /v1/news/consistency-check` (`{reapply?}`; `news:manage`) and every
+night after 04:15 Europe/Istanbul (one core: the night's row is unique):
+every record of inscribed's `news`, archived ones included (read with the
+publisher's token), against what core expects. The report (`GET
+/v1/news/consistency-check`: the latest; YK, DK) is counts, News ids and
+slugs: no person, no text. A News whose job still waits is counted
+`pending`, not as a difference.
+
+| Kind | What | Then |
+|---|---|---|
+| `not_written` | core publishes it; core never wrote it and inscribed has none (it went live while no publisher ran) | written at once |
+| `stale` | inscribed holds what core last wrote; core would write it otherwise now (a Team or Season renamed, a file's scan ended) | written at once |
+| `missing` | core publishes it; inscribed has no record (it had one) | alarm; re-apply |
+| `archived_in_inscribed` | core publishes it; inscribed's is archived | alarm; re-apply |
+| `live_in_inscribed` | core took it off; inscribed's is live | alarm; re-apply |
+| `core_id`, `core_version` | the record's `coreId`, `coreVersion` are not core's | alarm; re-apply |
+| `data` | the data is not what core would write, nor what it last wrote | alarm; re-apply |
+| `foreign_write` | inscribed's version is not the one core wrote | alarm; re-apply |
+| `unknown` | a record whose slug core never gave | reported; never taken off (a person looks) |
+
+`reapply: true` gives every difference core knows a job (`reapplied`, with
+a `reapplied` audit row naming who asked): core's state is written over
+inscribed's whatever it holds. A check that cannot read inscribed to its
+end is `503 news_inscribed_unavailable` with what it had. Reports are kept
+90 days.
+
+**Metrics** (`/v1/metrics`, internal only, while the publisher runs):
+`skylab_news_publications_total{outcome}` (written, archived, unchanged,
+skipped, superseded, retried, stopped, drift, recreated, missing),
+`skylab_news_publications_pending`, `…_failing`, `…_stopped`,
+`…_oldest_pending_seconds` (the queue), and the last check's
+`skylab_news_consistency_differences{kind}`,
+`skylab_news_consistency_checked_timestamp_seconds`,
+`skylab_news_consistency_failed`.
 
 ## Notices (spec §7.5)
 
@@ -448,8 +581,9 @@ notification per batch:
 | `dropped` | `news.dropped` | the submitter | seven days |
 | `published` | `news.published` | the submitter | live |
 | `restricted` | `news.restricted-digest` | `news:approve` | restrictive changes and unpublishing, gathered until 09:00 Europe/Istanbul |
+| `sync_failing` | `news.sync-failing` | `news:approve` | a News's publication failed an hour, or stopped (the failure's class as the decision); once per failure, gathered |
 
-`news.sync-failing` is the publisher's (ticket 10). The templates and the
+The templates and the
 `Notifier` (resolving a Team's Leaders and the approvers to people, sending
 by subject) are ticket 13's; until then core logs each batch and counts it
 `unsent`. A batch Notify refuses is tried again (1 minute, doubling, at most
@@ -457,19 +591,17 @@ an hour) and given up after a day (`failed`).
 
 ## For the next tickets
 
-- **10 (publisher):** implement `news.Outbox` with `news_publications`
-  (its rows checked with `news_version_publishable`) and pass it as
-  `Options.Outbox`; `Projection` maps a version to inscribed's record (spec
-  §4.2) and shows its terms; `news.inscribed_*` and `published_slug` are its
-  columns. A `news_file` still `scanning` may be submitted and approved, but
-  the publisher sends only a file whose address is served (`MediaRef.URL`).
+- **07 (inscribed's definition v3):** the fields the publisher writes are
+  those of [Publisher](#publisher) "The record"; a field the definition
+  lacks is `400` and the job retries (alarm after an hour).
 - **11 (Media, the rest):** "Görseli kaldır", the person mark (`personFocus`,
   `consentConfirmed`) and the Team's media library (spec §10.6). A submitted
   version stays frozen: a removal is recorded on its own
   (`news_media_removals`: Media, News, who, why, when), the version's links
-  leave the removed Media out, the publisher never publishes it, its link is
-  detached and it is deleted within seven days. The person mark is checked
-  at submission (`complete`).
+  leave the removed Media out, the publisher never publishes it (its
+  `Published` answer leaves it out, and the removal writes an `upsert`
+  job), its link is detached and it is deleted within seven days. The
+  person mark is checked at submission (`complete`).
 - **12 (publish and e-mail):** the approved e-mail is `approved_email` of
   the live version (`Version.Terms().Email`); the member's audience chosen at
   the Leader's forward is not taken yet (`review/forward` takes `versionId`
@@ -485,7 +617,8 @@ an hour) and given up after a day (`failed`).
   columns (`submitted_by`, `leader_reviewed_by`, `decided_by` among them),
   `decision_note` and `news_events.actor_id`/`note` to `NULL` ("Silinmiş
   kullanıcı"), deletes the person's never-submitted drafts and their
-  `news_notices`, and leaves inscribed alone (no person there). A
+  `news_notices`, and leaves inscribed alone (no person there).
+  `news_publications` and `news_consistency_checks` hold no person. A
   restrictive version names the one it narrowed
   (`restricted_from_version_id`, no `ON DELETE`): a sweep deletes the
   narrowing with it or first. Done notices are deleted after 30 days by
@@ -521,3 +654,20 @@ change that only narrows a published News needs no approval (SharePoint's
 page approval sends every change; ADR 0099 karar 8); YK narrows the
 surfaces and the e-mail at approval (Viva Amplify has no partial approval).
 
+The publisher: the transactional outbox (Chris Richardson's pattern; Azure
+Architecture Center's "Transactional Outbox pattern with Azure Cosmos DB")
+writes the job with the change in one transaction and a relay delivers it
+at least once; the write is made idempotent by inscribed's optimistic
+concurrency (the version as an entity tag, `409` on a stale one, as Graph's
+and Azure's `If-Match`) and by the data's digest, so a lost answer costs no
+second write; retries back off (1, 2, 5, 10, 30 minutes, then hourly, as
+Stripe retries its webhooks with a growing pause) and a failure a retry cannot mend
+stops in a state a person clears (a dead letter, as Service Bus's); the
+nightly comparison is a reconcile loop (Kubernetes' controllers: the
+desired state written again, level-triggered, not each event replayed).
+Deviations: the relay polls the table every 10 seconds instead of reading
+the database's log (Debezium's change data capture): one table, a few jobs
+a day, no broker to run; the newest job of a News supersedes the older ones
+(the relay writes the record's state now, not each change in turn: a
+reader only ever sees the latest); a record inscribed holds that core never
+wrote is never overwritten or archived, only reported.

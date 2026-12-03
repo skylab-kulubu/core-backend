@@ -86,6 +86,12 @@ type newsEnv struct {
 	mediaStore *media.PostgresStore
 	r2         *media.R2
 	scans      *media.ScanWorker
+	// inscribed is the publisher's (ticket 10): nil, no publisher.
+	inscribed news.Inscribed
+	// logf takes the lines of the next service made (nil: t.Logf).
+	logf func(string, ...any)
+	// pub is the core whose publisher passes the tests run (publish).
+	pub *news.Service
 }
 
 // newsCDN is the env's public Media base.
@@ -124,13 +130,21 @@ func (e *newsEnv) now() time.Time {
 
 func newNewsEnv(t *testing.T, mode news.Mode) *newsEnv {
 	t.Helper()
+	return newNewsEnvWith(t, mode, nil)
+}
+
+// newNewsEnvWith is newNewsEnv whose service publishes to inscribed
+// (ticket 10).
+func newNewsEnvWith(t *testing.T, mode news.Mode, inscribed news.Inscribed) *newsEnv {
+	t.Helper()
 	pool := testpostgres.Start(t)
 	ctx := context.Background()
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 	e := &newsEnv{t: t, keys: testauth.New(t), dir: identity.NewMemory(), ids: map[string]string{}, people: map[string]uuid.UUID{},
-		pool: pool, audit: teamaudit.NewMemory(), published: uuid.New(), draftEvent: uuid.New(), season: uuid.New()}
+		pool: pool, audit: teamaudit.NewMemory(), published: uuid.New(), draftEvent: uuid.New(), season: uuid.New(),
+		inscribed: inscribed}
 	for _, sql := range []string{
 		`INSERT INTO seasons (id, name, start_date, end_date, active) VALUES ('` + e.season.String() + `', '2026-2027', '2026-09-01', '2027-06-30', true)`,
 		`INSERT INTO events (id, name, location, owner_team, status) VALUES ('` + e.published.String() + `', 'Hack', 'YTÜ', 'AIRLAB', 'published')`,
@@ -200,7 +214,7 @@ func newNewsEnv(t *testing.T, mode news.Mode) *newsEnv {
 	svc, err := news.NewService(news.Options{Mode: mode, Store: store, Dir: newsDirectory{e.delegation, &e.down}, Authz: az,
 		Events: event.NewPostgresStore(pool), Seasons: season.NewPostgresStore(pool), Surfaces: surfaces,
 		Media:  news.MediaLookup{Media: e.mediaStore, Linked: store, Addresses: media.Addresses{Base: newsCDN}},
-		Outbox: &e.outbox, Logf: t.Logf, Now: e.now})
+		Outbox: &e.outbox, Inscribed: inscribed, Logf: t.Logf, Now: e.now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -541,7 +555,8 @@ func TestNewsDraftPatch(t *testing.T) {
 	id, created := e.mustCreate("leader", newsAirlab, `{"kind":"haber","title":"İlk","summary":"Özet","tags":["ai","etkinlik"],
 		"links":[{"url":"https://example.test/a","label":"Kaynak"}]}`)
 	d := draftOf(t, created)
-	if s := d["surfaces"].([]any); len(s) != 4 || s[0] != "ana-site" || s[1] != "uygulama" || s[2] != "artlab" || s[3] != "arge" {
+	// ARTLAB's site is AIRLAB's to choose, not its default.
+	if s := d["surfaces"].([]any); len(s) != 3 || s[0] != "ana-site" || s[1] != "uygulama" || s[2] != "arge" {
 		t.Errorf("default surfaces %v", s)
 	}
 	if created.etag != `"1"` {
@@ -708,7 +723,7 @@ func TestNewsPreviewAndCapabilities(t *testing.T) {
 	wantStatus(t, "preview", r.rawResponse, 200, "")
 	p := newsDoc(t, r)
 	if p["author"] != "AIRLAB · Yapay Zekâ" || p["slug"] != "cagri-senligi-basliyor" || p["slugFixed"] != false ||
-		p["canonicalUrl"] != "https://artlab.yildizskylab.com/haberler/cagri-senligi-basliyor" || p["ownerTeam"] != "AIRLAB" ||
+		p["canonicalUrl"] != "https://yildizskylab.com/haberler/cagri-senligi-basliyor" || p["ownerTeam"] != "AIRLAB" ||
 		p["body"] != "<h2>Ne?</h2><p>Bir şenlik.</p>" {
 		t.Errorf("preview %s", r.body)
 	}

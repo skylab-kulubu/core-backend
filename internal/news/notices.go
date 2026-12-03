@@ -32,11 +32,16 @@ const (
 	// NoticeRestricted: a restrictive change or an unpublishing, told to YK
 	// once a day.
 	NoticeRestricted = "restricted"
+	// NoticeSyncFailing: a News's publication to inscribed failed an hour,
+	// or stopped (the publisher, ticket 10): told to YK once per failure
+	// (Decision is the failure's class).
+	NoticeSyncFailing = "sync_failing"
 )
 
 // NoticeTemplates are the Notify template keys of the notices (ticket 13
-// seeds them). news.sync-failing is the publisher's (ticket 10).
+// seeds them).
 var NoticeTemplates = map[string]string{
+	NoticeSyncFailing:       "news.sync-failing",
 	NoticeReviewRequested:   "news.review-requested",
 	NoticeApprovalRequested: "news.approval-requested",
 	NoticeReminder:          "news.reminder",
@@ -125,7 +130,7 @@ const (
 )
 
 // batched are the kinds gathered into one notification per audience.
-var batched = []string{NoticeReviewRequested, NoticeApprovalRequested, NoticeRestricted}
+var batched = []string{NoticeReviewRequested, NoticeApprovalRequested, NoticeRestricted, NoticeSyncFailing}
 
 // claimNotices takes the next due notice and, for a gathered kind, every
 // other one of its kind and audience written by now: the batch, leased to

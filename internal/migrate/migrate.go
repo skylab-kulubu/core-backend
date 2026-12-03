@@ -2567,6 +2567,37 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		  ) = 4
 		  AND to_regprocedure('public.news_version_publishable(uuid)') IS NOT NULL
 		  AND to_regprocedure('public.news_version_narrows(news_versions)') IS NOT NULL`,
+	// A restrictive change's check holds its Media and terms too
+	// (docs/news-workflow.md "Guards in the database").
+	20261205120000: `
+		SELECT 1 FROM pg_proc
+		WHERE proname = 'news_version_narrows'
+		  AND prosrc LIKE '%r.approval IS NOT NULL AND r.state IN (''live'', ''superseded'')%'
+		  AND prosrc LIKE '%v.gallery <@ r.gallery%'
+		  AND prosrc LIKE '%v.approved_publish_at IS NOT DISTINCT FROM%'`,
+	// The News publisher (docs/news-workflow.md "Publisher"): the outbox and
+	// its guard, the consistency checks, the record's digest and failure
+	// time, the publisher's notice kind.
+	20261205130000: `
+		SELECT 1
+		WHERE to_regclass('public.news_publications') IS NOT NULL
+		  AND to_regclass('public.news_publications_due_idx') IS NOT NULL
+		  AND to_regclass('public.news_consistency_checks') IS NOT NULL
+		  AND to_regclass('public.news_consistency_checks_night_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'news' AND column_name IN ('inscribed_digest', 'sync_failing_since')
+		  ) = 2
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE tgrelid = to_regclass('public.news_publications') AND tgname = 'news_publications_guard'
+			  AND tgenabled = 'O' AND NOT tgisinternal
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.news_notices') AND conname = 'news_notices_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%sync_failing%'
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

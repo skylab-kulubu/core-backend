@@ -680,6 +680,9 @@ func New(deps Deps) *fiber.App {
 		nh := handlers.NewNewsHandler(deps.News)
 		app.Post("/v1/news", nh.Create)
 		app.Get("/v1/news", nh.List)
+		// The publisher's consistency check (ticket 10), ahead of /:id.
+		app.Get("/v1/news/consistency-check", nh.LastConsistencyCheck)
+		app.Post("/v1/news/consistency-check", nh.ConsistencyCheck)
 		app.Get("/v1/news/:id", nh.Get)
 		app.Patch("/v1/news/:id/draft", nh.PatchDraft)
 		app.Post("/v1/news/:id/trash", nh.Trash)
