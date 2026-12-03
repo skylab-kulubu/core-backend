@@ -701,7 +701,9 @@ func (s *UserAccounts) SetTemporaryPassword(ctx context.Context, p authz.Princip
 }
 
 // SendPasswordMail mails the person a link to choose a new password
-// (Keycloak's execute-actions mail, UPDATE_PASSWORD).
+// (Keycloak's execute-actions mail, UPDATE_PASSWORD). Keycloak sends it to
+// the Primary e-mail alone; one on the club's domain is the shared info@ box,
+// where no account mail goes (ADR-0100 item 6), so the mail is refused.
 func (s *UserAccounts) SendPasswordMail(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 	u, err := s.target(ctx, p, id, teamaudit.ActionUserPasswordMail)
 	if err != nil {
@@ -710,13 +712,17 @@ func (s *UserAccounts) SendPasswordMail(ctx context.Context, p authz.Principal, 
 	if u.Email == "" {
 		return accountError(409, AccountNoEmail)
 	}
+	if IsClubDomain(u.Email) {
+		return accountError(422, AccountClubDomain)
+	}
 	return s.write(ctx, id, teamaudit.ActionUserPasswordMail, nil,
 		&teamaudit.State{RequiredActions: []string{"UPDATE_PASSWORD"}}, func() error {
 			return s.o.Accounts.SendActionsMail(ctx, id, []string{"UPDATE_PASSWORD"})
 		})
 }
 
-// SendVerificationMail mails the Primary e-mail a link that proves it.
+// SendVerificationMail mails the Primary e-mail a link that proves it; an
+// address on the club's domain is never proven, so none goes there.
 func (s *UserAccounts) SendVerificationMail(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 	u, err := s.target(ctx, p, id, teamaudit.ActionUserEmailMail)
 	if err != nil {
@@ -724,6 +730,9 @@ func (s *UserAccounts) SendVerificationMail(ctx context.Context, p authz.Princip
 	}
 	if u.Email == "" {
 		return accountError(409, AccountNoEmail)
+	}
+	if IsClubDomain(u.Email) {
+		return accountError(422, AccountClubDomain)
 	}
 	return s.write(ctx, id, teamaudit.ActionUserEmailMail, nil, nil, func() error {
 		return s.o.Accounts.SendVerificationMail(ctx, id)

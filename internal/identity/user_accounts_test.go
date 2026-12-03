@@ -917,3 +917,30 @@ func TestPersonCardWritesKeepTheClubEmail(t *testing.T) {
 		t.Fatalf("club e-mail = %v", got)
 	}
 }
+
+// No account mail goes to the club's domain, the shared info@ box (ADR-0100
+// item 6): the card's password and verification mails, which Keycloak sends
+// to the Primary e-mail alone, are refused while the Primary e-mail is there.
+func TestNoAccountMailGoesToTheClubDomain(t *testing.T) {
+	f := newAccountsFixture(t)
+	p := asYK(f)
+	ctx := accountActor(p)
+	u, _ := f.accounts.Get(f.member)
+	u.Email = "Ada@Lists.YildizSkyLab.com"
+	f.accounts.PutAccount(u)
+	if err := f.svc.SendPasswordMail(ctx, p, f.member); accountCode(err) != identity.AccountClubDomain {
+		t.Fatalf("password mail: %v", err)
+	}
+	if err := f.svc.SendVerificationMail(ctx, p, f.member); accountCode(err) != identity.AccountClubDomain {
+		t.Fatalf("verification mail: %v", err)
+	}
+	if got := f.accounts.Mails[f.member]; len(got) != 0 {
+		t.Fatalf("mails = %v", got)
+	}
+	for _, row := range f.audit.Rows() {
+		raw, _ := json.Marshal(row)
+		if strings.Contains(string(raw), "@") {
+			t.Fatalf("a row holds an address: %s", raw)
+		}
+	}
+}
