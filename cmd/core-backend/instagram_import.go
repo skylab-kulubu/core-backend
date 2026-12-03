@@ -30,7 +30,10 @@ import (
 // (docs/instagram-import.md):
 //
 //	core-backend import-instagram -plan <plan.json> -media <package folder> -actor <person id or e-mail>
-//	    [-since YYYY-MM-DD] [-expect-sha256 <hex>] [-apply]
+//	    [-since YYYY-MM-DD] [-expect-sha256 <hex>] [-part events|news] [-apply]
+//
+// -part news imports the plan's News instead (ticket 19,
+// instagram_import_news.go).
 //
 // It reads the same environment as the server, so it runs inside the core
 // container. Without -apply it writes nothing and prints the counts.
@@ -42,6 +45,9 @@ type instagramImportOptions struct {
 	since                         time.Time
 	optionalTeams                 map[string]bool
 	skipTeams, apply              bool
+
+	// part is what is imported: events (the default) or news.
+	part string
 }
 
 func parseInstagramImportFlags(args []string, out io.Writer) (instagramImportOptions, bool) {
@@ -57,12 +63,14 @@ func parseInstagramImportFlags(args []string, out io.Writer) (instagramImportOpt
 	var optional string
 	flags.StringVar(&optional, "optional-teams", "", "co-organizer codes left out with a warning when not a Team of the realm (comma-separated); any other unknown code stops the run")
 	flags.BoolVar(&o.skipTeams, "skip-co-organizers", false, "check the co-organizer teams but write none (counted as left out)")
+	flags.StringVar(&o.part, "part", instagramImportPartEvents, "what to import: events, or news (after the events)")
 	flags.BoolVar(&o.apply, "apply", false, "write; without it the command only counts")
 	if err := flags.Parse(args); err != nil {
 		return o, false
 	}
-	if flags.NArg() > 0 || o.plan == "" || o.media == "" || o.actor == "" {
-		fmt.Fprintf(out, "usage: %s -plan <plan.json> -media <folder> -actor <id|e-mail> [-since YYYY-MM-DD] [-expect-sha256 <hex>] [-apply]\n", instagramImportCommandName)
+	if flags.NArg() > 0 || o.plan == "" || o.media == "" || o.actor == "" ||
+		o.part != instagramImportPartEvents && o.part != instagramImportPartNews {
+		fmt.Fprintf(out, "usage: %s -plan <plan.json> -media <folder> -actor <id|e-mail> [-since YYYY-MM-DD] [-expect-sha256 <hex>] [-part events|news] [-apply]\n", instagramImportCommandName)
 		return o, false
 	}
 	o.optionalTeams = map[string]bool{}
@@ -139,6 +147,9 @@ func runInstagramImport(args []string, getenv func(string) string, out io.Writer
 		return 1
 	}
 	defer pool.Close()
+	if options.part == instagramImportPartNews {
+		return runInstagramNewsImport(ctx, options, pool, getenv, out)
+	}
 	deps, err := instagramImportWiring(pool, getenv)
 	if err != nil {
 		fmt.Fprintf(out, "%s: %v\n", instagramImportCommandName, err)

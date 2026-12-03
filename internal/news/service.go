@@ -201,6 +201,20 @@ type CreateInput struct {
 // Create writes a new News and its first draft (POST /v1/news), with its
 // created row in the audit record.
 func (s *Service) Create(ctx context.Context, p authz.Principal, in CreateInput) (View, error) {
+	return s.create(ctx, p, in, createOptions{})
+}
+
+// createOptions are what an import (Import) sets that the panel never
+// does: the News's id, its source and the created row's basis and note.
+// The zero value is the panel's: a new id, source panel.
+type createOptions struct {
+	id     uuid.UUID
+	source string
+	basis  string
+	note   *string
+}
+
+func (s *Service) create(ctx context.Context, p authz.Principal, in CreateInput, o createOptions) (View, error) {
 	if in.Kind != KindHaber && in.Kind != KindDuyuru {
 		return View{}, fieldProblem(422, CodeFieldInvalid, "kind", "kind is haber or duyuru")
 	}
@@ -209,6 +223,16 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in CreateInput)
 	if err != nil {
 		return View{}, err
 	}
+	if o.id == uuid.Nil {
+		o.id = uuid.New()
+	}
+	if o.source == "" {
+		o.source = SourcePanel
+	}
+	if o.basis == "" {
+		o.basis = a.Basis
+	}
+	history := o.source == SourceImport
 	now := s.now().UTC().Truncate(time.Microsecond)
 	content := in.Content
 	if content.Surfaces == nil {
@@ -218,7 +242,8 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in CreateInput)
 		}
 		content.Surfaces = s.surfaces.DefaultSurfaces(path)
 	}
-	if in.Kind == KindDuyuru && content.ExpiresAt == nil {
+	// An imported duyuru keeps the end it had, or none (Imported).
+	if in.Kind == KindDuyuru && content.ExpiresAt == nil && !history {
 		start := now
 		if content.PublishAt != nil && content.PublishAt.After(start) {
 			start = *content.PublishAt
@@ -226,15 +251,15 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in CreateInput)
 		end := start.Add(DefaultAnnouncementLife).Truncate(time.Second)
 		content.ExpiresAt = &end
 	}
-	content, warnings, err := check{s: s, c: c, kind: in.Kind, owner: owner, now: now}.validate(ctx, content)
+	content, warnings, err := check{s: s, c: c, kind: in.Kind, owner: owner, now: now, history: history}.validate(ctx, content)
 	if err != nil {
 		return View{}, err
 	}
-	n := News{ID: uuid.New(), Kind: in.Kind, OwnerTeamID: in.OwnerTeamID, Source: SourcePanel, CreatedBy: &c.id, CreatedAt: now}
+	n := News{ID: o.id, Kind: in.Kind, OwnerTeamID: in.OwnerTeamID, Source: o.source, CreatedBy: &c.id, CreatedAt: now}
 	draft := Version{ID: uuid.New(), Number: 1, State: StateDraft, CreatedBy: &c.id, CreatedAt: now, Content: content}
 	ev := Event{ID: uuid.New(), NewsID: n.ID, VersionID: &draft.ID, VersionNumber: &draft.Number, Kind: EventCreated,
-		OccurredAt: now, ActorID: &c.id, ActorBasis: a.Basis, ActorViaGroupID: a.Via, OwnerTeamID: in.OwnerTeamID,
-		Source: SourcePanel, Surfaces: content.Surfaces, CorrelationID: correlationID(ctx)}
+		OccurredAt: now, ActorID: &c.id, ActorBasis: o.basis, ActorViaGroupID: a.Via, OwnerTeamID: in.OwnerTeamID,
+		Source: o.source, Surfaces: content.Surfaces, Note: o.note, CorrelationID: correlationID(ctx)}
 	if err := s.store.Create(ctx, n, draft, ev); errors.Is(err, ErrMediaGone) {
 		return View{}, problem(422, CodeMediaInvalid, "a Media can no longer be linked")
 	} else if err != nil {
@@ -338,7 +363,8 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		}
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
-	next, warnings, err := check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: base, now: now}.validate(ctx, next)
+	next, warnings, err := check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: base, now: now,
+		history: Imported(n)}.validate(ctx, next)
 	if err != nil {
 		return View{}, err
 	}

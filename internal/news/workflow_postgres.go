@@ -23,8 +23,10 @@ type wtx struct {
 	outbox Outbox
 	now    time.Time
 	n      News
-	// correlation is the request's id for the audit rows.
+	// correlation is the request's id for the audit rows; source their
+	// source when a row names none (panel, else the import's: Import).
 	correlation string
+	source      string
 	// warnings are what the transition's answer tells the caller (Media
 	// left out of a draft).
 	warnings []Warning
@@ -83,7 +85,8 @@ func (s *PostgresStore) run(ctx context.Context, tx pgx.Tx, n News, now time.Tim
 	if outbox == nil {
 		outbox = NoOutbox{}
 	}
-	w := &wtx{ctx: ctx, tx: tx, store: s, outbox: outbox, now: now, n: list[0], correlation: correlationID(ctx)}
+	w := &wtx{ctx: ctx, tx: tx, store: s, outbox: outbox, now: now, n: list[0], correlation: correlationID(ctx),
+		source: sourceOf(ctx)}
 	if err := fn(w); err != nil {
 		return err
 	}
@@ -98,7 +101,7 @@ func (w *wtx) event(e Event) error {
 	e.OwnerTeamID = w.n.OwnerTeamID
 	e.OccurredAt = w.now
 	if e.Source == "" {
-		e.Source = SourcePanel
+		e.Source = w.source
 	}
 	if e.CorrelationID == "" {
 		e.CorrelationID = w.correlation

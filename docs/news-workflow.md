@@ -176,7 +176,10 @@ something out of what was sent: `news_body_images_removed` (`field: body`,
   import); `expiresAt` after the publication, required on a duyuru
   (`422 news_expires_required`); `featuredUntil` is `news:approve`'s
   (`403 news_featured_not_allowed`), within 30 days. Checked when they
-  change (`422 news_schedule_invalid`).
+  change (`422 news_schedule_invalid`). An imported News (`source import`,
+  `core-backend import-instagram -part news`, docs/instagram-import.md)
+  is history: a duyuru's end is the post's, or none, and may have passed;
+  the scheduler never takes an imported News off for its end.
 - `email`: `format` `full` or `summary`; a request names every member or at
   most 20 Teams (ticket 12 checks the audience and sends).
 - Media (`cover`, `gallery`, `bodyImages`, `attachments`,

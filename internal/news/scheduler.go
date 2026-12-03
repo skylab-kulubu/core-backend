@@ -48,10 +48,11 @@ const (
 		  AND n.archived_at IS NULL AND n.trashed_at IS NULL
 		  AND NOT (n.id = ANY($2::uuid[]))
 		ORDER BY v.approved_publish_at NULLS FIRST, n.id`
-	// A published News past its end.
+	// A published News past its end; never an imported one (Imported: a
+	// past duyuru stays, its end told by expiresAt).
 	pickExpired = `JOIN news_versions v ON v.id = n.live_version_id
 		WHERE v.expires_at <= $1 AND n.expired_at IS NULL AND n.unpublished_at IS NULL AND n.archived_at IS NULL
-		  AND n.trashed_at IS NULL
+		  AND n.trashed_at IS NULL AND n.source <> 'import'
 		  AND NOT (n.id = ANY($2::uuid[]))
 		ORDER BY v.expires_at, n.id`
 	// A published News whose featuring ended.
