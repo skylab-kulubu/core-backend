@@ -48,10 +48,19 @@ func clientRoleProtection(clientID, role string) Protection {
 	}
 }
 
-// GroupProtections reads a Group's own role mappings for protection: any
-// realm role, or a client role that is no app role (authz.DelegableRole),
-// or a composite app role that holds one or a realm role
-// (Keycloak, Memory).
+// realmRoleProtection is the protection a realm role gives that
+// authz.DelegableRealmRole does not let through.
+func realmRoleProtection(role string, composite bool) Protection {
+	if composite {
+		return Protection{Protected: true, Reason: "realm role " + role + " (composite: core does not open realm roles)"}
+	}
+	return Protection{Protected: true, Reason: "realm role " + role}
+}
+
+// GroupProtections reads a Group's own role mappings for protection: a
+// realm role authz.DelegableRealmRole does not let through, or a client
+// role that is no app role (authz.DelegableRole), or a composite app role
+// that holds one or a realm role (Keycloak, Memory).
 type GroupProtections interface {
 	GroupProtection(ctx context.Context, groupID string) (Protection, error)
 }
@@ -621,11 +630,12 @@ func nodeOf(g Group, parent string) authz.GroupNode {
 }
 
 // protected reports whether one of the Groups ids is protected by its own
-// role mappings (GroupProtections): any realm role, or a protected client
-// role directly or inside a composite. A write reads each fresh (review of
-// #235, O1); a read keeps each Group's answer TTL. A protected Group is
-// logged with its reason: a realm role mapped high in the tree (on /UYELER,
-// on an area) makes every Team under it Privileged's alone.
+// role mappings (GroupProtections): a realm role authz.DelegableRealmRole
+// does not let through, or a protected client role directly or inside a
+// composite. A write reads each fresh (review of #235, O1); a read keeps
+// each Group's answer TTL. A protected Group is logged with its reason: such
+// a role mapped high in the tree (on /UYELER, on an area) makes every Team
+// under it Privileged's alone.
 func (d *TeamDelegation) protected(ctx context.Context, ids []string, fresh bool) (bool, error) {
 	for _, id := range ids {
 		d.mu.Lock()

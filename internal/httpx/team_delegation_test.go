@@ -824,7 +824,7 @@ func TestTeamDelegationRealmAndCompositeRolesProtect(t *testing.T) {
 		refused bool
 	}{
 		{name: "a realm role on the Sub-team", on: "/UYELER/ARGE/WEBLAB/FRONT",
-			roles: []identity.ClientRole{{Role: "offline_access"}}, target: "/UYELER/ARGE/WEBLAB/FRONT", refused: true},
+			roles: []identity.ClientRole{{Role: "some-realm-role"}}, target: "/UYELER/ARGE/WEBLAB/FRONT", refused: true},
 		{name: "a realm role on the area", on: "/UYELER/ARGE",
 			roles: []identity.ClientRole{{Role: "some-realm-role"}}, target: "/UYELER/ARGE/WEBLAB", refused: true},
 		{name: "a composite holding realm-management on the area", on: "/UYELER/ARGE",
@@ -939,23 +939,76 @@ func TestTeamDelegationTopTeamSiteEditorKeepsSubTeams(t *testing.T) {
 	wantStatus(t, "own Team", e.add("webLeader", "/UYELER/ARGE/WEBLAB", "exLeader"), fiber.StatusNoContent, "")
 }
 
-// Production's Java-era realm roles (measurement of 2026-10-12 22:42): USER
-// on /UYELER, a Team's own name on it, <TEAM>_LEADER on its Leader groups.
-// Realm roles always protect (fail-closed): until the role cleanup's F3
-// takes them off the groups, delegation stays shut under them.
-func TestTeamDelegationJavaEraRealmRolesProtect(t *testing.T) {
+// Production's Java-era realm roles (Keycloak drift alarm of 2026-12-03):
+// USER on /UYELER and a Team's own name on that Team. Neither hands anyone
+// what membership does not already give (USER is everyone's through the
+// default role; WEBLAB names the Team the person joins), and neither holds
+// another role, so the Leaders keep delegation (authz.DelegableRealmRole).
+func TestTeamDelegationMembershipRealmRolesKeepDelegation(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ name, on, role, target string }{
-		{"USER on /UYELER", "/UYELER", "USER", "/UYELER/ARGE/WEBLAB/FRONT"},
-		{"a Team's own name", "/UYELER/ARGE/WEBLAB", "WEBLAB", "/UYELER/ARGE/WEBLAB"},
-		{"a Leader role on a Sub-team's Leader group", "/UYELER/ARGE/WEBLAB/FRONT/LIDERLER", "FRONT_LEADER", "/UYELER/ARGE/WEBLAB/FRONT/LIDERLER"},
-		{"ADMIN on the area", "/UYELER/ARGE", "ADMIN", "/UYELER/ARGE/WEBLAB/FRONT"},
+	for _, tc := range []struct {
+		name   string
+		roles  map[string]string // Group path → realm role
+		target string
+	}{
+		{"USER on /UYELER", map[string]string{"/UYELER": "USER"}, "/UYELER/ARGE/WEBLAB/FRONT"},
+		{"a Team's own name, on the Team", map[string]string{"/UYELER/ARGE/WEBLAB": "WEBLAB"}, "/UYELER/ARGE/WEBLAB"},
+		{"a Team's own name, on its Sub-team", map[string]string{"/UYELER/ARGE/WEBLAB": "WEBLAB"}, "/UYELER/ARGE/WEBLAB/FRONT"},
+		{"an area's own name", map[string]string{"/UYELER/ARGE": "ARGE"}, "/UYELER/ARGE/WEBLAB"},
+		{"the default role's offline_access", map[string]string{"/UYELER/ARGE": "offline_access"}, "/UYELER/ARGE/WEBLAB"},
+		{"production's tree", map[string]string{"/UYELER": "USER", "/UYELER/ARGE/WEBLAB": "WEBLAB", "/UYELER/ARGE/MOBILAB": "MOBILAB"}, "/UYELER/ARGE/WEBLAB/FRONT/LIDERLER"},
 	} {
 		e := newDelegationEnv(t, delegationSetup{on: true})
+		for path, role := range tc.roles {
+			if err := e.dir.SetGroupClientRoles(context.Background(), e.ids[path], []identity.ClientRole{{Role: role}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		wantStatus(t, tc.name, e.add("webLeader", tc.target, "newcomer"), fiber.StatusNoContent, "")
+		if !e.directlyIn("newcomer", tc.target) {
+			t.Errorf("%s: not added", tc.name)
+		}
+	}
+}
+
+// Every other realm role protects (fail-closed): the Java era's Privileged
+// roles, another Team's name, a Leader role, and a realm role that holds
+// other roles (core holds no view-realm, so it never opens one), however
+// harmless its name.
+func TestTeamDelegationRealmRolesProtect(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, on, role, target string
+		holds                  []identity.ClientRole
+	}{
+		{name: "ADMIN on the area", on: "/UYELER/ARGE", role: "ADMIN", target: "/UYELER/ARGE/WEBLAB/FRONT"},
+		{name: "YK on /UYELER", on: "/UYELER", role: "YK", target: "/UYELER/ARGE/WEBLAB"},
+		{name: "DK on the Team", on: "/UYELER/ARGE/WEBLAB", role: "DK", target: "/UYELER/ARGE/WEBLAB"},
+		{name: "a YK_ role", on: "/UYELER/ARGE/WEBLAB", role: "YK_SECRETARY", target: "/UYELER/ARGE/WEBLAB"},
+		{name: "Skymail-Admin", on: "/UYELER/ARGE/WEBLAB", role: "Skymail-Admin", target: "/UYELER/ARGE/WEBLAB"},
+		{name: "another Team's name", on: "/UYELER/ARGE/WEBLAB", role: "MOBILAB", target: "/UYELER/ARGE/WEBLAB"},
+		{name: "a Sub-team's name on the Team above", on: "/UYELER/ARGE/WEBLAB", role: "FRONT", target: "/UYELER/ARGE/WEBLAB"},
+		{name: "a Sub-team's name on itself", on: "/UYELER/ARGE/WEBLAB/FRONT", role: "FRONT", target: "/UYELER/ARGE/WEBLAB/FRONT"},
+		{name: "a Sub-team's name on the Team above, the Sub-team targeted", on: "/UYELER/ARGE/WEBLAB", role: "FRONT", target: "/UYELER/ARGE/WEBLAB/FRONT"},
+		{name: "a Leader role on a Sub-team's Leader group", on: "/UYELER/ARGE/WEBLAB/FRONT/LIDERLER", role: "FRONT_LEADER", target: "/UYELER/ARGE/WEBLAB/FRONT/LIDERLER"},
+		{name: "a leader subgroup's name", on: "/UYELER/ARGE/WEBLAB/FRONT/LIDERLER", role: "LIDERLER", target: "/UYELER/ARGE/WEBLAB/FRONT/LIDERLER"},
+		{name: "an unknown realm role", on: "/UYELER", role: "SKYDEVOPS", target: "/UYELER/ARGE/WEBLAB"},
+		{name: "USER holding realm-management", on: "/UYELER", role: "USER", target: "/UYELER/ARGE/WEBLAB",
+			holds: []identity.ClientRole{{ClientID: "realm-management", Role: "manage-users"}}},
+		{name: "a Team's own name holding app roles", on: "/UYELER/ARGE/WEBLAB", role: "WEBLAB", target: "/UYELER/ARGE/WEBLAB",
+			holds: []identity.ClientRole{{ClientID: "forms", Role: "skyforms:access"}}},
+	} {
+		e := newDelegationEnv(t, delegationSetup{on: true})
+		if len(tc.holds) > 0 {
+			e.dir.PutCompositeRole(identity.ClientRole{Role: tc.role}, tc.holds...)
+		}
 		if err := e.dir.SetGroupClientRoles(context.Background(), e.ids[tc.on], []identity.ClientRole{{Role: tc.role}}); err != nil {
 			t.Fatal(err)
 		}
 		wantStatus(t, tc.name, e.add("webLeader", tc.target, "newcomer"), fiber.StatusForbidden, authz.RefusalProtectedGroup)
+		if e.directlyIn("newcomer", tc.target) {
+			t.Errorf("%s: added", tc.name)
+		}
 	}
 }
 

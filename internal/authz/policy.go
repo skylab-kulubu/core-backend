@@ -179,11 +179,15 @@ type Policy struct {
 	EventPermissions map[string]map[Action][]Level
 }
 
+// DefaultLeaderSubgroups are the names of a Team's Leader groups (S3):
+// LIDERLER and KOORDINATORLER.
+func DefaultLeaderSubgroups() []string { return []string{"LIDERLER", "KOORDINATORLER"} }
+
 func DefaultPolicy() Policy {
 	return Policy{
 		PrivilegedRoots:       DefaultPrivilegedRoots(),
 		PrivilegedReaderRoots: DefaultPrivilegedReaderRoots(),
-		LeaderSubgroups:       []string{"LIDERLER", "KOORDINATORLER"},
+		LeaderSubgroups:       DefaultLeaderSubgroups(),
 		EventPermissions: map[string]map[Action][]Level{
 			"_default": {
 				Create: {LevelLeader},
