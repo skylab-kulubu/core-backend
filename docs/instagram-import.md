@@ -4,7 +4,7 @@
 
 ```
 core-backend import-instagram -plan paket/plan.json -media paket/ -actor <core id or e-mail>
-    [-since YYYY-MM-DD] [-expect-sha256 <hex>] [-apply]
+    [-since YYYY-MM-DD] [-expect-sha256 <hex>] [-optional-teams CODE,CODE] [-skip-co-organizers] [-apply]
 ```
 
 - **Dry run by default.** Without `-apply` nothing is written; the command reads the plan, every image of the package and the database, and prints what `-apply` would do.
