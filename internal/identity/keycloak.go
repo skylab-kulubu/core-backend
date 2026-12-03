@@ -1252,12 +1252,13 @@ const maxCompositeDepth = 8
 // it a Protected group (GroupProtections): a realm role it holds in effect
 // (GET /groups/{id}/role-mappings/realm/composite, the Groups above it
 // included) that authz.DelegableRealmRole does not let through (a composite
-// one, a Privileged one, one that is neither everyone's nor the name of a
-// Group on its path; the path is read by id only then), or a client role
-// that is no app role (authz.DelegableRole: an admin role or one nobody has
-// classified), or an app role that holds, as a composite at any depth, a
-// realm role or a client role that is no app role. Realm roles are not
-// opened (Keycloak's composite flag is enough), so core needs no view-realm.
+// one, a Privileged one, one that is neither everyone's nor the name of the
+// area or top Team on its path; the path is read by id only then), or a
+// client role that is no app role (authz.DelegableRole: an admin role or
+// one nobody has classified), or an app role that holds, as a composite at
+// any depth, a realm role or a client role that is no app role. Realm
+// roles are not opened (Keycloak's composite flag is enough), so core needs
+// no view-realm.
 // A client role's composites are read by id (GET /roles-by-id/{id}/
 // composites, view-clients) and their clients by UUID (GET /clients/{id},
 // kept for the process).

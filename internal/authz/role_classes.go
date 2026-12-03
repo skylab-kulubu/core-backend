@@ -20,7 +20,7 @@ import (
 // (fail-closed): a new role is protected until someone classifies it, and
 // core logs and counts it (TeamDelegation). Realm roles are not classified
 // here: a realm role protects unless DelegableRealmRole lets it through
-// (everyone's roles and the Java era's membership mirrors, holding nothing;
+// (everyone's roles and the Java era's area and top Team names, holding nothing;
 // they leave the groups in the role cleanup's F3, .scratch/rol-temizligi).
 // Changing either list is Yusuf's decision (docs/team-delegation.md lists
 // both).
@@ -43,10 +43,11 @@ func EveryonesRealmRoles() []string {
 // AdminRealmRole reports whether a realm role's name is one of the Java
 // era's Privileged roles: ADMIN, YK and DK (the Privileged roots' names),
 // a YK_ or DK_ role (YK_SECRETARY …), or any name holding "admin" in any
-// case (Skymail-Admin, Skynotify-Admin, admin). Such a role protects even
-// where its name mirrors a Group's.
+// case (Skymail-Admin, Skynotify-Admin, admin), Turkish İ and ı folded to I
+// first as leaderLookAlike folds them (Go's ToUpper keeps İ, so ADMİN would
+// slip past). Such a role protects even where its name mirrors a Group's.
 func AdminRealmRole(role string) bool {
-	upper := strings.ToUpper(role)
+	upper := strings.ToUpper(strings.NewReplacer("İ", "I", "ı", "I", "i̇", "I").Replace(role))
 	switch {
 	case upper == "YK", upper == "DK", strings.Contains(upper, "ADMIN"):
 		return true
@@ -66,13 +67,16 @@ func AdminRealmRole(role string) bool {
 // always protects (Keycloak's answer without the flag counts as composite).
 // A realm role that holds nothing passes when it is
 //   - one of EveryonesRealmRoles (USER on /UYELER), or
-//   - a membership mirror of the Java era: the name of an area or a Team on
-//     groupPath under /UYELER (WEBLAB on /UYELER/ARGE/WEBLAB and every Group
-//     below it), not a leader subgroup's name and no AdminRealmRole. It
-//     names a Group the holder is in already.
+//   - a membership mirror of the Java era: the name of the area or the top
+//     Team on groupPath (/UYELER/<area>/<top Team>: WEBLAB on
+//     /UYELER/ARGE/WEBLAB and every Group below it), not a leader
+//     subgroup's name and no AdminRealmRole. It names a Group the holder is
+//     in already. A Sub-team's name is no mirror: a Sub-team is opened by
+//     Leaders, so its name may be anything, a role's included.
 //
 // Every other realm role protects: ADMIN, YK, DK, YK_…, Skymail-Admin,
-// <TEAM>_LEADER, another Team's name, a name no Group on the path has.
+// <TEAM>_LEADER, another Team's name, a Sub-team's name, a name no Group
+// on the path has.
 func DelegableRealmRole(role string, composite bool, groupPath string) bool {
 	if composite || role == "" {
 		return false
@@ -87,7 +91,12 @@ func DelegableRealmRole(role string, composite bool, groupPath string) bool {
 	if !ok {
 		return false
 	}
-	return slices.Contains(strings.Split(rest, "/"), role)
+	// Only /UYELER/<area>/<top Team>: the Groups Privileged named.
+	segments := strings.Split(rest, "/")
+	if len(segments) > 2 {
+		segments = segments[:2]
+	}
+	return slices.Contains(segments, role)
 }
 
 // RoleClass is the class of a client role.

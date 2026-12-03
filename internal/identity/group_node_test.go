@@ -379,6 +379,11 @@ func TestKeycloakGroupProtectionRealmRoles(t *testing.T) {
 		{name: "Skymail-Admin beside USER", mappings: realm(role("USER", false), role("Skymail-Admin", false)), want: true, reason: "realm role Skymail-Admin"},
 		{name: "a Leader role", path: "/UYELER/ARGE/WEBLAB/LIDERLER", mappings: realm(role("WEBLAB_LEADER", false)), want: true, reason: "realm role WEBLAB_LEADER"},
 		{name: "a Team's own name outside the members' tree", path: "/WEBLAB", mappings: realm(role("WEBLAB", false)), want: true, reason: "realm role WEBLAB"},
+		// A Sub-team's name is no mirror, even read on the Sub-team itself:
+		// FRONT mapped on WEBLAB reaches WEBLAB/FRONT through Keycloak's
+		// inheritance and still protects it.
+		{name: "a Sub-team's name, inherited onto the Sub-team", path: "/UYELER/ARGE/WEBLAB/FRONT", mappings: realm(role("USER", false), role("FRONT", false)), want: true, reason: "realm role FRONT"},
+		{name: "ADMİN with a Turkish İ", mappings: realm(role("ADMİN", false)), want: true, reason: "realm role ADMİN"},
 	} {
 		got, err := fakeRoleMappingsAt(t, tc.path, tc.mappings, nil, nil).GroupProtection(context.Background(), uuid.NewString())
 		if err != nil || got.Protected != tc.want || !strings.HasPrefix(got.Reason, tc.reason) || (got.Protected && tc.reason == "") {

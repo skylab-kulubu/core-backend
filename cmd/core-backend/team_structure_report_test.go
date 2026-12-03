@@ -101,7 +101,7 @@ func teamStructureRealm(t *testing.T) *identity.Memory {
 	}
 	ctx := context.Background()
 	// (e): an admin role on a top Team, a realm role on an area. USER on
-	// the members' tree (everyone's) and an area's own name protect nothing.
+	// the members' tree (everyone's) and the area's own name protect nothing.
 	mustRole(t, dir.AddGroupClientRole(ctx, ailab, identity.ClientRole{ClientID: "frontend-main", Role: authz.RoleCMSAccess}))
 	mustRole(t, dir.AddGroupClientRole(ctx, sosyal.ID, identity.ClientRole{Role: "SKYDEVOPS"}))
 	uyeler, _ := dir.GetGroup(ctx, "/UYELER")

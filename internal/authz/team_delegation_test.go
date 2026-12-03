@@ -403,9 +403,9 @@ func TestRoleListsAreDisjoint(t *testing.T) {
 }
 
 // A realm role leaves a Group delegated only when it holds nothing and is
-// everyone's or names a Group on the Group's path in the members' tree;
-// a Privileged name, a leader subgroup's name, another Group's name and
-// any composite protect (production's realm roles, Keycloak drift alarm of
+// everyone's or names the area or the top Team on the Group's path; a
+// Privileged name, a leader subgroup's name, a Sub-team's name, another
+// Group's name and any composite protect (production's realm roles, Keycloak drift alarm of
 // 2026-12-03).
 func TestDelegableRealmRole(t *testing.T) {
 	t.Parallel()
@@ -430,6 +430,9 @@ func TestDelegableRealmRole(t *testing.T) {
 		{"WEBLAB", false, "/WEBLAB", false},
 		{"MOBILAB", false, weblab, false},
 		{"FRONT", false, weblab, false},
+		{"FRONT", false, front, false},
+		{"FRONT", false, front + "/LIDERLER", false},
+		{"SKYDEVOPS", false, "/UYELER/ARGE/WEBLAB/SKYDEVOPS/LIDERLER", false},
 		{"UYELER", false, "/UYELER", false},
 		{"UYELER", false, weblab, false},
 		{"LIDERLER", false, weblab + "/LIDERLER", false},
@@ -457,7 +460,7 @@ func TestAdminRealmRole(t *testing.T) {
 	t.Parallel()
 	for role, want := range map[string]bool{
 		"ADMIN": true, "admin": true, "YK": true, "DK": true, "yk": true, "YK_TREASURER": true, "DK-UYE": true,
-		"Skymail-Admin": true, "Skynotify-Admin": true, "SKYADMIN": true,
+		"Skymail-Admin": true, "Skynotify-Admin": true, "SKYADMIN": true, "ADMİN": true, "Admın": true, "yk_SEKRETER": true,
 		"USER": false, "WEBLAB": false, "YKS": false, "DKLAB": false, "GECEKODU": false, "SKYDEVOPS": false,
 	} {
 		if got := AdminRealmRole(role); got != want {

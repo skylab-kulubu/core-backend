@@ -630,11 +630,12 @@ func nodeOf(g Group, parent string) authz.GroupNode {
 }
 
 // protected reports whether one of the Groups ids is protected by its own
-// role mappings (GroupProtections): any realm role, or a protected client
-// role directly or inside a composite. A write reads each fresh (review of
-// #235, O1); a read keeps each Group's answer TTL. A protected Group is
-// logged with its reason: a realm role mapped high in the tree (on /UYELER,
-// on an area) makes every Team under it Privileged's alone.
+// role mappings (GroupProtections): a realm role authz.DelegableRealmRole
+// does not let through, or a protected client role directly or inside a
+// composite. A write reads each fresh (review of #235, O1); a read keeps
+// each Group's answer TTL. A protected Group is logged with its reason: such
+// a role mapped high in the tree (on /UYELER, on an area) makes every Team
+// under it Privileged's alone.
 func (d *TeamDelegation) protected(ctx context.Context, ids []string, fresh bool) (bool, error) {
 	for _, id := range ids {
 		d.mu.Lock()

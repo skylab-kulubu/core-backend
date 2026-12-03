@@ -988,6 +988,8 @@ func TestTeamDelegationRealmRolesProtect(t *testing.T) {
 		{name: "Skymail-Admin", on: "/UYELER/ARGE/WEBLAB", role: "Skymail-Admin", target: "/UYELER/ARGE/WEBLAB"},
 		{name: "another Team's name", on: "/UYELER/ARGE/WEBLAB", role: "MOBILAB", target: "/UYELER/ARGE/WEBLAB"},
 		{name: "a Sub-team's name on the Team above", on: "/UYELER/ARGE/WEBLAB", role: "FRONT", target: "/UYELER/ARGE/WEBLAB"},
+		{name: "a Sub-team's name on itself", on: "/UYELER/ARGE/WEBLAB/FRONT", role: "FRONT", target: "/UYELER/ARGE/WEBLAB/FRONT"},
+		{name: "a Sub-team's name on the Team above, the Sub-team targeted", on: "/UYELER/ARGE/WEBLAB", role: "FRONT", target: "/UYELER/ARGE/WEBLAB/FRONT"},
 		{name: "a Leader role on a Sub-team's Leader group", on: "/UYELER/ARGE/WEBLAB/FRONT/LIDERLER", role: "FRONT_LEADER", target: "/UYELER/ARGE/WEBLAB/FRONT/LIDERLER"},
 		{name: "a leader subgroup's name", on: "/UYELER/ARGE/WEBLAB/FRONT/LIDERLER", role: "LIDERLER", target: "/UYELER/ARGE/WEBLAB/FRONT/LIDERLER"},
 		{name: "an unknown realm role", on: "/UYELER", role: "SKYDEVOPS", target: "/UYELER/ARGE/WEBLAB"},

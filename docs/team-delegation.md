@@ -67,8 +67,11 @@ stay in Keycloak and in the audit record.
   `403 protected_group`. A protection that cannot be read refuses the
   write. Core logs each protected Group with its reason
   (`team delegation: group <id> is protected (realm role …)`), and ticket
-  03's report lists the mappings (section (e)). A write reads protection
-  fresh; a read keeps each Group's answer 60 s.
+  03's report lists the mappings (section (e)). A membership or structure
+  write reads protection fresh; a read keeps each Group's answer 60 s. The
+  team workspace and the News workflow decide their writes from the cached
+  reads too (the workspace Group is kept a minute on top of the protection's
+  minute), so a mapping change reaches them in at most about two minutes.
 - **Look-alike names**: a Group whose name, blanks trimmed and case
   folded, starts with `LIDERLER` or `KOORDINATORLER` without being one
   (`LIDERLER-ESKI`, `LIDERLER `, `liderler`) is managed by Privileged only,
@@ -149,23 +152,26 @@ unless `authz.DelegableRealmRole` lets it through, which needs both:
   production's default role gives every account all three, so a Group
   that maps one hands nobody a role they lack; ADR-0076's
   `everyonesRealmRoles`), or a Java-era **membership mirror**: the name of
-  an area or a Team on the Group's path under `/UYELER` (`WEBLAB` on
-  `/UYELER/ARGE/WEBLAB` and every Group below it). A mirror names a Group
-  the person is in already, so a Leader adding someone hands them nothing
-  the membership does not.
+  the area or the top Team on the Group's path (`/UYELER/<area>/<top
+  Team>`: `WEBLAB` on `/UYELER/ARGE/WEBLAB` and every Group below it). A
+  mirror names a Group the person is in already, so a Leader adding someone
+  hands them nothing the membership does not. A Sub-team's name is no
+  mirror: Leaders open Sub-teams, so a Sub-team could be named after any
+  role.
 
 Everything else protects, whatever its name: `ADMIN`, `YK`, `DK`, a `YK_`
 or `DK_` role, any name holding "admin" (`Skymail-Admin`,
-`Skynotify-Admin`), `<TEAM>_LEADER`, a leader subgroup's name, another
-Team's name, a name no Group on the path has (`SKYDEVOPS` on
-`/UYELER`), and every composite realm role (`<TEAM>_LEADER` holds Forms'
+`Skynotify-Admin`, Turkish `İ` read as `I`), `<TEAM>_LEADER`, a leader
+subgroup's name, another Team's name, a Sub-team's name (`FRONT` mapped
+on `WEBLAB` protects `WEBLAB/FRONT` too), a name no area or top Team on
+the path has (`SKYDEVOPS` on `/UYELER`), and every composite realm role (`<TEAM>_LEADER` holds Forms'
 seat and `skycloud:access`; core cannot see what a composite holds, the
 reason the 2026-10-12 exemption was taken back). Privileged roots and the
 Groups under them are no Team (`authz.TeamOf`), so no realm role opens
 them to a Leader.
 
 Production (Keycloak drift alarm, 2026-12-03) holds `USER` on `/UYELER`
-and Teams' own names on Teams: with this rule they no longer shut every
+and top Teams' own names on them: with this rule they no longer shut every
 Team. The role cleanup still takes every Java-era realm role off the
 groups (hub `.scratch/rol-temizligi` ticket 19); until then a Team whose
 chain holds one that protects stays Privileged's, and the report's (e)
