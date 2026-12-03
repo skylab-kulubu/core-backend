@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
-	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/doorqr"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
@@ -359,7 +358,7 @@ func TestFormResponseCodes(t *testing.T) {
 // handler could not write one.
 func TestGuestApplyObserveWritesInternalErrorProblem(t *testing.T) {
 	t.Parallel()
-	g := NewGuestApply(clientip.Ranges{}, nil, GuestApplyLimits{}, nil)
+	g := NewGuestApply(nil, GuestApplyLimits{}, nil)
 	app := fiber.New(fiber.Config{ErrorHandler: func(fiber.Ctx, error) error { return errors.New("handler down") }})
 	app.Post("/apply", g.Observe, func(fiber.Ctx) error { return errors.New("boom") })
 	got := callCoded(t, app, fiber.MethodPost, "/apply", "")

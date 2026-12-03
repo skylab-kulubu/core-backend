@@ -76,7 +76,7 @@ Core takes the token from a separate Keycloak client, `core-erasure`.
 
 | Service | Resource client (`aud` must contain it) | Role (`resource_access.<client>.roles`) | Current check | Added on the erase endpoint |
 |---|---|---|---|---|
-| SkyNotify | `skynotify` | `skynotify:account:erase` | The token is checked with `userinfo`; no `aud`/`azp` check | Local JWKS verification (signature, `iss`, `exp`), then `azp`, `aud` and the role |
+| SkyNotify | `skynotify` | `skynotify:account:erase` | The token is checked with `userinfo`; no `aud`/`azp` check | Local JWKS verification (signature, `iss`, `exp`), then a service account (`client_id` = `azp`), `azp`, `aud` and the role |
 | CMS (inscribed) | `skycms` | `cms:account:erase` | JwtBearer, `Auth__Audience=skycms`, tenant from `azp`, roles from the flat `roles` claim | The role is read from `resource_access.skycms.roles` (not from `roles` or the tenant), plus an `azp` check; the route is not tenant-scoped (§9) |
 | Forms | `forms` | `skyforms:account:erase` | JwtBearer, `aud` ∋ `forms`, `skyforms:*` roles | `azp` and the role |
 

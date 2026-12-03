@@ -47,7 +47,7 @@ type JWKS struct {
 	mu     sync.Mutex
 	keys   map[string]*rsa.PublicKey
 	expiry time.Time
-	// tried is when the last fetch was made, failed is whether it failed.
+	// tried is when the last fetch ended, failed is whether it failed.
 	tried  time.Time
 	failed bool
 }
@@ -88,8 +88,11 @@ func (j *JWKS) key(kid string) (*rsa.PublicKey, error) {
 		}
 		return nil, ErrInvalidToken
 	}
-	j.tried = now
-	if err := j.refreshLocked(now); err != nil {
+	err := j.refreshLocked(now)
+	// The gap counts from the end of the fetch: a Keycloak that hangs until
+	// the client's timeout is not asked again by the request that waited.
+	j.tried = j.now()
+	if err != nil {
 		j.failed = true
 		return nil, err
 	}

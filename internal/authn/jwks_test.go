@@ -198,3 +198,53 @@ func TestJWKSFetchesAtMostOnceInTenSeconds(t *testing.T) {
 		t.Fatalf("Keycloak back: %v, %d fetches", err, count())
 	}
 }
+
+// The ten seconds count from the end of a fetch: a Keycloak that hangs
+// until the client's timeout is not asked again by the requests that queued
+// behind it.
+func TestJWKSWaitsAfterAFetchThatHung(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	now := time.Date(2026, 12, 3, 22, 0, 0, 0, time.UTC)
+	fetches := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		fetches++
+		now = now.Add(10 * time.Second) // hung until the client's timeout
+		w.WriteHeader(http.StatusGatewayTimeout)
+	}))
+	t.Cleanup(srv.Close)
+	v := authn.NewJWKS(srv.URL)
+	authn.SetJWKSClock(v, func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	})
+	for i := range 5 {
+		if err := v.Verify(forgedKid(i)); err == nil {
+			t.Fatalf("forged kid %d verified", i)
+		}
+	}
+	mu.Lock()
+	got := fetches
+	now = now.Add(9 * time.Second)
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("after a hung fetch: %d fetches", got)
+	}
+	_ = v.Verify(forgedKid(5))
+	mu.Lock()
+	got = fetches
+	now = now.Add(time.Second)
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("nine seconds after a hung fetch: %d fetches", got)
+	}
+	_ = v.Verify(forgedKid(6))
+	mu.Lock()
+	defer mu.Unlock()
+	if fetches != 2 {
+		t.Fatalf("ten seconds after a hung fetch: %d fetches", fetches)
+	}
+}

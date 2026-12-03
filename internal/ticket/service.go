@@ -876,10 +876,11 @@ func normalizeGuest(g GuestInfo) GuestInfo {
 // ErrForbidden, a service account too: with sign-up open a person's token
 // costs no more than an e-mail address, and a guest Ticket takes a place and
 // mails a stranger. An operator gets the Ticket back and may change an existing guest's name or phone
-// number. The token-less internal hop (the route answers it only off the
-// edge) gets the zero Ticket and may only fill a detail the stored Ticket
-// lacks: whoever knows a guest's e-mail and a public Event id must not read
-// the guest's phone number or rename them.
+// number. A caller without a token gets the zero Ticket and may only fill a
+// detail the stored Ticket lacks: whoever knows a guest's e-mail and a
+// public Event id must not read the guest's phone number or rename them.
+// The route sends none since 2026-12-03 (the old internal hop is off,
+// GuestApply.HideFromEdge).
 func (s *service) ApplyGuest(ctx context.Context, p authz.Principal, eventID uuid.UUID, g GuestInfo) (GuestApplication, error) {
 	return s.ApplyGuestJoining(ctx, p, eventID, g, false)
 }
