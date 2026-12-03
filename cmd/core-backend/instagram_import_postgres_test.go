@@ -371,4 +371,12 @@ func TestInstagramImportCommandRefuses(t *testing.T) {
 	if n := f.count(t, `SELECT count(*) FROM events`); n != 0 {
 		t.Fatalf("refused runs wrote %d Events", n)
 	}
+	// -skip-co-organizers: the teams are still checked, none is written.
+	skip := f.run(t, 0, "-skip-co-organizers", "-apply")
+	if line(t, skip, "co_organizers") != "off (-skip-co-organizers)" || line(t, skip, "co_organizer_teams_left_out") != "1" {
+		t.Fatalf("skip:\n%s", skip)
+	}
+	if n := f.count(t, `SELECT count(*) FROM event_co_organizers`); n != 0 {
+		t.Fatalf("%d co-organizer rows with -skip-co-organizers", n)
+	}
 }

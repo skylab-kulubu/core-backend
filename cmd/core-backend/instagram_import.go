@@ -41,7 +41,7 @@ type instagramImportOptions struct {
 	plan, media, actor, expectSHA string
 	since                         time.Time
 	optionalTeams                 map[string]bool
-	apply                         bool
+	skipTeams, apply              bool
 }
 
 func parseInstagramImportFlags(args []string, out io.Writer) (instagramImportOptions, bool) {
@@ -56,6 +56,7 @@ func parseInstagramImportFlags(args []string, out io.Writer) (instagramImportOpt
 	flags.StringVar(&o.expectSHA, "expect-sha256", "", "refuse a plan whose SHA-256 is not this one")
 	var optional string
 	flags.StringVar(&optional, "optional-teams", "", "co-organizer codes left out with a warning when not a Team of the realm (comma-separated); any other unknown code stops the run")
+	flags.BoolVar(&o.skipTeams, "skip-co-organizers", false, "check the co-organizer teams but write none (counted as left out)")
 	flags.BoolVar(&o.apply, "apply", false, "write; without it the command only counts")
 	if err := flags.Parse(args); err != nil {
 		return o, false
@@ -304,7 +305,11 @@ func instagramImportCommand(ctx context.Context, o instagramImportOptions, out i
 		sinceText = o.since.Format(time.DateOnly)
 	}
 	fmt.Fprintf(out, "since: %s\n", sinceText)
-	fmt.Fprintf(out, "co_organizers: %s\n", deps.Why)
+	coOrganizers, why := deps.CoOrganizers, deps.Why
+	if o.skipTeams {
+		coOrganizers, why = false, "off (-skip-co-organizers)"
+	}
+	fmt.Fprintf(out, "co_organizers: %s\n", why)
 	// Every file of the package is read and checked before anything is
 	// written: a wrong one stops the run here, not halfway.
 	images, total, err := pkg.CheckFiles(plan)
@@ -322,7 +327,7 @@ func instagramImportCommand(ctx context.Context, o instagramImportOptions, out i
 	})
 	importer := instagramimport.EventImport{
 		Events: deps.Events, Stored: deps.Stored, Media: deps.Media, Actor: principal,
-		CoOrganizers: deps.CoOrganizers, KnownTeam: deps.KnownTeam, OptionalTeams: o.optionalTeams, Since: o.since,
+		CoOrganizers: coOrganizers, KnownTeam: deps.KnownTeam, OptionalTeams: o.optionalTeams, Since: o.since,
 		Logf: func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) },
 	}
 	if o.apply {

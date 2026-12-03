@@ -12,6 +12,7 @@ core-backend import-instagram -plan paket/plan.json -media paket/ -actor <core i
 - **`-since`** leaves out the Events that start before that day (Istanbul).
 - **`-expect-sha256`** refuses a plan that is not the reviewed one.
 - **`-optional-teams CODE,CODE`**: Co-organizer codes that, when not a Team of the realm, are left out with a warning (`co_organizer_teams_unknown_left_out`, `unknown_optional_team_codes`) instead of stopping the run (Yusuf, 2026-12-03: Biz Bize, SOCILAB, whose Groups may not exist). Every other code of the plan is checked against the realm's Teams before anything is written (the Event service's Co-organizer rule: a Group below `/UYELER`, not a Leader subgroup, compared without case): an unknown one stops the run with the list of problems and the realm's codes (`known_team_codes`); nothing is dropped quietly. `co_organizer_team_codes_found` lists the codes found.
+- **`-skip-co-organizers`** checks the Co-organizer teams as above but writes none (counted as left out): the way out when the Team audit cannot be written; the teams are added from the panel later.
 - **Past only.** An Event of the plan must have started and ended before the run (the plan's contract): an upcoming Event is entered from the panel by its team, with its form and capacity, not imported.
 
 ## What it writes
