@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -53,9 +54,16 @@ type EventImport struct {
 	// CoOrganizers writes the Co-organizer teams. Off
 	// (EVENT_CO_ORGANIZERS_WRITE off), they are counted as left out.
 	CoOrganizers bool
-	// KnownTeam tells whether a Co-organizer team's Group exists; nil asks
-	// nothing (the Event service still refuses an unknown team).
+	// KnownTeam tells whether a Co-organizer team is a Team of the realm.
+	// Every team of the plan is checked before anything is written, whether
+	// the teams are written or not: an unknown one stops the run, never
+	// dropped quietly. Nil (no Keycloak) refuses a plan that names a team.
 	KnownTeam func(code string) bool
+	// OptionalTeams are Co-organizer codes (upper case) that, when not a
+	// Team of the realm, are left out with a warning instead of stopping the
+	// run: a team whose Group may not exist (Yusuf, 2026-12-03: Biz Bize,
+	// SOCILAB). Any other unknown code stops it.
+	OptionalTeams map[string]bool
 	// Since leaves out the Events that start before it; zero leaves out none.
 	Since time.Time
 	// Logf hears one line per Event written: its id and counts, never its
@@ -82,6 +90,13 @@ type EventReport struct {
 	// those not written while EVENT_CO_ORGANIZERS_WRITE is off.
 	Teams        int
 	TeamsLeftOut int
+	// TeamsUnknown are the optional teams left out because they are not
+	// Teams of the realm, UnknownCodes their codes.
+	TeamsUnknown int
+	UnknownCodes []string
+	// FoundCodes are the plan's Co-organizer codes that are Teams of the
+	// realm (checked live), each once.
+	FoundCodes []string
 }
 
 // Run imports plan's Events, or with apply false only counts what it would
@@ -100,7 +115,8 @@ func (im *EventImport) Run(ctx context.Context, plan Plan, apply bool) (EventRep
 		}
 		events = append(events, e)
 	}
-	if err := im.checkTeams(events); err != nil {
+	events, err := im.checkTeams(events, &r)
+	if err != nil {
 		return r, err
 	}
 	for _, e := range events {
@@ -147,24 +163,47 @@ func (im *EventImport) countTeams(r *EventReport, e Event) {
 	}
 }
 
+// ErrUnknownTeam refuses a plan naming a Co-organizer team that is not a
+// Team of the realm (or that cannot be checked).
+var ErrUnknownTeam = fmt.Errorf("%w: unknown co-organizer team", ErrPlan)
+
 // checkTeams refuses the run before anything is written when a
-// Co-organizer team it would write has no Group.
-func (im *EventImport) checkTeams(events []Event) error {
-	if !im.CoOrganizers || im.KnownTeam == nil {
-		return nil
-	}
+// Co-organizer team of the plan is not a Team of the realm, unless it is an
+// optional one: that one is taken out of the Events (counted in r) and the
+// Events answered are those to write.
+func (im *EventImport) checkTeams(events []Event, r *EventReport) ([]Event, error) {
 	var unknown []string
+	out := make([]Event, 0, len(events))
 	for _, e := range events {
+		var teams []string
 		for _, code := range e.Teams {
-			if !im.KnownTeam(code) {
-				unknown = append(unknown, fmt.Sprintf("event %s: co-organizer team %s has no Group", e.ID, code))
+			if im.KnownTeam != nil && im.KnownTeam(code) {
+				teams = append(teams, code)
+				if !slices.Contains(r.FoundCodes, code) {
+					r.FoundCodes = append(r.FoundCodes, code)
+				}
+				continue
+			}
+			if im.OptionalTeams[strings.ToUpper(code)] {
+				r.TeamsUnknown++
+				if !slices.Contains(r.UnknownCodes, code) {
+					r.UnknownCodes = append(r.UnknownCodes, code)
+				}
+				continue
+			}
+			if im.KnownTeam == nil {
+				unknown = append(unknown, fmt.Sprintf("event %s: co-organizer team %s cannot be checked (no Keycloak)", e.ID, code))
+			} else {
+				unknown = append(unknown, fmt.Sprintf("event %s: co-organizer team %s is not a Team of the realm", e.ID, code))
 			}
 		}
+		e.Teams = teams
+		out = append(out, e)
 	}
 	if len(unknown) > 0 {
-		return fmt.Errorf("%w (%d problems):\n  %s", ErrPlan, len(unknown), strings.Join(unknown, "\n  "))
+		return nil, fmt.Errorf("%w (%d problems):\n  %s", ErrUnknownTeam, len(unknown), strings.Join(unknown, "\n  "))
 	}
-	return nil
+	return out, nil
 }
 
 // create creates e as a draft with its cover, then finishes it.

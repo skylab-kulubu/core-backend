@@ -139,7 +139,7 @@ func newImportFixture(t *testing.T) *importFixture {
 		"events": []any{
 			ev(k1, "Örnek Atölye Bir", "2025-03-12T16:00:00Z", "2025-03-12T19:00:00Z", []any{"WEBLAB"},
 				image(k1, "01", "jpg", nil), []any{image(k1, "02", "png", nil), image(k1, "03", "jpg", nil)}),
-			ev(k2, "Örnek Söyleşi İki", "2025-10-01T15:00:00Z", nil, []any{},
+			ev(k2, "Örnek Söyleşi İki", "2025-10-01T15:00:00Z", nil, []any{"SOCILAB"},
 				nil, []any{image(k2, "01", "jpg", map[string]any{"personFocus": true}), image(k2, "02", "jpg", nil)}),
 			ev(k3, "Örnek Eski Etkinlik", "2023-05-05T12:00:00Z", nil, []any{}, image(k3, "01", "jpg", nil), []any{}),
 		},
@@ -175,14 +175,16 @@ func newImportFixture(t *testing.T) *importFixture {
 		}),
 		Stored: events, Media: mediaStore, Uploads: f.uploads,
 		CoOrganizers: true, Why: "on", KnownTeam: func(code string) bool { _, ok := importTeams{}.TeamPath(code); return ok },
-		Now: func() time.Time { return f.clock }, Pacer: pacer,
+		TeamCodes: func() []string { return []string{"WEBLAB"} },
+		Now:       func() time.Time { return f.clock }, Pacer: pacer,
 	}
 	return f
 }
 
 func (f *importFixture) run(t *testing.T, want int, extra ...string) string {
 	t.Helper()
-	args := append([]string{"-plan", f.plan, "-media", f.dir, "-actor", "yk-uyesi@example.com", "-expect-sha256", f.sha}, extra...)
+	args := append([]string{"-plan", f.plan, "-media", f.dir, "-actor", "yk-uyesi@example.com", "-expect-sha256", f.sha,
+		"-optional-teams", "socilab,BIZBIZE"}, extra...)
 	options, ok := parseInstagramImportFlags(args, &bytes.Buffer{})
 	if !ok {
 		t.Fatalf("flags %v refused", args)
@@ -234,6 +236,7 @@ func TestInstagramImportCommand(t *testing.T) {
 		"plan_sha256": f.sha, "actor": f.actor.String(), "since": "2024-01-01", "events_plan": "3",
 		"events_before_since": "1", "events_create": "2", "events_finish": "0", "images": "4",
 		"images_withheld_no_consent": "1", "co_organizer_teams": "1", "news_rows_not_imported": "1",
+		"co_organizer_team_codes_found": "WEBLAB", "co_organizer_teams_unknown_left_out": "1", "unknown_optional_team_codes": "SOCILAB",
 		"package_images": "5", "result": "dry run",
 	} {
 		if got := line(t, dry, k); got != v {
@@ -351,6 +354,14 @@ func TestInstagramImportCommandRefuses(t *testing.T) {
 	var out bytes.Buffer
 	if code := instagramImportCommand(context.Background(), options, &out, f.deps); code != 2 || !strings.Contains(out.String(), "not the expected") {
 		t.Fatalf("wrong digest: exit %d\n%s", code, out.String())
+	}
+	// A co-organizer code that is not a Team stops the run unless it is
+	// optional; the realm's codes are printed for the correction.
+	options, _ = parseInstagramImportFlags([]string{"-plan", f.plan, "-media", f.dir, "-actor", f.actor.String(), "-apply"}, &bytes.Buffer{})
+	out.Reset()
+	if code := instagramImportCommand(context.Background(), options, &out, f.deps); code != 2 ||
+		!strings.Contains(out.String(), "co-organizer team SOCILAB is not a Team of the realm") || !strings.Contains(out.String(), "known_team_codes: WEBLAB") {
+		t.Fatalf("unknown team: exit %d\n%s", code, out.String())
 	}
 	options, _ = parseInstagramImportFlags([]string{"-plan", f.plan, "-media", f.dir, "-actor", uuid.NewString(), "-apply"}, &bytes.Buffer{})
 	out.Reset()

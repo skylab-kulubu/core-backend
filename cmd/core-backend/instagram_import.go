@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -38,6 +40,7 @@ const instagramImportCommandName = "import-instagram"
 type instagramImportOptions struct {
 	plan, media, actor, expectSHA string
 	since                         time.Time
+	optionalTeams                 map[string]bool
 	apply                         bool
 }
 
@@ -51,6 +54,8 @@ func parseInstagramImportFlags(args []string, out io.Writer) (instagramImportOpt
 	flags.StringVar(&o.actor, "actor", "", "the importing person: core id, or the e-mail of exactly one active account")
 	flags.StringVar(&since, "since", "", "leave out the Events that start before this day (YYYY-MM-DD, Istanbul)")
 	flags.StringVar(&o.expectSHA, "expect-sha256", "", "refuse a plan whose SHA-256 is not this one")
+	var optional string
+	flags.StringVar(&optional, "optional-teams", "", "co-organizer codes left out with a warning when not a Team of the realm (comma-separated); any other unknown code stops the run")
 	flags.BoolVar(&o.apply, "apply", false, "write; without it the command only counts")
 	if err := flags.Parse(args); err != nil {
 		return o, false
@@ -58,6 +63,12 @@ func parseInstagramImportFlags(args []string, out io.Writer) (instagramImportOpt
 	if flags.NArg() > 0 || o.plan == "" || o.media == "" || o.actor == "" {
 		fmt.Fprintf(out, "usage: %s -plan <plan.json> -media <folder> -actor <id|e-mail> [-since YYYY-MM-DD] [-expect-sha256 <hex>] [-apply]\n", instagramImportCommandName)
 		return o, false
+	}
+	o.optionalTeams = map[string]bool{}
+	for _, code := range strings.Split(optional, ",") {
+		if code = strings.ToUpper(strings.TrimSpace(code)); code != "" {
+			o.optionalTeams[code] = true
+		}
 	}
 	if since != "" {
 		day, err := time.ParseInLocation(time.DateOnly, since, istanbul())
@@ -90,9 +101,13 @@ type instagramImportDeps struct {
 	// CoOrganizers writes the Co-organizer teams; Why says why not.
 	CoOrganizers bool
 	Why          string
-	KnownTeam    func(code string) bool
-	Now          func() time.Time
-	Pacer        *instagramimport.Pacer
+	// KnownTeam tells whether a code is a Team of the realm; TeamCodes
+	// lists them (printed when the plan names an unknown one). Nil without
+	// Keycloak.
+	KnownTeam func(code string) bool
+	TeamCodes func() []string
+	Now       func() time.Time
+	Pacer     *instagramimport.Pacer
 }
 
 // instagramImportUsers finds the importing person (the user store).
@@ -184,19 +199,42 @@ func instagramImportWiring(pool *pgxpool.Pool, getenv func(string) string) (inst
 		CoOrganizersWrite: coOrganizers,
 	}
 	var knownTeam func(string) bool
+	var teamCodes func() []string
 	keycloakConfig, missing, keycloakErr := keycloakFromEnv(getenv)
-	switch {
-	case !coOrganizers:
-	case len(missing) > 0 || keycloakErr != nil:
-		// Without the realm's Groups no team can be named a Co-organizer.
-		coOrganizers, why = false, "off (Keycloak is not configured)"
-	default:
+	if len(missing) > 0 || keycloakErr != nil {
+		// Without the realm's Groups no team can be checked or named a
+		// Co-organizer: a plan that names one is refused.
+		if coOrganizers {
+			coOrganizers, why = false, "off (Keycloak is not configured)"
+		}
+	} else {
 		keycloak := identity.NewKeycloak(keycloakConfig)
 		tree := identity.NewTeamTree(keycloak, identity.TeamTreeOptions{})
-		eventOptions.Teams = tree
-		eventOptions.Audit = teamaudit.NewPostgres(pool)
-		eventOptions.Groups = keycloak
-		knownTeam = func(code string) bool { _, ok := tree.TeamPath(code); return ok }
+		// A Team as the Event service's Co-organizer rule reads one: a
+		// Group below the members' root, not a Leader subgroup.
+		knownTeam = func(code string) bool {
+			path, ok := tree.TeamPath(code)
+			if !ok {
+				return false
+			}
+			team, role, ok := authz.TeamOf(path, policy.PrivilegedRoots, policy.LeaderSubgroups)
+			return ok && role == "" && team == path
+		}
+		teamCodes = func() []string {
+			var codes []string
+			for _, name := range tree.SubTeams(authz.MembersRoot) {
+				if knownTeam(name) && !slices.Contains(codes, name) {
+					codes = append(codes, name)
+				}
+			}
+			sort.Strings(codes)
+			return codes
+		}
+		if coOrganizers {
+			eventOptions.Teams = tree
+			eventOptions.Audit = teamaudit.NewPostgres(pool)
+			eventOptions.Groups = keycloak
+		}
 	}
 	events := event.NewPostgresStore(pool)
 	return instagramImportDeps{
@@ -208,6 +246,7 @@ func instagramImportWiring(pool *pgxpool.Pool, getenv func(string) string) (inst
 		CoOrganizers: coOrganizers,
 		Why:          why,
 		KnownTeam:    knownTeam,
+		TeamCodes:    teamCodes,
 		Now:          time.Now,
 		Pacer:        instagramimport.NewPacer(),
 	}, nil
@@ -283,7 +322,7 @@ func instagramImportCommand(ctx context.Context, o instagramImportOptions, out i
 	})
 	importer := instagramimport.EventImport{
 		Events: deps.Events, Stored: deps.Stored, Media: deps.Media, Actor: principal,
-		CoOrganizers: deps.CoOrganizers, KnownTeam: deps.KnownTeam, Since: o.since,
+		CoOrganizers: deps.CoOrganizers, KnownTeam: deps.KnownTeam, OptionalTeams: o.optionalTeams, Since: o.since,
 		Logf: func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) },
 	}
 	if o.apply {
@@ -297,6 +336,10 @@ func instagramImportCommand(ctx context.Context, o instagramImportOptions, out i
 	printInstagramImportReport(out, plan, report, importer.Upload)
 	if runErr != nil {
 		fmt.Fprintf(out, "stopped: %v\n", runErr)
+		if errors.Is(runErr, instagramimport.ErrUnknownTeam) && deps.TeamCodes != nil {
+			// The realm's Team codes, for correcting the plan.
+			fmt.Fprintf(out, "known_team_codes: %s\n", strings.Join(deps.TeamCodes(), " "))
+		}
 		fmt.Fprintln(out, "result: stopped (the same command goes on from here)")
 		if errors.Is(runErr, instagramimport.ErrPlan) {
 			return 2
@@ -327,6 +370,11 @@ func printInstagramImportReport(out io.Writer, plan instagramimport.Plan, r inst
 	fmt.Fprintf(out, "images_withheld_no_consent: %d\n", plan.Withheld)
 	fmt.Fprintf(out, "co_organizer_teams: %d\n", r.Teams)
 	fmt.Fprintf(out, "co_organizer_teams_left_out: %d\n", r.TeamsLeftOut)
+	fmt.Fprintf(out, "co_organizer_team_codes_found: %s\n", strings.Join(r.FoundCodes, " "))
+	fmt.Fprintf(out, "co_organizer_teams_unknown_left_out: %d\n", r.TeamsUnknown)
+	if len(r.UnknownCodes) > 0 {
+		fmt.Fprintf(out, "unknown_optional_team_codes: %s\n", strings.Join(r.UnknownCodes, " "))
+	}
 	fmt.Fprintf(out, "news_rows_not_imported: %d\n", len(plan.News))
 }
 
