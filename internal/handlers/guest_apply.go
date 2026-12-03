@@ -12,7 +12,6 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/limiter"
 	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
-	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/middlewares"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
@@ -152,15 +151,14 @@ const guestApplyDay = 24 * time.Hour
 // classify the caller, hide the route from token-less internet callers,
 // limit each token, count and log every answer.
 type GuestApply struct {
-	proxies clientip.Ranges
 	metrics *GuestApplyMetrics
 	limits  GuestApplyLimits
 	logger  *log.Logger
 }
 
-// NewGuestApply classifies callers with proxies. A nil metrics counts into
+// NewGuestApply builds the route's steps. A nil metrics counts into
 // nothing; a nil logger writes no line.
-func NewGuestApply(proxies clientip.Ranges, metrics *GuestApplyMetrics, limits GuestApplyLimits, logger *log.Logger) *GuestApply {
+func NewGuestApply(metrics *GuestApplyMetrics, limits GuestApplyLimits, logger *log.Logger) *GuestApply {
 	defaults := DefaultGuestApplyLimits()
 	if limits.PerSubject <= 0 || limits.PerSubjectWindow <= 0 {
 		limits.PerSubject, limits.PerSubjectWindow = defaults.PerSubject, defaults.PerSubjectWindow
@@ -168,7 +166,7 @@ func NewGuestApply(proxies clientip.Ranges, metrics *GuestApplyMetrics, limits G
 	if limits.PerSubjectDay <= 0 {
 		limits.PerSubjectDay = defaults.PerSubjectDay
 	}
-	return &GuestApply{proxies: proxies, metrics: metrics, limits: limits, logger: logger}
+	return &GuestApply{metrics: metrics, limits: limits, logger: logger}
 }
 
 // caller classifies the request. It reads the identity, so it is only asked

@@ -394,7 +394,9 @@ func New(deps Deps) *fiber.App {
 		deps.TeamDelegationMetrics != nil || deps.TrackingWithdrawalMetrics != nil || deps.UserSync != nil || deps.Readiness != nil ||
 		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
 		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.News != nil && deps.News.Enabled() {
-		app.Get("/v1/metrics", func(c fiber.Ctx) error {
+		// Internal only: the edge answers it 404, and so does core to a request
+		// that came through it (middlewares.InternalOnly).
+		app.Get("/v1/metrics", middlewares.InternalOnly(), func(c fiber.Ctx) error {
 			c.Set(fiber.HeaderCacheControl, "no-store")
 			c.Set(fiber.HeaderContentType, "text/plain; version=0.0.4; charset=utf-8")
 			text := deps.AccountAccessMetrics.Prometheus()
@@ -538,7 +540,7 @@ func New(deps Deps) *fiber.App {
 	// like an internal route. A valid token meets the same account access
 	// gate and Group overage step as on every other route.
 	parseToken := authn.WithServiceProducts(deps.ParseToken, deps.ServiceClients)
-	guestApply := handlers.NewGuestApply(trustedProxies, deps.GuestApplyMetrics, handlers.DefaultGuestApplyLimits(), log.Default())
+	guestApply := handlers.NewGuestApply(deps.GuestApplyMetrics, handlers.DefaultGuestApplyLimits(), log.Default())
 	guestApplyRoute := []any{
 		middlewares.OptionalBearer(parseToken),
 		middlewares.AccountAccessGate(deps.AccountAccessGate, deps.AccountAccessMetrics),
