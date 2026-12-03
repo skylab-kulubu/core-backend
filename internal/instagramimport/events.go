@@ -146,6 +146,9 @@ func (im *EventImport) Run(ctx context.Context, plan Plan, apply bool) (EventRep
 			r.Images += len(missing)
 			im.countTeams(&r, e)
 			if apply {
+				if err := im.Upload.Reserve(ctx, len(missing)); err != nil {
+					return r, fmt.Errorf("event %s: pace: %w", e.ID, err)
+				}
 				if err := im.finish(ctx, e, "finished", missing, stored.CoverImageID != nil); err != nil {
 					return r, err
 				}
@@ -206,8 +209,13 @@ func (im *EventImport) checkTeams(events []Event, r *EventReport) ([]Event, erro
 	return out, nil
 }
 
-// create creates e as a draft with its cover, then finishes it.
+// create creates e as a draft with its cover, then finishes it. The pace
+// for all its images is waited for first: the draft is not left waiting
+// for the window halfway through its gallery.
 func (im *EventImport) create(ctx context.Context, e Event) error {
+	if err := im.Upload.Reserve(ctx, len(e.Images())); err != nil {
+		return fmt.Errorf("event %s: pace: %w", e.ID, err)
+	}
 	var cover *uuid.UUID
 	if e.Cover != nil {
 		id, err := im.Upload.Upload(ctx, media.PurposeEventCover, *e.Cover)

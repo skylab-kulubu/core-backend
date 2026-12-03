@@ -363,6 +363,15 @@ func TestInstagramImportCommandRefuses(t *testing.T) {
 		!strings.Contains(out.String(), "co-organizer team SOCILAB is not a Team of the realm") || !strings.Contains(out.String(), "known_team_codes: WEBLAB") {
 		t.Fatalf("unknown team: exit %d\n%s", code, out.String())
 	}
+	// An actor without the authority (mayImport, read from Keycloak) is
+	// refused before anything is read or written.
+	check := f.deps
+	check.ActorCheck = func(context.Context, uuid.UUID) error { return errors.New("may not create YK's Events") }
+	options, _ = parseInstagramImportFlags([]string{"-plan", f.plan, "-media", f.dir, "-actor", f.actor.String(), "-apply"}, &bytes.Buffer{})
+	out.Reset()
+	if code := instagramImportCommand(context.Background(), options, &out, check); code != 2 || !strings.Contains(out.String(), "actor: may not") {
+		t.Fatalf("actor without authority: exit %d\n%s", code, out.String())
+	}
 	options, _ = parseInstagramImportFlags([]string{"-plan", f.plan, "-media", f.dir, "-actor", uuid.NewString(), "-apply"}, &bytes.Buffer{})
 	out.Reset()
 	if code := instagramImportCommand(context.Background(), options, &out, f.deps); code != 2 || !strings.Contains(out.String(), "actor:") {

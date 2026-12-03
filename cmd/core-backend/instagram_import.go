@@ -107,8 +107,12 @@ type instagramImportDeps struct {
 	// Keycloak.
 	KnownTeam func(code string) bool
 	TeamCodes func() []string
-	Now       func() time.Time
-	Pacer     *instagramimport.Pacer
+	// ActorCheck refuses an actor who may not write what the import
+	// writes, as the panel would decide for them (mayImport); nil checks
+	// nothing (a test).
+	ActorCheck func(ctx context.Context, actor uuid.UUID) error
+	Now        func() time.Time
+	Pacer      *instagramimport.Pacer
 }
 
 // instagramImportUsers finds the importing person (the user store).
@@ -175,8 +179,8 @@ func instagramImportWiring(pool *pgxpool.Pool, getenv func(string) string) (inst
 	if err != nil {
 		return instagramImportDeps{}, err
 	}
-	policy := authz.DefaultPolicy()
-	if policy.PrivilegedRoots, err = authz.PrivilegedRootsFromEnv(getenv); err != nil {
+	policy, err := instagramImportPolicy(getenv)
+	if err != nil {
 		return instagramImportDeps{}, err
 	}
 	az := operatorAuthorizer{authz.NewAuthorizer(policy)}
@@ -201,6 +205,11 @@ func instagramImportWiring(pool *pgxpool.Pool, getenv func(string) string) (inst
 	}
 	var knownTeam func(string) bool
 	var teamCodes func() []string
+	users := user.NewPostgresStore(pool)
+	// Without Keycloak the actor's authority cannot be read: refused.
+	actorCheck := func(context.Context, uuid.UUID) error {
+		return errors.New("Keycloak is not configured: the actor's authority cannot be read")
+	}
 	keycloakConfig, missing, keycloakErr := keycloakFromEnv(getenv)
 	if len(missing) > 0 || keycloakErr != nil {
 		// Without the realm's Groups no team can be checked or named a
@@ -211,6 +220,20 @@ func instagramImportWiring(pool *pgxpool.Pool, getenv func(string) string) (inst
 	} else {
 		keycloak := identity.NewKeycloak(keycloakConfig)
 		tree := identity.NewTeamTree(keycloak, identity.TeamTreeOptions{})
+		// The actor's authority as a token of theirs would carry it now
+		// (identity.PrincipalFor), decided by the server's policy.
+		decide := authz.NewAuthorizer(policy, authz.WithTeamTree(tree), authz.WithTeamSettings(tree))
+		people := identity.NewService(keycloak, users, decide)
+		actorCheck = func(ctx context.Context, actor uuid.UUID) error {
+			p, err := people.PrincipalFor(ctx, actor)
+			if err != nil {
+				return err
+			}
+			if !mayImport(decide, p) {
+				return errors.New("may not create YK's Events and upload their images (YK, or event:manage)")
+			}
+			return nil
+		}
 		// A Team as the Event service's Co-organizer rule reads one: a
 		// Group below the members' root, not a Leader subgroup.
 		knownTeam = func(code string) bool {
@@ -239,7 +262,7 @@ func instagramImportWiring(pool *pgxpool.Pool, getenv func(string) string) (inst
 	}
 	events := event.NewPostgresStore(pool)
 	return instagramImportDeps{
-		Users:        user.NewPostgresStore(pool),
+		Users:        users,
 		Events:       event.NewServiceWithOptions(events, az, eventOptions),
 		Stored:       events,
 		Media:        mediaStore,
@@ -248,18 +271,50 @@ func instagramImportWiring(pool *pgxpool.Pool, getenv func(string) string) (inst
 		Why:          why,
 		KnownTeam:    knownTeam,
 		TeamCodes:    teamCodes,
+		ActorCheck:   actorCheck,
 		Now:          time.Now,
 		Pacer:        instagramimport.NewPacer(),
 	}, nil
 }
 
-// operatorAuthorizer is the import's authority. Whoever runs the command in
-// the core container holds core's database and bucket already, and the plan
-// is the reviewed decision of YK; the panel's per-person checks have nothing
-// to add. It decides for this command's process only: the records still
-// name -actor as their publisher and their images' uploader, and every
-// other rule of the Event and Media services (the Media's purpose and state,
-// the Team media library, the Co-organizer team rules) holds.
+// instagramImportPolicy is the authorization policy as the server reads it
+// from the environment, as far as the import's decision on its actor goes
+// (mayImport): the role mode, the Privileged roots and their readers, team
+// delegation.
+func instagramImportPolicy(getenv func(string) string) (authz.Policy, error) {
+	policy := authz.DefaultPolicy()
+	var err error
+	if policy.RoleMode, err = authz.ParseRoleMode(getenv(authz.RoleModeEnv)); err != nil {
+		return policy, err
+	}
+	if policy.PrivilegedRoots, err = authz.PrivilegedRootsFromEnv(getenv); err != nil {
+		return policy, err
+	}
+	if policy.PrivilegedReaderRoots, err = authz.PrivilegedReaderRootsFromEnv(getenv, policy.PrivilegedRoots); err != nil {
+		return policy, err
+	}
+	if policy.TeamDelegation, err = authz.ParseTeamDelegation(getenv(authz.TeamDelegationEnv)); err != nil {
+		return policy, err
+	}
+	return policy, nil
+}
+
+// mayImport reports whether p may write what the import writes, as the
+// panel decides for a person: create an Event of YK and upload an Event's
+// images.
+func mayImport(az authz.Authorizer, p authz.Principal) bool {
+	return az.Allow(p, authz.Resource{Type: authz.TypeEvent, OwnerTeam: instagramimport.OwnerTeam}, authz.Create) &&
+		az.Allow(p, authz.Resource{Type: authz.TypeMedia, MediaUploader: authz.MediaUploaderEventEditor, MediaOwner: authz.ProductCore}, authz.Upload)
+}
+
+// operatorAuthorizer is the import's authority for its writes. Whoever runs
+// the command in the core container holds core's database and bucket
+// already, the plan is the reviewed decision of YK, and the actor's own
+// authority was checked before anything is written (mayImport, read from
+// Keycloak). It decides for this command's process only: the records name
+// -actor as their publisher and their images' uploader, and every other
+// rule of the Event and Media services (the Media's purpose and state, the
+// Team media library, the Co-organizer team rules) holds.
 type operatorAuthorizer struct{ authz.Authorizer }
 
 func (operatorAuthorizer) Allow(authz.Principal, authz.Resource, authz.Action) bool { return true }
@@ -291,6 +346,12 @@ func instagramImportCommand(ctx context.Context, o instagramImportOptions, out i
 	if err != nil {
 		fmt.Fprintf(out, "actor: %v\n", err)
 		return 2
+	}
+	if deps.ActorCheck != nil {
+		if err := deps.ActorCheck(ctx, actor); err != nil {
+			fmt.Fprintf(out, "actor: %v\n", err)
+			return 2
+		}
 	}
 	if o.apply {
 		fmt.Fprintln(out, "Instagram import, events")
