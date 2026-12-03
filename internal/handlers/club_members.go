@@ -89,7 +89,8 @@ func clubMemberSub(raw string) (uuid.UUID, bool) {
 }
 
 // clubMemberResult is one answer: {"sub", "found": false} alone for a person
-// core does not answer for; the names only for a Member or YK.
+// core does not answer for; "erasing" true with every flag false and no
+// names for a person core is erasing; the names only for a Member or YK.
 type clubMemberResult identity.ClubMemberStatus
 
 func (r clubMemberResult) MarshalJSON() ([]byte, error) {
@@ -102,18 +103,19 @@ func (r clubMemberResult) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Sub       string `json:"sub"`
 		Found     bool   `json:"found"`
+		Erasing   bool   `json:"erasing"`
 		Member    bool   `json:"member"`
 		YK        bool   `json:"yk"`
 		Enabled   bool   `json:"enabled"`
 		FirstName string `json:"firstName,omitempty"`
 		LastName  string `json:"lastName,omitempty"`
-	}{r.Sub.String(), true, r.Member, r.YK, r.Enabled, r.FirstName, r.LastName})
+	}{r.Sub.String(), true, r.Erasing, r.Member, r.YK, r.Enabled, r.FirstName, r.LastName})
 }
 
 // Resolve is POST /internal/v1/members:resolve {"subs": [1–100 ids, each
 // once]} → {"results": [{"sub", "found": false} | {"sub", "found": true,
-// "member", "yk", "enabled", "firstName"?, "lastName"?}]}, in the order
-// asked.
+// "erasing", "member", "yk", "enabled", "firstName"?, "lastName"?}]}, in the
+// order asked.
 func (h *ClubMembersHandler) Resolve(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	ident, ok, refused := clubMembersCaller(c)
@@ -147,13 +149,17 @@ func (h *ClubMembersHandler) Resolve(c fiber.Ctx) error {
 		return clubMembersError(c, err)
 	}
 	results := make([]clubMemberResult, 0, len(statuses))
-	found, members, yk, disabled := 0, 0, 0, 0
+	found, erasingCount, members, yk, disabled := 0, 0, 0, 0, 0
 	for _, s := range statuses {
 		results = append(results, clubMemberResult(s))
 		if !s.Found {
 			continue
 		}
 		found++
+		if s.Erasing {
+			erasingCount++
+			continue
+		}
 		if s.Member {
 			members++
 		}
@@ -165,8 +171,8 @@ func (h *ClubMembersHandler) Resolve(c fiber.Ctx) error {
 		}
 	}
 	// Counts only: never a subject or a name.
-	log.Printf(`{"event":"members_resolve","client":%q,"asked":%d,"found":%d,"member":%d,"yk":%d,"disabled":%d}`,
-		ident.Client, len(statuses), found, members, yk, disabled)
+	log.Printf(`{"event":"members_resolve","client":%q,"asked":%d,"found":%d,"erasing":%d,"member":%d,"yk":%d,"disabled":%d}`,
+		ident.Client, len(statuses), found, erasingCount, members, yk, disabled)
 	return c.JSON(fiber.Map{"results": results})
 }
 

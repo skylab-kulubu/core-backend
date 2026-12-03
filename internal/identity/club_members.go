@@ -62,13 +62,21 @@ type ClubMemberAccounts interface {
 }
 
 // ClubMemberStatus is one person's answer. Found false says nothing else:
-// Keycloak does not know the subject, it is a service account, or core is
-// erasing or has erased the person. FirstName and LastName are set only for
-// a Member or a YK member (an address is suggested from them); never an
-// address, a Group path or a count.
+// Keycloak does not know the subject, it is a service account, the
+// deleted-user placeholder, or core has erased the person (an anonymized row,
+// or a deletion marker with no row). Erasing is a person core is erasing (a
+// deletion request is open, or the row is deletion pending): found, and
+// nothing else read: Member, YK and Enabled false, no names. Their access is
+// already closed and core shows nobody it is erasing (GetUser answers them
+// as erased), so neither Keycloak nor a last known value is read for them;
+// the erasure is not finished, so the answer is not "not found" either.
+// FirstName and LastName are set only for a Member or a YK member (an
+// address is suggested from them); never an address, a Group path or a
+// count.
 type ClubMemberStatus struct {
 	Sub       uuid.UUID
 	Found     bool
+	Erasing   bool
 	Member    bool
 	YK        bool
 	Enabled   bool
@@ -111,8 +119,9 @@ func isClubMember(path string) bool {
 }
 
 // Resolve answers each of subs, in order (1 to MaxClubMemberSubs, each
-// once). Read now: the person and their direct Groups from Keycloak, core's
-// account state from its rows. Member is a Group in the /UYELER tree, YK a
+// once). Read now: core's account state from its rows, then, for a person
+// core is not erasing or has not erased, the person and their direct Groups
+// from Keycloak. Member is a Group in the /UYELER tree, YK a
 // Group in a YK root's tree (a Group only named YK elsewhere is not);
 // Enabled is Keycloak's flag. A read that fails fails the whole question.
 func (c *ClubMembers) Resolve(ctx context.Context, subs []uuid.UUID) ([]ClubMemberStatus, error) {
@@ -163,7 +172,15 @@ func (c *ClubMembers) Resolve(ctx context.Context, subs []uuid.UUID) ([]ClubMemb
 	}
 	for i, sub := range subs {
 		out[i].Sub = sub
-		if sub == user.DeletedSubject || accounts[sub].Blocked {
+		account := accounts[sub]
+		switch {
+		case sub == user.DeletedSubject:
+			continue
+		case erasing(account):
+			out[i].Found, out[i].Erasing = true, true
+			continue
+		case account.Blocked:
+			// Erased: anonymized, or a deletion marker with no row.
 			continue
 		}
 		work <- i
@@ -174,6 +191,13 @@ func (c *ClubMembers) Resolve(ctx context.Context, subs []uuid.UUID) ([]ClubMemb
 		return nil, firstErr
 	}
 	return out, nil
+}
+
+// erasing reports whether core is erasing the person and has not finished:
+// a deletion request is open or the row is deletion pending, and the row is
+// not anonymized yet.
+func erasing(a user.Account) bool {
+	return a.Blocked && a.Stored && a.User.AccountState != user.AccountAnonymized
 }
 
 // read is one person's answer from Keycloak.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -57,8 +58,11 @@ func putClubPerson(t *testing.T, m *identity.Memory, ids map[string]string, p cl
 }
 
 func renderStatus(s identity.ClubMemberStatus) string {
-	if !s.Found {
+	switch {
+	case !s.Found:
 		return "unknown"
+	case s.Erasing:
+		return fmt.Sprintf("erasing member=%t yk=%t enabled=%t name=%q", s.Member, s.YK, s.Enabled, s.FirstName+s.LastName)
 	}
 	return fmt.Sprintf("member=%t yk=%t enabled=%t name=%q", s.Member, s.YK, s.Enabled, strings.TrimSpace(s.FirstName+" "+s.LastName))
 }
@@ -66,9 +70,11 @@ func renderStatus(s identity.ClubMemberStatus) string {
 // Each subject is answered in the order asked: a Member is in the /UYELER
 // tree, YK is either YK root or a Group under one (a Group merely named YK
 // is not), the account's enabled flag as Keycloak has it, and the names
-// only for a Member or YK. A person core is erasing or has erased, the
-// deleted-user placeholder, a service account and a subject Keycloak does
-// not know are not found.
+// only for a Member or YK. A person core is erasing (a deletion request
+// open) is found and erasing, with every flag false and no names, whatever
+// Keycloak holds; a person core has erased (anonymized), the deleted-user
+// placeholder, a service account and a subject Keycloak does not know are
+// not found.
 func TestClubMembersResolve(t *testing.T) {
 	t.Parallel()
 	m, ids := clubRealm(t)
@@ -83,15 +89,21 @@ func TestClubMembersResolve(t *testing.T) {
 		"disabled":   putClubPerson(t, m, ids, clubPerson{first: "Kapalı", last: "Hesap", groups: []string{"/UYELER/YK"}, disabled: true}),
 		"outsider":   putClubPerson(t, m, ids, clubPerson{first: "Dış", last: "Kişi", groups: []string{"/MISAFIR"}}),
 		"nobody":     putClubPerson(t, m, ids, clubPerson{first: "Grupsuz", last: "Kişi"}),
-		"erasing":    putClubPerson(t, m, ids, clubPerson{first: "Silinen", last: "Kişi", groups: []string{"/UYELER"}}),
+		"erasing":    putClubPerson(t, m, ids, clubPerson{first: "Silinen", last: "Kişi", groups: []string{"/UYELER/YK"}}),
+		"anonymized": putClubPerson(t, m, ids, clubPerson{first: "Silinmiş", last: "Kişi", groups: []string{"/UYELER/YK"}}),
 		"service":    putClubPerson(t, m, ids, clubPerson{groups: []string{"/UYELER"}, service: true}),
 		"unknown":    uuid.New(),
 		"deletedSub": user.DeletedSubject,
 	}
-	if _, _, err := users.Upsert(context.Background(), user.User{ID: people["erasing"], Email: "silinen@example.test"}); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"erasing", "anonymized"} {
+		if _, _, err := users.Upsert(context.Background(), user.User{ID: people[name], Email: name + "@example.test"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := users.RequestDeletion(context.Background(), people[name], nil); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := users.RequestDeletion(context.Background(), people["erasing"], nil); err != nil {
+	if err := users.AnonymizeAccount(context.Background(), people["anonymized"], time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
 	c := identity.NewClubMembers(m, users, authz.DefaultPrivilegedRoots())
@@ -105,7 +117,8 @@ func TestClubMembersResolve(t *testing.T) {
 		"disabled":   `member=true yk=true enabled=false name="Kapalı Hesap"`,
 		"outsider":   `member=false yk=false enabled=true name=""`,
 		"nobody":     `member=false yk=false enabled=true name=""`,
-		"erasing":    "unknown",
+		"erasing":    `erasing member=false yk=false enabled=false name=""`,
+		"anonymized": "unknown",
 		"service":    "unknown",
 		"unknown":    "unknown",
 		"deletedSub": "unknown",

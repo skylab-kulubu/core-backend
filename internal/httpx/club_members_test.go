@@ -32,7 +32,8 @@ type clubMembersEnv struct {
 }
 
 // newClubMembersEnv is the app with a Member in WEBLAB, a YK member under
-// /UYELER/YK, a disabled one in /YK and a person in no Group. down makes
+// /UYELER/YK, a disabled one in /YK, a person in no Group and a YK member
+// core is erasing (a deletion request open). down makes
 // Keycloak's Group reads fail; off leaves the question unconfigured.
 func newClubMembersEnv(t *testing.T, down, off bool) clubMembersEnv {
 	t.Helper()
@@ -54,6 +55,7 @@ func newClubMembersEnv(t *testing.T, down, off bool) clubMembersEnv {
 		"yk":       {"Kağan", "Kıvanç", "g-uyeler-yk"},
 		"disabled": {"Kapalı", "Hesap", "g-yk"},
 		"outsider": {"Dış", "Kişi", ""},
+		"erasing":  {"Silinen", "Kişi", "g-uyeler-yk"},
 	} {
 		id := uuid.New()
 		people[name] = id
@@ -67,6 +69,13 @@ func newClubMembersEnv(t *testing.T, down, off bool) clubMembersEnv {
 	if err := dir.DisableUser(context.Background(), people["disabled"]); err != nil {
 		t.Fatal(err)
 	}
+	users := user.NewMemoryStore()
+	if _, _, err := users.Upsert(context.Background(), user.User{ID: people["erasing"], Email: "erasing@example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := users.RequestDeletion(context.Background(), people["erasing"], nil); err != nil {
+		t.Fatal(err)
+	}
 	deps := memoryDepsOver(dir, identity.Options{})
 	deps.ParseToken = keys.Parse()
 	var source identity.ClubMemberDirectory = dir
@@ -74,7 +83,7 @@ func newClubMembersEnv(t *testing.T, down, off bool) clubMembersEnv {
 		source = clubGroupsDown{dir}
 	}
 	if !off {
-		deps.ClubMembers = identity.NewClubMembers(source, user.NewMemoryStore(), authz.DefaultPrivilegedRoots())
+		deps.ClubMembers = identity.NewClubMembers(source, users, authz.DefaultPrivilegedRoots())
 	}
 	return clubMembersEnv{app: httpx.New(deps), keys: keys, people: people}
 }
@@ -106,27 +115,29 @@ func resolveBody(subs ...string) string {
 
 // SkyMail's service account asks for several people at once and gets each,
 // in the order asked: a Member, a YK member, a disabled YK member at the
-// top root, a person in no Group (no names) and an unknown subject. No
+// top root, a person in no Group (no names), an unknown subject and a YK
+// member core is erasing (found, erasing, every flag false, no names). No
 // address, no Group path.
 func TestClubMembersResolveRoute(t *testing.T) {
 	env := newClubMembersEnv(t, false, false)
 	unknown := uuid.NewString()
-	order := []string{env.people["yk"].String(), unknown, env.people["member"].String(), env.people["disabled"].String(), env.people["outsider"].String()}
+	order := []string{env.people["yk"].String(), unknown, env.people["member"].String(), env.people["disabled"].String(), env.people["outsider"].String(), env.people["erasing"].String()}
 	got := audienceCall(t, env.app, env.skymailToken(t, identity.ClubMembersRole), fiber.MethodPost, membersResolvePath, resolveBody(order...))
 	if got.status != fiber.StatusOK || got.header.Get(fiber.HeaderCacheControl) != "no-store" {
 		t.Fatalf("%d %s", got.status, got.raw)
 	}
 	want := fmt.Sprintf(`{"results":[`+
-		`{"sub":%q,"found":true,"member":true,"yk":true,"enabled":true,"firstName":"Kağan","lastName":"Kıvanç"},`+
+		`{"sub":%q,"found":true,"erasing":false,"member":true,"yk":true,"enabled":true,"firstName":"Kağan","lastName":"Kıvanç"},`+
 		`{"sub":%q,"found":false},`+
-		`{"sub":%q,"found":true,"member":true,"yk":false,"enabled":true,"firstName":"Ayşe","lastName":"Yılmaz"},`+
-		`{"sub":%q,"found":true,"member":false,"yk":true,"enabled":false,"firstName":"Kapalı","lastName":"Hesap"},`+
-		`{"sub":%q,"found":true,"member":false,"yk":false,"enabled":true}]}`,
-		order[0], order[1], order[2], order[3], order[4])
+		`{"sub":%q,"found":true,"erasing":false,"member":true,"yk":false,"enabled":true,"firstName":"Ayşe","lastName":"Yılmaz"},`+
+		`{"sub":%q,"found":true,"erasing":false,"member":false,"yk":true,"enabled":false,"firstName":"Kapalı","lastName":"Hesap"},`+
+		`{"sub":%q,"found":true,"erasing":false,"member":false,"yk":false,"enabled":true},`+
+		`{"sub":%q,"found":true,"erasing":true,"member":false,"yk":false,"enabled":false}]}`,
+		order[0], order[1], order[2], order[3], order[4], order[5])
 	if string(got.raw) != want {
 		t.Fatalf("got  %s\nwant %s", got.raw, want)
 	}
-	for _, field := range []string{"@", "UYELER", "/YK", "email"} {
+	for _, field := range []string{"@", "UYELER", "/YK", "email", "Silinen"} {
 		if strings.Contains(string(got.raw), field) {
 			t.Fatalf("%q in %s", field, got.raw)
 		}
@@ -134,7 +145,8 @@ func TestClubMembersResolveRoute(t *testing.T) {
 }
 
 // YK is listed by subject, page by page, until next is null; a disabled
-// account is listed with enabled false; a Member outside YK is not.
+// account is listed with enabled false; a Member outside YK and a YK member
+// core is erasing are not.
 func TestClubMembersYKRoute(t *testing.T) {
 	env := newClubMembersEnv(t, false, false)
 	token := env.skymailToken(t, identity.ClubMembersRole)

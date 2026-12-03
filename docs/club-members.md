@@ -26,20 +26,31 @@ rows. Nothing is cached.
 POST /internal/v1/members:resolve
 {"subs": ["<sub>", …]}          1–100 lower-case ids, each once
 → {"results": [
-    {"sub": "…", "found": true, "member": true, "yk": false, "enabled": true,
-     "firstName": "Ayşe", "lastName": "Yılmaz"},
-    {"sub": "…", "found": true, "member": false, "yk": false, "enabled": true},
+    {"sub": "…", "found": true, "erasing": false, "member": true, "yk": false,
+     "enabled": true, "firstName": "Ayşe", "lastName": "Yılmaz"},
+    {"sub": "…", "found": true, "erasing": false, "member": false, "yk": false,
+     "enabled": true},
+    {"sub": "…", "found": true, "erasing": true, "member": false, "yk": false,
+     "enabled": false},
     {"sub": "…", "found": false}
   ]}
 ```
 
 - One result per subject, in the order asked.
 - `found: false` and nothing else: Keycloak does not know the subject, it
-  is a service account, the deleted-user placeholder, or core is erasing or
-  has erased the person (a deletion request or a row that is not active).
-  SkyMail treats it as "no longer a Member".
-- `firstName` and `lastName` only for a Member or YK (an address is
-  suggested from them). Never an address, a Group path or a count.
+  is a service account, the deleted-user placeholder, or core has erased
+  the person (an anonymized row, or a deletion marker with no row). The
+  account is gone: SkyMail releases the address.
+- `erasing: true`: core is erasing the person (a deletion request is open,
+  or the row is deletion pending) and has not finished. `member`, `yk` and
+  `enabled` are `false` and no names: core shows nobody it is erasing
+  (`GET /v1/users/{id}` answers them as erased) and their access is already
+  closed, so it reads neither Keycloak nor a last known value for them. The
+  erasure is not done, so this is not `found: false`: SkyMail keeps the
+  address and marks it; the account deletion (the Erasure command,
+  ADR-0051) releases it.
+- `firstName` and `lastName` only for a Member or YK not being erased (an
+  address is suggested from them). Never an address, a Group path or a count.
 
 ## Who is in YK
 
@@ -78,7 +89,7 @@ GET /internal/v1/members/yk?after=<sub>&limit=<1–200, default 100>
 - `/internal` routes: through the public edge a bare `404` before the token
   is read. `Cache-Control: no-store` on every answer.
 - Logs carry counts only: `{"event":"members_resolve","client",…,"asked",
-  "found","member","yk","disabled"}` and `{"event":"members_yk","client",
+  "found","erasing","member","yk","disabled"}` and `{"event":"members_yk","client",
   "listed","more"}`.
 
 ## Keycloak
