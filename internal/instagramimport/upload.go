@@ -11,9 +11,12 @@ import (
 )
 
 const (
-	// UploadLimit uploads at most in any UploadWindow: under the person's own
-	// limit (100 in 10 minutes, docs/media-lifecycle.md), so the importing
-	// person can still upload from the panel meanwhile.
+	// UploadLimit uploads at most in any UploadWindow: the import's own
+	// pace (ticket 03), below the panel's per-person limit (100 in 10
+	// minutes, docs/media-lifecycle.md) so a run takes no more than a person
+	// could. The command does not go through that limiter (it is the HTTP
+	// routes', kept in each server process): the pace spares core's CPU,
+	// which re-encodes each image, and the bucket.
 	UploadLimit  = 90
 	UploadWindow = 10 * time.Minute
 )
@@ -69,6 +72,29 @@ func (p *Pacer) Wait(ctx context.Context) error {
 	return nil
 }
 
+// Reserve waits, if it must, until n more uploads fit in the window
+// without waiting (at most Limit), and counts none of them: an Event's
+// images then go up one after the other, its draft not left waiting
+// halfway. The uploads are counted by Wait as they are made.
+func (p *Pacer) Reserve(ctx context.Context, n int) error {
+	n = min(n, p.Limit)
+	for {
+		now := p.Now()
+		p.drop(now)
+		over := len(p.recent) + n - p.Limit
+		if over <= 0 {
+			return nil
+		}
+		d := p.recent[over-1].Add(p.Window).Sub(now)
+		if p.Waited != nil {
+			p.Waited(d)
+		}
+		if err := p.Sleep(ctx, d); err != nil {
+			return err
+		}
+	}
+}
+
 // drop forgets the uploads that left the window by now.
 func (p *Pacer) drop(now time.Time) {
 	i := 0
@@ -85,9 +111,11 @@ type MediaUploader interface {
 
 // Uploader uploads the package's images as Media of the importing person:
 // each read and checked against the plan again right before it goes
-// (Package.Read), paced (Pacer), and stored through the Media service, so
-// it is re-encoded (EXIF and location dropped) and sized as a panel upload.
-// The News import (ticket 19) uploads its news_image through it too.
+// (Package.Read), paced (Pacer), and stored through the Media service's
+// single-step upload, so it is re-encoded (EXIF and location dropped) and
+// sized as a panel upload is. It calls the service directly, not the HTTP
+// route: the route's per-person limiter does not count these uploads. The
+// News import (ticket 19) uploads its news_image through it too.
 type Uploader struct {
 	Media   MediaUploader
 	Package *Package
@@ -95,6 +123,11 @@ type Uploader struct {
 	Actor   authz.Principal
 	// Uploaded counts the uploads made.
 	Uploaded int
+}
+
+// Reserve makes room for n uploads in a row (Pacer.Reserve).
+func (u *Uploader) Reserve(ctx context.Context, n int) error {
+	return u.Pacer.Reserve(ctx, n)
 }
 
 // Upload stores img as a Media of purpose and answers its id.
