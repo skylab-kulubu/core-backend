@@ -165,6 +165,12 @@ func TestKeycloakWriteSkyNumberSendsNoEnabledAndKeepsEveryOtherField(t *testing.
 				"schoolEmail": {"ada.lovelace@std.yildiz.edu.tr"},
 			})
 		}, fields: []string{"attributes", "email", "firstName", "lastName", "username"}},
+		{name: "club e-mail kept", user: func(id uuid.UUID) map[string]any {
+			return fullUser(id, map[string][]string{
+				"schoolEmail": {"ada.lovelace@std.yildiz.edu.tr"},
+				"clubEmail":   {"ada.lovelace@yildizskylab.com"},
+			})
+		}, fields: []string{"attributes", "email", "firstName", "lastName", "username"}},
 		{name: "no attributes yet", user: func(id uuid.UUID) map[string]any { return fullUser(id, nil) },
 			fields: []string{"attributes", "email", "firstName", "lastName", "username"}},
 		{name: "no e-mail or names", user: bareUser, fields: []string{"attributes", "username"}},

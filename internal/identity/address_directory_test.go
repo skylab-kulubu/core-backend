@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -61,6 +62,7 @@ func TestKeycloakAddressHoldersPage(t *testing.T) {
 				"schoolEmail":             {" Ada@STD.yildiz.edu.tr ", "second@std.yildiz.edu.tr"},
 				"personalEmail":           {"ada@example.org"},
 				"personalEmailVerifiedAt": {"2026-09-21T14:13:20Z"},
+				"clubEmail":               {"ada.lovelace@yildizskylab.com"},
 			}},
 		{"id": service.String(), "username": "service-account-forms", "enabled": true, "serviceAccountClientId": "forms"},
 		{"id": named.String(), "username": "service-account-x", "enabled": false},
@@ -81,6 +83,8 @@ func TestKeycloakAddressHoldersPage(t *testing.T) {
 		ID: person, Enabled: true, Email: "ada@example.com", EmailVerified: true,
 		SchoolEmail: " Ada@STD.yildiz.edu.tr ", PersonalEmail: "ada@example.org", PersonalEmailVerifiedAt: "2026-09-21T14:13:20Z",
 	}
+	// The Club e-mail is the shared info@ box's alias (ADR-0100): the
+	// recipient directory does not read it.
 	if page.Holders[0] != want {
 		t.Fatalf("person %+v", page.Holders[0])
 	}
@@ -140,6 +144,9 @@ func TestKeycloakPersonalEmailHolders(t *testing.T) {
 		{"id": holder.String(), "attributes": map[string][]string{"personalEmail": {" Ada@Example.ORG "}}},
 		{"id": other.String(), "attributes": map[string][]string{"personalEmail": {"ada@example.org.tr"}}},
 		{"id": "not-a-uuid", "attributes": map[string][]string{"personalEmail": {"ada@example.org"}}},
+		// A Club e-mail does not tie a contact consent to its holder: the
+		// address is the club's box (ADR-0100).
+		{"id": uuid.NewString(), "attributes": map[string][]string{"clubEmail": {"ada@example.org"}}},
 	})
 	ids, err := dir.PersonalEmailHolders(context.Background(), "ada@example.org")
 	if err != nil || len(ids) != 1 || ids[0] != holder {
@@ -198,5 +205,32 @@ func TestMemoryAddressDirectory(t *testing.T) {
 	}
 	if held, _ := m.PersonalEmailHolders(context.Background(), "a@example.test"); len(held) != 0 {
 		t.Fatalf("a Primary e-mail found as Personal: %v", held)
+	}
+}
+
+// The person card's ownership search asks Keycloak for the address as a
+// Primary e-mail and as each address attribute, the Club e-mail included
+// (ADR-0100, K8), and keeps only the rows that hold it, whatever the search
+// matched.
+func TestKeycloakAddressHoldersCountTheClubEmail(t *testing.T) {
+	t.Parallel()
+	primary, club, other := uuid.New(), uuid.New(), uuid.New()
+	dir, queries := addressKeycloak(t, http.StatusOK, []map[string]any{
+		{"id": primary.String(), "email": "Grace@Example.com"},
+		{"id": club.String(), "attributes": map[string][]string{"clubEmail": {" GRACE@example.com "}}},
+		{"id": other.String(), "email": "grace@example.com.tr", "attributes": map[string][]string{"clubEmail": {"grace.hopper@example.com"}}},
+	})
+	ids, err := dir.AddressHolders(context.Background(), "grace@example.com")
+	if err != nil || len(ids) != 2 || !slices.Contains(ids, primary) || !slices.Contains(ids, club) {
+		t.Fatalf("holders %v %v", ids, err)
+	}
+	var asked []string
+	for _, q := range queries() {
+		if q.Has("q") {
+			asked = append(asked, q.Get("q"))
+		}
+	}
+	if !slices.Contains(asked, "clubEmail:grace@example.com") {
+		t.Fatalf("attribute searches %v", asked)
 	}
 }
