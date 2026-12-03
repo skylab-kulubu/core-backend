@@ -88,6 +88,9 @@ func TestClubMembersResolve(t *testing.T) {
 		"unknown":    uuid.New(),
 		"deletedSub": user.DeletedSubject,
 	}
+	if _, _, err := users.Upsert(context.Background(), user.User{ID: people["erasing"], Email: "silinen@example.test"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := users.RequestDeletion(context.Background(), people["erasing"], nil); err != nil {
 		t.Fatal(err)
 	}
@@ -222,6 +225,9 @@ func TestClubMembersYK(t *testing.T) {
 		in[id] = fmt.Sprintf("%s %s enabled=%t", p.first, p.last, !p.disabled)
 	}
 	erasing := putClubPerson(t, m, ids, clubPerson{first: "Silinen", last: "Kişi", groups: []string{"/UYELER/YK"}})
+	if _, _, err := users.Upsert(context.Background(), user.User{ID: erasing, Email: "silinen@example.test"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := users.RequestDeletion(context.Background(), erasing, nil); err != nil {
 		t.Fatal(err)
 	}
