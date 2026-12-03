@@ -49,6 +49,9 @@ type NewsRow struct {
 	Cover        *Image
 	CoverAlt     string
 	Gallery      []Image
+	// GalleryAlts are the gallery images' alternative texts (the plan's
+	// alt, "" when it has none), one per Gallery image.
+	GalleryAlts []string
 }
 
 // Images are the row's cover (if any) and gallery images, in order.
@@ -266,8 +269,14 @@ func checkNews(r rawNews, now time.Time) (NewsRow, int, string, []string) {
 			bad = append(bad, fmt.Sprintf("gallery %d: the image is repeated", i+1))
 			continue
 		}
+		alt := strings.Join(strings.Fields(g.Alt), " ")
+		if utf8.RuneCountInString(alt) > news.MaxAlt {
+			bad = append(bad, fmt.Sprintf("gallery %d: alt is longer than %d characters", i+1, news.MaxAlt))
+			continue
+		}
 		names[img.Name] = true
 		row.Gallery = append(row.Gallery, img)
+		row.GalleryAlts = append(row.GalleryAlts, alt)
 	}
 	if len(row.Gallery) > news.MaxGallery {
 		bad = append(bad, fmt.Sprintf("more than %d gallery images", news.MaxGallery))
@@ -333,8 +342,11 @@ type NewsReport struct {
 	// Create: not in core yet. Finish: a draft or a version waiting left
 	// by a run cut off. Waiting: live in core, not yet in inscribed. Done:
 	// live in core and in inscribed. Archived: archived or in the trash
-	// since, left as they are.
-	Create, Finish, Waiting, Done, Archived int
+	// since, Unpublished: taken off the readers' surfaces since; both left
+	// as they are, and LeftOut names them ("id: why"): they are not on
+	// the readers' surfaces.
+	Create, Finish, Waiting, Done, Archived, Unpublished int
+	LeftOut                                              []string
 	// Published: written to inscribed during this run.
 	Published int
 	// Images: to upload (a dry run) or uploaded.
@@ -351,9 +363,21 @@ type NewsReport struct {
 	Kinds      map[string]int
 }
 
-// ErrNewsImport stops a run on a News core would refuse: the message names
-// the News and the problem code, never its text.
-var ErrNewsImport = errors.New("instagram import: news refused")
+// ErrNewsImport stops a run on a News core refuses (a problem code, the
+// person's rights, an id taken): the same run again would be refused too,
+// so it is a plan error (the command's exit 2). The message names the News
+// and the problem code, never its text. Any other failure (the database,
+// Keycloak) stops the run as an error the same run goes on from.
+var ErrNewsImport = fmt.Errorf("%w: news refused", ErrPlan)
+
+// newsError is err of the News id as the run stops with it.
+func newsError(id uuid.UUID, err error) error {
+	var p *news.ProblemError
+	if errors.As(err, &p) || errors.Is(err, news.ErrImportRights) || errors.Is(err, news.ErrNotImported) {
+		return fmt.Errorf("%w: news %s: %s", ErrNewsImport, id, problemText(err))
+	}
+	return fmt.Errorf("news %s: %w", id, err)
+}
 
 // Run imports the rows the oldest first, or with apply false only counts
 // and checks them (news.Service.CheckImport) and writes nothing. The first
@@ -404,7 +428,7 @@ func (im *NewsImport) Run(ctx context.Context, plan NewsPlan, apply bool) (NewsR
 			}
 			if !apply {
 				if err := im.News.CheckImport(ctx, im.Actor, in); err != nil {
-					return r, fmt.Errorf("%w: news %s: %s", ErrNewsImport, row.ID, problemText(err))
+					return r, newsError(row.ID, err)
 				}
 				continue
 			}
@@ -416,11 +440,17 @@ func (im *NewsImport) Run(ctx context.Context, plan NewsPlan, apply bool) (NewsR
 			}
 		case st.Archived || st.Trashed:
 			r.Archived++
+			r.LeftOut = append(r.LeftOut, row.ID.String()+": archived")
+		case st.Off:
+			// Unpublished since (YK took it off): left as it is, and not
+			// waited for in inscribed (the publisher archived it there).
+			r.Unpublished++
+			r.LeftOut = append(r.LeftOut, row.ID.String()+": unpublished")
 		case st.Waiting:
 			r.Finish++
 			if apply {
 				if _, err := im.News.Import(ctx, im.Actor, in); err != nil {
-					return r, fmt.Errorf("%w: news %s: %s", ErrNewsImport, row.ID, problemText(err))
+					return r, newsError(row.ID, err)
 				}
 				im.logf("news %s finished: approved", row.ID)
 				if err := im.publish(ctx, row.ID, &r); err != nil {
@@ -512,15 +542,19 @@ func (im *NewsImport) create(ctx context.Context, row NewsRow, in news.ImportInp
 		}
 		in.Content.Cover = &news.Cover{MediaID: id, Alt: row.CoverAlt}
 	}
-	for _, img := range row.Gallery {
+	for i, img := range row.Gallery {
 		id, err := im.Upload.Upload(ctx, media.PurposeNewsImage, img)
 		if err != nil {
 			return fmt.Errorf("news %s: gallery: %w", row.ID, err)
 		}
-		in.Content.Gallery = append(in.Content.Gallery, news.GalleryImage{MediaID: id})
+		alt := ""
+		if i < len(row.GalleryAlts) {
+			alt = row.GalleryAlts[i]
+		}
+		in.Content.Gallery = append(in.Content.Gallery, news.GalleryImage{MediaID: id, Alt: alt})
 	}
 	if _, err := im.News.Import(ctx, im.Actor, in); err != nil {
-		return fmt.Errorf("%w: news %s: %s", ErrNewsImport, row.ID, problemText(err))
+		return newsError(row.ID, err)
 	}
 	cover := 0
 	if row.Cover != nil {
