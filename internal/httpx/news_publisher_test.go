@@ -374,7 +374,7 @@ func TestNewsPublisherRecreatesRestoresAndStops(t *testing.T) {
 func TestNewsPublisherTimeoutsAndOrder(t *testing.T) {
 	t.Parallel()
 	e, fake, _ := newsPublishingEnv(t)
-	fake.set(func(f *fakeInscribed) { f.hang = time.Second })
+	fake.set(func(f *fakeInscribed) { f.hang = 10 * time.Second })
 	id := e.livePublished(newsAirlab, fullHaber)
 	if r := e.publish(0); r.Retried != 1 {
 		t.Fatalf("timeout pass %+v", r)

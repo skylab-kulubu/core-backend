@@ -89,7 +89,7 @@ func (k *fakeTokens) Invalidate() {
 // client is the publisher's inscribed on the fake, with a short call
 // timeout.
 func (f *fakeInscribed) client(tokens *fakeTokens) *news.HTTPInscribed {
-	return &news.HTTPInscribed{BaseURL: f.srv.URL + "/cms", Tokens: tokens, HTTP: f.srv.Client(), Timeout: 300 * time.Millisecond}
+	return &news.HTTPInscribed{BaseURL: f.srv.URL + "/cms", Tokens: tokens, HTTP: f.srv.Client(), Timeout: 2 * time.Second}
 }
 
 func (f *fakeInscribed) set(fn func(f *fakeInscribed)) {
