@@ -798,3 +798,149 @@ func TestForbiddenRefusalIsOneRowAcrossPeople(t *testing.T) {
 		t.Fatalf("%d rows for five people", got)
 	}
 }
+
+// The club's domain (yildizskylab.com and its subdomains) holds the Club
+// e-mail, an alias of the shared info@ box (ADR-0100, 2026-12-03 addendum):
+// the person card never puts, proves or makes primary an address there
+// (ADR-0083 decision 7). A domain that merely ends in the same letters is
+// another domain.
+func TestClubDomainIsNoPersonalOrPrimaryEmail(t *testing.T) {
+	f := newAccountsFixture(t)
+	p := asYK(f)
+	ctx := accountActor(p)
+	for _, address := range []string{"ada@yildizskylab.com", " Ada.Lovelace@YildizSkyLab.COM ", "ada@lists.yildizskylab.com"} {
+		for _, primary := range []bool{false, true} {
+			err := f.svc.ChangeEmail(ctx, p, f.member, identity.EmailChange{Address: address, Verified: true, Primary: primary})
+			if accountCode(err) != identity.AccountClubDomain {
+				t.Fatalf("%q primary=%v: %v", address, primary, err)
+			}
+			var refused *identity.AccountError
+			if !errors.As(err, &refused) || refused.Status != 422 {
+				t.Fatalf("%q status: %v", address, err)
+			}
+		}
+	}
+	if err := f.svc.ChangeEmail(ctx, p, f.member, identity.EmailChange{Address: "ada@notyildizskylab.com"}); err != nil {
+		t.Fatalf("another domain: %v", err)
+	}
+	if u, _ := f.accounts.Get(f.member); u.Attributes["personalEmail"][0] != "ada@notyildizskylab.com" {
+		t.Fatalf("another domain not written: %+v", u)
+	}
+
+	// A Personal e-mail on the club's domain from before the rule is neither
+	// proven nor made primary here.
+	u, _ := f.accounts.Get(f.member)
+	u.Email, u.EmailVerified = "ada@std.yildiz.edu.tr", true
+	u.Attributes = map[string][]string{
+		"schoolEmail":             {"ada@std.yildiz.edu.tr"},
+		"personalEmail":           {"ada@yildizskylab.com"},
+		"personalEmailVerifiedAt": {"2026-09-21T14:13:20Z"},
+	}
+	f.accounts.PutAccount(u)
+	if err := f.svc.SetPrimary(ctx, p, f.member, identity.PrimaryPersonal); accountCode(err) != identity.AccountClubDomain {
+		t.Fatalf("club personal made primary: %v", err)
+	}
+	delete(u.Attributes, "personalEmailVerifiedAt")
+	f.accounts.PutAccount(u)
+	if err := f.svc.VerifyEmail(ctx, p, f.member, identity.PrimaryPersonal); accountCode(err) != identity.AccountClubDomain {
+		t.Fatalf("club personal proven: %v", err)
+	}
+	// A Primary e-mail on the club's domain is not proven, and not taken
+	// in as the Personal e-mail.
+	u.Email, u.EmailVerified, u.Attributes = "ada@yildizskylab.com", false, map[string][]string{}
+	f.accounts.PutAccount(u)
+	if err := f.svc.VerifyEmail(ctx, p, f.member, ""); accountCode(err) != identity.AccountClubDomain {
+		t.Fatalf("club primary proven: %v", err)
+	}
+	if after, _ := f.accounts.Get(f.member); after.EmailVerified || after.Attributes["personalEmail"] != nil {
+		t.Fatalf("club primary changed: %+v", after)
+	}
+	for _, row := range f.audit.Rows() {
+		raw, _ := json.Marshal(row)
+		if strings.Contains(string(raw), "@") {
+			t.Fatalf("a row holds an address: %s", raw)
+		}
+	}
+}
+
+// Another account's Club e-mail is that account's address: the person card
+// does not give it to someone else as their Personal e-mail, nor take it in
+// as an old primary's Personal e-mail (K8). Keycloak's validator keeps the
+// Club e-mail on the club's domain; the ownership search does not rely on it.
+func TestAnotherAccountsClubEmailIsTaken(t *testing.T) {
+	f := newAccountsFixture(t)
+	p := asYK(f)
+	ctx := accountActor(p)
+	other, _ := f.accounts.Get(f.admin)
+	other.Attributes["clubEmail"] = []string{"Grace@Example.com"}
+	f.accounts.PutAccount(other)
+	if err := f.svc.ChangeEmail(ctx, p, f.member, identity.EmailChange{Address: "grace@example.com"}); accountCode(err) != identity.AccountEmailTaken {
+		t.Fatalf("another's club e-mail: %v", err)
+	}
+	u, _ := f.accounts.Get(f.member)
+	u.Email, u.EmailVerified, u.Attributes = "grace@example.com", false, map[string][]string{}
+	f.accounts.PutAccount(u)
+	if err := f.svc.VerifyEmail(ctx, p, f.member, ""); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := f.accounts.Get(f.member); !after.EmailVerified || after.Attributes["personalEmail"] != nil {
+		t.Fatalf("adopted another's club e-mail: %+v", after)
+	}
+	// Both hold the address: the member as its Primary e-mail, the other
+	// account as its Club e-mail.
+	holders, err := f.accounts.AddressHolders(context.Background(), "grace@example.com")
+	if err != nil || len(holders) != 2 {
+		t.Fatalf("holders = %v %v", holders, err)
+	}
+}
+
+// The person card's writes read the account and write its attribute map
+// back whole: the Club e-mail, which only SkyMail writes, goes back as read.
+func TestPersonCardWritesKeepTheClubEmail(t *testing.T) {
+	f := newAccountsFixture(t)
+	p := asYK(f)
+	ctx := accountActor(p)
+	u, _ := f.accounts.Get(f.member)
+	u.Attributes["clubEmail"] = []string{"ada.lovelace@yildizskylab.com"}
+	f.accounts.PutAccount(u)
+	if err := f.svc.ChangeEmail(ctx, p, f.member, identity.EmailChange{Address: "yeni@example.com", Verified: true, Primary: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.SetPrimary(ctx, p, f.member, identity.PrimarySchool); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.VerifyEmail(ctx, p, f.member, identity.PrimaryPersonal); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := f.accounts.Get(f.member)
+	if got := after.Attributes["clubEmail"]; !slices.Equal(got, []string{"ada.lovelace@yildizskylab.com"}) {
+		t.Fatalf("club e-mail = %v", got)
+	}
+}
+
+// No account mail goes to the club's domain, the shared info@ box (ADR-0100
+// item 6): the card's password and verification mails, which Keycloak sends
+// to the Primary e-mail alone, are refused while the Primary e-mail is there.
+func TestNoAccountMailGoesToTheClubDomain(t *testing.T) {
+	f := newAccountsFixture(t)
+	p := asYK(f)
+	ctx := accountActor(p)
+	u, _ := f.accounts.Get(f.member)
+	u.Email = "Ada@Lists.YildizSkyLab.com"
+	f.accounts.PutAccount(u)
+	if err := f.svc.SendPasswordMail(ctx, p, f.member); accountCode(err) != identity.AccountClubDomain {
+		t.Fatalf("password mail: %v", err)
+	}
+	if err := f.svc.SendVerificationMail(ctx, p, f.member); accountCode(err) != identity.AccountClubDomain {
+		t.Fatalf("verification mail: %v", err)
+	}
+	if got := f.accounts.Mails[f.member]; len(got) != 0 {
+		t.Fatalf("mails = %v", got)
+	}
+	for _, row := range f.audit.Rows() {
+		raw, _ := json.Marshal(row)
+		if strings.Contains(string(raw), "@") {
+			t.Fatalf("a row holds an address: %s", raw)
+		}
+	}
+}

@@ -417,6 +417,10 @@ whoever owns that address. The addresses matched:
   `personalEmailVerifiedAt` reads as a moment (sky-account writes it when
   the code is confirmed).
 
+The Club e-mail (`clubEmail`, ADR-0100) is never matched: it is an alias
+of the club's shared `info@` box, not the person's mailbox, so a mail to it
+is left to SkyNotify's own record.
+
 The attribute names are `erasureAddressAttributes`'. Each attribute's
 first value is read, as the login form reads it. A client's service
 account (`serviceAccountClientId`, or a username starting
