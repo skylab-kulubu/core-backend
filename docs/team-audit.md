@@ -102,7 +102,8 @@ Keycloak name), role names, the `kind` of a leader action, the
 `display_name_tr/en`, `description_tr/en`, `logo_media_id`,
 `public_listing`, `public_leaders`, `team_door_scan`,
 `members_manage_competitors` (retired 2026-11-23, still recorded should a
-Privileged write change it), `team_competition_manage`. Of any other attribute
+Privileged write change it), `team_competition_manage`,
+`team_news_member_authoring` ([news-workflow.md](news-workflow.md)). Of any other attribute
 that changed only the name is kept (`otherAttributes`). Texts are cut to 280
 characters, codes and ids to 255, and each column to 32 KiB. No name, e-mail
 address, phone number, IP address or other personal field is written; the

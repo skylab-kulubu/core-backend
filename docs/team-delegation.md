@@ -32,7 +32,10 @@ review of #227, Y3), and after the report's `-seed-retired` has written to
 `retired_team_codes` the codes the CMS's Teams and the sites' `TEAM_META`
 name without a Group (Forms stores none) (review of #227, Y2): core reads
 none of those systems, so a Sub-team code is checked against them only
-through that table ([team-codes.md](team-codes.md) rule 3). Roll back with `off` and a redeploy; the changes made
+through that table ([team-codes.md](team-codes.md) rule 3). Read the report's (e) too: a
+protected `/UYELER` or area leaves every Team under it to Privileged, and
+the startup canary only proves the opposite (a Privileged root reads as
+protected). Roll back with `off` and a redeploy; the changes made
 stay in Keycloak and in the audit record.
 
 ## Who manages what
@@ -53,26 +56,22 @@ stay in Keycloak and in the audit record.
   for a Leader group, refused with `leader_group_needs_parent` when the
   caller manages the Team but not strictly. Nobody makes themselves a
   Leader, names a co-Leader (S2) or leaves their Team without one.
-- **Protected group**: the Group or a Group above it holds **any realm
-  role** in effect (mapped, or inside a client composite: Keycloak hides a
-  composite's realm roles from core's service account, so they are read as
-  the Group's effective realm roles), or maps a client role that is **no
-  app role** (see [Role classes](#role-classes)), or a composite app role
-  that holds, at any depth (8 levels; deeper counts as protected), a realm
-  role or a client role that is no app role. Only Privileged manages it:
+- **Protected group**: the Group or a Group above it holds a **realm
+  role** in effect that is not let through (see [Realm roles](#realm-roles);
+  mapped, or inside a client composite: Keycloak hides a composite's realm
+  roles from core's service account, so they are read as the Group's
+  effective realm roles), or maps a client role that is **no app role**
+  (see [Role classes](#role-classes)), or a composite app role that holds,
+  at any depth (8 levels; deeper counts as protected), a realm role or a
+  client role that is no app role. Only Privileged manages it:
   `403 protected_group`. A protection that cannot be read refuses the
-  write. No realm role is exempt (Yusuf, 2026-10-12): a harmless one
-  (`offline_access`) on `/UYELER` or an area makes every Team under it
-  Privileged's alone; core logs each protected Group with its reason
+  write. Core logs each protected Group with its reason
   (`team delegation: group <id> is protected (realm role …)`), and ticket
-  03's report lists the mappings. Production's Java-era realm roles (`USER`
-  on `/UYELER`, a Team's own name on it, `<TEAM>_LEADER` on its Leader
-  groups; measurement of 2026-10-12) therefore keep delegation shut until
-  the role cleanup's F3 takes them off the groups (hub
-  `.scratch/rol-temizligi`). **Prerequisite for switching delegation on:
-  the role cleanup's F3** (no realm role mapped to `/UYELER`, an area or a
-  Team). A write reads protection fresh; a read
-  keeps each Group's answer 60 s.
+  03's report lists the mappings (section (e)). A membership or structure
+  write reads protection fresh; a read keeps each Group's answer 60 s. The
+  team workspace and the News workflow decide their writes from the cached
+  reads too (the workspace Group is kept a minute on top of the protection's
+  minute), so a mapping change reaches them in at most about two minutes.
 - **Look-alike names**: a Group whose name, blanks trimmed and case
   folded, starts with `LIDERLER` or `KOORDINATORLER` without being one
   (`LIDERLER-ESKI`, `LIDERLER `, `liderler`) is managed by Privileged only,
@@ -131,10 +130,6 @@ its name alone (`authz.ClassifyRole`):
   `skylab_team_delegation_unclassified_roles_total{role="<client>:<role>"}`
   (role names only, at most 64, the rest as `other`).
 
-**Realm roles** are never classified: every one protects, and
-`authz.ClassifyRealmRole` answers `admin` for each (for callers that name a
-role's class, such as the membership notice).
-
 A composite app role is delegable only when every role it holds is too.
 The same role name on another client is another pair: `content:read` on
 the panel's `admin` client, or `skyforms:access` on the old `dotnet`
@@ -142,6 +137,46 @@ client, is unclassified. Changing either list is Yusuf's decision; a new
 role stays protected until then. Keycloak roles flow down to subgroups
 (Entra's app roles do not), so an ancestor's mapping protects the Groups
 under it.
+
+### Realm roles
+
+Core never opens a realm role (its service account holds no `view-realm`):
+it reads the realm roles a Group holds in effect, the Groups above it
+included, each with Keycloak's own `composite` flag
+(`GET /groups/{id}/role-mappings/realm/composite`). A realm role protects
+unless `authz.DelegableRealmRole` lets it through, which needs both:
+
+- it **holds nothing** (`composite` false; an answer without the flag
+  counts as composite), and
+- it is **everyone's** (`USER`, `offline_access`, `uma_authorization`:
+  production's default role gives every account all three, so a Group
+  that maps one hands nobody a role they lack; ADR-0076's
+  `everyonesRealmRoles`), or a Java-era **membership mirror**: the name of
+  the area or the top Team on the Group's path (`/UYELER/<area>/<top
+  Team>`: `WEBLAB` on `/UYELER/ARGE/WEBLAB` and every Group below it). A
+  mirror names a Group the person is in already, so a Leader adding someone
+  hands them nothing the membership does not. A Sub-team's name is no
+  mirror: Leaders open Sub-teams, so a Sub-team could be named after any
+  role.
+
+Everything else protects, whatever its name: `ADMIN`, `YK`, `DK`, a `YK_`
+or `DK_` role, any name holding "admin" (`Skymail-Admin`,
+`Skynotify-Admin`, Turkish `İ` read as `I`), `<TEAM>_LEADER`, a leader
+subgroup's name, another Team's name, a Sub-team's name (`FRONT` mapped
+on `WEBLAB` protects `WEBLAB/FRONT` too), a name no area or top Team on
+the path has (`SKYDEVOPS` on `/UYELER`), and every composite realm role (`<TEAM>_LEADER` holds Forms'
+seat and `skycloud:access`; core cannot see what a composite holds, the
+reason the 2026-10-12 exemption was taken back). Privileged roots and the
+Groups under them are no Team (`authz.TeamOf`), so no realm role opens
+them to a Leader.
+
+Production (Keycloak drift alarm, 2026-12-03) holds `USER` on `/UYELER`
+and top Teams' own names on them: with this rule they no longer shut every
+Team. The role cleanup still takes every Java-era realm role off the
+groups (hub `.scratch/rol-temizligi` ticket 19); until then a Team whose
+chain holds one that protects stays Privileged's, and the report's (e)
+names it with the role. `authz.ClassifyRealmRole` answers `admin` for every
+realm role, for callers that name a role's class (the membership notice).
 
 ## Owner team inheritance (Events)
 
@@ -174,8 +209,8 @@ nothing changes.
 ## Team settings
 
 `PUT /v1/groups/{id}/settings` `{"competitionManagers": "leaders" |
-"members", "meetingLateMinutes": 0–240, "absenceNoticeExcused": true |
-false}` writes a Team's own settings as its Group's attributes and
+"members", "newsMemberAuthoring": "leaders" | "members",
+"meetingLateMinutes": 0–240, "absenceNoticeExcused": true | false}` writes a Team's own settings as its Group's attributes and
 answers all of them (the last two are the team workspace's, taken and
 answered only on a top Team whose workspace is open:
 [team-workspace.md](team-workspace.md#team-settings)). A field left out keeps its value; at least one is
@@ -232,6 +267,23 @@ attributes (`GET /v1/groups/{id}`).
   processes"); a write in the Keycloak console is seen within the minute.
   It **fails closed**: a tree that cannot be read, or a code that is not one
   Group's, is `leaders`. Leaders lose nothing by it.
+- `newsMemberAuthoring` (`team_news_member_authoring`, "Haber
+  yazabilenler: Liderler ve koordinatörler / Tüm üyeler"; ADR 0099 karar
+  6, [news-workflow.md](news-workflow.md)): who writes the Team's News.
+  `leaders`, the default, is the Team's Leaders and coordinators, a Leader
+  of a Team above, and `news:manage`; `members` lets the Team's members
+  (its Sub-teams' members included) write their own drafts too, whose
+  versions then go to a Leader before YK (ticket 09). The attribute holds
+  the word itself; only `members` (case and blanks aside) opens it, and an
+  unknown or missing value is `leaders`. Each Team has its own: a Team
+  above does not open its Sub-teams. Like `competitionManagers` it
+  **widens** and still is the manager's (ADR-0065's exception, written in
+  ADR 0099): the Team's Leader, a Leader of a Team above and Privileged;
+  a protected Group Privileged's alone. The News decisions read it from
+  the Team's own Group by id, kept a minute and forgotten by core's own
+  write, as the team workspace reads its Groups. Taken and answered only while
+  `NEWS_WORKFLOW` is on (as the workspace's two follow `TEAM_WORKSPACE`):
+  off, a body of it alone is `400` and the answer leaves it out.
 
 ## Role rules
 

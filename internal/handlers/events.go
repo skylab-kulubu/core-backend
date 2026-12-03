@@ -290,6 +290,18 @@ func (h *EventHandler) List(c fiber.Ctx) error {
 	if err != nil {
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", eventListFilterInvalid)
 	}
+	switch c.Query("period") {
+	case "":
+	case "past":
+		// The ended Events (docs/public-events.md): the panel's filters do
+		// not go with it.
+		if visibility != lifecycle.CurrentOnly || drafts || managed || activeOnly || owner != "" {
+			return problemCode(c, fiber.StatusBadRequest, "Bad Request", eventListFilterInvalid)
+		}
+		return h.listPast(c, team)
+	default:
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", eventListFilterInvalid)
+	}
 	p, callerErr := caller(c)
 	if managed {
 		if callerErr != nil {

@@ -317,6 +317,8 @@ The initial entries:
 | `certificate_asset` | certificate_template_editor | PNG, JPEG, PDF | 20 MiB | private | single-step | core |
 | `certificate_font` | certificate_font_editor | TTF, OTF, WOFF2 (by the first bytes, kept as they came; [certificate-fonts.md](certificate-fonts.md)) | 10 MiB | private | single-step | core (a certificate font's file; a layout that uses it) |
 | `team_submission` | team_workspace (a person, no service account, while `TEAM_WORKSPACE` is pilot or on) | PDF, JPEG, PNG, DOCX, ZIP (a ZIP that is no DOCX; a notebook goes inside one), scanned | 50 MiB | private | single-step | core (a team task submission's files; [team-workspace.md](team-workspace.md#tasks)) |
+| `news_image` | news_author (a person who writes News now, while `NEWS_WORKFLOW` is on) | JPEG, PNG, WebP, GIF | 10 MiB | public | single-step | core (a News version's cover, gallery, body images and share image; [news-workflow.md](news-workflow.md#media)) |
+| `news_file` | news_author | PDF | 50 MiB | public, scanned | direct | core (a News version's attachments) |
 | `cms_image` | authenticated | JPEG, PNG, WebP, GIF, SVG | 10 MiB | public | single-step | cms (no service client yet) |
 | `cms_file` | authenticated | PDF | 20 MiB | public | single-step | cms (no service client yet) |
 | `answer_file` | authenticated | PDF, JPEG, PNG, DOCX | 50 MiB | private, scanned | single-step | forms |
@@ -346,6 +348,13 @@ rule needs a signed-in caller.
   template for at least one Owner team, by the same decision as creating the
   template: a privileged person, a leader or coordinator of a team, or a team
   member with `certificate:template:manage`.
+- `news_author`: a person (no service account) who writes News now, read
+  from Keycloak by the News service with the request's context: `news:manage`,
+  a Leader or coordinator of a Team, or a member of a Team that lets its
+  members write ([news-workflow.md](news-workflow.md#media)). Nobody while
+  `NEWS_WORKFLOW` is off (`403 purpose_forbidden`), nor when Keycloak cannot
+  be read. Which News the Media ends up on is checked when a version names
+  it.
 
 An upload names no Owner team yet, so the candidate teams are the names in
 the person's group paths (leader subgroups aside).
@@ -373,6 +382,10 @@ Core refuses to start with a catalogue that breaks one:
   served as a download (`Content-Disposition: attachment`), never inline. A
   private purpose may name ZIP (`answer_file_large`): it never reaches the
   CDN;
+- `news_file` is a PDF that needs the malware scan, and `news_image` a
+  re-encoded raster image (ADR-0052's 2026-12-02 addendum): DOCX, PPTX,
+  XLSX and ZIP never become a public News attachment (an Office document is
+  attached as a PDF);
 - only `video` accepts MP4 publicly: its MP4 is the one file served inline
   besides images and PDF, to play (`video/mp4`, see
   [Serving policy](#serving-policy));
@@ -1352,6 +1365,7 @@ anonymization and maintenance SQL:
 | Published certificate template version (`layout` and `asset_manifest`) | `certificate_template_version` | `certificate_asset` |
 | A certificate font's checked file (`certificate_fonts.media_id`, migration `20261127183000`) | `certificate_font` | `certificate_font` |
 | A team task submission's files (`team_task_submission_files.media_id`, migration `20261202120000`) | `team_task_submission` | `team_submission` |
+| A News version's Media (`news_version_media`, written from the version's own fields; migration `20261203183000`) | `news_version` | `news_cover`, `news_gallery`, `news_body`, `news_og` (`news_image`), `news_attachment` (`news_file`) |
 
 `owner_service` is `core` for all of them. Only a changed link is written: a
 record that still links a Media archived after it was linked can be saved as

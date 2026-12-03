@@ -100,9 +100,14 @@ func teamStructureRealm(t *testing.T) *identity.Memory {
 		}
 	}
 	ctx := context.Background()
-	// (e): an admin role on a top Team, a realm role on an area.
+	// (e): an admin role on a top Team, a realm role on an area. USER on
+	// the members' tree (everyone's) and the area's own name protect nothing.
 	mustRole(t, dir.AddGroupClientRole(ctx, ailab, identity.ClientRole{ClientID: "frontend-main", Role: authz.RoleCMSAccess}))
-	mustRole(t, dir.AddGroupClientRole(ctx, sosyal.ID, identity.ClientRole{Role: "offline_access"}))
+	mustRole(t, dir.AddGroupClientRole(ctx, sosyal.ID, identity.ClientRole{Role: "SKYDEVOPS"}))
+	uyeler, _ := dir.GetGroup(ctx, "/UYELER")
+	mustRole(t, dir.AddGroupClientRole(ctx, uyeler.ID, identity.ClientRole{Role: "USER"}))
+	arge, _ := dir.GetGroup(ctx, "/UYELER/ARGE")
+	mustRole(t, dir.AddGroupClientRole(ctx, arge.ID, identity.ClientRole{Role: "ARGE"}))
 	// (j): an app role, and an app role holding an admin role.
 	mustRole(t, dir.AddGroupClientRole(ctx, weblab, identity.ClientRole{ClientID: "forms", Role: "skyforms:access"}))
 	dir.PutCompositeRole(identity.ClientRole{ClientID: "skynotify", Role: "skynotify:access"}, identity.ClientRole{ClientID: "skynotify", Role: "skynotify:mails:send"})
@@ -168,7 +173,7 @@ func TestTeamStructureReport(t *testing.T) {
 		{"(b')", []string{": 1\n", "/UYELER/ARGE/WEBLAB/LIDERLER-ESKI  id=", `name "LIDERLER-ESKI"`}, nil},
 		{"(c)", []string{": 1\n", "AGC: 2 Groups", "/UYELER/ARGE/WEBLAB/AGC  id=", "/UYELER/SOSYAL/agc  id="}, []string{"LIDERLER:", "ADMIN:"}},
 		{"(d)", []string{"/UYELER/SOSYAL/agc  id=", "/UYELER/YK/BASKAN  id="}, []string{"WEBLAB  id"}},
-		{"(e)", []string{": 3\n", "/UYELER/SOSYAL/GEZI  id=", "composite skynotify:skynotify:access holds admin role skynotify:skynotify:mails:send  Teams at or below: 1", "/UYELER/ARGE/AILAB  id=", "admin role frontend-main:cms:access  Teams at or below: 1", "/UYELER/SOSYAL  id=", "realm role offline_access  Teams at or below: 2"}, nil},
+		{"(e)", []string{": 3\n", "/UYELER/SOSYAL/GEZI  id=", "composite skynotify:skynotify:access holds admin role skynotify:skynotify:mails:send  Teams at or below: 1", "/UYELER/ARGE/AILAB  id=", "admin role frontend-main:cms:access  Teams at or below: 1", "/UYELER/SOSYAL  id=", "realm role SKYDEVOPS  Teams at or below: 2"}, []string{"realm role USER", "realm role ARGE"}},
 		{"(f)", []string{": 1\n", "/UYELER/ARGE/WEBLAB/AGC/DEEP/DEEPER  id=", "3 levels below its top Team"}, nil},
 		{"(g)", []string{": 1\n", "/UYELER/ARGE/AILAB  id="}, []string{"WEBLAB"}},
 		{"(i)", []string{": 1\n", "/UYELER/YK/BASKAN  id=", "reads as under the Privileged root /UYELER/YK"}, nil},
@@ -177,7 +182,7 @@ func TestTeamStructureReport(t *testing.T) {
 			"! /UYELER/ARGE/AILAB  id=", "frontend-main:cms:access  admin  direct",
 			"! /UYELER/SOSYAL/GEZI  id=", "skynotify:skynotify:access  app  direct, composite skynotify:skynotify:access holds admin role skynotify:skynotify:mails:send",
 			"! /UYELER/ARGE/WEBLAB/AGC/KOORDINATORLER  id=", "sub-team leader group  core:users:read  admin",
-		}, []string{"offline_access"}},
+		}, []string{"SKYDEVOPS"}},
 		{"(h)", []string{
 			"to retire: 2, retired already: 1",
 			"core (events, certificates, certificate templates, Owner team bindings): read",

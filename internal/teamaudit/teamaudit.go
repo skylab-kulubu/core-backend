@@ -345,13 +345,14 @@ func (r Record) withVia(ctx context.Context) Record {
 
 // RecordedAttributes are the Group attributes whose values a row keeps: a
 // Team's names, descriptions and logo, its public and door flags and its
-// settings (team_competition_manage; members_manage_competitors, retired
-// 2026-11-23, stays recorded should a Privileged write change it). Of
+// settings (team_competition_manage, team_news_member_authoring;
+// members_manage_competitors, retired 2026-11-23, stays recorded should a
+// Privileged write change it). Of
 // any other attribute only the name is kept (State.OtherAttributes).
 var RecordedAttributes = []string{
 	"display_name_tr", "display_name_en", "description_tr", "description_en", "logo_media_id",
 	"public_listing", "public_leaders", "team_door_scan", "members_manage_competitors",
-	"team_competition_manage",
+	"team_competition_manage", "team_news_member_authoring",
 }
 
 // State is a Group's side of a change: what it was (Record.Before) or is to

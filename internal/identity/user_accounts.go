@@ -451,11 +451,11 @@ var (
 	_ HeldRoleReader = (*Memory)(nil)
 )
 
-// everyonesRealmRoles are the realm roles that make nobody privileged: the
-// default role's Keycloak parts and the Java era's USER, which /UYELER
-// holds until the role cleanup's F3 (ADR-0076). default-roles-<realm> is
-// matched by its prefix.
-var everyonesRealmRoles = []string{"offline_access", "uma_authorization", "USER"}
+// everyonesRealmRoles are the realm roles that make nobody privileged
+// (authz.EveryonesRealmRoles: the default role's Keycloak parts and the
+// Java era's USER, which /UYELER holds until the role cleanup's F3;
+// ADR-0076). default-roles-<realm> is matched by its prefix.
+var everyonesRealmRoles = authz.EveryonesRealmRoles()
 
 // privilegedRole reports whether a role the person holds in effect is a
 // privilege, as Entra counts one (only a Privileged Authentication

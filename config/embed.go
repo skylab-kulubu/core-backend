@@ -16,3 +16,10 @@ var MediaPurposes []byte
 //
 //go:embed app-assignments.json
 var AppAssignments []byte
+
+// NewsSurfaces is the publishing surfaces' register (news-surfaces.json,
+// docs/news-workflow.md "Surfaces"): where a News may appear and which
+// Teams target each. Core checks it at startup (news.LoadSurfaces).
+//
+//go:embed news-surfaces.json
+var NewsSurfaces []byte
