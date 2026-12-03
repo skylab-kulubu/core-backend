@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -760,11 +761,7 @@ const maxAddressLength = 254
 // (yildiz.edu.tr, std.yildiz.edu.tr or a subdomain): never a Personal
 // e-mail (ADR-0063).
 func IsSchoolDomain(address string) bool {
-	at := strings.LastIndexByte(address, '@')
-	if at < 0 {
-		return false
-	}
-	domain := strings.ToLower(address[at+1:])
+	domain := addressDomain(address)
 	return domain == "yildiz.edu.tr" || strings.HasSuffix(domain, ".yildiz.edu.tr")
 }
 
@@ -773,14 +770,24 @@ func IsSchoolDomain(address string) bool {
 // shared info@ box, lives: never a Personal or Primary e-mail (ADR-0100,
 // 2026-12-03 addendum; ADR-0083 decision 7).
 func IsClubDomain(address string) bool {
-	at := strings.LastIndexByte(address, '@')
-	if at < 0 {
-		return false
-	}
-	domain := strings.ToLower(strings.TrimSpace(address[at+1:]))
+	domain := addressDomain(address)
 	return domain == "yildizskylab.com" || strings.HasSuffix(domain, ".yildizskylab.com")
 }
 
+// addressDomain is the address's domain, lower-cased and without the
+// trailing dot of a fully qualified name (Keycloak may hold one in the
+// Primary e-mail).
+func addressDomain(address string) string {
+	at := strings.LastIndexByte(address, '@')
+	if at < 0 {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(address[at+1:])), ".")
+}
+
+// validAddress takes an ASCII domain alone (punycode for an IDN): IDNA maps
+// a fullwidth letter or a zero-width space onto the club's or a school's
+// domain, which the domain checks above would not see.
 func validAddress(address string) bool {
 	if address == "" || len(address) > maxAddressLength || strings.ContainsAny(address, " \t\r\n:,;<>\"") {
 		return false
@@ -790,7 +797,16 @@ func validAddress(address string) bool {
 		return false
 	}
 	at := strings.LastIndexByte(address, '@')
-	return at > 0 && strings.Contains(address[at+1:], ".")
+	if at <= 0 {
+		return false
+	}
+	domain := address[at+1:]
+	for i := 0; i < len(domain); i++ {
+		if domain[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return strings.Contains(domain, ".")
 }
 
 // ChangeEmail gives the person a new Personal e-mail (ADR-0044): proven when
