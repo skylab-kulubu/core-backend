@@ -1576,6 +1576,7 @@ func main() {
 		AppPreferences:            appPreferences,
 		Audience:                  newsAudience,
 		Recipients:                recipients,
+		ClubMembers:               identity.NewClubMembers(dir, users, privilegedRoots),
 		TrackingWithdrawalMetrics: communicationPreferenceMetrics{communicationPreferences},
 		Readiness:                 readiness,
 		MediaDecodeMetrics:        decodeBudget,

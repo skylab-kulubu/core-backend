@@ -269,6 +269,12 @@ type Deps struct {
 	// /internal/v1/audiences/recipients:resolve 503.
 	Recipients *commpref.Recipients
 
+	// ClubMembers answers SkyMail's service account: who of the people it
+	// names is a Member, in YK and enabled, and who is in YK
+	// (docs/club-members.md). Nil answers POST
+	// /internal/v1/members:resolve and GET /internal/v1/members/yk 503.
+	ClubMembers *identity.ClubMembers
+
 	// TrackingWithdrawalMetrics are the tracking withdrawals' counters and
 	// backlog (docs/communication-preferences.md, "Tracking"), served on
 	// /v1/metrics. Nil leaves them out.
@@ -589,6 +595,13 @@ func New(deps Deps) *fiber.App {
 		personTeams = deps.ManagedTeams
 	}
 	app.Get(handlers.PersonTeamsPath, handlers.NewPersonTeamsHandler(personTeams).Get)
+	// SkyMail's service account with members:read: who is a Member, in YK
+	// and enabled, and who is in YK (docs/club-members.md). Here for the
+	// same reason; one budget per client for both routes.
+	clubMembers := handlers.NewClubMembersHandler(deps.ClubMembers)
+	clubMembersLimit := handlers.LimitClubMembers(0)
+	app.Post(handlers.ClubMembersResolvePath, clubMembersLimit, clubMembers.Resolve)
+	app.Get(handlers.ClubMembersYKPath, clubMembersLimit, clubMembers.YK)
 	app.Get("/", handlers.ShortLinkBareRoot)
 	app.Get("/v1/go", handlers.ShortLinkRoot)
 	app.Get("/v1/go/:alias", urls.Redirect)
