@@ -5,7 +5,7 @@
 # from its receipt: the erasure ran once.
 
 hold_proxy() { # hold_proxy SECONDS: hold only the answers of the erase route
-  curl --silent --fail -X POST "http://hold-proxy:9091/harness/hold?seconds=$1&prefix=/internal/v1/account-erasures/" >/dev/null
+  curl --silent --fail -X POST "http://hold-proxy:9091/harness/hold?seconds=$1&prefix=/v1/account-erasures/" >/dev/null
 }
 skynotify_receipt_exists() { [[ $(pg skynotify "SELECT count(*) FROM account_erasure_receipts WHERE request_id = '$1'") == 1 ]]; }
 
@@ -42,7 +42,7 @@ scenario_6() {
   log "  waiting for the lease to expire and the request to complete (up to 7 minutes)"
   check 'request completes after the lease expired' wait_until 450 5 request_is "$DEL_REQUEST" completed
   check 'all nine steps are checkpointed' eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST'")" 9
-  puts_skynotify=$(dc logs --no-color --no-log-prefix hold-proxy 2>/dev/null | grep -c "PUT /internal/v1/account-erasures/$DEL_REQUEST 200" || true)
+  puts_skynotify=$(dc logs --no-color --no-log-prefix hold-proxy 2>/dev/null | grep -c "PUT /v1/account-erasures/$DEL_REQUEST 200" || true)
   check "SkyNotify got the command twice through the proxy ($puts_skynotify)" test "$puts_skynotify" -ge 2
   completed_lines=$(dc logs --no-color --no-log-prefix skynotify 2>/dev/null | grep -F "$DEL_REQUEST" | grep -c 'account erasure completed' || true)
   check "SkyNotify erased once: one 'account erasure completed' line ($completed_lines)" eq "$completed_lines" 1

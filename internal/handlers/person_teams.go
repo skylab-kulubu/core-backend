@@ -15,7 +15,7 @@ import (
 
 // PersonTeamsPath is where another service asks which Teams a person is in
 // and which they lead (docs/team-delegation.md "A person's Teams").
-const PersonTeamsPath = "/internal/v1/users/:sub/teams"
+const PersonTeamsPath = "/v1/users/:sub/teams"
 
 // personTeamsCaller reports whether a service account may ask, each with a
 // core client role it already holds: SkyNotify with audience:read (Team mail,
@@ -38,9 +38,9 @@ type PersonTeamsSource interface {
 	PersonTeams(ctx context.Context, userID uuid.UUID) ([]identity.PersonTeam, error)
 }
 
-// PersonTeamsHandler serves GET /internal/v1/users/{sub}/teams. Only a
-// service account personTeamsCaller allows may call it; the route
-// is internal (middlewares.InternalRouteGuard).
+// PersonTeamsHandler serves GET /v1/users/{sub}/teams. Only a service
+// account personTeamsCaller allows may call it, an application permission: a
+// person's token is refused whatever it carries.
 type PersonTeamsHandler struct {
 	teams PersonTeamsSource
 }
@@ -50,7 +50,7 @@ func NewPersonTeamsHandler(teams PersonTeamsSource) *PersonTeamsHandler {
 	return &PersonTeamsHandler{teams: teams}
 }
 
-// Get is GET /internal/v1/users/{sub}/teams → {"teams": [{"id", "path",
+// Get is GET /v1/users/{sub}/teams → {"teams": [{"id", "path",
 // "code", "displayName": {"tr", "en"?}, "role": "leader"|"member"}]}, in
 // path order, whether or not TEAM_DELEGATION is on. No other person, no
 // address, no count.

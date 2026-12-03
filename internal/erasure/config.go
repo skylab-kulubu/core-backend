@@ -47,18 +47,30 @@ type Service struct {
 	Step   user.DeletionStep
 	URLVar string
 	Scope  string
+	// CommandPath is where the command goes under the base URL, the request
+	// id appended: SkyNotify's is a public /v1 route guarded by its
+	// application permission (ADR 0101); the CMS and Forms keep theirs under
+	// /internal.
+	CommandPath string
 	// WaitAfterIdentityClosed is how long the step waits after the person was
 	// blocked, disabled and logged out before it sends the command. Zero for a
 	// service that refuses a blocked person's token itself (the access gate).
 	WaitAfterIdentityClosed time.Duration
 }
 
+// internalCommandPath is the command path of a service that keeps it on its
+// internal network only (the CMS, Forms).
+const internalCommandPath = "/internal/v1/account-erasures/"
+
 var registry = []Service{
-	{Name: "skynotify", Step: user.DeletionStepEraseSkyNotify, URLVar: "ACCOUNT_ERASURE_SKYNOTIFY_URL", Scope: "account-erase-skynotify"},
+	{Name: "skynotify", Step: user.DeletionStepEraseSkyNotify, URLVar: "ACCOUNT_ERASURE_SKYNOTIFY_URL", Scope: "account-erase-skynotify",
+		CommandPath: "/v1/account-erasures/"},
 	// The CMS is inscribed (ADR-0056), which keeps no accounts and has no
 	// access gate; it holds the person's sub in its editor columns only.
-	{Name: "cms", Step: user.DeletionStepEraseCMS, URLVar: "ACCOUNT_ERASURE_CMS_URL", Scope: "account-erase-cms", WaitAfterIdentityClosed: UngatedServiceWait},
-	{Name: "forms", Step: user.DeletionStepEraseForms, URLVar: "ACCOUNT_ERASURE_FORMS_URL", Scope: "account-erase-forms"},
+	{Name: "cms", Step: user.DeletionStepEraseCMS, URLVar: "ACCOUNT_ERASURE_CMS_URL", Scope: "account-erase-cms",
+		CommandPath: internalCommandPath, WaitAfterIdentityClosed: UngatedServiceWait},
+	{Name: "forms", Step: user.DeletionStepEraseForms, URLVar: "ACCOUNT_ERASURE_FORMS_URL", Scope: "account-erase-forms",
+		CommandPath: internalCommandPath},
 }
 
 // Registry returns every service that holds personal data outside core, in

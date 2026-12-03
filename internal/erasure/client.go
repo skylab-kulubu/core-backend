@@ -80,6 +80,15 @@ func NewClient(endpoint Endpoint, tokenURL, clientID string, secret SecretSource
 	}
 }
 
+// commandPath is the service's command path; a client built by hand for a
+// service without one uses the internal path.
+func (c *Client) commandPath() string {
+	if c.Service.CommandPath != "" {
+		return c.Service.CommandPath
+	}
+	return internalCommandPath
+}
+
 // DeferredError says the service is busy or unreachable: try the same command
 // again at RetryAt without spending an attempt.
 type DeferredError struct {
@@ -143,7 +152,7 @@ func (c *Client) Erase(ctx context.Context, command Command) (Result, error) {
 	if err != nil {
 		return Result{}, c.deferred(0, "token unavailable: "+err.Error(), "")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.BaseURL+"/internal/v1/account-erasures/"+command.RequestID.String(), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.BaseURL+c.commandPath()+command.RequestID.String(), bytes.NewReader(body))
 	if err != nil {
 		return Result{}, &Error{Step: c.Service.Step, Reason: "request could not be built"}
 	}

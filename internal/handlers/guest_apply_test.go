@@ -89,9 +89,9 @@ func TestGuestApplyLogsTheClassAndOutcomeButNoPersonalData(t *testing.T) {
 		forwardedFor, body string
 		status             int
 	}{
-		{"", body, fiber.StatusCreated},
+		{"", body, fiber.StatusNotFound},
 		{"203.0.113.7", body, fiber.StatusNotFound},
-		{"", `{"firstName":"Ada"}`, fiber.StatusBadRequest},
+		{"", `{"firstName":"Ada"}`, fiber.StatusNotFound},
 	} {
 		if got := send(step.forwardedFor, step.body); got != step.status {
 			t.Fatalf("status %d want %d", got, step.status)
@@ -100,9 +100,9 @@ func TestGuestApplyLogsTheClassAndOutcomeButNoPersonalData(t *testing.T) {
 
 	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
 	want := []struct{ caller, outcome string }{
-		{"anonymous_internal", "created"},
 		{"anonymous_public", "not_found"},
-		{"anonymous_internal", "invalid"},
+		{"anonymous_public", "not_found"},
+		{"anonymous_public", "not_found"},
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("log lines %q", lines)
@@ -124,16 +124,16 @@ func TestGuestApplyLogsTheClassAndOutcomeButNoPersonalData(t *testing.T) {
 	}
 
 	text := metrics.Prometheus()
-	if strings.Count(text, "skylab_guest_apply_requests_total{") != int(guestCallerCount)*int(guestOutcomeCount) {
+	// Every class but the internal hop's (off since 2026-12-03) and every
+	// outcome is rendered, zero included.
+	if strings.Count(text, "skylab_guest_apply_requests_total{") != int(guestCallerCount-1)*int(guestOutcomeCount) || strings.Contains(text, "anonymous_internal") {
 		t.Fatalf("every class and outcome is rendered, zero included:\n%s", text)
 	}
 	for _, line := range []string{
 		"# TYPE skylab_guest_apply_requests_total counter",
-		`skylab_guest_apply_requests_total{caller="anonymous_internal",outcome="created"} 1`,
-		`skylab_guest_apply_requests_total{caller="anonymous_public",outcome="not_found"} 1`,
+		`skylab_guest_apply_requests_total{caller="anonymous_public",outcome="not_found"} 3`,
 		`skylab_guest_apply_requests_total{caller="service",outcome="created"} 0`,
-		"skylab_guest_apply_anonymous_internal_total 2",
-		"skylab_guest_apply_anonymous_public_total 1",
+		"skylab_guest_apply_anonymous_public_total 3",
 		"skylab_guest_apply_person_total 0",
 	} {
 		if !strings.Contains(text, line+"\n") {
@@ -146,9 +146,10 @@ func TestGuestApplyLogsTheClassAndOutcomeButNoPersonalData(t *testing.T) {
 // bare 404 before anything is read or written, whatever address it names:
 // Traefik (a trusted proxy) adds a forwarding header to everything it passes
 // on, a private visitor's address included, and a proxy whose name did not
-// resolve (a private peer that is not trusted) still writes one. Only a
-// private caller that sends none (the internal hop) reaches the handler. The
-// app listens on the loopback, so the peer is a real private address.
+// resolve (a private peer that is not trusted) still writes one. Since
+// 2026-12-03 a private caller that sends none (the old internal hop) is
+// answered the same: the address is no permission. The app listens on the
+// loopback, so the peer is a real private address.
 func TestGuestApplyHidesTheRouteFromTheEdge(t *testing.T) {
 	t.Parallel()
 	for name, ranges := range map[string]string{
@@ -200,11 +201,11 @@ func TestGuestApplyHidesTheRouteFromTheEdge(t *testing.T) {
 					t.Fatalf("%s: %d %q %v", step.header, status, body, header)
 				}
 			}
-			if status, _, body := send("", "", "hop@example.com"); status != fiber.StatusCreated {
-				t.Fatalf("internal hop: %d %s", status, body)
+			if status, _, body := send("", "", "hop@example.com"); status != fiber.StatusNotFound || body != "Not Found" {
+				t.Fatalf("token-less from inside: %d %s", status, body)
 			}
 			lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
-			want := []string{"anonymous_public", "anonymous_public", "anonymous_public", "anonymous_public", "anonymous_public", "anonymous_internal"}
+			want := []string{"anonymous_public", "anonymous_public", "anonymous_public", "anonymous_public", "anonymous_public", "anonymous_public"}
 			if len(lines) != len(want) {
 				t.Fatalf("log lines %q", lines)
 			}

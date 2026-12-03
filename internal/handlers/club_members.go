@@ -7,10 +7,8 @@ import (
 	"log"
 	"slices"
 	"strconv"
-	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/limiter"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
@@ -18,11 +16,10 @@ import (
 
 // The club membership question (docs/club-members.md): SkyMail's service
 // account asks who of the people it names is a Member, in YK and enabled,
-// and lists YK. The colon is literal; Fiber reads an unescaped one as a
-// parameter.
+// and lists YK.
 const (
-	ClubMembersResolvePath = "/internal/v1/members\\:resolve"
-	ClubMembersYKPath      = "/internal/v1/members/yk"
+	ClubMembersResolvePath = "/v1/members/resolve"
+	ClubMembersYKPath      = "/v1/members/yk"
 )
 
 // ClubMembersPerClientMinute is each service client's budget for both
@@ -33,8 +30,8 @@ const ClubMembersPerClientMinute = 60
 const defaultClubMembersPage = 100
 
 // ClubMembersHandler serves the club membership routes. Only a service
-// account holding identity.ClubMembersRole may call them; the routes are
-// internal (middlewares.InternalRouteGuard).
+// account holding identity.ClubMembersRole may call them, an application
+// permission: a person's token is refused whatever it carries.
 type ClubMembersHandler struct {
 	svc *identity.ClubMembers
 }
@@ -113,7 +110,7 @@ func (r clubMemberResult) MarshalJSON() ([]byte, error) {
 	}{r.Sub.String(), true, r.Erasing, r.Member, r.YK, r.Enabled, r.FirstName, r.LastName})
 }
 
-// Resolve is POST /internal/v1/members:resolve {"subs": [1–100 ids, each
+// Resolve is POST /v1/members/resolve {"subs": [1–100 ids, each
 // once]} → {"results": [{"sub", "found": false} | {"sub", "found": true,
 // "erasing", "member", "yk", "enabled", "firstName"?, "lastName"?}]}, in the
 // order asked.
@@ -184,7 +181,7 @@ type ykMemberRow struct {
 	Enabled   bool   `json:"enabled"`
 }
 
-// YK is GET /internal/v1/members/yk?after=<sub>&limit=<1–200, 100> →
+// YK is GET /v1/members/yk?after=<sub>&limit=<1–200, 100> →
 // {"members": [{"sub", "firstName", "lastName", "enabled"}], "next":
 // <sub>|null}, by subject; ask again with after=next until next is null.
 func (h *ClubMembersHandler) YK(c fiber.Ctx) error {
@@ -232,34 +229,10 @@ func (h *ClubMembersHandler) YK(c fiber.Ctx) error {
 
 // LimitClubMembers keeps each service client's budget for the club
 // membership routes: perMinute a minute (ClubMembersPerClientMinute when not
-// positive), counted for the client (`azp`) of a service account's token. A
-// caller that is no service account passes untouched, so the route refuses
-// it for who it is. The budget is this process's.
+// positive), counted for the client (`azp`) of a service account's token.
 func LimitClubMembers(perMinute int) fiber.Handler {
 	if perMinute <= 0 {
 		perMinute = ClubMembersPerClientMinute
 	}
-	return limiter.New(limiter.Config{
-		Max:          perMinute,
-		Expiration:   time.Minute,
-		Next:         func(c fiber.Ctx) bool { return clubMembersClient(c) == "" },
-		KeyGenerator: clubMembersClient,
-		LimitReached: func(c fiber.Ctx) error {
-			// The limiter has set Retry-After already.
-			seconds, _ := strconv.Atoi(string(c.Response().Header.Peek(fiber.HeaderRetryAfter)))
-			c.Set(fiber.HeaderCacheControl, "no-store")
-			return problemWithFields(c, fiber.StatusTooManyRequests, "Too Many Requests",
-				"The client's limit is reached; retry after the given seconds.", "members_rate_limited",
-				fiber.Map{"maxRequests": perMinute, "windowSeconds": 60, "retryAfterSeconds": seconds})
-		},
-	})
-}
-
-// clubMembersClient is the client of a service account's token, or "".
-func clubMembersClient(c fiber.Ctx) string {
-	ident, ok := c.Locals(authn.LocalsIdentity).(authn.Identity)
-	if !ok || !ident.ServiceAccount {
-		return ""
-	}
-	return ident.Client
+	return LimitServiceClient(perMinute, "members_rate_limited")
 }

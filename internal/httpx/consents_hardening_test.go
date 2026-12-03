@@ -30,7 +30,7 @@ func TestGuestApplyRefusesAnAddressAConsentCannotUseBeforeWritingTheTicket(t *te
 	env := newConsentEnv(t, true)
 	for _, email := range []string{"ada@localhost", "ada", "a,b@example.com"} {
 		for range 2 {
-			got := sendJSON(t, env.app, "", fiber.MethodPost, "/v1/events/"+env.eventID+"/applications/guest",
+			got := sendJSON(t, env.app, env.operator(t), fiber.MethodPost, "/v1/events/"+env.eventID+"/applications/guest",
 				`{"firstName":"Ada","lastName":"L","email":"`+email+`","consents":["event_invitations"]}`)
 			if got.status != fiber.StatusBadRequest || got.body["code"] != "consent_invalid" {
 				t.Fatalf("%q: %d %v", email, got.status, got.body)
@@ -44,7 +44,7 @@ func TestGuestApplyRefusesAnAddressAConsentCannotUseBeforeWritingTheTicket(t *te
 		t.Fatal("a grant was recorded")
 	}
 	// Without the box the same address still applies, as before.
-	if got := sendJSON(t, env.app, "", fiber.MethodPost, "/v1/events/"+env.eventID+"/applications/guest",
+	if got := sendJSON(t, env.app, env.operator(t), fiber.MethodPost, "/v1/events/"+env.eventID+"/applications/guest",
 		`{"firstName":"Ada","lastName":"L","email":"ada@localhost"}`); got.status != fiber.StatusCreated {
 		t.Fatalf("plain apply %d %v", got.status, got.body)
 	}
@@ -56,7 +56,7 @@ func TestGuestApplyRefusesAnAddressAConsentCannotUseBeforeWritingTheTicket(t *te
 func TestGuestApplyConsentsAreBoundedAndCountedOnce(t *testing.T) {
 	env := newConsentEnv(t, true)
 	apply := func(email, consents string) jsonResponse {
-		return sendJSON(t, env.app, "", fiber.MethodPost, "/v1/events/"+env.eventID+"/applications/guest",
+		return sendJSON(t, env.app, env.operator(t), fiber.MethodPost, "/v1/events/"+env.eventID+"/applications/guest",
 			`{"firstName":"A","lastName":"B","email":"`+email+`","consents":`+consents+`}`)
 	}
 	var long bytes.Buffer
@@ -101,7 +101,7 @@ func TestRecruitmentPoolIsRefusedAsNotEnabled(t *testing.T) {
 		"withdrawal": sendJSON(t, env.app, forms, fiber.MethodPost, "/v1/consents/withdrawals", `{"purpose":"recruitment_pool","email":"r@example.com"}`),
 		"lookup":     sendJSON(t, env.app, forms, fiber.MethodPost, "/v1/consents/lookup", `{"purpose":"recruitment_pool","emails":["r@example.com"]}`),
 		"audience":   sendJSON(t, env.app, skynotify, fiber.MethodGet, "/v1/consents/audience?purpose=recruitment_pool", ""),
-		"guest apply": sendJSON(t, env.app, "", fiber.MethodPost, "/v1/events/"+env.eventID+"/applications/guest",
+		"guest apply": sendJSON(t, env.app, env.operator(t), fiber.MethodPost, "/v1/events/"+env.eventID+"/applications/guest",
 			`{"firstName":"A","lastName":"B","email":"r@example.com","consents":["recruitment_pool"]}`),
 		"mine": sendJSON(t, env.app, groupToken(t, env.keys, memberSub), fiber.MethodPost, "/v1/users/me/consents", `{"purpose":"recruitment_pool"}`),
 	} {

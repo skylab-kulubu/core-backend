@@ -23,7 +23,7 @@ rows. Nothing is cached.
 ## Who a person is
 
 ```
-POST /internal/v1/members:resolve
+POST /v1/members/resolve
 {"subs": ["<sub>", …]}          1–100 lower-case ids, each once
 → {"results": [
     {"sub": "…", "found": true, "erasing": false, "member": true, "yk": false,
@@ -55,7 +55,7 @@ POST /internal/v1/members:resolve
 ## Who is in YK
 
 ```
-GET /internal/v1/members/yk?after=<sub>&limit=<1–200, default 100>
+GET /v1/members/yk?after=<sub>&limit=<1–200, default 100>
 → {"members": [{"sub": "…", "firstName": "…", "lastName": "…", "enabled": true}],
    "next": "<sub>" | null}
 ```
@@ -69,8 +69,9 @@ GET /internal/v1/members/yk?after=<sub>&limit=<1–200, default 100>
 
 ## Callers, errors, budget
 
-- A **service account** token with core's client role `members:read`
-  (SkyMail's `skymail-service` alone). A person's token is
+- **Permission (application):** a **service account** token with core's
+  client role `members:read` (SkyMail's `skymail-service` alone), as
+  Microsoft Graph's application permissions. A person's token is
   `403 members_service_only` whatever it carries; any other service account
   `403 members_role_missing`. `members:read` is an admin-class role
   (`authz.AdminRoles`): never mapped to a Group.
@@ -88,8 +89,9 @@ GET /internal/v1/members/yk?after=<sub>&limit=<1–200, default 100>
   routes together, in each core process; past it `429 members_rate_limited`
   with `Retry-After`. One question reads at most 100 people, four at a
   time.
-- `/internal` routes: through the public edge a bare `404` before the token
-  is read. `Cache-Control: no-store` on every answer.
+- Public `/v1` routes (ADR 0101): SkyMail still calls core over the Docker
+  network (ADR-0016), but the routes answer through the public edge too,
+  where no token is `401`. `Cache-Control: no-store` on every answer.
 - Logs carry counts only: `{"event":"members_resolve","client",…,"asked",
   "found","erasing","member","yk","disabled"}` and `{"event":"members_yk","client",
   "listed","more"}`.

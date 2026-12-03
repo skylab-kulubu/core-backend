@@ -234,7 +234,7 @@ redirect: the token is the permission. `internal/commpref`
 (`Service.UnsubscribeURL`) makes it for a person, the channel (`email`) and
 the categories a mail was sent on, and every POST writes on that channel
 only; the audience route (bilet 03) gives every recipient their own, and
-the recipient question (`POST /internal/v1/audiences/recipients:resolve`,
+the recipient question (`POST /v1/audiences/recipients/resolve`,
 ADR 0072, [news-audience.md](news-audience.md#recipients)) every allowed
 person theirs for the one category asked, so SkyNotify never holds the key.
 
@@ -354,7 +354,7 @@ a later release.
 **Whom SkyNotify may track.** SkyNotify asks before it queues a tracked send:
 
 ```
-POST /internal/v1/communication-preferences/tracking:resolve
+POST /v1/communication-preferences/tracking/resolve
 Authorization: Bearer <SkyNotify's service account token>
 
 {"subs": ["7d3c1f6e-0b9a-4c55-9a51-3f4d2b8e6a10", …]}
@@ -376,19 +376,24 @@ Before B9 core also said `preference_off` and `not_member`; it no longer
 does. It reads the News audience's snapshot of the `/UYELER` tree (30 s)
 and needs no `COMMUNICATION_PREFERENCE_KEY`. Only a service account with
 core's client role `communication-preferences:read` (SkyNotify's,
-`skynotify-backend`) may call it: a person's token is `403
+`skynotify-backend`) may call it, an application permission as Microsoft
+Graph's: a person's token is `403
 tracking_resolve_service_only` whatever it carries, a service account
 without the role `403 tracking_resolve_role_missing`. A body core cannot
 read is `400 tracking_resolve_invalid`; Keycloak not answering the tree is
-`503 tracking_resolve_directory_unavailable` with `Retry-After`. The log
+`503 tracking_resolve_directory_unavailable` with `Retry-After`; past 600
+requests a minute per service client (`azp`) in each core process `429
+tracking_resolve_rate_limited` with `Retry-After`. The log
 line `tracking_resolve` carries counts (`inactive`, `tracking_off`), never a
 sub.
 
-**Internal routes.** Every route under `/internal` answers a request that
-came through the public edge (one carrying `X-Forwarded-*`, `Forwarded` or
-`X-Real-Ip`) a bare `404` before its token is read, as SkyNotify's do. It is
-a second layer only: any container on the network reaches core without
-Traefik, so the token checks stay the boundary.
+**Service routes.** The routes another service calls (this one, the
+recipient question, a person's Teams, the club members') are public `/v1`
+routes guarded by an application permission (ADR 0101): a service account's
+token with one of core's client roles, a person's token refused whatever it
+carries. The callers still reach core over the Docker network (ADR-0016);
+through the public edge a request without a token is `401`. Core has no
+`/internal` route any more.
 
 **What was kept from before B9.** Nothing is deleted by this change:
 
@@ -400,7 +405,8 @@ Traefik, so the token checks stay the boundary.
   `tracking_changes_age` ([retention-sweep.md](retention-sweep.md));
 - the outbox `communication_tracking_withdrawals` gets no new row, and the
   worker that sent its rows to SkyNotify (`PUT
-  /internal/v1/tracking-withdrawals/{sub}`) is no longer started:
+  /v1/tracking-withdrawals/{sub}`, `/internal/v1/…` before ADR 0101) is no
+  longer started:
   `COMMUNICATION_TRACKING_WITHDRAWAL_URL` is not read and the
   `skylab_tracking_withdrawal_*` metrics are gone. A row still waiting
   there stays. SkyNotify's route answers success for one release and deletes

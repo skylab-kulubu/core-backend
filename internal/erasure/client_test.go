@@ -544,6 +544,32 @@ func TestClientUnexpectedStatusIsAnOrdinaryRetry(t *testing.T) {
 	}
 }
 
+// Each service has its own command path: SkyNotify's is a public /v1 route
+// (ADR 0101), the CMS's and Forms' stay /internal.
+func TestClientSendsEachServiceItsCommandPath(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string]string{
+		"skynotify": "/v1/account-erasures/",
+		"cms":       "/internal/v1/account-erasures/",
+		"forms":     "/internal/v1/account-erasures/",
+	} {
+		service := newFakeService(t, completed(`{"rows_erased":1}`))
+		registered, ok := erasure.ServiceNamed(name)
+		if !ok {
+			t.Fatalf("%s is not registered", name)
+		}
+		client := newClient(service, &staticTokens{token: "token-a"})
+		client.Service = registered
+		if _, err := client.Erase(context.Background(), command()); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(service.calls) != 1 || service.calls[0].method != http.MethodPut || service.calls[0].path != want+testRequestID.String() {
+			t.Fatalf("%s: calls = %+v", name, service.calls)
+		}
+	}
+}
+
 // inscribed serves the CMS under a path prefix; the operator puts the prefix
 // in ACCOUNT_ERASURE_CMS_URL and the command path follows it.
 func TestClientKeepsThePathPrefixOfTheBaseURL(t *testing.T) {

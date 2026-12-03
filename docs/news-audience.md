@@ -324,7 +324,7 @@ of them are a person core knows, whether the mail may go to each in one
 category, and each one's unsubscribe link. SkyNotify asks it at its one
 check point, when it queues a duyuru-stream send and again in every
 dispatch round right before sending. The routes above, the one-click
-route and `tracking:resolve` do not change.
+route and `tracking/resolve` do not change.
 
 Code: `internal/commpref/recipients.go` (`Recipients`), the route
 `internal/handlers/recipients_resolve.go`, the Keycloak reads
@@ -333,16 +333,19 @@ reads.
 
 ### The route
 
-`POST /internal/v1/audiences/recipients:resolve`
+`POST /v1/audiences/recipients/resolve`
 
-The same caller as the audience route: a **service account** token with
+The same caller as the audience route, an application permission: a
+**service account** token with
 core's client role `audience:read` (SkyNotify's, already mapped by
 e-skylab-keycloak's reconcile; nothing new in Keycloak). A person's token
 is `403 recipients_resolve_service_only` whatever it carries; a service
-account without the role `403 recipients_resolve_role_missing`. It is an
-`/internal` route: a request that came through the public edge
-(`X-Forwarded-*`, `Forwarded`, `X-Real-Ip`) is a bare `404` before its
-token is read. `Cache-Control: no-store` on every answer.
+account without the role `403 recipients_resolve_role_missing`. It is a
+public `/v1` route (ADR 0101): SkyNotify still calls it over the Docker
+network (ADR-0016); through the public edge a request without a token is
+`401`. 600 requests a minute per service client (`azp`) in each core
+process, past it `429 recipients_resolve_rate_limited` with `Retry-After`.
+`Cache-Control: no-store` on every answer.
 
 ```json
 {"channel": "email", "category": "team:<groupId>:duyuru",
@@ -453,7 +456,7 @@ sub-team. Membership plays no part, so no Group of the person is read.
 
 What differs from the audience route:
 
-| | `POST /v1/audiences/resolve` | `recipients:resolve` |
+| | `POST /v1/audiences/resolve` | `recipients/resolve` |
 |---|---|---|
 | Who picks the people | core, from the team tree and the preferences | the sender |
 | A default off (not a Member, a team not followed, a hidden team) | left out | allowed |
