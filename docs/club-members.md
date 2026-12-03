@@ -80,8 +80,10 @@ GET /internal/v1/members/yk?after=<sub>&limit=<1–200, default 100>
   read.
 - Keycloak or core's rows that cannot be read: `503
   members_directory_unavailable` with `Retry-After: 30`, never a partial
-  answer; SkyMail then changes nothing. Not configured: `503
-  members_unavailable`.
+  answer; SkyMail then changes nothing. Without Keycloak (`KEYCLOAK_URL` unset)
+  the routes are `503 members_unavailable`: the in-memory directory would
+  answer everyone `found: false`. Neither the answer nor the log names a
+  subject, even when Keycloak's error does.
 - **Budget**: 60 requests a minute per service client (`azp`), for both
   routes together, in each core process; past it `429 members_rate_limited`
   with `Retry-After`. One question reads at most 100 people, four at a

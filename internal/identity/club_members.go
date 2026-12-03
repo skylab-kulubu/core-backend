@@ -109,6 +109,11 @@ func (c *ClubMembers) Enabled() bool {
 	return c != nil && c.dir != nil && c.accounts != nil
 }
 
+var (
+	errKeycloakUserRead   = errors.New("keycloak user read failed")
+	errKeycloakGroupsRead = errors.New("keycloak user groups read failed")
+)
+
 func unavailable(what string, err error) error {
 	return fmt.Errorf("%w: %s: %v", ErrClubMembersUnavailable, what, err)
 }
@@ -206,12 +211,15 @@ func (c *ClubMembers) read(ctx context.Context, sub uuid.UUID) (ClubMemberStatus
 	if ctx.Err() != nil {
 		return status, unavailable("person", ctx.Err())
 	}
+	// A Keycloak error about one person can quote the admin URL, and so
+	// the subject: neither read's error text is carried, only that it
+	// failed.
 	person, err := c.dir.GetUser(ctx, sub)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return status, nil
 	case err != nil:
-		return status, unavailable("person", err)
+		return status, unavailable("person", errKeycloakUserRead)
 	case person.ServiceAccount:
 		return status, nil
 	}
@@ -221,7 +229,7 @@ func (c *ClubMembers) read(ctx context.Context, sub uuid.UUID) (ClubMemberStatus
 		// Deleted between the two reads.
 		return status, nil
 	case err != nil:
-		return status, unavailable("groups", err)
+		return status, unavailable("groups", errKeycloakGroupsRead)
 	}
 	status.Found, status.Enabled = true, person.Enabled
 	for _, g := range groups {

@@ -24,7 +24,7 @@ func clubRealm(t *testing.T) (*identity.Memory, map[string]string) {
 	for _, path := range []string{
 		"/UYELER", "/UYELER/ARGE", "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/WEBLAB/YK",
 		"/UYELER/YK", "/UYELER/YK/LIDERLER", "/UYELER/DK",
-		"/YK", "/YK/BASKAN", "/YKX", "/MISAFIR",
+		"/YK", "/YK/BASKAN", "/YKX", "/UYELERX", "/MISAFIR",
 	} {
 		id := uuid.NewString()
 		ids[path] = id
@@ -88,6 +88,8 @@ func TestClubMembersResolve(t *testing.T) {
 		"dk":         putClubPerson(t, m, ids, clubPerson{first: "Denetim", last: "Kurulu", groups: []string{"/UYELER/DK"}}),
 		"disabled":   putClubPerson(t, m, ids, clubPerson{first: "Kapalı", last: "Hesap", groups: []string{"/UYELER/YK"}, disabled: true}),
 		"outsider":   putClubPerson(t, m, ids, clubPerson{first: "Dış", last: "Kişi", groups: []string{"/MISAFIR"}}),
+		"lookalike":  putClubPerson(t, m, ids, clubPerson{first: "Benzer", last: "Ad", groups: []string{"/UYELERX"}}),
+		"purged":     putClubPerson(t, m, ids, clubPerson{first: "Kazınmış", last: "Kişi", groups: []string{"/UYELER/YK"}}),
 		"nobody":     putClubPerson(t, m, ids, clubPerson{first: "Grupsuz", last: "Kişi"}),
 		"erasing":    putClubPerson(t, m, ids, clubPerson{first: "Silinen", last: "Kişi", groups: []string{"/UYELER/YK"}}),
 		"anonymized": putClubPerson(t, m, ids, clubPerson{first: "Silinmiş", last: "Kişi", groups: []string{"/UYELER/YK"}}),
@@ -106,7 +108,7 @@ func TestClubMembersResolve(t *testing.T) {
 	if err := users.AnonymizeAccount(context.Background(), people["anonymized"], time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
-	c := identity.NewClubMembers(m, users, authz.DefaultPrivilegedRoots())
+	c := identity.NewClubMembers(m, purgedAccounts{users, people["purged"]}, authz.DefaultPrivilegedRoots())
 	want := map[string]string{
 		"member":     `member=true yk=false enabled=true name="Ayşe Yılmaz"`,
 		"root":       `member=true yk=false enabled=true name="Kök Üye"`,
@@ -116,6 +118,8 @@ func TestClubMembersResolve(t *testing.T) {
 		"dk":         `member=true yk=false enabled=true name="Denetim Kurulu"`,
 		"disabled":   `member=true yk=true enabled=false name="Kapalı Hesap"`,
 		"outsider":   `member=false yk=false enabled=true name=""`,
+		"lookalike":  `member=false yk=false enabled=true name=""`,
+		"purged":     "unknown",
 		"nobody":     `member=false yk=false enabled=true name=""`,
 		"erasing":    `erasing member=false yk=false enabled=false name=""`,
 		"anonymized": "unknown",
@@ -178,6 +182,34 @@ func TestClubMembersResolveRefusesABadQuestion(t *testing.T) {
 	}
 }
 
+// purgedAccounts is a store where purged was hard-purged: no row, only the
+// deletion marker (Blocked, not Stored), as the Postgres store reads it.
+type purgedAccounts struct {
+	*user.MemoryStore
+	purged uuid.UUID
+}
+
+func (p purgedAccounts) Accounts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]user.Account, error) {
+	out, err := p.MemoryStore.Accounts(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if id == p.purged {
+			out[id] = user.Account{Blocked: true}
+		}
+	}
+	return out, nil
+}
+
+// leakyPerson is a directory whose person read fails with an error that
+// quotes the admin URL, subject and all, as gocloak's does.
+type leakyPerson struct{ *identity.Memory }
+
+func (leakyPerson) GetUser(_ context.Context, id uuid.UUID) (identity.Person, error) {
+	return identity.Person{}, fmt.Errorf("502 Bad Gateway: GET https://kc.example.test/admin/realms/e-skylab/users/%s", id)
+}
+
 // groupsDown is a directory whose reads of a person's Groups fail.
 type groupsDown struct{ *identity.Memory }
 
@@ -193,21 +225,24 @@ func (accountsDown) Accounts(context.Context, []uuid.UUID) (map[uuid.UUID]user.A
 }
 
 // A read failing is no answer at all, never a partial one: Keycloak or
-// core's own rows.
+// core's own rows. The error never names the person, even when Keycloak's
+// does.
 func TestClubMembersResolveFailsWhole(t *testing.T) {
 	t.Parallel()
 	m, ids := clubRealm(t)
 	person := putClubPerson(t, m, ids, clubPerson{first: "A", last: "B", groups: []string{"/UYELER"}})
 	for name, c := range map[string]*identity.ClubMembers{
 		"keycloak": identity.NewClubMembers(groupsDown{m}, user.NewMemoryStore(), authz.DefaultPrivilegedRoots()),
+		"person":   identity.NewClubMembers(leakyPerson{m}, user.NewMemoryStore(), authz.DefaultPrivilegedRoots()),
 		"core":     identity.NewClubMembers(m, accountsDown{user.NewMemoryStore()}, authz.DefaultPrivilegedRoots()),
 	} {
-		got, err := c.Resolve(context.Background(), []uuid.UUID{person, uuid.New()})
+		other := uuid.New()
+		got, err := c.Resolve(context.Background(), []uuid.UUID{person, other})
 		if !errors.Is(err, identity.ErrClubMembersUnavailable) || got != nil {
 			t.Errorf("%s: %v %v", name, got, err)
 		}
-		if err != nil && strings.Contains(err.Error(), person.String()) {
-			t.Errorf("%s: the error names the person: %v", name, err)
+		if err != nil && (strings.Contains(err.Error(), person.String()) || strings.Contains(err.Error(), other.String())) {
+			t.Errorf("%s: the error names a person: %v", name, err)
 		}
 	}
 	var off *identity.ClubMembers

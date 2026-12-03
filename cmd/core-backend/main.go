@@ -1576,7 +1576,7 @@ func main() {
 		AppPreferences:            appPreferences,
 		Audience:                  newsAudience,
 		Recipients:                recipients,
-		ClubMembers:               identity.NewClubMembers(dir, users, privilegedRoots),
+		ClubMembers:               clubMembersFor(keycloakConfigured, dir, users, privilegedRoots),
 		TrackingWithdrawalMetrics: communicationPreferenceMetrics{communicationPreferences},
 		Readiness:                 readiness,
 		MediaDecodeMetrics:        decodeBudget,
@@ -1658,6 +1658,17 @@ func startRetentionSweep(ctx context.Context, pool *pgxpool.Pool, config retenti
 	})
 	log.Printf("retention sweep: %s (%s), daily; periods of %s (PERIODIC_DESTRUCTION_INTERVAL)", config.Mode, retention.ModeEnv, config.Period)
 	return metrics, stopped
+}
+
+// clubMembersFor answers SkyMail's club membership question
+// (docs/club-members.md) only with Keycloak configured: the in-memory
+// directory knows nobody, and "found": false for everyone would tell SkyMail
+// to release every address. Without Keycloak the routes answer 503.
+func clubMembersFor(keycloakConfigured bool, dir identity.ClubMemberDirectory, accounts identity.ClubMemberAccounts, roots []string) *identity.ClubMembers {
+	if !keycloakConfigured {
+		return nil
+	}
+	return identity.NewClubMembers(dir, accounts, roots)
 }
 
 func optionalAccountAccessGate(gate *accessgate.RedisGate) accessgate.Reader {

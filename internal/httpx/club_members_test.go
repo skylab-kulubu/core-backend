@@ -1,11 +1,13 @@
 package httpx_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -318,6 +320,46 @@ func TestClubMembersIsNotOnTheEdge(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != fiber.StatusNotFound || strings.Contains(string(raw), "Kağan") {
 			t.Fatalf("%s: %d %s", call[1], resp.StatusCode, raw)
+		}
+	}
+}
+
+// clubLeakyPerson fails a person read with Keycloak's admin URL, subject
+// and all, in the error.
+type clubLeakyPerson struct{ *identity.Memory }
+
+func (clubLeakyPerson) GetUser(_ context.Context, id uuid.UUID) (identity.Person, error) {
+	return identity.Person{}, fmt.Errorf("502 Bad Gateway: GET https://kc.example.test/admin/realms/e-skylab/users/%s", id)
+}
+
+// A person read failing with the subject in Keycloak's error text is 503,
+// and neither the answer nor the log names the subject.
+func TestClubMembersFailureNamesNobody(t *testing.T) {
+	keys := testauth.New(t)
+	dir := identity.NewMemory()
+	dir.PutGroup(identity.Group{ID: "g-uyeler", Name: "UYELER", Path: "/UYELER"})
+	person := uuid.New()
+	dir.PutUser(identity.Person{ID: person, FirstName: "Ad", LastName: "Soyad"})
+	deps := memoryDepsOver(dir, identity.Options{})
+	deps.ParseToken = keys.Parse()
+	deps.ClubMembers = identity.NewClubMembers(clubLeakyPerson{dir}, user.NewMemoryStore(), authz.DefaultPrivilegedRoots())
+	env := clubMembersEnv{app: httpx.New(deps), keys: keys}
+
+	token := env.skymailToken(t, identity.ClubMembersRole)
+	var logged bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logged)
+	got := audienceCall(t, env.app, token, fiber.MethodPost, membersResolvePath, resolveBody(person.String()))
+	log.SetOutput(previous)
+	if got.status != fiber.StatusServiceUnavailable || !strings.Contains(string(got.raw), "members_directory_unavailable") {
+		t.Fatalf("%d %s", got.status, got.raw)
+	}
+	if !strings.Contains(logged.String(), "club members:") {
+		t.Fatalf("nothing logged: %q", logged.String())
+	}
+	for what, text := range map[string]string{"answer": string(got.raw), "log": logged.String()} {
+		if strings.Contains(text, person.String()) {
+			t.Fatalf("the %s names the subject: %s", what, text)
 		}
 	}
 }

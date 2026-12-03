@@ -69,7 +69,8 @@ func clubMembersError(c fiber.Ctx, err error) error {
 			"Name 1 to maxSubs subjects, each once, as lower-case ids; a page takes 1 to maxPage.", "members_invalid",
 			fiber.Map{"maxSubs": identity.MaxClubMemberSubs, "maxPage": identity.MaxClubMembersPage})
 	case errors.Is(err, identity.ErrClubMembersUnavailable):
-		// The error names what failed and a status, never a person.
+		// The error names what failed (a person read carries no Keycloak
+		// text, which can quote the subject), never a person.
 		log.Printf("club members: %v", err)
 		c.Set(fiber.HeaderRetryAfter, "30")
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "members_directory_unavailable")
