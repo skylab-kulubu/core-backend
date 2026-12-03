@@ -144,6 +144,13 @@ func TestMemoryGroupNode(t *testing.T) {
 // that answer 500.
 func fakeRoleMappings(t *testing.T, mappings map[string]any, composites map[string][]map[string]any, clients map[string]string, failing ...string) *identity.Keycloak {
 	t.Helper()
+	return fakeRoleMappingsAt(t, "", mappings, composites, clients, failing...)
+}
+
+// fakeRoleMappingsAt is fakeRoleMappings for a Group at groupPath, which
+// GET /groups/{id} answers ("" answers nothing: the read is unexpected).
+func fakeRoleMappingsAt(t *testing.T, groupPath string, mappings map[string]any, composites map[string][]map[string]any, clients map[string]string, failing ...string) *identity.Keycloak {
+	t.Helper()
 	realmDirect, _ := mappings["realmMappings"].([]map[string]any)
 	// effective are the realm roles the Group holds in effect: its own and
 	// every realm role reachable through its composites.
@@ -214,6 +221,9 @@ func fakeRoleMappings(t *testing.T, mappings map[string]any, composites map[stri
 		case strings.HasPrefix(path, "/admin/realms/e-skylab/clients/"):
 			id := strings.TrimPrefix(path, "/admin/realms/e-skylab/clients/")
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "clientId": clients[id]})
+		case groupPath != "" && strings.HasPrefix(path, "/admin/realms/e-skylab/groups/") && !strings.Contains(strings.TrimPrefix(path, "/admin/realms/e-skylab/groups/"), "/"):
+			id := strings.TrimPrefix(path, "/admin/realms/e-skylab/groups/")
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "name": groupPath[strings.LastIndex(groupPath, "/")+1:], "path": groupPath})
 		default:
 			t.Errorf("unexpected Keycloak call %s %s", r.Method, path)
 			http.NotFound(w, r)
@@ -330,5 +340,55 @@ func TestKeycloakGroupProtectionFailsClosed(t *testing.T) {
 		if err == nil {
 			t.Errorf("%s failing: %+v, want an error", suffix, got)
 		}
+	}
+}
+
+// Realm roles (authz.DelegableRealmRole), as Keycloak 26.7.4 answers them
+// on /role-mappings/realm/composite: brief, with Keycloak's composite flag
+// and the Groups above included. Everyone's roles and a Team's own name
+// that hold nothing protect nothing; the Group's path is read only for a
+// role that may mirror it. A composite one, a missing flag, a Privileged
+// name and another Group's name protect.
+func TestKeycloakGroupProtectionRealmRoles(t *testing.T) {
+	t.Parallel()
+	realm := func(roles ...map[string]any) map[string]any { return map[string]any{"realmMappings": roles} }
+	role := func(name string, composite any) map[string]any {
+		r := map[string]any{"id": "id-" + name, "name": name, "clientRole": false, "containerId": "e-skylab"}
+		if composite != nil {
+			r["composite"] = composite
+		}
+		return r
+	}
+	for _, tc := range []struct {
+		name     string
+		path     string // "": the Group is not read
+		mappings map[string]any
+		want     bool
+		reason   string
+	}{
+		{name: "USER", mappings: realm(role("USER", false))},
+		{name: "everyone's three", mappings: realm(role("USER", false), role("offline_access", false), role("uma_authorization", false))},
+		{name: "USER without the flag", mappings: realm(role("USER", nil)), want: true, reason: "realm role USER (composite"},
+		{name: "USER holding roles", mappings: realm(role("USER", true)), want: true, reason: "realm role USER (composite"},
+		{name: "a Team's own name, on its Sub-team", path: "/UYELER/ARGE/WEBLAB/FRONT", mappings: realm(role("USER", false), role("WEBLAB", false))},
+		{name: "an area's own name", path: "/UYELER/ARGE/WEBLAB", mappings: realm(role("ARGE", false), role("WEBLAB", false))},
+		{name: "another Team's name", path: "/UYELER/ARGE/WEBLAB", mappings: realm(role("USER", false), role("MOBILAB", false)), want: true, reason: "realm role MOBILAB"},
+		{name: "a Team's own name holding roles", mappings: realm(role("WEBLAB", true)), want: true, reason: "realm role WEBLAB (composite"},
+		{name: "ADMIN", mappings: realm(role("ADMIN", false)), want: true, reason: "realm role ADMIN"},
+		{name: "YK_SECRETARY", mappings: realm(role("YK_SECRETARY", false)), want: true, reason: "realm role YK_SECRETARY"},
+		{name: "Skymail-Admin beside USER", mappings: realm(role("USER", false), role("Skymail-Admin", false)), want: true, reason: "realm role Skymail-Admin"},
+		{name: "a Leader role", path: "/UYELER/ARGE/WEBLAB/LIDERLER", mappings: realm(role("WEBLAB_LEADER", false)), want: true, reason: "realm role WEBLAB_LEADER"},
+		{name: "a Team's own name outside the members' tree", path: "/WEBLAB", mappings: realm(role("WEBLAB", false)), want: true, reason: "realm role WEBLAB"},
+	} {
+		got, err := fakeRoleMappingsAt(t, tc.path, tc.mappings, nil, nil).GroupProtection(context.Background(), uuid.NewString())
+		if err != nil || got.Protected != tc.want || !strings.HasPrefix(got.Reason, tc.reason) || (got.Protected && tc.reason == "") {
+			t.Errorf("%s: %+v %v", tc.name, got, err)
+		}
+	}
+	// A path that cannot be read is an error, never "not protected".
+	id := uuid.NewString()
+	got, err := fakeRoleMappingsAt(t, "/UYELER/ARGE/WEBLAB", realm(role("WEBLAB", false)), nil, nil, "/groups/"+id).GroupProtection(context.Background(), id)
+	if err == nil {
+		t.Errorf("the Group's read failing: %+v, want an error", got)
 	}
 }

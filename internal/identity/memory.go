@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 )
 
 type Memory struct {
@@ -612,9 +613,10 @@ func (m *Memory) GroupsForUser(_ context.Context, userID uuid.UUID) ([]Group, er
 }
 
 // GroupProtection answers as Keycloak does (Keycloak.GroupProtection): a
-// realm role (a ClientRole with no ClientID) or a client role that is no
-// app role mapped to the Group, or held by a composite app role it maps at
-// any depth.
+// realm role (a ClientRole with no ClientID) mapped to the Group that
+// authz.DelegableRealmRole does not let through (composite: it holds
+// roles of its own), or a client role that is no app role mapped to the
+// Group, or held by a composite app role it maps at any depth.
 func (m *Memory) GroupProtection(_ context.Context, groupID string) (Protection, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -625,6 +627,13 @@ func (m *Memory) GroupProtection(_ context.Context, groupID string) (Protection,
 	}
 	seen := map[string]bool{}
 	for _, r := range m.groupRoles[g.ID] {
+		if r.ClientID == "" {
+			composite := len(m.composites[roleKey(r)]) > 0
+			if authz.DelegableRealmRole(r.Role, composite, g.Path) {
+				continue
+			}
+			return realmRoleProtection(r.Role, composite), nil
+		}
 		if got := m.roleProtection(r, 0, seen); got.Protected {
 			return got, nil
 		}

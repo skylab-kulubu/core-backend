@@ -402,7 +402,72 @@ func TestRoleListsAreDisjoint(t *testing.T) {
 	}
 }
 
-// Every realm role is an admin role: none is classified (fail-closed).
+// A realm role leaves a Group delegated only when it holds nothing and is
+// everyone's or names a Group on the Group's path in the members' tree;
+// a Privileged name, a leader subgroup's name, another Group's name and
+// any composite protect (production's realm roles, Keycloak drift alarm of
+// 2026-12-03).
+func TestDelegableRealmRole(t *testing.T) {
+	t.Parallel()
+	const weblab, front = "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/WEBLAB/FRONT"
+	for _, tc := range []struct {
+		role      string
+		composite bool
+		path      string
+		want      bool
+	}{
+		{"USER", false, "/UYELER", true},
+		{"USER", false, "", true},
+		{"offline_access", false, "/UYELER/ARGE", true},
+		{"uma_authorization", false, weblab, true},
+		{"USER", true, "/UYELER", false},
+		{"WEBLAB", false, weblab, true},
+		{"WEBLAB", false, front, true},
+		{"WEBLAB", false, weblab + "/LIDERLER", true},
+		{"ARGE", false, weblab, true},
+		{"WEBLAB", true, weblab, false},
+		{"WEBLAB", false, "", false},
+		{"WEBLAB", false, "/WEBLAB", false},
+		{"MOBILAB", false, weblab, false},
+		{"FRONT", false, weblab, false},
+		{"UYELER", false, "/UYELER", false},
+		{"UYELER", false, weblab, false},
+		{"LIDERLER", false, weblab + "/LIDERLER", false},
+		{"KOORDINATORLER", false, weblab + "/KOORDINATORLER", false},
+		{"WEBLAB_LEADER", false, weblab + "/LIDERLER", false},
+		{"ADMIN", false, "/UYELER/ARGE/ADMIN", false},
+		{"YK", false, "/UYELER/YK", false},
+		{"DK", false, "/UYELER/DK", false},
+		{"YK_SECRETARY", false, "/UYELER/YK/YK_SECRETARY", false},
+		{"Skymail-Admin", false, weblab, false},
+		{"Skynotify-Admin", false, weblab, false},
+		{"admin", false, weblab, false},
+		{"weblab", false, weblab, false},
+		{"", false, weblab, false},
+		{"default-roles-e-skylab", true, "/UYELER", false},
+	} {
+		if got := DelegableRealmRole(tc.role, tc.composite, tc.path); got != tc.want {
+			t.Errorf("%q composite=%v on %q: %v, want %v", tc.role, tc.composite, tc.path, got, tc.want)
+		}
+	}
+}
+
+// The Java era's Privileged realm role names protect wherever they sit.
+func TestAdminRealmRole(t *testing.T) {
+	t.Parallel()
+	for role, want := range map[string]bool{
+		"ADMIN": true, "admin": true, "YK": true, "DK": true, "yk": true, "YK_TREASURER": true, "DK-UYE": true,
+		"Skymail-Admin": true, "Skynotify-Admin": true, "SKYADMIN": true,
+		"USER": false, "WEBLAB": false, "YKS": false, "DKLAB": false, "GECEKODU": false, "SKYDEVOPS": false,
+	} {
+		if got := AdminRealmRole(role); got != want {
+			t.Errorf("%q: %v, want %v", role, got, want)
+		}
+	}
+}
+
+// Every realm role is an admin role for a caller that names a role's class
+// (fail-closed); delegation decides by DelegableRealmRole.
 func TestClassifyRealmRoleIsAlwaysAdmin(t *testing.T) {
 	t.Parallel()
 	for _, role := range []string{"USER", "WEBLAB", "WEBLAB_LEADER", "ADMIN", "offline_access", ""} {

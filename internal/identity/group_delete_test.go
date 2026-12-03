@@ -112,7 +112,7 @@ func TestGroupDeleteRefusals(t *testing.T) {
 		}},
 
 		{"realm role", "protected_group", func(d *Memory, g *Group, _ *teamcode.MemoryLedger) {
-			_ = d.SetGroupClientRoles(context.Background(), g.ID, []ClientRole{{Role: "USER"}})
+			_ = d.SetGroupClientRoles(context.Background(), g.ID, []ClientRole{{Role: "ADMIN"}})
 		}},
 		{"admin role", "protected_group", func(d *Memory, g *Group, _ *teamcode.MemoryLedger) {
 			_ = d.SetGroupClientRoles(context.Background(), g.ID, []ClientRole{{ClientID: "core", Role: "groups:manage"}})
@@ -123,7 +123,7 @@ func TestGroupDeleteRefusals(t *testing.T) {
 		{"ancestor role", "protected_group", func(d *Memory, g *Group, _ *teamcode.MemoryLedger) {
 			parent := Group{ID: uuid.NewString(), Name: "PARENT", Path: "/PARENT"}
 			d.PutGroup(parent)
-			_ = d.SetGroupClientRoles(context.Background(), parent.ID, []ClientRole{{Role: "USER"}})
+			_ = d.SetGroupClientRoles(context.Background(), parent.ID, []ClientRole{{Role: "ADMIN"}})
 			g.Path = parent.Path + "/" + g.Name
 		}},
 		{"tree mismatch", "group_tree_mismatch", func(_ *Memory, g *Group, _ *teamcode.MemoryLedger) { g.Path = "/MISSING/" + g.Name }},

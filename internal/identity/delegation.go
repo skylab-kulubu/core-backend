@@ -48,10 +48,19 @@ func clientRoleProtection(clientID, role string) Protection {
 	}
 }
 
-// GroupProtections reads a Group's own role mappings for protection: any
-// realm role, or a client role that is no app role (authz.DelegableRole),
-// or a composite app role that holds one or a realm role
-// (Keycloak, Memory).
+// realmRoleProtection is the protection a realm role gives that
+// authz.DelegableRealmRole does not let through.
+func realmRoleProtection(role string, composite bool) Protection {
+	if composite {
+		return Protection{Protected: true, Reason: "realm role " + role + " (composite: core does not open realm roles)"}
+	}
+	return Protection{Protected: true, Reason: "realm role " + role}
+}
+
+// GroupProtections reads a Group's own role mappings for protection: a
+// realm role authz.DelegableRealmRole does not let through, or a client
+// role that is no app role (authz.DelegableRole), or a composite app role
+// that holds one or a realm role (Keycloak, Memory).
 type GroupProtections interface {
 	GroupProtection(ctx context.Context, groupID string) (Protection, error)
 }

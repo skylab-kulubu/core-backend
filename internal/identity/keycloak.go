@@ -15,6 +15,7 @@ import (
 
 	"github.com/Nerzal/gocloak/v13"
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 	"golang.org/x/sync/singleflight"
 )
@@ -1248,13 +1249,15 @@ func (k *Keycloak) GroupNode(ctx context.Context, id string) (Group, string, err
 const maxCompositeDepth = 8
 
 // GroupProtection reads whether the Group groupID's own role mappings make
-// it a Protected group (GroupProtections): any realm role it holds in
-// effect (GET /groups/{id}/role-mappings/realm/composite), or a client role
+// it a Protected group (GroupProtections): a realm role it holds in effect
+// (GET /groups/{id}/role-mappings/realm/composite, the Groups above it
+// included) that authz.DelegableRealmRole does not let through (a composite
+// one, a Privileged one, one that is neither everyone's nor the name of a
+// Group on its path; the path is read by id only then), or a client role
 // that is no app role (authz.DelegableRole: an admin role or one nobody has
 // classified), or an app role that holds, as a composite at any depth, a
 // realm role or a client role that is no app role. Realm roles are not
-// opened: any one counts (authz.ClassifyRealmRole; the Java era's realm
-// roles leave in the role cleanup's F3), so core needs no view-realm.
+// opened (Keycloak's composite flag is enough), so core needs no view-realm.
 // A client role's composites are read by id (GET /roles-by-id/{id}/
 // composites, view-clients) and their clients by UUID (GET /clients/{id},
 // kept for the process).
@@ -1278,10 +1281,30 @@ func (k *Keycloak) GroupProtection(ctx context.Context, groupID string) (Protect
 	if err != nil {
 		return Protection{}, mapKCErr(err)
 	}
+	// The Group's path is read only for a realm role that may mirror one of
+	// its Groups (authz.DelegableRealmRole), once.
+	path, pathRead := "", false
 	for _, r := range realm {
-		if r != nil {
-			return Protection{Protected: true, Reason: "realm role " + gocloak.PString(r.Name)}, nil
+		if r == nil {
+			continue
 		}
+		name := gocloak.PString(r.Name)
+		// Keycloak's own flag; an answer without it counts as composite.
+		composite := r.Composite == nil || *r.Composite
+		if authz.DelegableRealmRole(name, composite, "") {
+			continue
+		}
+		if !composite && !authz.AdminRealmRole(name) && !pathRead {
+			g, _, err := k.GroupNode(ctx, groupID)
+			if err != nil {
+				return Protection{}, err
+			}
+			path, pathRead = g.Path, true
+		}
+		if pathRead && authz.DelegableRealmRole(name, composite, path) {
+			continue
+		}
+		return realmRoleProtection(name, composite), nil
 	}
 	if mapping == nil {
 		return Protection{}, nil
