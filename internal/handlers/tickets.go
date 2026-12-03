@@ -226,8 +226,9 @@ type guestApplied struct {
 
 // ApplyGuest is Guest apply (docs/guest-apply.md). A token holder reaches it
 // only as an operator of the Event (anybody else is refused by the service)
-// and gets the Ticket; the token-less internal hop gets guestApplied. The
-// edge without a token never reaches it (GuestApply.HideFromEdge).
+// and gets the Ticket. A request without a usable token never reaches it,
+// from the edge or from inside (GuestApply.HideFromEdge); guestApplied was
+// the old token-less internal hop's answer, off since 2026-12-03.
 func (h *TicketHandler) ApplyGuest(c fiber.Ctx) error {
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
