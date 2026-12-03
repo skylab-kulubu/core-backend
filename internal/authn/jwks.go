@@ -25,18 +25,38 @@ type jwksDoc struct {
 	Keys []jwkRSA `json:"keys"`
 }
 
+const (
+	// jwksMaxAge is how long fetched keys are trusted: read again when
+	// older, so a key Keycloak dropped stops being trusted.
+	jwksMaxAge = 10 * time.Minute
+	// jwksMinRefresh bounds the fetches: at most one in this long, whatever
+	// the tokens name. A key Keycloak just rotated in is found once it
+	// passed; a stream of made-up key ids, or a Keycloak that is down,
+	// fetches nothing more (the same bound as SkyNotify's).
+	jwksMinRefresh = 10 * time.Second
+	// jwksMaxBody bounds what is read of Keycloak's answer.
+	jwksMaxBody = 1 << 20
+)
+
+// JWKS is Keycloak's signing keys, fetched when a token names a key it does
+// not hold or when they are old, at most once in jwksMinRefresh.
 type JWKS struct {
 	url    string
 	client *http.Client
+	now    func() time.Time
 	mu     sync.Mutex
 	keys   map[string]*rsa.PublicKey
 	expiry time.Time
+	// tried is when the last fetch was made, failed is whether it failed.
+	tried  time.Time
+	failed bool
 }
 
 func NewJWKS(url string) *JWKS {
 	return &JWKS{
 		url:    url,
 		client: &http.Client{Timeout: 10 * time.Second},
+		now:    time.Now,
 		keys:   map[string]*rsa.PublicKey{},
 	}
 }
@@ -57,18 +77,23 @@ func (j *JWKS) Verify(token string) error {
 func (j *JWKS) key(kid string) (*rsa.PublicKey, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if time.Now().After(j.expiry) {
-		if err := j.refreshLocked(); err != nil {
-			return nil, err
-		}
-	}
+	now := j.now()
 	key, ok := j.keys[kid]
-	if ok {
+	if ok && now.Before(j.expiry) {
 		return key, nil
 	}
-	if err := j.refreshLocked(); err != nil {
+	if !j.tried.IsZero() && now.Sub(j.tried) < jwksMinRefresh {
+		if j.failed {
+			return nil, errJWKSFetch
+		}
+		return nil, ErrInvalidToken
+	}
+	j.tried = now
+	if err := j.refreshLocked(now); err != nil {
+		j.failed = true
 		return nil, err
 	}
+	j.failed = false
 	key, ok = j.keys[kid]
 	if !ok {
 		return nil, ErrInvalidToken
@@ -76,16 +101,18 @@ func (j *JWKS) key(kid string) (*rsa.PublicKey, error) {
 	return key, nil
 }
 
-func (j *JWKS) refreshLocked() error {
+var errJWKSFetch = errors.New("authn: jwks fetch failed")
+
+func (j *JWKS) refreshLocked(now time.Time) error {
 	resp, err := j.client.Get(j.url)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return errors.New("authn: jwks fetch failed")
+		return errJWKSFetch
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, jwksMaxBody))
 	if err != nil {
 		return err
 	}
@@ -105,7 +132,7 @@ func (j *JWKS) refreshLocked() error {
 		next[k.Kid] = pub
 	}
 	j.keys = next
-	j.expiry = time.Now().Add(10 * time.Minute)
+	j.expiry = now.Add(jwksMaxAge)
 	return nil
 }
 

@@ -15,14 +15,13 @@ import (
 
 // RecipientsResolvePath is where SkyNotify asks, for the recipients a sender
 // chose, which are a person and whether the mail may go to each (ADR 0072
-// karar 3, docs/news-audience.md "Recipients"). The colon is literal; Fiber
-// reads an unescaped one as a parameter.
-const RecipientsResolvePath = "/internal/v1/audiences/recipients\\:resolve"
+// karar 3, docs/news-audience.md "Recipients").
+const RecipientsResolvePath = "/v1/audiences/recipients/resolve"
 
-// RecipientsResolveHandler serves POST
-// /internal/v1/audiences/recipients:resolve. Only a service account holding
-// commpref.AudienceRole (SkyNotify's) may call it; the route is internal
-// (middlewares.InternalRouteGuard).
+// RecipientsResolveHandler serves POST /v1/audiences/recipients/resolve. Only
+// a service account holding commpref.AudienceRole (SkyNotify's) may call it,
+// an application permission: a person's token is refused whatever it
+// carries.
 type RecipientsResolveHandler struct {
 	svc *commpref.Recipients
 }
@@ -66,7 +65,7 @@ type recipientsResolveBody struct {
 
 // recipientsResolveResult is one answer: {"matched": false} alone for a
 // recipient core does not know; "reason" null for an allowed person, as
-// tracking:resolve answers it; "sub" left out for an ambiguous address and
+// tracking/resolve answers it; "sub" left out for an ambiguous address and
 // "unsubscribeUrl" for a person the mail may not go to.
 type recipientsResolveResult struct {
 	Matched        bool
@@ -89,7 +88,7 @@ func (r recipientsResolveResult) MarshalJSON() ([]byte, error) {
 	}{r.Matched, r.Sub, r.Allowed, r.Reason, r.UnsubscribeURL})
 }
 
-// Resolve is POST /internal/v1/audiences/recipients:resolve
+// Resolve is POST /v1/audiences/recipients/resolve
 // {"channel":"email","category":"club:duyuru"|"team:<groupId>:haber"|…,
 // "recipients":[{"email":…}|{"sub":…}, 1–1000, each once]} → {"results":
 // [{"matched":false} | {"matched":true,"sub","allowed","reason",

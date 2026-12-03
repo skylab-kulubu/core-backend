@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	membersResolvePath = "/internal/v1/members:resolve"
-	membersYKPath      = "/internal/v1/members/yk"
+	membersResolvePath = "/v1/members/resolve"
+	membersYKPath      = "/v1/members/yk"
 )
 
 type clubMembersEnv struct {
@@ -302,9 +302,10 @@ func TestClubMembersRateLimit(t *testing.T) {
 	}
 }
 
-// Through the public edge (a forwarding header) the routes are a bare 404
-// before the token is read.
-func TestClubMembersIsNotOnTheEdge(t *testing.T) {
+// The routes are public /v1 routes (ADR 0101): through the edge (a
+// forwarding header) SkyMail's service account gets its answer as from
+// inside, and the old /internal paths are gone.
+func TestClubMembersThroughTheEdge(t *testing.T) {
 	env := newClubMembersEnv(t, false, false)
 	token := env.skymailToken(t, identity.ClubMembersRole)
 	for _, call := range [][2]string{{fiber.MethodPost, membersResolvePath}, {fiber.MethodGet, membersYKPath}} {
@@ -318,8 +319,13 @@ func TestClubMembersIsNotOnTheEdge(t *testing.T) {
 		}
 		raw, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != fiber.StatusNotFound || strings.Contains(string(raw), "Kağan") {
+		if resp.StatusCode != fiber.StatusOK {
 			t.Fatalf("%s: %d %s", call[1], resp.StatusCode, raw)
+		}
+	}
+	for _, call := range [][2]string{{fiber.MethodPost, "/internal/v1/members:resolve"}, {fiber.MethodGet, "/internal/v1/members/yk"}} {
+		if got := audienceCall(t, env.app, token, call[0], call[1], resolveBody(env.people["yk"].String())); got.status != fiber.StatusNotFound {
+			t.Fatalf("old %s: %d %s", call[1], got.status, got.raw)
 		}
 	}
 }

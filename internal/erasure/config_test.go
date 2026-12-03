@@ -14,11 +14,14 @@ func TestRegistryListsTheThreeServicesInSagaOrder(t *testing.T) {
 
 	got := erasure.Registry()
 	want := []erasure.Service{
-		{Name: "skynotify", Step: user.DeletionStepEraseSkyNotify, URLVar: "ACCOUNT_ERASURE_SKYNOTIFY_URL", Scope: "account-erase-skynotify"},
+		{Name: "skynotify", Step: user.DeletionStepEraseSkyNotify, URLVar: "ACCOUNT_ERASURE_SKYNOTIFY_URL", Scope: "account-erase-skynotify",
+			CommandPath: "/v1/account-erasures/"},
 		// inscribed has no access gate: its step waits until a token issued
 		// before the identity was closed has expired (300 s + 30 s skew).
-		{Name: "cms", Step: user.DeletionStepEraseCMS, URLVar: "ACCOUNT_ERASURE_CMS_URL", Scope: "account-erase-cms", WaitAfterIdentityClosed: 6 * time.Minute},
-		{Name: "forms", Step: user.DeletionStepEraseForms, URLVar: "ACCOUNT_ERASURE_FORMS_URL", Scope: "account-erase-forms"},
+		{Name: "cms", Step: user.DeletionStepEraseCMS, URLVar: "ACCOUNT_ERASURE_CMS_URL", Scope: "account-erase-cms",
+			CommandPath: "/internal/v1/account-erasures/", WaitAfterIdentityClosed: 6 * time.Minute},
+		{Name: "forms", Step: user.DeletionStepEraseForms, URLVar: "ACCOUNT_ERASURE_FORMS_URL", Scope: "account-erase-forms",
+			CommandPath: "/internal/v1/account-erasures/"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("registry = %+v", got)

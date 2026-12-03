@@ -29,16 +29,15 @@ const localsGuestApplyCaller = "guest_apply_caller"
 type guestCaller int
 
 const (
-	// guestAnonymousPublic is a request without a usable token that is not
-	// internal: it came through the public ingress (it carries a forwarding
-	// header, middlewares.CameThroughIngress), or its address is not
-	// internal (clientip.InternalFromCtx). GuestApply.HideFromEdge answers
-	// it 404.
+	// guestAnonymousPublic is a request without a usable token, wherever it
+	// comes from. GuestApply.HideFromEdge answers it 404.
 	guestAnonymousPublic guestCaller = iota
-	// guestAnonymousInternal is a request without a usable token and without
-	// a forwarding header from a private address: the old forms hop, which
-	// called core on the internal network without a token. No caller is
-	// known today (docs/guest-apply.md).
+	// guestAnonymousInternal was a request without a usable token and
+	// without a forwarding header from a private address: the old forms hop,
+	// which called core on the internal network without a token. Since
+	// 2026-12-03 nothing is classed so (GuestApply.caller): the address is
+	// no permission. The value stays so the other classes keep theirs; it
+	// is not rendered.
 	guestAnonymousInternal
 	// guestPerson is a person's token (the Event hub). Only an operator of
 	// the Event is answered; anybody else gets 403 (ticket.Service).
@@ -98,6 +97,10 @@ func (m *GuestApplyMetrics) Prometheus() string {
 	var totals [guestCallerCount]uint64
 	out.WriteString("# TYPE skylab_guest_apply_requests_total counter\n")
 	for caller := range guestCallerCount {
+		if caller == guestAnonymousInternal {
+			// Off since 2026-12-03 (GuestApply.caller): never counted.
+			continue
+		}
 		for outcome := range guestOutcomeCount {
 			value := m.counts[caller][outcome].Load()
 			totals[caller] += value
@@ -106,6 +109,9 @@ func (m *GuestApplyMetrics) Prometheus() string {
 		}
 	}
 	for caller := range guestCallerCount {
+		if caller == guestAnonymousInternal {
+			continue
+		}
 		name := "skylab_guest_apply_" + guestCallerNames[caller] + "_total"
 		out.WriteString("# TYPE " + name + " counter\n")
 		out.WriteString(name + " " + strconv.FormatUint(totals[caller], 10) + "\n")
@@ -117,8 +123,7 @@ func (m *GuestApplyMetrics) Prometheus() string {
 
 // GuestApplyLimits are the budgets of Guest apply: each valid token's
 // subject (person and service). A request without a token is answered 404
-// from the edge before any budget (HideFromEdge); the internal hop is not
-// limited, as before.
+// before any budget (HideFromEdge).
 type GuestApplyLimits struct {
 	// PerSubject requests per PerSubjectWindow for each valid token's
 	// subject: wide enough for an operator adding guests by hand, narrow
@@ -178,9 +183,11 @@ func (g *GuestApply) caller(c fiber.Ctx) guestCaller {
 		if ident.ServiceAccount || ident.Product != "" {
 			class = guestService
 		}
-	} else if !middlewares.CameThroughIngress(c) && clientip.InternalFromCtx(c, g.proxies) {
-		class = guestAnonymousInternal
 	}
+	// 2026-12-03 devre dışı: ağ konumunu izin sayan eski yol; ADR 0101; geri açılmayacak.
+	// } else if !middlewares.CameThroughIngress(c) && clientip.InternalFromCtx(c, g.proxies) {
+	// 	class = guestAnonymousInternal
+	// }
 	c.Locals(localsGuestApplyCaller, class)
 	return class
 }
@@ -240,14 +247,13 @@ func guestOutcomeOf(c fiber.Ctx, status int) guestOutcome {
 	}
 }
 
-// HideFromEdge answers a request without a usable token that is not internal
-// (anonymous_public) before the body is read (docs/guest-apply.md): a token
-// it could not verify (invalid, expired) gets 401, as on every route behind
-// Bearer, so the panel fetches a new one and sends the request again; no
-// token at all gets a bare 404, the internal routes' answer
-// (middlewares.InternalRouteGuard): the route is not there for the
-// internet. It runs after the optional bearer, so the panel's call with an
-// operator's token, which comes through the edge, goes on.
+// HideFromEdge answers a request without a usable token (anonymous_public)
+// before the body is read (docs/guest-apply.md), wherever it comes from: a
+// token it could not verify (invalid, expired) gets 401, as on every route
+// behind Bearer, so the panel fetches a new one and sends the request again;
+// no token at all gets a bare 404: the route is not there for a caller
+// without a token. It runs after the optional bearer, so the panel's call
+// with an operator's token goes on.
 func (g *GuestApply) HideFromEdge(c fiber.Ctx) error {
 	if g.caller(c) != guestAnonymousPublic {
 		return c.Next()

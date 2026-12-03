@@ -22,7 +22,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-const recipientsResolvePath = "/internal/v1/audiences/recipients:resolve"
+const recipientsResolvePath = "/v1/audiences/recipients/resolve"
 
 // downAddresses is a Keycloak whose user reads fail.
 type downAddresses struct{}
@@ -87,7 +87,7 @@ func (e recipientsEnv) service(t *testing.T, roles ...string) string {
 	})
 }
 
-// SkyNotify's question as its client sends it: the colon is literal, one
+// SkyNotify's question as its client sends it: one
 // answer per recipient in the order asked, "reason": null for an allowed
 // person, {"matched": false} alone for an address without an account.
 func TestRecipientsResolveRoute(t *testing.T) {
@@ -135,9 +135,9 @@ func TestRecipientsResolveRoute(t *testing.T) {
 	if other.status != fiber.StatusOK || !strings.Contains(string(other.raw), `"allowed":true`) {
 		t.Fatalf("haber: %d %s", other.status, other.raw)
 	}
-	// The colon is no parameter: another verb is no route.
-	if verb := audienceCall(t, env.app, env.service(t, commpref.AudienceRole), fiber.MethodPost, "/internal/v1/audiences/recipients:other", body); verb.status != fiber.StatusNotFound {
-		t.Fatalf("other verb: %d %s", verb.status, verb.raw)
+	// The old internal path is no route.
+	if old := audienceCall(t, env.app, env.service(t, commpref.AudienceRole), fiber.MethodPost, "/internal/v1/audiences/recipients:resolve", body); old.status != fiber.StatusNotFound {
+		t.Fatalf("old path: %d %s", old.status, old.raw)
 	}
 }
 
@@ -169,9 +169,11 @@ func TestRecipientsResolveAuthorization(t *testing.T) {
 	}
 }
 
-// Through the public edge (a forwarding header) the route is a bare 404
-// before its token is read.
-func TestRecipientsResolveIsNotOnTheEdge(t *testing.T) {
+// The route is a public /v1 route (ADR 0101): through the edge (a forwarding
+// header) a request without a token is 401, not a hidden 404, and SkyNotify's
+// service account gets its answer as from inside. The old /internal path is
+// gone.
+func TestRecipientsResolveThroughTheEdge(t *testing.T) {
 	env := newRecipientsEnv(t, true, false)
 	body := `{"channel":"email","category":"club:duyuru","recipients":[{"email":"uye@example.test"}]}`
 	for _, header := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded", "X-Real-Ip"} {
@@ -188,7 +190,11 @@ func TestRecipientsResolveIsNotOnTheEdge(t *testing.T) {
 			}
 			raw, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			if resp.StatusCode != fiber.StatusNotFound || strings.Contains(string(raw), "matched") {
+			want := fiber.StatusOK
+			if token == "" {
+				want = fiber.StatusUnauthorized
+			}
+			if resp.StatusCode != want || (token == "" && strings.Contains(string(raw), "matched")) {
 				t.Fatalf("%s token=%v: %d %s", header, token != "", resp.StatusCode, raw)
 			}
 		}

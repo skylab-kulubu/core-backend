@@ -353,7 +353,7 @@ func (s *staticTokens) Invalidate() {
 	s.invalidated++
 }
 
-// The HTTP sender: PUT …/internal/v1/tracking-withdrawals/{sub} with the
+// The HTTP sender: PUT …/v1/tracking-withdrawals/{sub} with the
 // token, no body, no forwarding header; each answer classified; the token
 // forgotten on 401 and 403; a redirect never followed.
 func TestSkyNotifyWithdrawals(t *testing.T) {
@@ -361,7 +361,7 @@ func TestSkyNotifyWithdrawals(t *testing.T) {
 	var status int
 	var retryAfterHeader string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPut || r.URL.Path != "/skynotify/internal/v1/tracking-withdrawals/"+subject.String() ||
+		if r.Method != http.MethodPut || r.URL.Path != "/skynotify/v1/tracking-withdrawals/"+subject.String() ||
 			r.Header.Get("Authorization") != "Bearer t0k" || r.ContentLength > 0 {
 			t.Errorf("request %s %s %q len=%d", r.Method, r.URL.Path, r.Header.Get("Authorization"), r.ContentLength)
 		}
