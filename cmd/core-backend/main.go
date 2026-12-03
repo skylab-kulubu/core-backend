@@ -57,6 +57,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/memlimit"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
+	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
 	"github.com/skylab-kulubu/core-backend/internal/retention"
@@ -264,6 +265,18 @@ func main() {
 	// 0096): off unless set. It rests on Team managers, so pilot and on
 	// need team delegation; a value core cannot read stops startup.
 	workspaceConfig, err := workspace.ConfigFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// News (NEWS_WORKFLOW, docs/news-workflow.md, ADR 0099): off unless
+	// set. Its Leaders are Team managers, so on needs team delegation; a
+	// value core cannot read, or a surfaces register it cannot read, stops
+	// startup.
+	newsMode, err := news.ModeFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	newsSurfaces, err := news.LoadSurfaces()
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -1153,6 +1166,9 @@ func main() {
 	} else {
 		log.Printf("certificate pdf-tools: on")
 	}
+	// The News purposes' upload rule is the News service's answer
+	// (docs/news-workflow.md "Media"); the service is made below.
+	newsAuthors := &newsUploaders{}
 	mediaSvc := media.NewServiceWithOptions(mediaStore, blobs, az, cdnBase, media.ServiceOptions{
 		UploadStagingGrace: uploadStagingConfig.Grace,
 		Catalogue:          mediaPurposes,
@@ -1163,6 +1179,7 @@ func main() {
 		Direct:             directUploads,
 		Scans:              mediaScans,
 		CoOrganizerSeats:   events,
+		NewsAuthors:        newsAuthors,
 	})
 	certSvc := certificate.NewServiceWithOptions(certs, tickets, events, users, az, render, sky, certificate.Options{
 		PublicAPIOrigin:  os.Getenv("PUBLIC_API_ORIGIN"),
@@ -1386,6 +1403,30 @@ func main() {
 			worker("team workspace series", workspaceSvc.Maintain(workers, workspace.JobInterval))
 		}
 	}
+	if newsMode == news.ModeOn && !delegation.On() {
+		log.Fatalf("%s=%s needs %s=on: the News's Leaders are Team managers", news.ModeEnv, newsMode, authz.TeamDelegationEnv)
+	}
+	log.Printf("news workflow: %s (%s), %d surfaces", newsMode, news.ModeEnv, len(newsSurfaces))
+	var newsSvc *news.Service
+	if delegation != nil {
+		newsStore := news.NewPostgresStore(pool)
+		newsSvc, err = news.NewService(news.Options{
+			Mode: newsMode, Store: newsStore, Dir: delegation, Authz: az,
+			Events: events, Seasons: seasons, Surfaces: newsSurfaces, Logf: log.Printf,
+			// A version's Media: news_image and news_file Media the writer
+			// uploaded, or that another version of the News links.
+			Media: news.MediaLookup{Media: mediaStore, Linked: newsStore,
+				Addresses: media.Addresses{Base: cdnBase, Mode: imageAddressMode, Catalogue: mediaPurposes}},
+		})
+		if err != nil {
+			log.Fatal(err)
+		}
+		newsAuthors.svc = newsSvc
+		// The workflow's scheduler (docs/news-workflow.md "Scheduler"):
+		// approved versions at their time, ends, featurings, reminders,
+		// drops and the notices. Off, it does nothing.
+		worker("news scheduler", newsSvc.RunScheduler(workers))
+	}
 	identityService := identity.NewServiceWithOptions(auditedDir, users, az, identity.Options{
 		AccountErasureEnabled: workerEnabled,
 		AccessProjector:       accessProjector,
@@ -1408,6 +1449,7 @@ func main() {
 		AppAssignments:        appAssignments,
 		TeamPage:              &identity.TeamPageVisibility{Consents: consents},
 		TeamWorkspace:         workspaceConfig.Opens,
+		NewsWorkflow:          newsMode == news.ModeOn,
 	})
 	terms.UseMemberships(identityService)
 	// Keycloak's console changes in the same record (docs/console-audit.md,
@@ -1521,6 +1563,7 @@ func main() {
 		TicketImages:              ticketImages,
 		MapRegions:                &mapregion.Service{Store: mapRegions, Authz: az, Address: media.ConfiguredAddresses().Object},
 		Workspace:                 workspaceSvc,
+		News:                      newsSvc,
 	})
 
 	addr := os.Getenv("PORT")
@@ -1809,4 +1852,15 @@ func loadSkyPassKey(getenv func(string) string) (*ecdsa.PrivateKey, error) {
 	default:
 		return nil, fmt.Errorf("%s must be true or false", skyPassEphemeralKeyEnv)
 	}
+}
+
+// newsUploaders is the News purposes' upload rule (media.NewsAuthors): the
+// News service's answer once it is made; nobody before, and nobody without
+// one (TEAM_DELEGATION off).
+type newsUploaders struct {
+	svc *news.Service
+}
+
+func (n *newsUploaders) NewsAuthor(ctx context.Context, p authz.Principal) bool {
+	return n.svc != nil && n.svc.NewsAuthor(ctx, p)
 }

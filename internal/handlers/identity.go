@@ -459,17 +459,19 @@ func (h *IdentityHandler) SetTeamSettings(c fiber.Ctx) error {
 	}
 	var body struct {
 		CompetitionManagers  *string `json:"competitionManagers"`
+		NewsMemberAuthoring  *string `json:"newsMemberAuthoring"`
 		MeetingLateMinutes   *int    `json:"meetingLateMinutes"`
 		AbsenceNoticeExcused *bool   `json:"absenceNoticeExcused"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(c.Body()))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil || decoder.More() ||
-		body.CompetitionManagers == nil && body.MeetingLateMinutes == nil && body.AbsenceNoticeExcused == nil {
+		body.CompetitionManagers == nil && body.NewsMemberAuthoring == nil && body.MeetingLateMinutes == nil && body.AbsenceNoticeExcused == nil {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	}
 	settings, err := h.svc.SetTeamSettings(auditContext(c, p), p, c.Params("groupId"), identity.TeamSettingsChange{
-		CompetitionManagers: body.CompetitionManagers, MeetingLateMinutes: body.MeetingLateMinutes,
+		CompetitionManagers: body.CompetitionManagers, NewsMemberAuthoring: body.NewsMemberAuthoring,
+		MeetingLateMinutes:   body.MeetingLateMinutes,
 		AbsenceNoticeExcused: body.AbsenceNoticeExcused,
 	})
 	if err != nil {

@@ -49,8 +49,8 @@ func parseOffOn(name, raw string) (bool, error) {
 // The problem codes (RFC 7807 code member) of a delegated refusal.
 const (
 	// RefusalProtectedGroup: the Group, or one above it, maps a realm role
-	// or a client role that is no app role (DelegableRole); only Privileged
-	// manages it.
+	// DelegableRealmRole does not let through or a client role that is no
+	// app role (DelegableRole); only Privileged manages it.
 	RefusalProtectedGroup = "protected_group"
 	// RefusalLeaderGroupNeedsParent: a Leader group's membership is
 	// changed only by whoever manages the Team above its Team
@@ -89,8 +89,9 @@ type ManagedGroup struct {
 	// Ancestors are the Groups above Group, its parent first and the
 	// realm's top Group last, each read by the id its child named.
 	Ancestors []GroupNode
-	// Protected is whether Group or one of Ancestors maps a realm role or
-	// a client role that is no app role (DelegableRole).
+	// Protected is whether Group or one of Ancestors maps a realm role
+	// DelegableRealmRole does not let through or a client role that is no
+	// app role (DelegableRole).
 	Protected bool
 }
 

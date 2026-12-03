@@ -16,6 +16,9 @@ const (
 	Issue    Action = "ISSUE"
 	Revoke   Action = "REVOKE"
 	Assign   Action = "ASSIGN"
+	// Approve is approving a News version for publishing (TypeNews,
+	// news:approve).
+	Approve Action = "APPROVE"
 	// ReadFull is reading a record whole, beyond what a limited reader
 	// sees: a User's full card (profile, Groups, roles) and every Team's
 	// members on the dashboard. Privileged readers (DK, global:read) and
@@ -69,6 +72,13 @@ const (
 	// Team's own Leaders and members are decided by the workspace package
 	// from what core reads from Keycloak, never here.
 	TypeWorkspace Type = "WORKSPACE"
+	// TypeNews is News (docs/news-workflow.md, ADR 0099) as Privileged
+	// decides it: Read and List for every News (news:manage, news:approve,
+	// DK and global:read), Approve for news:approve, every other action for
+	// writing every Team's and the club's News (news:manage). A Team's own
+	// Leaders and members are decided by the news package from what core
+	// reads from Keycloak, never here.
+	TypeNews Type = "NEWS"
 )
 
 type Level string
@@ -124,6 +134,12 @@ type Resource struct {
 	// name no Event and let such a person in. The media service reads it
 	// with the request's context.
 	CoOrganizerSeat bool
+	// NewsAuthor says, for Upload on TypeMedia, that the caller writes
+	// News now (MediaUploaderNewsAuthor): NEWS_WORKFLOW is on and they
+	// lead a Team, belong to one that lets its members write, or hold
+	// news:manage (docs/news-workflow.md). It is read from Keycloak, so the
+	// media service asks the News service with the request's context.
+	NewsAuthor bool
 }
 
 type Policy struct {
@@ -163,11 +179,15 @@ type Policy struct {
 	EventPermissions map[string]map[Action][]Level
 }
 
+// DefaultLeaderSubgroups are the names of a Team's Leader groups (S3):
+// LIDERLER and KOORDINATORLER.
+func DefaultLeaderSubgroups() []string { return []string{"LIDERLER", "KOORDINATORLER"} }
+
 func DefaultPolicy() Policy {
 	return Policy{
 		PrivilegedRoots:       DefaultPrivilegedRoots(),
 		PrivilegedReaderRoots: DefaultPrivilegedReaderRoots(),
-		LeaderSubgroups:       []string{"LIDERLER", "KOORDINATORLER"},
+		LeaderSubgroups:       DefaultLeaderSubgroups(),
 		EventPermissions: map[string]map[Action][]Level{
 			"_default": {
 				Create: {LevelLeader},
@@ -238,6 +258,12 @@ const (
 	// assignment it belongs to, and that the uploader is its person, is
 	// checked when the submission links it.
 	MediaUploaderTeamWorkspace MediaUploader = "team_workspace"
+	// MediaUploaderNewsAuthor is a person (no service account) who writes
+	// News now (Resource.NewsAuthor): a News image or file
+	// (docs/news-workflow.md "Media"). Off while NEWS_WORKFLOW is off.
+	// Which News the Media ends up on, and that the uploader may put it
+	// there, is checked when a version names it.
+	MediaUploaderNewsAuthor MediaUploader = "news_author"
 )
 
 // Known reports whether u is a rule the authorizer decides.

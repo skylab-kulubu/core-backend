@@ -69,6 +69,14 @@ const (
 	// has checked the person uploaded it for that assignment, and gives a
 	// read link only to the person and those who review it.
 	PurposeTeamSubmission = "team_submission"
+	// PurposeNewsImage is a News image (docs/news-workflow.md): a version's
+	// cover, gallery photo, body image or share image. Public and
+	// re-encoded, so its metadata (EXIF, GPS) never reaches the CDN.
+	PurposeNewsImage = "news_image"
+	// PurposeNewsFile is a News attachment: a PDF, sent by Direct upload
+	// and served only once the malware scan finds it clean
+	// (ErrCeilingNewsFile).
+	PurposeNewsFile = "news_file"
 )
 
 // requiredPurposes are the purposes core refers to in code. A catalogue that
@@ -77,6 +85,7 @@ var requiredPurposes = []string{
 	PurposeLegacy, PurposeProfilePicture, PurposeEventCover, PurposeEventGallery, PurposeCertificateAsset,
 	PurposeCMSImage, PurposeCMSFile, PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest, PurposeClubFile,
 	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission,
+	PurposeNewsImage, PurposeNewsFile,
 }
 
 // ErrCatalogueInvalid is a catalogue file core cannot read as one: a field it

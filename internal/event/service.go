@@ -34,6 +34,13 @@ type Service interface {
 	// team's, or ownerTeam's (as Owner team) or team's (as ListTeam) when
 	// one is given.
 	ListManaged(ctx context.Context, p authz.Principal, ownerTeam, team string, activeOnly bool) ([]Event, error)
+	// ListPast is a page of the ended Events anyone may see, as the public
+	// projection answers them, whoever asks (GET /v1/events?period=past,
+	// docs/public-events.md).
+	ListPast(ctx context.Context, q PastQuery) (PastPage, error)
+	// ListCalendar is the Events of the calendar feed (GET
+	// /v1/public/events.ics), as the public projection answers them.
+	ListCalendar(ctx context.Context, q CalendarQuery) ([]Event, error)
 	// Get reads the Event p may see: a draft that p may not see is
 	// ErrNotFound, as are the reads of its days and Sessions below.
 	Get(ctx context.Context, p *authz.Principal, id uuid.UUID) (Event, error)

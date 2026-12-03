@@ -2485,6 +2485,88 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			WHERE proname = 'media_roles_without_legacy'
 			  AND prosrc LIKE '%(''core'', ''team_submission'')%'
 		  )`,
+	20261203120000: `
+		SELECT 1
+		WHERE to_regclass('public.news') IS NOT NULL
+		  AND to_regclass('public.news_versions') IS NOT NULL
+		  AND to_regclass('public.news_version_media') IS NOT NULL
+		  AND to_regclass('public.news_events') IS NOT NULL
+		  AND to_regclass('public.news_versions_one_draft_idx') IS NOT NULL
+		  AND to_regclass('public.news_events_owner_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.news')
+			  AND conname IN ('news_draft_version_fk', 'news_pending_version_fk', 'news_live_version_fk')
+		  ) = 3
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE tgrelid = to_regclass('public.news_events')
+			  AND tgname = 'news_events_append_only'
+			  AND tgenabled = 'O'
+			  AND NOT tgisinternal
+		  )`,
+	// A News version's Media (docs/news-workflow.md "Media"): the body's
+	// images, the links' foreign key, the triggers that write the links
+	// from the version and their Media attachments, the News Media's
+	// detached window and the role tables that know the News roles.
+	20261203183000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'news_versions' AND column_name = 'body_images'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.news_version_media') AND conname = 'news_version_media_media_fk'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND tgenabled = 'O'
+			  AND (tgrelid = to_regclass('public.news_versions') AND tgname IN ('news_versions_media_insert', 'news_versions_media_update')
+			    OR tgrelid = to_regclass('public.news_version_media') AND tgname IN ('news_version_media_attachments_insert',
+			      'news_version_media_attachments_update', 'news_version_media_attachments_delete'))
+		  ) = 5
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc WHERE proname = 'media_attachment_status' AND prosrc LIKE '%news_image%'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_role_purposes'
+			  AND prosrc LIKE '%(''core'', ''news_attachment'', ''news_file'')%'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_roles_without_legacy'
+			  AND prosrc LIKE '%(''core'', ''news_attachment'')%'
+		  )`,
+	20261204120000: `
+		SELECT 1
+		WHERE to_regclass('public.news_notices') IS NOT NULL
+		  AND to_regclass('public.news_versions_one_live_idx') IS NOT NULL
+		  AND to_regclass('public.news_versions_due_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'news' AND column_name = 'expired_at')
+		  AND (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'news_versions'
+			  AND column_name IN ('approval', 'restricted_from_version_id', 'approved_publish_at', 'approved_featured_until',
+				'published_at', 'reminded_at', 'featured_ended_at')
+		  ) = 7
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.news_versions')
+			  AND conname IN ('news_versions_approval_check', 'news_versions_restricted_from_fk')
+		  ) = 2
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND tgenabled = 'O'
+			  AND (tgrelid = to_regclass('public.news_versions')
+				  AND tgname IN ('news_versions_frozen', 'news_versions_guard', 'news_versions_pointers_check')
+				OR tgrelid = to_regclass('public.news') AND tgname = 'news_pointers_check')
+		  ) = 4
+		  AND to_regprocedure('public.news_version_publishable(uuid)') IS NOT NULL
+		  AND to_regprocedure('public.news_version_narrows(news_versions)') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

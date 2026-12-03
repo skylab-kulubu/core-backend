@@ -22,7 +22,7 @@ Who: whoever may edit the Event (`authz.Update`); DK and anyone else `403`. The 
 
 | | |
 |---|---|
-| Reads | everyone sees it (`GET /v1/events/{id}`, the signed-in list, Tickets' summaries) with `status: "cancelled"` and `active: false`; it is not in the signed-out list, `?active=true` or `/v1/events/active` (it is not active); `/v1/door/events` leaves it out |
+| Reads | everyone sees it (`GET /v1/events/{id}`, the signed-in list, Tickets' summaries) with `status: "cancelled"` and `active: false`; it is not in the signed-out list, `?active=true` or `/v1/events/active` (it is not active); once ended it is in the past list (`?period=past`), and the calendar feed carries it as `STATUS:CANCELLED` ([public-events.md](public-events.md)); `/v1/door/events` leaves it out |
 | `applications/me`, `applications/guest`, `applications/users/{userId}` (the panel too) | `409`, `code: "event_cancelled"` |
 | Forms' report | no Ticket; `200` with `outcome: "event_cancelled"` when every Event of the form is cancelled ([form-response-tickets.md](form-response-tickets.md)) |
 | `check-in`, `check-in/me`, `check-in/guest`, `check-in/resolve`, `door-qr` | `403`, `code: "session_closed"`, `reason: "event_cancelled"`; the site and the door apps show their "session closed" message unchanged |

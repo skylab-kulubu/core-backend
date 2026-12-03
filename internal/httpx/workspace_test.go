@@ -564,3 +564,47 @@ func TestWorkspaceMyWorkAndCapabilities(t *testing.T) {
 		t.Errorf("off capabilities %s", got.body)
 	}
 }
+
+// Production's Java-era realm roles (Keycloak drift alarm of 2026-12-03):
+// USER on /UYELER and a Team's own name on it. With them the Team's Leader
+// keeps the workspace (a whole-Team series, the summary's leader role) and
+// a Sub-team's Leader theirs; a realm role that still protects (ADMIN on the
+// area) takes the Leader's writes back to Privileged, never to nobody.
+func TestWorkspaceJavaEraRealmRolesKeepLeaders(t *testing.T) {
+	t.Parallel()
+	series := `{"title":"Haftalık toplantı","weekday":2,"startTime":"18:00","durationMinutes":90,"location":"B-201"}`
+	type summary struct {
+		Role string          `json:"role"`
+		Can  map[string]bool `json:"can"`
+	}
+	for _, tc := range []struct {
+		name    string
+		roles   map[string]string // Group path → realm role
+		leaders bool
+	}{
+		{"USER on /UYELER, AIRLAB on AIRLAB", map[string]string{"/UYELER": "USER", airlab: "AIRLAB"}, true},
+		{"ADMIN on the area", map[string]string{"/UYELER": "USER", "/UYELER/ARGE": "ADMIN"}, false},
+	} {
+		e := newWorkspaceEnv(t, "on")
+		for path, role := range tc.roles {
+			if err := e.dir.SetGroupClientRoles(context.Background(), e.ids[path], []identity.ClientRole{{Role: role}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cv := e.ids[airlab+"/CV"]
+		oneOff := `{"title":"CV okuma","startsAt":"2026-12-03T15:00:00Z","durationMinutes":60,"scope":["` + cv + `"]}`
+		want, role := fiber.StatusForbidden, workspace.RoleMember
+		if tc.leaders {
+			want, role = fiber.StatusCreated, workspace.RoleLeader
+		}
+		wantStatus(t, tc.name+": leader opens a whole-Team series", e.send("leader", fiber.MethodPost, e.ws(airlab)+"/meeting-series", series), want, "")
+		wantStatus(t, tc.name+": cvLeader opens a CV meeting", e.send("cvLeader", fiber.MethodPost, e.ws(airlab)+"/meetings", oneOff), want, "")
+		got := e.send("leader", fiber.MethodGet, e.ws(airlab), "")
+		wantStatus(t, tc.name+": summary", got, fiber.StatusOK, "")
+		if s := decode[summary](t, got); s.Role != role || s.Can["manage"] != tc.leaders {
+			t.Errorf("%s: summary %s", tc.name, got.body)
+		}
+		// Privileged keeps writing either way.
+		wantStatus(t, tc.name+": yk opens a series", e.send("yk", fiber.MethodPost, e.ws(airlab)+"/meeting-series", series), fiber.StatusCreated, "")
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/etag"
 	"github.com/gofiber/fiber/v3/middleware/limiter"
 	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/gofiber/fiber/v3/middleware/requestid"
@@ -31,6 +32,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/middlewares"
+	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
@@ -296,6 +298,11 @@ type Deps struct {
 	// field. Nil, or off, serves none: 404.
 	Workspace *workspace.Service
 
+	// News is the News workflow's foundation (docs/news-workflow.md): its
+	// routes while NEWS_WORKFLOW is on, and the capabilities' news field.
+	// Nil, or off, serves none: 404.
+	News *news.Service
+
 	// Readiness is GET /v1/ready's database and shutdown check, asked
 	// before the account access gate (internal/health). Nil leaves the
 	// gate's check alone. /v1/health (liveness) asks nothing.
@@ -380,7 +387,7 @@ func New(deps Deps) *fiber.App {
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
 		deps.TeamDelegationMetrics != nil || deps.TrackingWithdrawalMetrics != nil || deps.UserSync != nil || deps.Readiness != nil ||
 		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
-		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil {
+		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.News != nil && deps.News.Enabled() {
 		app.Get("/v1/metrics", func(c fiber.Ctx) error {
 			c.Set(fiber.HeaderCacheControl, "no-store")
 			c.Set(fiber.HeaderContentType, "text/plain; version=0.0.4; charset=utf-8")
@@ -430,6 +437,9 @@ func New(deps Deps) *fiber.App {
 			}
 			if deps.TeamDelegationMetrics != nil {
 				text += deps.TeamDelegationMetrics.Prometheus()
+			}
+			if deps.News != nil {
+				text += deps.News.Prometheus()
 			}
 			if deps.TrackingWithdrawalMetrics != nil {
 				text += deps.TrackingWithdrawalMetrics.Prometheus()
@@ -489,16 +499,20 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/public/tickets/:key", publicTicketLimit, page.Page)
 		// The mail's QR image comes through a few mail providers' proxy
 		// addresses: a budget of its own, larger.
-		app.Get("/v1/public/tickets/:key/qr.png", perClientLimitOf(trustedProxies, handlers.TicketQRsPerClientMinute), page.QR)
+		app.Get("/v1/public/tickets/:key/qr.png", perClientLimitOf(trustedProxies, handlers.TicketQRsPerClientMinute, nil), page.QR)
 		app.Get("/v1/public/tickets/:key/pdf", publicTicketLimit, handlers.TicketPDFLimit(), page.PDF)
 		// The page polls its own check-ins on the Event's day: many
 		// holders behind one address at the door, so a large budget per
 		// client and a small one per key.
-		app.Get("/v1/public/tickets/:key/check-ins", perClientLimitOf(trustedProxies, handlers.TicketCheckInsPerClientMinute), handlers.TicketCheckInsLimit(), page.CheckIns)
+		app.Get("/v1/public/tickets/:key/check-ins", perClientLimitOf(trustedProxies, handlers.TicketCheckInsPerClientMinute, nil), handlers.TicketCheckInsLimit(), page.CheckIns)
 		// The holder cancels from the page (kontenjan-iptal-hatirlatma 03):
 		// the key is the right, a small budget per client.
-		app.Post("/v1/public/tickets/:key/cancel", perClientLimitOf(trustedProxies, handlers.TicketCancelsPerClientMinute), page.Cancel)
+		app.Post("/v1/public/tickets/:key/cancel", perClientLimitOf(trustedProxies, handlers.TicketCancelsPerClientMinute, nil), page.Cancel)
 	}
+	// The calendar feed (docs/public-events.md): no sign-in, the same to
+	// anyone. A budget per client address, and an ETag a subscriber's
+	// client revalidates with.
+	app.Get("/v1/public/events.ics", perClientLimit(trustedProxies), etag.New(), events.Calendar)
 	if pass != nil {
 		app.Get("/v1/skypass/jwks", pass.JWKS)
 		// The same keys under the door's name: SkyPass's and the Ticket
@@ -537,7 +551,7 @@ func New(deps Deps) *fiber.App {
 	consents := handlers.NewConsentHandler(deps.Consents)
 	consentPageLimit := perClientLimit(trustedProxies)
 	app.Get(consent.WithdrawPath, consentPageLimit, consents.WithdrawPage)
-	app.Post(consent.WithdrawPath, perClientLimitOf(trustedProxies, consentWithdrawLimit), consents.Withdraw)
+	app.Post(consent.WithdrawPath, perClientLimitOf(trustedProxies, consentWithdrawLimit, nil), consents.Withdraw)
 	app.Get(consent.ConfirmPath, consentPageLimit, consents.ConfirmPage)
 	app.Post(consent.ConfirmPath, consentPageLimit, consents.Confirm)
 	guestApplyRoute = append(guestApplyRoute, consents.GuestApplyConsents)
@@ -547,7 +561,7 @@ func New(deps Deps) *fiber.App {
 	// one-click POSTs come from a few of its addresses).
 	communicationPreferences := handlers.NewCommunicationPreferenceHandler(deps.CommunicationPreferences)
 	app.Get(commpref.UnsubscribePath, perClientLimit(trustedProxies), communicationPreferences.UnsubscribePage)
-	app.Post(commpref.UnsubscribePath, perClientLimitOf(trustedProxies, consentWithdrawLimit), communicationPreferences.Unsubscribe)
+	app.Post(commpref.UnsubscribePath, perClientLimitOf(trustedProxies, consentWithdrawLimit, nil), communicationPreferences.Unsubscribe)
 	app.Post("/v1/events/:eventId/applications/guest", guestApply.Observe, append(guestApplyRoute, tickets.ApplyGuest)...)
 	// A read link opens a private Media without a sign-in: the token in it is
 	// the permission (docs/media-lifecycle.md). The budget follows the
@@ -655,7 +669,39 @@ func New(deps Deps) *fiber.App {
 		if deps.Workspace != nil {
 			capabilities.WithWorkspace(deps.Workspace)
 		}
+		if deps.News != nil {
+			capabilities.WithNews(deps.News)
+		}
 		app.Get("/v1/users/me/capabilities", capabilities.Get)
+	}
+	// News (docs/news-workflow.md): mounted only while NEWS_WORKFLOW is
+	// on, so off answers every route 404.
+	if deps.News != nil && deps.News.Enabled() {
+		nh := handlers.NewNewsHandler(deps.News)
+		app.Post("/v1/news", nh.Create)
+		app.Get("/v1/news", nh.List)
+		app.Get("/v1/news/:id", nh.Get)
+		app.Patch("/v1/news/:id/draft", nh.PatchDraft)
+		app.Post("/v1/news/:id/trash", nh.Trash)
+		app.Get("/v1/news/:id/preview", nh.Preview)
+		// The workflow (ticket 09).
+		app.Post("/v1/news/:id/submit", nh.Submit)
+		app.Post("/v1/news/:id/withdraw", nh.Withdraw)
+		app.Post("/v1/news/:id/review/forward", nh.Forward)
+		app.Post("/v1/news/:id/review/return", nh.LeaderReturn)
+		app.Post("/v1/news/:id/review/reject", nh.LeaderReject)
+		app.Post("/v1/news/:id/approve", nh.Approve)
+		app.Post("/v1/news/:id/return", nh.Return)
+		app.Post("/v1/news/:id/reject", nh.Reject)
+		app.Post("/v1/news/:id/restrict", nh.Restrict)
+		app.Post("/v1/news/:id/unpublish", nh.Unpublish)
+		app.Post("/v1/news/:id/archive", nh.Archive)
+		app.Post("/v1/news/:id/unarchive", nh.Unarchive)
+		app.Get("/v1/news/:id/versions", nh.Versions)
+		app.Get("/v1/news/:id/versions/:n", nh.Version)
+		app.Post("/v1/news/:id/versions/:n/restore", nh.RestoreVersion)
+		app.Get("/v1/news/:id/diff", nh.Diff)
+		app.Get("/v1/news/:id/events", nh.Events)
 	}
 	// The team workspace (docs/team-workspace.md): mounted only while
 	// TEAM_WORKSPACE is pilot or on, so off answers every route 404.
@@ -802,7 +848,12 @@ func New(deps Deps) *fiber.App {
 	// The Event themes' catalogue (docs/event-theme.md): public, the same
 	// for everyone.
 	app.Get("/v1/event-themes", handlers.EventThemes)
-	app.Get("/v1/events", events.List)
+	// The ended Events (?period=past, docs/public-events.md) are the sites'
+	// public read: a budget per client address and an ETag, as the
+	// calendar feed. The panel's and the apps' lists on the same path keep
+	// neither.
+	notPast := func(c fiber.Ctx) bool { return !handlers.PastEventsQuery(c) }
+	app.Get("/v1/events", perClientLimitOf(trustedProxies, perClientMinute, notPast), etag.New(etag.Config{Next: notPast}), events.List)
 	app.Get("/v1/events/active", events.ListActive)
 	app.Get("/v1/events/places", events.Places)
 	app.Post("/v1/events", events.Create)
@@ -1096,22 +1147,27 @@ func New(deps Deps) *fiber.App {
 // bucket on purpose: unattributable traffic is limited together rather than
 // exempted.
 func perClientLimit(trustedProxies clientip.Ranges) fiber.Handler {
-	return perClientLimitOf(trustedProxies, 120)
+	return perClientLimitOf(trustedProxies, perClientMinute, nil)
 }
+
+// perClientMinute is perClientLimit's budget a minute per client address.
+const perClientMinute = 120
 
 // consentWithdrawLimit is a withdrawal's budget a minute per client address
 // (one-click POSTs of a mail provider share a few addresses).
 const consentWithdrawLimit = 600
 
 // perClientLimitOf is perClientLimit with max requests a minute, in a budget
-// of its own.
-func perClientLimitOf(trustedProxies clientip.Ranges, max int) fiber.Handler {
+// of its own. A request skip picks (nil for none) passes without spending
+// it: a route whose other requests have no budget.
+func perClientLimitOf(trustedProxies clientip.Ranges, max int, skip func(fiber.Ctx) bool) fiber.Handler {
 	return limiter.New(limiter.Config{
 		Max:        max,
 		Expiration: time.Minute,
 		KeyGenerator: func(c fiber.Ctx) string {
 			return clientip.FromCtx(c, trustedProxies)
 		},
+		Next: skip,
 	})
 }
 
