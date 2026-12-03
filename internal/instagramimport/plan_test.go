@@ -135,6 +135,22 @@ func TestReadPlanRefuses(t *testing.T) {
 	}
 }
 
+// A merged post's images sit in their own post's folder and may have the
+// cover's file name: their Media names still differ.
+func TestReadPlanNamesMergedImagesApart(t *testing.T) {
+	plan, err := ReadPlan(planJSON(t, func(p map[string]any) {
+		g := firstEvent(p)["gallery"].([]any)[0].(map[string]any)
+		g["file"] = "medya/" + testKey(2)[:16] + "/01.jpg"
+	}), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := plan.Events[0]
+	if e.Cover.Name == e.Gallery[0].Name || e.Gallery[0].Name != "ig-"+testKey(2)[:16]+"-01.jpg" {
+		t.Fatalf("names %q %q", e.Cover.Name, e.Gallery[0].Name)
+	}
+}
+
 // A person in focus without consent is left out and counted (the preparation
 // script's warning says the importer skips it).
 func TestReadPlanWithholdsAPersonWithoutConsent(t *testing.T) {

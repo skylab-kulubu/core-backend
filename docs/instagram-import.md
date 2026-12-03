@@ -25,7 +25,7 @@ Each Event of the plan, with the id the plan gives it: `uuid5(uuid5(NAMESPACE_UR
 
 ## Order and resuming
 
-A new Event is created as a draft with its cover, gets its gallery image by image and its Co-organizer teams, and is published last. A run cut off halfway (an error, a stop) leaves a draft that nobody outside its editors sees; the next run finds it by its id, adds the gallery images it lacks (found by their Media names, `ig-<key16>-<file>`) and publishes it. An Event already published or cancelled is left as it is (what the panel changed after the import stays), and so is one deleted since. The first unexpected error stops the run.
+A new Event is created as a draft with its cover, gets its gallery image by image and its Co-organizer teams, and is published last. A run cut off halfway (an error, a stop) leaves a draft that nobody outside its editors sees; the next run finds it by its id, adds the gallery images it lacks (found by their Media names, `ig-<post key16>-<file>` after the image's path) and publishes it. An Event already published or cancelled is left as it is (what the panel changed after the import stays), and so is one deleted since. The first unexpected error stops the run.
 
 ## Authority
 

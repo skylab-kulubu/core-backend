@@ -20,13 +20,13 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path"
 	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 )
 
 const (
@@ -101,7 +101,7 @@ func (e Event) Images() []Image {
 type Image struct {
 	// File is the image's path in the package (medya/<key16>/<NN>.<ext>).
 	File string
-	// Name is what the Media is called: ig-<key16>-<file name>. A gallery
+	// Name is what the Media is called: ig-<folder>-<file name>. A gallery
 	// image already on the Event is found again by it, so a run cut off
 	// halfway finishes the gallery without doubling it.
 	Name        string
@@ -274,7 +274,7 @@ func checkEvent(r rawEvent, now time.Time) (Event, int, []string) {
 			withheld++
 			return Image{}, false
 		}
-		img, problem := checkImage(r, e.Key)
+		img, problem := checkImage(r)
 		if problem != "" {
 			bad = append(bad, where+": "+problem)
 			return Image{}, false
@@ -308,7 +308,7 @@ func checkEvent(r rawEvent, now time.Time) (Event, int, []string) {
 // checkImage checks an image's entry (not its file): a path inside the
 // package's medya/ folder, a digest, a size within the purpose's and a type
 // the Event image purposes take.
-func checkImage(r rawImage, key string) (Image, string) {
+func checkImage(r rawImage) (Image, string) {
 	file := r.File
 	if !strings.HasPrefix(file, "medya/") || !fs.ValidPath(file) || strings.Contains(file, `\`) {
 		return Image{}, "file is not a path under medya/"
@@ -322,12 +322,10 @@ func checkImage(r rawImage, key string) (Image, string) {
 	if !contentTypes[r.ContentType] {
 		return Image{}, fmt.Sprintf("contentType %q is not an image the Event takes", r.ContentType)
 	}
-	prefix := key
-	if len(prefix) > 16 {
-		prefix = prefix[:16]
-	}
+	// The name follows the file's path, unique in the package: a merged
+	// post's images sit in their own post's folder (medya/<key16>/NN).
 	return Image{
-		File: file, Name: "ig-" + prefix + "-" + path.Base(file),
+		File: file, Name: "ig-" + strings.ReplaceAll(strings.TrimPrefix(file, "medya/"), "/", "-"),
 		SHA256: r.SHA256, Bytes: r.Bytes, ContentType: r.ContentType,
 	}, ""
 }
@@ -384,17 +382,36 @@ func (p *Package) Read(img Image) ([]byte, error) {
 	return data, nil
 }
 
-// CheckFiles reads every image of the plan (Read) and answers how many and
-// how many bytes; the first wrong file stops it.
+// CheckFiles reads every image of the plan's Events (Read), puts each
+// through the checks and the re-encoding its upload would
+// (media.CheckForPurpose, nothing stored), and answers how many and how
+// many bytes; the first wrong file stops it.
 func (p *Package) CheckFiles(plan Plan) (images int, total int64, err error) {
-	for _, e := range plan.Events {
-		for _, img := range e.Images() {
-			data, err := p.Read(img)
+	check := func(e Event, purpose string, img Image) error {
+		data, err := p.Read(img)
+		if err == nil {
+			err = media.CheckForPurpose(purpose, data)
 			if err != nil {
-				return images, total, fmt.Errorf("event %s: %w", e.ID, err)
+				err = fmt.Errorf("%s: %w", img.File, err)
 			}
-			images++
-			total += int64(len(data))
+		}
+		if err != nil {
+			return fmt.Errorf("event %s: %w", e.ID, err)
+		}
+		images++
+		total += int64(len(data))
+		return nil
+	}
+	for _, e := range plan.Events {
+		if e.Cover != nil {
+			if err := check(e, media.PurposeEventCover, *e.Cover); err != nil {
+				return images, total, err
+			}
+		}
+		for _, img := range e.Gallery {
+			if err := check(e, media.PurposeEventGallery, img); err != nil {
+				return images, total, err
+			}
 		}
 	}
 	return images, total, nil
