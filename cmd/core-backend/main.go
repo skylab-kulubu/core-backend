@@ -143,6 +143,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == retentionSweepCommandName {
 		os.Exit(runRetentionSweep(os.Args[2:], os.Getenv, os.Stdout))
 	}
+	if len(os.Args) > 1 && os.Args[1] == instagramImportCommandName {
+		os.Exit(runInstagramImport(os.Args[2:], os.Getenv, os.Stdout))
+	}
 	// A soft memory limit under the container's, so the collector works
 	// harder near it instead of the kernel killing core
 	// (docs/memory-limit.md). Set first: startup allocates too.
