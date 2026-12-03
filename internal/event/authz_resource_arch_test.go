@@ -24,9 +24,12 @@ var resourcesFromAnEvent = map[string]int{}
 // between Owner teams (the Owner team's, never a Co-organizer's); a
 // certificate template's own team (a team template is its team's to read
 // and write, whichever Events use it); and a certificate whose Event can
-// no longer be read, decided by the Owner team it was issued under.
+// no longer be read, decided by the Owner team it was issued under. The
+// Instagram import asks whether its actor may create an Event in YK
+// (mayImport): a create decision too.
 var ownerTeamOnPurpose = map[string]int{
 	"internal/event/service.go":                4,
+	"cmd/core-backend/instagram_import.go":     1,
 	"internal/certificate/event_template.go":   2,
 	"internal/certificate/template_service.go": 5,
 	"internal/certificate/service.go":          1,
