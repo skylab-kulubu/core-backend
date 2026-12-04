@@ -1,6 +1,8 @@
 package event_test
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,5 +58,17 @@ func TestResolveCurrent_MissingTimesArePick(t *testing.T) {
 	got := event.ResolveCurrent([]event.Session{{Title: "Untimed", SpeakerName: "Ada", SessionType: "PRESENTATION"}}, time.Now().UTC())
 	if got.ClockMatch || got.Session != nil || len(got.Candidates) != 1 {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// A day without Sessions answers candidates [], never null.
+func TestResolveCurrent_NoSessionsIsAnEmptyList(t *testing.T) {
+	t.Parallel()
+	got, err := json.Marshal(event.ResolveCurrent(nil, time.Now()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), `"candidates":[]`) {
+		t.Fatalf("no sessions: %s", got)
 	}
 }

@@ -93,7 +93,7 @@ func urlError(c fiber.Ctx, err error) error {
 // Redirect is GET /v1/go/{alias}: the hop behind skyl.app/{alias}.
 //
 //	@Summary		Kısa bağlantıyı aç
-//	@Description	skyl.app/{alias} buraya gelir: tıklamayı sayar ve hedefe 301 ile yönlendirir. Yeniden adlandırılmış bir bağlantının eski takma adı da çalışır. Sorgudaki utm_* etiketleri hedef adrese eklenir; utm_source yoksa User-Agent ve Referer'dan kanal çıkarılır (ör. Instagram'dan gelen tıklama) ve o da eklenir. Token göndermeden çağrılır; geçerli bir token gönderilirse tıklama kişinin hesabı izin veriyorsa kişiye yazılır. Bilinmeyen takma ad 404 problem; kapatılmış bağlantı da JSON'da 404. HTML'i JSON'a yeğleyen tarayıcı (Accept) problem yerine HTML sayfa alır: bilinmeyen takma adda 404, kapatılmış bağlantıda 410.
+//	@Description	skyl.app/{alias} buraya gelir: tıklamayı sayar ve hedefe 302 ile yönlendirir (bağlantı değişebildiği için kalıcı değil). Yeniden adlandırılmış bir bağlantının eski takma adı da çalışır. Sorgudaki utm_* etiketleri hedef adrese eklenir; utm_source yoksa User-Agent ve Referer'dan kanal çıkarılır (ör. Instagram'dan gelen tıklama) ve o da eklenir. Token göndermeden çağrılır; geçerli bir token gönderilirse tıklama kişinin hesabı izin veriyorsa kişiye yazılır. Bilinmeyen takma ad 404 problem; kapatılmış bağlantı da JSON'da 404. HTML'i JSON'a yeğleyen tarayıcı (Accept) problem yerine HTML sayfa alır: bilinmeyen takma adda 404, kapatılmış bağlantıda 410.
 //	@ID				openShortLink
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
@@ -105,8 +105,8 @@ func urlError(c fiber.Ctx, err error) error {
 //	@Param			utm_campaign	query		string	false	"Kampanya"
 //	@Param			utm_term		query		string	false	"Terim"
 //	@Param			utm_content		query		string	false	"İçerik"
-//	@Success		301				{string}	string			"Hedefe yönlendirme; gövde durum metni (Moved Permanently)"
-//	@Header			301				{string}	Location		"Hedef adres, UTM etiketleriyle"
+//	@Success		302				{string}	string			"Hedefe yönlendirme; gövde durum metni (Found)"
+//	@Header			302				{string}	Location		"Hedef adres, UTM etiketleriyle"
 //	@Failure		401				{object}	openapi.Problem	"Gönderilen token geçersiz ya da hesap engelli"
 //	@Failure		404				{object}	openapi.Problem	"Takma ad yok ya da bağlantı kapatılmış (HTML isteyen tarayıcıya HTML sayfa)"
 //	@Failure		410				{string}	string			"Bağlantı kapatılmış (yalnız HTML isteyen tarayıcıya, HTML sayfa)"
@@ -120,7 +120,7 @@ func (h *URLHandler) Redirect(c fiber.Ctx) error {
 // link was shared on and wins over a utm_source in the query.
 //
 //	@Summary		Kısa bağlantıyı kanal koduyla aç
-//	@Description	skyl.app/{alias}/{channel} buraya gelir: GET /go/{alias} gibi tıklamayı sayar ve 301 ile yönlendirir; kanal kodu tıklamanın ve hedefe eklenen utm_source'un yerine geçer: ig (instagram), wa (whatsapp), in (linkedin), yt (youtube), ma (email). Bilinmeyen kod etiket koymaz, bağlantı yine açılır. Token göndermeden çağrılır; geçerli bir token gönderilirse tıklama kişinin hesabı izin veriyorsa kişiye yazılır. Bilinmeyen takma ad ya da kapatılmış bağlantı 404 problem; HTML'i yeğleyen tarayıcı HTML sayfa alır (404 ya da kapatılmışsa 410).
+//	@Description	skyl.app/{alias}/{channel} buraya gelir: GET /go/{alias} gibi tıklamayı sayar ve 302 ile yönlendirir; kanal kodu tıklamanın ve hedefe eklenen utm_source'un yerine geçer: ig (instagram), wa (whatsapp), in (linkedin), yt (youtube), ma (email). Bilinmeyen kod etiket koymaz, bağlantı yine açılır. Token göndermeden çağrılır; geçerli bir token gönderilirse tıklama kişinin hesabı izin veriyorsa kişiye yazılır. Bilinmeyen takma ad ya da kapatılmış bağlantı 404 problem; HTML'i yeğleyen tarayıcı HTML sayfa alır (404 ya da kapatılmışsa 410).
 //	@ID				openShortLinkChannel
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
@@ -133,8 +133,8 @@ func (h *URLHandler) Redirect(c fiber.Ctx) error {
 //	@Param			utm_campaign	query		string	false	"Kampanya"
 //	@Param			utm_term		query		string	false	"Terim"
 //	@Param			utm_content		query		string	false	"İçerik"
-//	@Success		301				{string}	string			"Hedefe yönlendirme; gövde durum metni (Moved Permanently)"
-//	@Header			301				{string}	Location		"Hedef adres, UTM etiketleriyle"
+//	@Success		302				{string}	string			"Hedefe yönlendirme; gövde durum metni (Found)"
+//	@Header			302				{string}	Location		"Hedef adres, UTM etiketleriyle"
 //	@Failure		401				{object}	openapi.Problem	"Gönderilen token geçersiz ya da hesap engelli"
 //	@Failure		404				{object}	openapi.Problem	"Takma ad yok ya da bağlantı kapatılmış (HTML isteyen tarayıcıya HTML sayfa)"
 //	@Failure		410				{string}	string			"Bağlantı kapatılmış (yalnız HTML isteyen tarayıcıya, HTML sayfa)"
@@ -174,8 +174,10 @@ func (h *URLHandler) redirect(c fiber.Ctx, channel shorturl.UTM) error {
 	if err != nil {
 		return urlError(c, err)
 	}
+	// 302: a short link's target and its count change (it may be edited,
+	// closed or renamed), so no browser may keep the hop as permanent.
 	c.Set(fiber.HeaderLocation, utm.FillInto(u.URL))
-	return c.SendStatus(fiber.StatusMovedPermanently)
+	return c.SendStatus(fiber.StatusFound)
 }
 
 // QR is GET /v1/go/{alias}/qr: the link's QR code, PNG or SVG.

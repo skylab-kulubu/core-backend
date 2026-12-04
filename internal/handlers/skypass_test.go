@@ -205,7 +205,7 @@ func TestSkyPassVerifyRejectsExpiredAndUnsignedHTTP(t *testing.T) {
 
 	signer.Now = func() time.Time { return frozen.Add(2 * time.Minute) }
 	expired := verify(minted.Value)
-	if expired.Code != fiber.StatusUnauthorized {
+	if expired.Code != fiber.StatusUnauthorized || !strings.Contains(expired.Body.String(), `"code":"skypass_qr_expired"`) {
 		t.Fatalf("expired %d %s", expired.Code, expired.Body.String())
 	}
 

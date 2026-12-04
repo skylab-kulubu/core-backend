@@ -69,8 +69,8 @@ func TestOpenAPISampleLinksShortLinks(t *testing.T) {
 
 	// The hop: anonymous, with a channel suffix, a person's token, a bad
 	// token, an unknown alias; the QR; the alias-less root.
-	linksSampleCall(t, app, fiber.MethodGet, "/v1/go/gecekodu?utm_source=qr", "/go/{alias}", "", "", fiber.StatusMovedPermanently)
-	linksSampleCall(t, app, fiber.MethodGet, "/v1/go/gecekodu/ig", "/go/{alias}/{channel}", member, "", fiber.StatusMovedPermanently)
+	linksSampleCall(t, app, fiber.MethodGet, "/v1/go/gecekodu?utm_source=qr", "/go/{alias}", "", "", fiber.StatusFound)
+	linksSampleCall(t, app, fiber.MethodGet, "/v1/go/gecekodu/ig", "/go/{alias}/{channel}", member, "", fiber.StatusFound)
 	linksSampleCall(t, app, fiber.MethodGet, "/v1/go/gecekodu", "/go/{alias}", "not-a-jwt", "", fiber.StatusUnauthorized)
 	linksSampleCall(t, app, fiber.MethodGet, "/v1/go/yok", "/go/{alias}", "", "", fiber.StatusNotFound)
 	linksSampleCall(t, app, fiber.MethodGet, "/v1/go/yok/wa", "/go/{alias}/{channel}", "", "", fiber.StatusNotFound)

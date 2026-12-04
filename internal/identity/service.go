@@ -1215,6 +1215,9 @@ func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
 		return err
 	}
+	if role.ClientID == "" || role.Role == "" {
+		return ErrInvalid
+	}
 	return s.dir.RemoveUserExtraRole(ctx, id, role)
 }
 

@@ -800,7 +800,7 @@ func (h *WorkspaceHandler) PutNotice(c fiber.Ctx) error {
 // DeleteNotice answers DELETE …/meetings/{meetingId}/absence-notice.
 //
 //	@Summary		Mazereti geri al
-//	@Description	Çağıranın kendi mazeretini siler; toplantı scheduled ya da open değilse ya da mazeret yoksa 404. Yetki: toplantının kapsamındaki kişi (kendisi); kapsam dışı 403, kaydı okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Çağıranın kendi mazeretini siler; mazeret yoksa 404. Toplantı scheduled ya da open değilse (kapanmış, iptal) 409 meeting_not_editable. Yetki: toplantının kapsamındaki kişi (kendisi); kapsam dışı 403, kaydı okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
 //	@ID				deleteAbsenceNotice
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
@@ -810,7 +810,8 @@ func (h *WorkspaceHandler) PutNotice(c fiber.Ctx) error {
 //	@Success		204	"Silindi"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kişi toplantının kapsamında değil, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Mazeret yok, toplantı planlı ya da açık değil, toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		404	{object}	openapi.Problem	"Mazeret yok, toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		409	{object}	openapi.Problem	"Toplantının yoklaması kapandı ya da toplantı iptal (meeting_not_editable)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/absence-notice [delete]
 func (h *WorkspaceHandler) DeleteNotice(c fiber.Ctx) error {

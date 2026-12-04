@@ -748,3 +748,15 @@ func TestService_ListClientRolesForbiddenForMember(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// Taking a client role needs both its client and its name, as giving one
+// does: an empty one is ErrInvalid (400), not a call to Keycloak.
+func TestServiceRemoveUserExtraRoleNeedsTheRole(t *testing.T) {
+	t.Parallel()
+	_, _, svc := setup(t)
+	for _, role := range []identity.ClientRole{{}, {ClientID: "forms"}, {Role: "skyforms:access"}} {
+		if err := svc.RemoveUserExtraRole(context.Background(), privileged(), uuid.New(), role); !errors.Is(err, identity.ErrInvalid) {
+			t.Fatalf("%+v: %v", role, err)
+		}
+	}
+}

@@ -116,7 +116,12 @@ func (h *TicketPageHandler) ticketPageError(c fiber.Ctx, route string, err error
 			h.logger.Printf("ticket page: %s %s: %v", route, ticketpage.LogKey(c.Params("key")), err)
 		}
 		c.Set(fiber.HeaderRetryAfter, "30")
-		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "ticket_pdf_unavailable")
+		// The page and the QR sign the Ticket QR; the PDF draws it too.
+		code := "ticket_qr_unavailable"
+		if route == "pdf" {
+			code = "ticket_pdf_unavailable"
+		}
+		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", code)
 	default:
 		h.logger.Printf("ticket page: %s %s: %v", route, ticketpage.LogKey(c.Params("key")), err)
 		return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
@@ -136,7 +141,7 @@ func (h *TicketPageHandler) ticketPageError(c fiber.Ctx, route string, err error
 //	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor ya da sayfa yok"
 //	@Failure		410	{object}	openapi.Problem	"Sayfa kapandı (ticket_page_closed)"
 //	@Failure		429	"İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
-//	@Failure		503	{object}	openapi.Problem	"QR imzalanamıyor (ticket_pdf_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"QR imzalanamıyor (ticket_qr_unavailable; Retry-After 30)"
 //	@Router			/public/tickets/{key} [get]
 func (h *TicketPageHandler) Page(c fiber.Ctx) error {
 	ticketPageHeaders(c)
@@ -214,7 +219,7 @@ func (h *TicketPageHandler) CheckIns(c fiber.Ctx) error {
 //	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor ya da sayfa yok"
 //	@Failure		410	{object}	openapi.Problem	"Sayfa kapandı (ticket_page_closed) ya da bilette QR yok"
 //	@Failure		429	"İstemci adresi başına dakikada 1200 istek aşıldı (gövde düz metin: Too Many Requests)"
-//	@Failure		503	{object}	openapi.Problem	"QR imzalanamıyor (ticket_pdf_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"QR imzalanamıyor (ticket_qr_unavailable; Retry-After 30)"
 //	@Router			/public/tickets/{key}/qr.png [get]
 func (h *TicketPageHandler) QR(c fiber.Ctx) error {
 	ticketPageHeaders(c)

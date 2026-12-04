@@ -23593,7 +23593,7 @@
                                 }
                             }
                         },
-                        "description": "Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş, bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
+                        "description": "Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş (skypass_qr_expired), bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
                     },
                     "403": {
                         "content": {
@@ -28901,7 +28901,7 @@
         },
         "/go/{alias}": {
             "get": {
-                "description": "skyl.app/{alias} buraya gelir: tıklamayı sayar ve hedefe 301 ile yönlendirir. Yeniden adlandırılmış bir bağlantının eski takma adı da çalışır. Sorgudaki utm_* etiketleri hedef adrese eklenir; utm_source yoksa User-Agent ve Referer'dan kanal çıkarılır (ör. Instagram'dan gelen tıklama) ve o da eklenir. Token göndermeden çağrılır; geçerli bir token gönderilirse tıklama kişinin hesabı izin veriyorsa kişiye yazılır. Bilinmeyen takma ad 404 problem; kapatılmış bağlantı da JSON'da 404. HTML'i JSON'a yeğleyen tarayıcı (Accept) problem yerine HTML sayfa alır: bilinmeyen takma adda 404, kapatılmış bağlantıda 410.",
+                "description": "skyl.app/{alias} buraya gelir: tıklamayı sayar ve hedefe 302 ile yönlendirir (bağlantı değişebildiği için kalıcı değil). Yeniden adlandırılmış bir bağlantının eski takma adı da çalışır. Sorgudaki utm_* etiketleri hedef adrese eklenir; utm_source yoksa User-Agent ve Referer'dan kanal çıkarılır (ör. Instagram'dan gelen tıklama) ve o da eklenir. Token göndermeden çağrılır; geçerli bir token gönderilirse tıklama kişinin hesabı izin veriyorsa kişiye yazılır. Bilinmeyen takma ad 404 problem; kapatılmış bağlantı da JSON'da 404. HTML'i JSON'a yeğleyen tarayıcı (Accept) problem yerine HTML sayfa alır: bilinmeyen takma adda 404, kapatılmış bağlantıda 410.",
                 "operationId": "openShortLink",
                 "parameters": [
                     {
@@ -28955,7 +28955,7 @@
                     }
                 ],
                 "responses": {
-                    "301": {
+                    "302": {
                         "content": {
                             "text/html": {
                                 "schema": {
@@ -28968,7 +28968,7 @@
                                 }
                             }
                         },
-                        "description": "Hedefe yönlendirme; gövde durum metni (Moved Permanently)",
+                        "description": "Hedefe yönlendirme; gövde durum metni (Found)",
                         "headers": {
                             "Location": {
                                 "description": "Hedef adres, UTM etiketleriyle",
@@ -29168,7 +29168,7 @@
         },
         "/go/{alias}/{channel}": {
             "get": {
-                "description": "skyl.app/{alias}/{channel} buraya gelir: GET /go/{alias} gibi tıklamayı sayar ve 301 ile yönlendirir; kanal kodu tıklamanın ve hedefe eklenen utm_source'un yerine geçer: ig (instagram), wa (whatsapp), in (linkedin), yt (youtube), ma (email). Bilinmeyen kod etiket koymaz, bağlantı yine açılır. Token göndermeden çağrılır; geçerli bir token gönderilirse tıklama kişinin hesabı izin veriyorsa kişiye yazılır. Bilinmeyen takma ad ya da kapatılmış bağlantı 404 problem; HTML'i yeğleyen tarayıcı HTML sayfa alır (404 ya da kapatılmışsa 410).",
+                "description": "skyl.app/{alias}/{channel} buraya gelir: GET /go/{alias} gibi tıklamayı sayar ve 302 ile yönlendirir; kanal kodu tıklamanın ve hedefe eklenen utm_source'un yerine geçer: ig (instagram), wa (whatsapp), in (linkedin), yt (youtube), ma (email). Bilinmeyen kod etiket koymaz, bağlantı yine açılır. Token göndermeden çağrılır; geçerli bir token gönderilirse tıklama kişinin hesabı izin veriyorsa kişiye yazılır. Bilinmeyen takma ad ya da kapatılmış bağlantı 404 problem; HTML'i yeğleyen tarayıcı HTML sayfa alır (404 ya da kapatılmışsa 410).",
                 "operationId": "openShortLinkChannel",
                 "parameters": [
                     {
@@ -29231,7 +29231,7 @@
                     }
                 ],
                 "responses": {
-                    "301": {
+                    "302": {
                         "content": {
                             "text/html": {
                                 "schema": {
@@ -29244,7 +29244,7 @@
                                 }
                             }
                         },
-                        "description": "Hedefe yönlendirme; gövde durum metni (Moved Permanently)",
+                        "description": "Hedefe yönlendirme; gövde durum metni (Found)",
                         "headers": {
                             "Location": {
                                 "description": "Hedef adres, UTM etiketleriyle",
@@ -37093,7 +37093,7 @@
                                 }
                             }
                         },
-                        "description": "QR imzalanamıyor (ticket_pdf_unavailable)"
+                        "description": "QR imzalanamıyor (ticket_qr_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [],
@@ -37375,7 +37375,7 @@
                                 }
                             }
                         },
-                        "description": "QR imzalanamıyor (ticket_pdf_unavailable)"
+                        "description": "QR imzalanamıyor (ticket_qr_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [],
@@ -39201,7 +39201,7 @@
                                 }
                             }
                         },
-                        "description": "Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş, bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
+                        "description": "Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş (skypass_qr_expired), bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
                     },
                     "403": {
                         "content": {
@@ -39343,7 +39343,7 @@
                                 }
                             }
                         },
-                        "description": "Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş, bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
+                        "description": "Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş (skypass_qr_expired), bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
                     },
                     "403": {
                         "content": {
@@ -40040,7 +40040,7 @@
                                 }
                             }
                         },
-                        "description": "Token yok ya da geçersiz, ya da SkyPass token'ının süresi dolmuş"
+                        "description": "Token yok ya da geçersiz, ya da SkyPass token'ının süresi dolmuş (skypass_qr_expired)"
                     },
                     "403": {
                         "content": {
@@ -45404,7 +45404,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "id uuid değil, clientId ya da role boş"
                     },
                     "401": {
                         "content": {
@@ -47938,7 +47938,7 @@
         },
         "/workspaces/{groupId}/meetings/{meetingId}/absence-notice": {
             "delete": {
-                "description": "Çağıranın kendi mazeretini siler; toplantı scheduled ya da open değilse ya da mazeret yoksa 404. Yetki: toplantının kapsamındaki kişi (kendisi); kapsam dışı 403, kaydı okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Çağıranın kendi mazeretini siler; mazeret yoksa 404. Toplantı scheduled ya da open değilse (kapanmış, iptal) 409 meeting_not_editable. Yetki: toplantının kapsamındaki kişi (kendisi); kapsam dışı 403, kaydı okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "deleteAbsenceNotice",
                 "parameters": [
                     {
@@ -47993,7 +47993,17 @@
                                 }
                             }
                         },
-                        "description": "Mazeret yok, toplantı planlı ya da açık değil, toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                        "description": "Mazeret yok, toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Toplantının yoklaması kapandı ya da toplantı iptal (meeting_not_editable)"
                     },
                     "503": {
                         "content": {

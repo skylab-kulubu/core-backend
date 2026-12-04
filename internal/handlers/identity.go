@@ -1254,7 +1254,7 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 //	@Param			clientId	query	string	true	"Rolün client'ı"
 //	@Param			role	query	string	true	"Rolün adı"
 //	@Success		204	"Rol kaldırıldı"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil, clientId ya da role boş"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi, client ya da rol yok"
