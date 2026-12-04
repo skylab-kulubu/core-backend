@@ -153,3 +153,6 @@ searches): one holder, the same people, the same fields.
 
 Code: `internal/identity/club_members.go` (`Resolve`, `YK`, `Search`), the routes
 `internal/handlers/club_members.go`.
+
+Core's member events ([core-events.md](core-events.md)) read people with
+the same answer: an event tells SkyMail whom to ask again.

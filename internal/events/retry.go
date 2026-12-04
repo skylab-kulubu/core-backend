@@ -2,11 +2,7 @@ package events
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strconv"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -165,201 +161,30 @@ type retryPublisher interface {
 	close()
 }
 
-// brokerRetry publishes on a connection of its own ("core-backend-retry"),
-// opened when the first copy needs it and again after it is lost:
-// RabbitMQ blocks a connection that publishes when a resource alarm goes
-// off, and the consumer's connection must keep acking then. One channel in
-// confirm mode serves every copy, one at a time, mandatory: a wait queue
-// that is missing comes back as a return, a full one as a nack, a refused
-// permission as the channel's close, and every one of them is an error.
-//
-// Nothing waits on the broker for longer than retryPublishTimeout, which
-// the AMQP calls without a context (opening the channel, confirm mode,
-// closing) are held to as well. While the broker says the connection is
-// blocked (connection.blocked: a memory or disk alarm) a copy fails at
-// once and its delivery goes to the DLQ; the connection is kept, so the
-// next copy goes as soon as the broker unblocks it. A broker that does not
-// answer in time otherwise costs the connection, closed with a deadline.
+// brokerRetry publishes the copies on core's publishing connection
+// (PublishConnection, "core-backend-publisher"), shared with core's own
+// events, on one long-lived confirm channel of its own (confirmChannel), one
+// copy at a time, mandatory: a wait queue that is missing comes back as a
+// return, a full one as a nack, a refused permission as the channel's close,
+// and every one of them is an error. Nothing waits on the broker for longer
+// than retryPublishTimeout; while the broker blocks the connection (a
+// resource alarm) a copy fails at once and its delivery goes to the DLQ
+// (confirmChannel has the rules). owned: the consumer made the connection
+// and closes it when it stops; a shared one is its owner's to close.
 type brokerRetry struct {
-	config Config
-	dial   func(Config) (*amqp.Connection, error)
-
-	mu       sync.Mutex
-	conn     *amqp.Connection
-	blocked  *atomic.Bool
-	ch       *amqp.Channel
-	returned chan amqp.Return
-	closed   chan *amqp.Error
+	confirm confirmChannel
+	owned   bool
 }
-
-// errBlocked is a copy refused at once while the broker blocks the
-// connection.
-var errBlocked = errors.New("the broker blocks the retry connection (a resource alarm)")
 
 func (r *brokerRetry) publish(ctx context.Context, waitQueue string, msg amqp.Publishing) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, retryPublishTimeout)
 	defer cancel()
-	if err := r.ready(ctx); err != nil {
-		return err
-	}
-	// Nothing is left over from an earlier copy (each was answered, or
-	// its channel let go), but a return must never be read as this one's.
-	select {
-	case <-r.returned:
-	default:
-	}
-	confirm, err := r.ch.PublishWithDeferredConfirmWithContext(ctx, RetryExchange, waitQueue, true, false, msg)
-	if err != nil {
-		r.dropChannel()
-		return fmt.Errorf("publish to %s: %w", waitQueue, err)
-	}
-	acked, err := confirm.WaitContext(ctx)
-	if err != nil {
-		if r.blocked.Load() {
-			// The broker blocked the connection on this publish: the
-			// channel is let go (closing it would wait for the alarm),
-			// the connection kept, and the next copy fails at once.
-			r.dropChannel()
-			return fmt.Errorf("publish to %s: %w", waitQueue, errBlocked)
-		}
-		r.drop()
-		return fmt.Errorf("publish to %s: no confirm: %w", waitQueue, err)
-	}
-	// The broker sends a mandatory message's return before its ack, and
-	// the library hands it over before it settles the confirm. A channel
-	// the broker closed closes this one too: that is no return.
-	select {
-	case ret, ok := <-r.returned:
-		if ok {
-			return fmt.Errorf("publish to %s: unroutable (%d %s): is the wait queue set up?", waitQueue, ret.ReplyCode, ret.ReplyText)
-		}
-	default:
-	}
-	if !acked {
-		if r.ch.IsClosed() {
-			var amqpErr *amqp.Error
-			select {
-			case amqpErr = <-r.closed:
-			default:
-			}
-			r.ch = nil
-			if amqpErr != nil {
-				return fmt.Errorf("publish to %s: %w", waitQueue, amqpErr)
-			}
-			return fmt.Errorf("publish to %s: the channel closed", waitQueue)
-		}
-		return fmt.Errorf("publish to %s: the broker refused it (a full wait queue?)", waitQueue)
-	}
-	return nil
-}
-
-// ready opens the connection and the channel when they are not there, each
-// within ctx, and fails at once while the broker blocks the connection.
-func (r *brokerRetry) ready(ctx context.Context) error {
-	if r.conn == nil || r.conn.IsClosed() {
-		r.conn, r.ch = nil, nil
-		conn, err := within(ctx, func() (*amqp.Connection, error) { return r.dial(r.config) },
-			func(late *amqp.Connection) { closeSoon(late) })
-		if err != nil {
-			return fmt.Errorf("retry connection: %w", err)
-		}
-		blocked := new(atomic.Bool)
-		notes := conn.NotifyBlocked(make(chan amqp.Blocking, 1))
-		go func() {
-			for b := range notes {
-				blocked.Store(b.Active)
-			}
-		}()
-		r.conn, r.blocked = conn, blocked
-	}
-	if r.blocked.Load() {
-		return errBlocked
-	}
-	if r.ch != nil && !r.ch.IsClosed() {
-		return nil
-	}
-	conn := r.conn
-	ch, err := within(ctx, func() (*amqp.Channel, error) {
-		ch, err := conn.Channel()
-		if err != nil {
-			return nil, err
-		}
-		if err := ch.Confirm(false); err != nil {
-			go func() { _ = ch.Close() }()
-			return nil, err
-		}
-		return ch, nil
-	}, func(late *amqp.Channel) { go func() { _ = late.Close() }() })
-	if err != nil {
-		if ctx.Err() != nil {
-			r.drop()
-		}
-		return fmt.Errorf("retry channel: %w", err)
-	}
-	r.ch = ch
-	r.returned = ch.NotifyReturn(make(chan amqp.Return, 1))
-	r.closed = ch.NotifyClose(make(chan *amqp.Error, 1))
-	return nil
-}
-
-// dropChannel lets the channel go: its close waits in the background (on a
-// blocked connection, until the broker unblocks it or the connection
-// closes).
-func (r *brokerRetry) dropChannel() {
-	if ch := r.ch; ch != nil {
-		go func() { _ = ch.Close() }()
-	}
-	r.ch = nil
-}
-
-// drop lets the connection go, closed with a deadline.
-func (r *brokerRetry) drop() {
-	closeSoon(r.conn)
-	r.conn, r.ch = nil, nil
+	return r.confirm.publish(ctx, RetryExchange, waitQueue, msg)
 }
 
 func (r *brokerRetry) close() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.drop()
-}
-
-// closeTimeout bounds a close the broker may never answer (a blocked
-// connection).
-const closeTimeout = 2 * time.Second
-
-// closeSoon closes conn, giving the broker closeTimeout to answer.
-func closeSoon(conn *amqp.Connection) {
-	if conn != nil {
-		_ = conn.CloseDeadline(time.Now().Add(closeTimeout))
-	}
-}
-
-// within runs call and waits for it until ctx ends. A result that comes
-// after is handed to late (to close it); the call itself ends when what it
-// waits on is closed.
-func within[T any](ctx context.Context, call func() (T, error), late func(T)) (T, error) {
-	type result struct {
-		v   T
-		err error
-	}
-	got := make(chan result, 1)
-	go func() {
-		v, err := call()
-		got <- result{v, err}
-	}()
-	select {
-	case res := <-got:
-		return res.v, res.err
-	case <-ctx.Done():
-		go func() {
-			if res := <-got; res.err == nil && late != nil {
-				late(res.v)
-			}
-		}()
-		var zero T
-		return zero, ctx.Err()
+	r.confirm.close()
+	if r.owned {
+		r.confirm.conn.Close()
 	}
 }

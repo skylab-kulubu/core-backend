@@ -60,6 +60,10 @@ type Options struct {
 	// (WaitQueue(queue, wait)). An empty, non-nil list turns the delayed
 	// retries off: the in-process ones spent, a delivery goes to the DLQ.
 	RetryWaits []time.Duration
+	// Publishing is the publishing connection the delayed retries' copies
+	// go on, shared with core's own events; nil: the consumer makes one of
+	// its own and closes it when it stops.
+	Publishing *PublishConnection
 	// MinBackoff and MaxBackoff replace the reconnection bounds.
 	MinBackoff, MaxBackoff time.Duration
 	// Logf writes the log lines; nil logs nothing.
@@ -122,7 +126,11 @@ func NewConsumer(config Config, store Store, options Options) *Consumer {
 		waits[i] = WaitName(w)
 	}
 	c.metrics = newMetrics(waits)
-	c.retry = &brokerRetry{config: config, dial: dialRetry}
+	if options.Publishing != nil {
+		c.retry = &brokerRetry{confirm: confirmChannel{conn: options.Publishing}}
+	} else {
+		c.retry = &brokerRetry{confirm: confirmChannel{conn: NewPublishConnection(config)}, owned: true}
+	}
 	if c.minBackoff <= 0 {
 		c.minBackoff = minBackoff
 	}
@@ -167,10 +175,6 @@ func (c *Consumer) Subscribe(s Subscription) error {
 
 // dial is the consumer's connection, "core-backend" in the management UI.
 func dial(config Config) (*amqp.Connection, error) { return dialAs(config, "core-backend") }
-
-// dialRetry is the delayed retries' publishing connection,
-// "core-backend-retry".
-func dialRetry(config Config) (*amqp.Connection, error) { return dialAs(config, "core-backend-retry") }
 
 // dialAs connects with the user's credentials passed as SASL PLAIN, never in
 // a URL, so no error or log line can carry the password.
