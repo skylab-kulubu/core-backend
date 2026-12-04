@@ -250,7 +250,7 @@ type unsubscribeForm struct {
 //	@Param			t	query		string	true	"Bağlantının imzalı token'ı"
 //	@Success		200	{string}	string	"HTML sayfa"
 //	@Failure		400	{string}	string	"Bağlantı geçersiz (HTML sayfa)"
-//	@Failure		429	{string}	string	"İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503	{string}	string	"Duyuru tercihleri kapalı (HTML sayfa)"
 //	@Router			/communication-preferences/unsubscribe [get]
 func (h *CommunicationPreferenceHandler) UnsubscribePage(c fiber.Ctx) error {
@@ -323,7 +323,7 @@ func containsString(list []string, s string) bool {
 //	@Param			body	body		unsubscribeForm	false	"Sayfa düğmesi: t ve kapsam; tek tık: List-Unsubscribe=One-Click. application/x-www-form-urlencoded da okunur"
 //	@Success		200		{string}	string			"HTML sayfa ya da tek tıkta ok"
 //	@Failure		400		{string}	string			"Bağlantı ya da kapsam geçersiz (HTML sayfa ya da invalid link)"
-//	@Failure		429		{string}	string			"İstemci adresi başına dakikada 600 istek aşıldı (düz metin)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 600 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{string}	string			"Duyuru tercihleri kapalı (HTML sayfa ya da unavailable)"
 //	@Router			/communication-preferences/unsubscribe [post]
 func (h *CommunicationPreferenceHandler) Unsubscribe(c fiber.Ctx) error {

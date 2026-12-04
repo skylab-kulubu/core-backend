@@ -14,7 +14,7 @@ import (
 // the certificate's page on the club's site.
 //
 //	@Summary		Sertifika sayfasına yönlendir
-//	@Description	Sertifika bağlantısı (verifyUrl, https://skyl.app/c/{serial}; kısa bağlantı alanı /v1/go'ya aktarır): kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).
+//	@Description	Sertifika bağlantısı (verifyUrl, https://skyl.app/c/{serial}; kısa bağlantı alanı /v1/go'ya aktarır): kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
 //	@ID				openCertificatePage
 //	@Tags			Sertifikalar
 //	@Security
@@ -22,7 +22,7 @@ import (
 //	@Param			serial	path		string	true	"Sertifikanın seri numarası"
 //	@Success		302	{string}	string	"Sertifika sayfasına yönlendirme (gövde düz metin: Found)"
 //	@Header			302	{string}	Location	"Sitenin sertifika sayfası: {origin}/{serial}"
-//	@Failure		429	"İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Router			/go/c/{serial} [get]
 func (h *CertificateHandler) PublicPage(c fiber.Ctx) error {
 	// The same validated value pdfUrl uses (certificate.PublicPageOrigin;
@@ -39,7 +39,7 @@ func (h *CertificateHandler) PublicPage(c fiber.Ctx) error {
 // the API's root: not under /v1, so its document entry names its own server.
 //
 //	@Summary		Sertifika sayfasına yönlendir (kısa adres)
-//	@Description	/go/c/{serial} ile aynı, /v1 dışında kısa adres: https://api.yildizskylab.com/c/{serial}. Kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).
+//	@Description	/go/c/{serial} ile aynı, /v1 dışında kısa adres: https://api.yildizskylab.com/c/{serial}. Kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
 //	@ID				openShortCertificatePage
 //	@Tags			Sertifikalar
 //	@Security
@@ -48,7 +48,7 @@ func (h *CertificateHandler) PublicPage(c fiber.Ctx) error {
 //	@Param			serial	path		string	true	"Sertifikanın seri numarası"
 //	@Success		302	{string}	string	"Sertifika sayfasına yönlendirme (gövde düz metin: Found)"
 //	@Header			302	{string}	Location	"Sitenin sertifika sayfası: {origin}/{serial}"
-//	@Failure		429	"İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Router			/c/{serial} [get]
 func (h *CertificateHandler) ShortPublicPage(c fiber.Ctx) error { return h.PublicPage(c) }
 

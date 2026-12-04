@@ -690,7 +690,7 @@ type consentConfirmForm struct {
 //	@Param			token	query		string	true	"Bağlantının imzalı token'ı"
 //	@Success		200		{string}	string	"HTML sayfa"
 //	@Failure		400		{string}	string	"Bağlantı geçersiz (HTML sayfa)"
-//	@Failure		429		{string}	string	"İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{string}	string	"İletişim izinleri kapalı (HTML sayfa)"
 //	@Router			/consents/withdraw [get]
 func (h *ConsentHandler) WithdrawPage(c fiber.Ctx) error {
@@ -732,7 +732,7 @@ func (h *ConsentHandler) WithdrawPage(c fiber.Ctx) error {
 //	@Param			body	body		consentWithdrawForm	false	"Sayfa düğmesi: token; tek tık: List-Unsubscribe=One-Click. application/x-www-form-urlencoded da okunur"
 //	@Success		200		{string}	string				"HTML sayfa ya da tek tıkta ok"
 //	@Failure		400		{string}	string				"Bağlantı geçersiz (HTML sayfa ya da invalid link)"
-//	@Failure		429		{string}	string				"İstemci adresi başına dakikada 600 istek aşıldı (düz metin)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 600 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{string}	string				"İletişim izinleri kapalı (HTML sayfa ya da unavailable)"
 //	@Router			/consents/withdraw [post]
 func (h *ConsentHandler) Withdraw(c fiber.Ctx) error {
@@ -786,7 +786,7 @@ func (h *ConsentHandler) Withdraw(c fiber.Ctx) error {
 //	@Success		200		{string}	string	"HTML sayfa"
 //	@Failure		400		{string}	string	"Bağlantı geçersiz (HTML sayfa)"
 //	@Failure		410		{string}	string	"Bağlantının süresi dolmuş ya da izin artık kayıtlı değil (HTML sayfa)"
-//	@Failure		429		{string}	string	"İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{string}	string	"İletişim izinleri kapalı (HTML sayfa)"
 //	@Router			/consents/confirm [get]
 func (h *ConsentHandler) ConfirmPage(c fiber.Ctx) error {
@@ -848,7 +848,7 @@ const (
 //	@Success		200		{string}	string				"HTML sayfa"
 //	@Failure		400		{string}	string				"Bağlantı geçersiz (HTML sayfa)"
 //	@Failure		410		{string}	string				"Bağlantının süresi dolmuş ya da izin artık kayıtlı değil (HTML sayfa)"
-//	@Failure		429		{string}	string				"İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{string}	string				"İletişim izinleri kapalı (HTML sayfa)"
 //	@Router			/consents/confirm [post]
 func (h *ConsentHandler) Confirm(c fiber.Ctx) error {

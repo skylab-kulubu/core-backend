@@ -65,7 +65,7 @@ func certError(c fiber.Ctx, err error) error {
 // verification.
 //
 //	@Summary		Sertifikayı doğrula
-//	@Description	Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).
+//	@Description	Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
 //	@ID				verifyCertificate
 //	@Tags			Sertifikalar
 //	@Security
@@ -73,7 +73,7 @@ func certError(c fiber.Ctx, err error) error {
 //	@Param			serial	path		string	true	"Sertifikanın seri numarası"
 //	@Success		200	{object}	certificate.PublicCertificate
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor"
-//	@Failure		429	"İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Router			/certificates/verify/{serial} [get]
 func (h *CertificateHandler) Verify(c fiber.Ctx) error {
 	got, err := h.svc.Verify(c.Context(), c.Params("serial"))
@@ -87,7 +87,7 @@ func (h *CertificateHandler) Verify(c fiber.Ctx) error {
 // /v1/public/certificates/{serial}, the address verifyUrl's page reads.
 //
 //	@Summary		Sertifikanın herkese açık doğrulamasını al
-//	@Description	Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).
+//	@Description	Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
 //	@ID				getPublicCertificate
 //	@Tags			Sertifikalar
 //	@Security
@@ -95,7 +95,7 @@ func (h *CertificateHandler) Verify(c fiber.Ctx) error {
 //	@Param			serial	path		string	true	"Sertifikanın seri numarası"
 //	@Success		200	{object}	certificate.PublicCertificate
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor"
-//	@Failure		429	"İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Router			/public/certificates/{serial} [get]
 func (h *CertificateHandler) PublicVerify(c fiber.Ctx) error { return h.Verify(c) }
 
@@ -103,7 +103,7 @@ func (h *CertificateHandler) PublicVerify(c fiber.Ctx) error { return h.Verify(c
 // PDF.
 //
 //	@Summary		Sertifikanın PDF'ini al
-//	@Description	Sertifikanın PDF'i; verildiğinde çizilip saklanan dosya, her istekte yeniden çizilmez. Kulüp sitesinin /sertifika/{serial}.pdf adresi bunu okuyup aktarır; pdfUrl sitenin adresini gösterse de bu rota daha önce gönderilmiş bağlantılar için cevap vermeyi sürdürür. İptal edilmiş sertifika 404. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).
+//	@Description	Sertifikanın PDF'i; verildiğinde çizilip saklanan dosya, her istekte yeniden çizilmez. Kulüp sitesinin /sertifika/{serial}.pdf adresi bunu okuyup aktarır; pdfUrl sitenin adresini gösterse de bu rota daha önce gönderilmiş bağlantılar için cevap vermeyi sürdürür. İptal edilmiş sertifika 404. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
 //	@ID				getCertificatePDF
 //	@Tags			Sertifikalar
 //	@Security
@@ -111,7 +111,7 @@ func (h *CertificateHandler) PublicVerify(c fiber.Ctx) error { return h.Verify(c
 //	@Param			serial	path		string	true	"Sertifikanın seri numarası"
 //	@Success		200	{file}		binary			"PDF sertifika"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor ya da sertifika iptal edilmiş"
-//	@Failure		429	"İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503	{object}	openapi.Problem	"Sertifika dosyalarının deposu kurulu değil (certificate_storage_unavailable)"
 //	@Router			/certificates/verify/{serial}/pdf [get]
 func (h *CertificateHandler) Download(c fiber.Ctx) error {
@@ -127,7 +127,7 @@ func (h *CertificateHandler) Download(c fiber.Ctx) error {
 // verification address as a QR image.
 //
 //	@Summary		Sertifikanın doğrulama QR'ını al
-//	@Description	Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR, PNG. size piksel cinsinden kenar uzunluğudur: 64–1024 dışı ya da sayı olmayan değer varsayılan 256'ya döner. İptal edilmiş sertifikanın QR'ı da gelir (doğrulama sayfası iptali gösterir). Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).
+//	@Description	Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR, PNG. size piksel cinsinden kenar uzunluğudur: 64–1024 dışı ya da sayı olmayan değer varsayılan 256'ya döner. İptal edilmiş sertifikanın QR'ı da gelir (doğrulama sayfası iptali gösterir). Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
 //	@ID				getCertificateQR
 //	@Tags			Sertifikalar
 //	@Security
@@ -136,7 +136,7 @@ func (h *CertificateHandler) Download(c fiber.Ctx) error {
 //	@Param			size	query		int		false	"Kenar uzunluğu, piksel (64–1024)"	default(256)
 //	@Success		200	{file}		binary			"PNG görsel"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor"
-//	@Failure		429	"İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Router			/certificates/verify/{serial}/qr [get]
 func (h *CertificateHandler) QR(c fiber.Ctx) error {
 	got, err := h.svc.Verify(c.Context(), c.Params("serial"))

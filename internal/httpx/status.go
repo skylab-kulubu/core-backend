@@ -64,7 +64,7 @@ func serveReady(deps Deps) fiber.Handler {
 //	@Produce		json
 //	@Success		200	{object}	object	"OpenAPI 3.1 belgesi"
 //	@Success		304	"Değişmedi"
-//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Router			/openapi.json [get]
 func serveOpenAPI(document []byte) fiber.Handler {
 	return func(c fiber.Ctx) error {

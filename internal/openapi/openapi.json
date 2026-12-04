@@ -14184,7 +14184,7 @@
         },
         "/c/{serial}": {
             "get": {
-                "description": "/go/c/{serial} ile aynı, /v1 dışında kısa adres: https://api.yildizskylab.com/c/{serial}. Kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "/go/c/{serial} ile aynı, /v1 dışında kısa adres: https://api.yildizskylab.com/c/{serial}. Kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "openShortCertificatePage",
                 "parameters": [
                     {
@@ -14217,7 +14217,14 @@
                         }
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -16020,7 +16027,7 @@
         },
         "/certificates/verify/{serial}": {
             "get": {
-                "description": "Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "verifyCertificate",
                 "parameters": [
                     {
@@ -16055,7 +16062,14 @@
                         "description": "Seri numarası bilinmiyor"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -16067,7 +16081,7 @@
         },
         "/certificates/verify/{serial}/pdf": {
             "get": {
-                "description": "Sertifikanın PDF'i; verildiğinde çizilip saklanan dosya, her istekte yeniden çizilmez. Kulüp sitesinin /sertifika/{serial}.pdf adresi bunu okuyup aktarır; pdfUrl sitenin adresini gösterse de bu rota daha önce gönderilmiş bağlantılar için cevap vermeyi sürdürür. İptal edilmiş sertifika 404. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Sertifikanın PDF'i; verildiğinde çizilip saklanan dosya, her istekte yeniden çizilmez. Kulüp sitesinin /sertifika/{serial}.pdf adresi bunu okuyup aktarır; pdfUrl sitenin adresini gösterse de bu rota daha önce gönderilmiş bağlantılar için cevap vermeyi sürdürür. İptal edilmiş sertifika 404. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "getCertificatePDF",
                 "parameters": [
                     {
@@ -16103,7 +16117,14 @@
                         "description": "Seri numarası bilinmiyor ya da sertifika iptal edilmiş"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -16125,7 +16146,7 @@
         },
         "/certificates/verify/{serial}/qr": {
             "get": {
-                "description": "Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR, PNG. size piksel cinsinden kenar uzunluğudur: 64–1024 dışı ya da sayı olmayan değer varsayılan 256'ya döner. İptal edilmiş sertifikanın QR'ı da gelir (doğrulama sayfası iptali gösterir). Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR, PNG. size piksel cinsinden kenar uzunluğudur: 64–1024 dışı ya da sayı olmayan değer varsayılan 256'ya döner. İptal edilmiş sertifikanın QR'ı da gelir (doğrulama sayfası iptali gösterir). Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "getCertificateQR",
                 "parameters": [
                     {
@@ -16170,7 +16191,14 @@
                         "description": "Seri numarası bilinmiyor"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -16591,18 +16619,13 @@
                     },
                     "429": {
                         "content": {
-                            "text/html": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "text/plain": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -16683,18 +16706,13 @@
                     },
                     "429": {
                         "content": {
-                            "text/html": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "text/plain": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 600 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 600 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -19243,18 +19261,13 @@
                     },
                     "429": {
                         "content": {
-                            "text/html": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "text/plain": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -19350,18 +19363,13 @@
                     },
                     "429": {
                         "content": {
-                            "text/html": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "text/plain": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -19606,18 +19614,13 @@
                     },
                     "429": {
                         "content": {
-                            "text/html": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "text/plain": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -19698,18 +19701,13 @@
                     },
                     "429": {
                         "content": {
-                            "text/html": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "text/plain": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 600 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 600 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -20802,7 +20800,14 @@
                         "description": "Arşivde ownerTeam'in etkinliklerini silme yetkisi yok"
                     },
                     "429": {
-                        "description": "period=past: istemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "period=past: istemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [
@@ -29036,7 +29041,7 @@
         },
         "/go/c/{serial}": {
             "get": {
-                "description": "Sertifika bağlantısı (verifyUrl, https://skyl.app/c/{serial}; kısa bağlantı alanı /v1/go'ya aktarır): kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Sertifika bağlantısı (verifyUrl, https://skyl.app/c/{serial}; kısa bağlantı alanı /v1/go'ya aktarır): kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "openCertificatePage",
                 "parameters": [
                     {
@@ -29069,7 +29074,14 @@
                         }
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -33053,53 +33065,13 @@
                     },
                     "429": {
                         "content": {
-                            "application/octet-stream": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "application/pdf": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "application/zip": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "font/otf": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "font/ttf": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "font/woff2": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "image/jpeg": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "image/png": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -37085,7 +37057,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -37097,7 +37069,7 @@
         },
         "/public/certificates/{serial}": {
             "get": {
-                "description": "Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "getPublicCertificate",
                 "parameters": [
                     {
@@ -37132,7 +37104,14 @@
                         "description": "Seri numarası bilinmiyor"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -37206,7 +37185,14 @@
                         "description": "season geçersiz (event_list_filter_invalid)"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -37218,7 +37204,7 @@
         },
         "/public/tickets/{key}": {
             "get": {
-                "description": "Kulüp sitesinin bilet sayfasının okuduğu JSON: etkinlik (ad, zaman, yer, harita, kapak, tema, düzenleyiciler), sahibin adı, bilet kodu, durum (state: active, event_cancelled, ended, ticket_cancelled, waitlisted), cancellable (sahibi şimdi iptal edebilir mi) ve etkin bilette QR token'ı ile QR ve PDF adresleri; iptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilette QR ve PDF gelmez. Kişinin e-postası, telefonu gelmez. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Kulüp sitesinin bilet sayfasının okuduğu JSON: etkinlik (ad, zaman, yer, harita, kapak, tema, düzenleyiciler), sahibin adı, bilet kodu, durum (state: active, event_cancelled, ended, ticket_cancelled, waitlisted), cancellable (sahibi şimdi iptal edebilir mi) ve etkin bilette QR token'ı ile QR ve PDF adresleri; iptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilette QR ve PDF gelmez. Kişinin e-postası, telefonu gelmez. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "getTicketPage",
                 "parameters": [
                     {
@@ -37263,7 +37249,14 @@
                         "description": "Sayfa kapandı (ticket_page_closed)"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -37285,7 +37278,7 @@
         },
         "/public/tickets/{key}/cancel": {
             "post": {
-                "description": "Biletin sahibi bilet sayfasından biletini iptal eder; gövde yok. Etkin bilet etkinlik başlayana dek, bekleme listesindeki etkinlik bitene dek (sonra 409 ticket_cancel_closed); yoklaması alınmış (ticket_checked_in) ve yarışma katılımcısının (ticket_in_competition) bileti iptal edilmez. Zaten iptal edilmiş bilet de aynı yanıtı alır: {\"state\":\"ticket_cancelled\"}. Bilet durum postaları açıksa sahibine söylenir, etkin biletin yeri bekleme listesine geçer. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 10 istek (aşılınca düz metin 429).",
+                "description": "Biletin sahibi bilet sayfasından biletini iptal eder; gövde yok. Etkin bilet etkinlik başlayana dek, bekleme listesindeki etkinlik bitene dek (sonra 409 ticket_cancel_closed); yoklaması alınmış (ticket_checked_in) ve yarışma katılımcısının (ticket_in_competition) bileti iptal edilmez. Zaten iptal edilmiş bilet de aynı yanıtı alır: {\"state\":\"ticket_cancelled\"}. Bilet durum postaları açıksa sahibine söylenir, etkin biletin yeri bekleme listesine geçer. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 10 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "cancelTicketFromPage",
                 "parameters": [
                     {
@@ -37340,7 +37333,14 @@
                         "description": "Sayfa kapandı (ticket_page_closed)"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 10 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 10 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -37352,7 +37352,7 @@
         },
         "/public/tickets/{key}/check-ins": {
             "get": {
-                "description": "Bilet sayfasının etkinlik günü açıkken yokladığı liste: biletin kendi yoklamaları, oturumun başlığı ve anıyla, en eskisi önce (kapıda sahibini karşılamak için). Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). Bütçe anahtar başına dakikada 30 (aşılınca 429 ticket_check_ins_rate_limited, Retry-After 60) ve istemci adresi başına dakikada 3000 (aşılınca düz metin 429).",
+                "description": "Bilet sayfasının etkinlik günü açıkken yokladığı liste: biletin kendi yoklamaları, oturumun başlığı ve anıyla, en eskisi önce (kapıda sahibini karşılamak için). Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). Bütçe anahtar başına dakikada 30 (aşılınca 429 ticket_check_ins_rate_limited, Retry-After 60) ve istemci adresi başına dakikada 3000 (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "listTicketPageCheckIns",
                 "parameters": [
                     {
@@ -37404,7 +37404,7 @@
                                 }
                             }
                         },
-                        "description": "Anahtar başına bütçe aşıldı (ticket_check_ins_rate_limited); istemci adresi başına bütçe aşılınca gövde düz metindir"
+                        "description": "Anahtar başına bütçe aşıldı (ticket_check_ins_rate_limited); istemci adresi başına bütçe aşıldı (rate_limited)"
                     }
                 },
                 "security": [],
@@ -37416,7 +37416,7 @@
         },
         "/public/tickets/{key}/pdf": {
             "get": {
-                "description": "Biletin PDF'i (A4; uzun program ya da açıklamada daha çok sayfa), her istekte yeniden çizilir, saklanmaz; ek olarak iner (Content-Disposition). İptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilet 410. Çizici yoksa, meşgulse ya da cevap vermiyorsa 503 ticket_pdf_unavailable (Retry-After 30). Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). Bütçe anahtar başına dakikada 5 PDF (aşılınca 429 ticket_pdf_rate_limited) ve sayfayla ortak istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Biletin PDF'i (A4; uzun program ya da açıklamada daha çok sayfa), her istekte yeniden çizilir, saklanmaz; ek olarak iner (Content-Disposition). İptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilet 410. Çizici yoksa, meşgulse ya da cevap vermiyorsa 503 ticket_pdf_unavailable (Retry-After 30). Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). Bütçe anahtar başına dakikada 5 PDF (aşılınca 429 ticket_pdf_rate_limited) ve sayfayla ortak istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "getTicketPagePDF",
                 "parameters": [
                     {
@@ -37477,7 +37477,7 @@
                                 }
                             }
                         },
-                        "description": "Anahtar başına PDF bütçesi aşıldı (ticket_pdf_rate_limited); istemci adresi başına bütçe aşılınca gövde düz metindir"
+                        "description": "Anahtar başına PDF bütçesi aşıldı (ticket_pdf_rate_limited); istemci adresi başına bütçe aşıldı (rate_limited)"
                     },
                     "503": {
                         "content": {
@@ -37499,7 +37499,7 @@
         },
         "/public/tickets/{key}/qr.png": {
             "get": {
-                "description": "Biletin kapıda okutulan QR'ı (bilet QR'ı, kid tk-e1): 512 piksel, siyah beyaz PNG; postadaki uzak görsel budur. İptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilet 410. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 1200 istek (posta sağlayıcılarının görsel vekilleri birçok kişi için az adresten ister; aşılınca düz metin 429).",
+                "description": "Biletin kapıda okutulan QR'ı (bilet QR'ı, kid tk-e1): 512 piksel, siyah beyaz PNG; postadaki uzak görsel budur. İptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilet 410. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 1200 istek (posta sağlayıcılarının görsel vekilleri birçok kişi için az adresten ister; aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "getTicketPageQR",
                 "parameters": [
                     {
@@ -37545,7 +37545,14 @@
                         "description": "Sayfa kapandı (ticket_page_closed) ya da bilette QR yok"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 1200 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 1200 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -40964,7 +40971,14 @@
                         "description": "Gönderilen token geçersiz"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [
@@ -41026,7 +41040,14 @@
                         "description": "Ekip yok ya da Liderleri açık değil"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [
@@ -41088,7 +41109,14 @@
                         "description": "Ekip yok ya da listelenmiyor"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [
