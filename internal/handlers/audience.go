@@ -48,14 +48,43 @@ func audienceError(c fiber.Ctx, err error) error {
 }
 
 type audienceBody struct {
-	Type            string   `json:"type"`
-	Teams           []string `json:"teams"`
-	NewsKind        string   `json:"newsKind"`
-	Visibility      string   `json:"visibility"`
+	Type            string   `json:"type" validate:"required" enums:"members,teams" example:"teams"`
+	Teams           []string `json:"teams" example:"/UYELER/ARGE/WEBLAB"`
+	NewsKind        string   `json:"newsKind" validate:"required" enums:"duyuru,haber" example:"duyuru"`
+	Visibility      string   `json:"visibility" enums:"herkes,uyeler,ekipler" example:"herkes"`
 	VisibilityTeams []string `json:"visibilityTeams"`
-}
+} //	@name	AudienceResolveRequest
+
+// audienceAnswer is POST /v1/audiences/resolve's answer, for the document:
+// items and next are left out with countOnly; next is null on the last
+// page.
+type audienceAnswer struct {
+	Counts  commpref.AudienceCounts  `json:"counts"`
+	Skipped commpref.AudienceSkipped `json:"skipped"`
+	Items   []commpref.Recipient     `json:"items,omitempty"`
+	Next    *string                  `json:"next,omitempty" format:"uuid"`
+} //	@name	AudienceResolveAnswer
 
 // Resolve is POST /v1/audiences/resolve[?countOnly=true][&after=<userId>][&limit=1..500].
+//
+//	@Summary		Haber gönderiminin alıcılarını çöz
+//	@Description	SkyNotify bir Haber gönderiminin kime gideceğini sorar (docs/news-audience.md): type=members bütün Üyeler (teams boş), type=teams adı geçen ekipler (Group yolu ya da kimliği, en çok 32) ve onları izleyenler. newsKind duyuru ya da haber; visibility kaydın kime açık olduğu (boşsa herkes; uyeler ve ekipler yalnız NEWS_AUDIENCE_PRIVATE_VISIBILITY açıkken, ekipler visibilityTeams ister). Alıcılar kullanıcı kimliğine göre sayfa sayfa: after=next ile next null olana dek sorulur. Her alıcıda Primary e-posta, ad, girdiği kategoriler, neden satırı ve abonelikten çıkış bağlantısı; counts bütün kitlenin sayıları, skipped dışarıda kalanlar nedenleriyle. countOnly=true yalnız sayıları verir (items ve next yok). Yetki: audience:read taşıyan servis hesabı (SkyNotify). Bu uçta istemci bütçesi yok. Kişinin token'ı rolü taşısa da 403 alır.
+//	@ID				resolveAudience
+//	@Tags			Duyuru alıcıları
+//	@Security		keycloakApp[audience:read]
+//	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
+//	@Accept			json
+//	@Produce		json
+//	@Param			countOnly	query		bool			false	"Yalnız sayılar"	default(false)
+//	@Param			after		query		string			false	"Önceki sayfanın next'i"	format(uuid)
+//	@Param			limit		query		int				false	"Sayfa boyu, 1–500"	minimum(1)	maximum(500)	default(500)
+//	@Param			body		body		audienceBody	true	"Kitle: tür, ekipler, haber türü, görünürlük"
+//	@Success		200			{object}	audienceAnswer
+//	@Failure		400			{object}	openapi.Problem	"Gövde ya da sorgu geçersiz (audience_invalid), ekip bilinmiyor (audience_team_unknown), uyeler/ekipler görünürlüğü kapalı (audience_visibility_not_enabled)"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Servis hesabı değil (audience_service_only) ya da audience:read yok (audience_role_missing)"
+//	@Failure		503			{object}	openapi.Problem	"Duyuru tercihleri kapalı (audience_unavailable) ya da kişi dizini cevap vermiyor (audience_directory_unavailable)"
+//	@Router			/audiences/resolve [post]
 func (h *AudienceHandler) Resolve(c fiber.Ctx) error {
 	ident, ok := c.Locals(authn.LocalsIdentity).(authn.Identity)
 	if !ok {
