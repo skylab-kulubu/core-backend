@@ -475,7 +475,7 @@ jobs:
           path: ~/go/pkg/mod
           key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
 
-      - uses: skylab-kulubu/e-skylab/.github/actions/openapi-gate@ff466aa1e820fd13b0be4803c92c67c913eb1e22
+      - uses: skylab-kulubu/e-skylab/.github/actions/openapi-gate@3f556d29d730646e5f48892920becd577068b6c6
         with:
           document: internal/openapi/openapi.json
           generate: make docs
