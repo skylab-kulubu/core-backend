@@ -3,7 +3,9 @@
 // hands each event to the handler registered for its queue, and records the
 // event's source and id in the same database transaction as the handler's
 // writes, so a repeat delivery has no second effect. It never declares an
-// exchange or a queue: core's RabbitMQ user may only read its own queues.
+// exchange or a queue: core's RabbitMQ user may only read its own queues
+// and publish to RetryExchange, which takes a delivery to its wait queue for
+// a delayed retry (retry.go).
 package events
 
 import (
