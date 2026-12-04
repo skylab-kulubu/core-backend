@@ -317,7 +317,7 @@ func (h *SeasonHandler) ListEvents(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Dönem ya da etkinlik yok"
+//	@Failure		404		{object}	openapi.Problem	"Dönem ya da etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Router			/seasons/{id}/events/{eventId} [post]
 func (h *SeasonHandler) AssignEvent(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -356,7 +356,7 @@ func (h *SeasonHandler) AssignEvent(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da arşivde"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
 //	@Router			/events/{eventId}/season [delete]
 func (h *SeasonHandler) UnassignEvent(c fiber.Ctx) error {
 	p, err := caller(c)

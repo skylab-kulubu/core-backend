@@ -45,7 +45,7 @@ func ticketImageError(c fiber.Ctx, err error) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok (event_not_found)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi taslağı göremiyor (event_not_found)"
 //	@Router			/events/{id}/ticket-image [get]
 func (h *TicketImageHandler) Get(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -79,7 +79,7 @@ func (h *TicketImageHandler) Get(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz; gövde, kaynak ya da bölge geçersiz, kapaksız kapak bölgesi, görselsiz upload (ticket_image_invalid)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; görsel başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok (event_not_found)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi taslağı göremiyor (event_not_found)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/ticket-image [put]
 func (h *TicketImageHandler) Put(c fiber.Ctx) error {
