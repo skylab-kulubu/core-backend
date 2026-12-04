@@ -16,12 +16,13 @@ import (
 // its outbox row goes, on a channel of core's publishing connection.
 
 // Publishing is one message to publish: the outbox row's id (the
-// CloudEvents id and the AMQP message-id), its type (the routing key and the
-// AMQP type) and its CloudEvents body.
+// CloudEvents id and the AMQP message-id), its routing key, its CloudEvents
+// type (the AMQP type) and its CloudEvents body.
 type Publishing struct {
-	ID   string
-	Type string
-	Body []byte
+	ID         string
+	RoutingKey string
+	Type       string
+	Body       []byte
 	// Time is the event's time, the AMQP timestamp.
 	Time time.Time
 }
@@ -184,7 +185,7 @@ func (p *Publisher) Connected() bool {
 	return ch != nil
 }
 
-// Publish sends m persistent and mandatory, with m.Type as its routing key,
+// Publish sends m persistent and mandatory, with m.RoutingKey,
 // and waits for the broker's confirm. nil only when the broker acked it and
 // did not return it: a message routed through the exchange's alternate
 // exchange counts as routed (RabbitMQ: the AE's message is not returned).
@@ -199,7 +200,7 @@ func (p *Publisher) Publish(ctx context.Context, m Publishing) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, ConfirmTimeout)
 	defer cancel()
-	confirm, err := ch.PublishWithDeferredConfirmWithContext(ctx, p.exchange, m.Type, true, false, amqp.Publishing{
+	confirm, err := ch.PublishWithDeferredConfirmWithContext(ctx, p.exchange, m.RoutingKey, true, false, amqp.Publishing{
 		ContentType:  CloudEventsContentType,
 		DeliveryMode: amqp.Persistent,
 		MessageId:    m.ID,

@@ -115,7 +115,7 @@ func outbox(t *testing.T, pool *pgxpool.Pool) []outboxRow {
 		if err := json.Unmarshal(body, &envelope); err != nil {
 			t.Fatal(err)
 		}
-		if envelope.Type != kind || envelope.ID != id.String() {
+		if envelope.Type != "com.yildizskylab."+kind || envelope.ID != id.String() {
 			t.Fatalf("row %s/%s carries %s/%s", id, kind, envelope.ID, envelope.Type)
 		}
 		got = append(got, raw{outboxRow{kind, envelope.Data.Sub, envelope.Data.Version}, created, id})

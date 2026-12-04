@@ -26,9 +26,9 @@ func TestEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 	for attr, want := range map[string]string{
-		"specversion": "1.0", "id": id.String(), "source": "/core", "type": "core.member.left",
+		"specversion": "1.0", "id": id.String(), "source": "https://api.yildizskylab.com", "type": "com.yildizskylab.core.member.left",
 		"time": "2026-12-04T07:00:00Z", "datacontenttype": "application/json",
-		"dataschema": "urn:skylab:schema:core.member.left:1",
+		"dataschema": "tag:yildizskylab.com,2026:schema:core.member.left:1",
 	} {
 		if raw[attr] != want {
 			t.Errorf("%s = %v, want %s", attr, raw[attr], want)

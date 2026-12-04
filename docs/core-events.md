@@ -43,14 +43,20 @@ it. Order is not guaranteed: a consumer that decides on the data skips a
 person's event older than the newest it handled; a consumer that asks core
 does not need to.
 
-**Envelope**: CloudEvents 1.0, structured JSON (ADR-0071 karar 5), as
-Forms': `specversion` `1.0`, `id` (the outbox row's id, a UUIDv7, never
-changed by a retry), `source` `/core`, `type`, `time` (when the change was
-recorded), `datacontenttype` `application/json`, `dataschema`
-`urn:skylab:schema:<type>:1`, `data`. No `traceparent`: the events come
-from background work. AMQP: routing key = type, `delivery-mode 2`,
-`content-type application/cloudevents+json`, `message-id` = `id`, `type`,
-`app-id` `core`, `timestamp` (the row's time); at most 64 KiB, mandatory.
+**Envelope**: CloudEvents 1.0, structured JSON, by ADR-0071's catalogue
+addendum of 2026-12-04 (CloudEvents' MUST and SHOULD): `specversion`
+`1.0`, `id` (the outbox row's id, a UUIDv7, never changed by a retry),
+`source` `https://api.yildizskylab.com` (core's, the same in every
+environment), `type` reverse DNS (`com.yildizskylab.core.member.joined`),
+`time` (when the change was recorded, UTC), `datacontenttype`
+`application/json`, `dataschema`
+`tag:yildizskylab.com,2026:schema:<routing key>:1` (an RFC 4151 tag URI;
+the last part is the schema version), `data`. No `traceparent`: the
+events come from background work. AMQP: the routing key is the type
+without `com.yildizskylab.` (`core.member.joined`), `delivery-mode 2`,
+`content-type application/cloudevents+json`, `message-id` = `id`, `type`
+= the CloudEvents type, `app-id` `core`, `timestamp` (the row's time); at
+most 64 KiB, mandatory. The table above names the types by routing key.
 
 ## Off by default
 

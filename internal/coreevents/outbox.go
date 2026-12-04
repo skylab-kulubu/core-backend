@@ -23,14 +23,20 @@ import (
 const (
 	// Exchange is core's topic exchange (ADR-0071 karar 1); ops declares it.
 	Exchange = "core.events"
-	// Source is the CloudEvents source of every event core publishes.
-	Source = "/core"
+	// Source is the CloudEvents source of every event core publishes: core's
+	// fixed, absolute URI, the same in every environment (ADR-0071's
+	// catalogue addendum of 2026-12-04: CloudEvents' MUST and SHOULD).
+	Source = "https://api.yildizskylab.com"
+	// TypePrefix makes a routing key the CloudEvents type (reverse DNS):
+	// core.member.joined goes out as com.yildizskylab.core.member.joined.
+	TypePrefix = "com.yildizskylab."
 	// SchemaVersion is the data's schema version, the last part of
-	// dataschema (urn:skylab:schema:<type>:1).
+	// dataschema (tag:yildizskylab.com,2026:schema:<routing key>:1).
 	SchemaVersion = 1
 )
 
-// The event types (ADR-0071's 2026-12-04 addendum). Each is its routing key.
+// The event types (ADR-0071's 2026-12-04 addenda), as routing keys: the
+// CloudEvents type is TypePrefix and the key (CloudType).
 const (
 	// TypeMemberJoined: the person became a Member (a Group in /UYELER's
 	// tree).
@@ -56,7 +62,7 @@ var typeFormat = regexp.MustCompile(`^core\.[a-z]+(_[a-z]+)*\.[a-z]+(_[a-z]+)*$`
 
 // Event is one event to write to the outbox.
 type Event struct {
-	// Type is one of Types.
+	// Type is one of Types: the routing key (CloudType is the envelope's).
 	Type string
 	// Time is when the change was recorded.
 	Time time.Time
@@ -81,10 +87,14 @@ type envelope struct {
 	Data            json.RawMessage `json:"data"`
 }
 
-// DataSchema is the dataschema of an event of type t.
+// DataSchema is the dataschema of an event whose routing key is t: an RFC
+// 4151 tag URI whose last part is the schema version.
 func DataSchema(t string) string {
-	return fmt.Sprintf("urn:skylab:schema:%s:%d", t, SchemaVersion)
+	return fmt.Sprintf("tag:yildizskylab.com,2026:schema:%s:%d", t, SchemaVersion)
 }
+
+// CloudType is the CloudEvents type of an event whose routing key is t.
+func CloudType(t string) string { return TypePrefix + t }
 
 // Envelope is e as the CloudEvents body published under id.
 func Envelope(id uuid.UUID, e Event) ([]byte, error) {
@@ -96,7 +106,7 @@ func Envelope(id uuid.UUID, e Event) ([]byte, error) {
 		return nil, fmt.Errorf("coreevents: %s data: %w", e.Type, err)
 	}
 	body, err := json.Marshal(envelope{
-		SpecVersion: "1.0", ID: id.String(), Source: Source, Type: e.Type,
+		SpecVersion: "1.0", ID: id.String(), Source: Source, Type: CloudType(e.Type),
 		Time: e.Time.UTC().Format(time.RFC3339Nano), DataContentType: "application/json",
 		DataSchema: DataSchema(e.Type), TraceParent: e.TraceParent, Data: data,
 	})

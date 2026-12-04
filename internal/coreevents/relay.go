@@ -167,7 +167,7 @@ func (r *Relay) Pass(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	for i, x := range batch {
-		err := r.publisher.Publish(ctx, events.Publishing{ID: x.id.String(), Type: x.kind, Body: x.body, Time: x.created})
+		err := r.publisher.Publish(ctx, events.Publishing{ID: x.id.String(), RoutingKey: x.kind, Type: CloudType(x.kind), Body: x.body, Time: x.created})
 		if err == nil {
 			if _, err := tx.Exec(ctx, `DELETE FROM core_event_outbox WHERE id = $1`, x.id); err != nil {
 				return i, err

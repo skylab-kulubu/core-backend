@@ -153,7 +153,7 @@ func TestRelayBroker(t *testing.T) {
 		if !ok {
 			t.Fatal("the bound event did not reach its queue")
 		}
-		if d.MessageId != ids[0] || d.Type != coreevents.TypeMemberLeft || d.AppId != "core" || d.DeliveryMode != amqp.Persistent ||
+		if d.MessageId != ids[0] || d.Type != "com.yildizskylab.core.member.left" || d.AppId != "core" || d.DeliveryMode != amqp.Persistent ||
 			d.ContentType != events.CloudEventsContentType || d.RoutingKey != coreevents.TypeMemberLeft || d.Timestamp.IsZero() {
 			t.Fatalf("properties %+v", d)
 		}
@@ -200,7 +200,7 @@ func TestRelayBroker(t *testing.T) {
 		if n := strings.Count(broker.Ctl(t, "list_connections", "-p", testrabbitmq.Vhost, "client_properties"), "core-backend-publisher"); n != 1 {
 			t.Fatalf("%d publishing connections, want 1", n)
 		}
-		err := other.Publish(ctx, events.Publishing{ID: "x", Type: "forms.response.created", Body: []byte(`{}`), Time: at})
+		err := other.Publish(ctx, events.Publishing{ID: "x", RoutingKey: "forms.response.created", Type: "com.yildizskylab.forms.response.created", Body: []byte(`{}`), Time: at})
 		if err == nil {
 			t.Fatal("core's user published on forms.events")
 		}
