@@ -106,9 +106,9 @@ Ticket ([the details](#the-details)).
 ## Tickets from a mapping
 
 Who an answer names is decided in one place, `formsfeed.ResolveRespondents`,
-for every way an answer comes in: the HTTP report
-([form-response-tickets.md](form-response-tickets.md)), a `core.forms`
-event and a pull ([form-pulls.md](form-pulls.md)). In this order:
+for every way an answer comes in: a `core.forms` event and a pull
+([form-pulls.md](form-pulls.md); the deprecated HTTP report writes nothing,
+[form-response-tickets.md](form-response-tickets.md)). In this order:
 
 1. a `userId`: that person;
 2. else the guest Forms names (the form's identity fields): that guest;
@@ -128,10 +128,6 @@ already gets no second one, and the guest is never renamed.
 
 How each way reads the answers:
 
-- **HTTP report** (`formsfeed.MappedGuests.RecordReport`): the report
-  carries no answers, so core reads the single answer with `fields`. A read
-  that finds nothing is `gone` (a 2xx); another failure answers 5xx, and
-  Forms sends the report again.
 - **`core.forms` event**: an event carries no answers; the single read
   (claim check) asks for `fields` too.
 - **Pull**: each page is asked with `fields`; an item's `answers` build the
@@ -176,9 +172,7 @@ their account.
 - A mapped guest's answer is read with every mapped question, as before;
   an answer Forms names a guest of is read with the details' questions
   only, and only when a mapping names any (otherwise nothing changes: no
-  `fields`, or no read for the HTTP report). For the HTTP report that read
-  is extra: one that fails (a timeout, 403, 404) or finds the answer moved
-  on leaves the details out, and the guest's Ticket is written as before.
+  `fields`).
 - Read in `formsfeed.MappedDetails`, each detail on its own (an answer is a
   stranger's text: a detail that does not read is left out, never the
   guest):

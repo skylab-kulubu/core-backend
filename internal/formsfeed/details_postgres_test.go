@@ -12,20 +12,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
-// detailAnswers is Forms' single read of an answer: the answers of each
-// response id, those asked for only.
-type detailAnswers map[uuid.UUID]map[string]string
-
-func (a detailAnswers) Response(_ context.Context, formID, responseID uuid.UUID, fields ...string) (formsfeed.Response, error) {
-	asked := map[string]string{}
-	for _, f := range fields {
-		if v, ok := a[responseID][f]; ok {
-			asked[f] = v
-		}
-	}
-	return formsfeed.Response{FormID: formID, ResponseID: responseID, Status: formsfeed.StatusAccepted, Version: 1, Answers: asked}, nil
-}
-
 // detailsLister is Forms' list, recording what core asked for.
 type detailsLister struct {
 	pages  map[string]formsfeed.Page
@@ -84,7 +70,7 @@ func TestTheDetailsGoThroughTheRowToTheTicket(t *testing.T) {
 		t.Fatal(err)
 	}
 	answer := uuid.New()
-	w.reports.Forms = detailAnswers{answer: {"n": "Eve Forged", "e": "eve@example.com", "p": "0555 111 22 33", "u": "YTÜ", "d": "Fizik", "g": "2. Sınıf"}}
+	w.details[answer] = map[string]string{"n": "Eve Forged", "e": "eve@example.com", "p": "0555 111 22 33", "u": "YTÜ", "d": "Fizik", "g": "2. Sınıf"}
 	w.report(t, answer, ticket.FormResponseAccepted, "ada@example.com")
 	want := [4]string{"+905551112233", "YTÜ", "Fizik", "2"}
 	if got := w.guestDetails(t, "event_form_respondents", "form_response_id = $1", answer); got != want {
@@ -233,31 +219,4 @@ func TestFillingInEarlierGuestsDetails(t *testing.T) {
 	if got := w.guestDetails(t, "tickets", "form_response_id = $1", ada); got != ([4]string{}) {
 		t.Fatalf("two years on: %v", got)
 	}
-}
-
-// The HTTP report of Forms' named guest, with the Unticketed respondents
-// on: a failed read of the details leaves them out; the Ticket is written.
-func TestANamedGuestsReportGoesOnWhenTheDetailsReadFails(t *testing.T) {
-	w := newRespondentWorld(t, true, 0, true)
-	ctx := context.Background()
-	if _, _, err := formsfeed.NewPostgresMappings(w.pool).Put(ctx, formsfeed.Mapping{
-		EventID: w.ev.ID, FormID: w.formID, FullName: "n", Email: "e", Phone: "p", Grade: "g",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	w.reports.Forms = brokenForms{}
-	answer := uuid.New()
-	w.report(t, answer, ticket.FormResponseAccepted, "ada@example.com")
-	if got := w.guestDetails(t, "tickets", "form_response_id = $1", answer); got != ([4]string{}) {
-		t.Fatalf("ticket %v", got)
-	}
-	if n := w.count(t, `SELECT count(*) FROM tickets WHERE event_id = $1 AND guest_email = 'ada@example.com'`, w.ev.ID); n != 1 {
-		t.Fatalf("%d Tickets", n)
-	}
-}
-
-type brokenForms struct{}
-
-func (brokenForms) Response(context.Context, uuid.UUID, uuid.UUID, ...string) (formsfeed.Response, error) {
-	return formsfeed.Response{}, errors.New("formsfeed: Forms did not answer in time")
 }
