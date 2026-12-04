@@ -447,7 +447,7 @@ jobs:
   # SKY LAB's contract (operationId, security, Application permission badge,
   # relative servers); a breaking change against the base branch is a warning
   # and a PR comment, never red. The rules are e-skylab's, pinned to a commit.
-  # Route coverage is internal/httpx's TestEveryRouteIsDocumentedOrPending.
+  # Route coverage is internal/httpx's TestEveryRouteIsDocumented.
   openapi:
     needs: scope
     if: needs.scope.outputs.lint == 'true'

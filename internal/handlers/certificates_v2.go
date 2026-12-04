@@ -36,8 +36,20 @@ func (h *CertificateHandler) PublicPage(c fiber.Ctx) error {
 }
 
 // ShortPublicPage is PublicPage under its other name, GET /c/{serial} at
-// the API's root; its document entry waits for a path-level server (the
-// route is not under /v1).
+// the API's root: not under /v1, so its document entry names its own server.
+//
+//	@Summary		Sertifika sayfasına yönlendir (kısa adres)
+//	@Description	/go/c/{serial} ile aynı, /v1 dışında kısa adres: https://api.yildizskylab.com/c/{serial}. Kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).
+//	@ID				openShortCertificatePage
+//	@Tags			Sertifikalar
+//	@Security
+//	@x-servers		[{"url":"/"}]
+//	@Produce		plain
+//	@Param			serial	path		string	true	"Sertifikanın seri numarası"
+//	@Success		302	{string}	string	"Sertifika sayfasına yönlendirme (gövde düz metin: Found)"
+//	@Header			302	{string}	Location	"Sitenin sertifika sayfası: {origin}/{serial}"
+//	@Failure		429	"İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+//	@Router			/c/{serial} [get]
 func (h *CertificateHandler) ShortPublicPage(c fiber.Ctx) error { return h.PublicPage(c) }
 
 // Summary is GET /v1/events/{eventId}/certificates/summary: the Event's

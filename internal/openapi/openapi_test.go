@@ -19,6 +19,7 @@ const swagFixture = `{
       "requestBody": {"content": {"application/json": {"schema": {"oneOf": [{"type": "object"}, {"$ref": "#/components/schemas/Form", "summary": "body"}]}}, "multipart/form-data": {"schema": {"type": "object"}}}},
       "responses": {"204": {"description": "ok"}}}},
     "/sessions/{id}": {"get": {"operationId": "getSession", "security": [{"keycloak": []}, {"": []}], "responses": {"200": {"description": "ok"}}}},
+    "/c/{serial}": {"get": {"operationId": "openShortCertificatePage", "security": [{"": []}], "responses": {"302": {"description": "ok"}, "x-servers": [{"url": "/"}]}}},
     "/members/resolve": {"post": {"operationId": "resolveMembers", "security": [{"keycloakApp": ["members:read"]}],
       "responses": {"200": {"description": "ok"}, "x-badges": [{"name": "Uygulama izni (yalnız servis hesabı)"}],
         "403": {"description": "no", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}}}}
@@ -123,5 +124,16 @@ func TestBuildWritesAnOptionalSignInAndProblemExtensions(t *testing.T) {
 	problem := doc["components"].(map[string]any)["schemas"].(map[string]any)["Problem"].(map[string]any)
 	if problem["additionalProperties"] != true {
 		t.Errorf("Problem takes no extension member: %v", problem)
+	}
+}
+
+func TestBuildWritesARouteOutsideV1WithItsPathsServers(t *testing.T) {
+	doc := built(t)
+	item := doc["paths"].(map[string]any)["/c/{serial}"].(map[string]any)
+	if servers, _ := json.Marshal(item["servers"]); string(servers) != `[{"url":"/"}]` {
+		t.Errorf("path servers = %s", servers)
+	}
+	if _, ok := item["get"].(map[string]any)["x-servers"]; ok {
+		t.Error("x-servers left on the operation")
 	}
 }
