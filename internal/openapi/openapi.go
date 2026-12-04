@@ -71,6 +71,42 @@ package openapi
 //	@tag.name			Oturumlar
 //	@tag.description	Etkinlik günlerinin oturumları, oturumda yoklama ve kapı QR'ı.
 
+<<<<<<< HEAD
+=======
+//	@tag.name			Etkinlikler
+//	@tag.description	Etkinlikler: oluşturma, yayın, iptal, kopya, görsel/dosya/video, düzenleyenler, sertifika kuralı, geri bildirim, bilet görseli, katılımcı dışa aktarımı, e-posta listesi ve herkese açık takvim.
+
+//	@tag.name			Etkinlik günleri
+//	@tag.description	Etkinliğin günleri ve günün oturum listesi.
+
+//	@tag.name			Başvurular ve biletler
+//	@tag.description	Etkinliğe başvuru (üye, başkası adına, misafir), biletler ve bilet işlemleri: iptal, geri alma, öne alma, yeniden gönderim, içe aktarma, oturum yoklaması.
+
+//	@tag.name			Bilet sayfası
+//	@tag.description	Biletin herkese açık sayfası; bağlantıdaki erişim anahtarı yetkidir: bilet, QR, PDF, yoklamalar, iptal.
+
+//	@tag.name			Kapı
+//	@tag.description	Kapı görevlisinin uçları: etkinlik girişi, tarama, katılımcı arama, yerinde kayıt, kapı istatistiği.
+
+//	@tag.name			Dönemler
+//	@tag.description	Dönemler ve etkinliklerin döneme bağlanması.
+
+//	@tag.name			Yarışmalar
+//	@tag.description	Yarışma modülü (ADR-0068): yarışma, katılımcılar, puanlar, sıralama.
+
+//	@tag.name			Yarışmacılar
+//	@tag.description	Eski yarışmacı kayıtları ve ekip/dönem sıralamaları.
+
+//	@tag.name			Çekilişler
+//	@tag.description	Etkinlik çekilişleri ve doğrulaması.
+
+//	@tag.name			Etkinlik formları
+//	@tag.description	Etkinliğe bağlı Forms formu: soru listesi, alan eşleme, geri doldurma ve biletsiz yanıtlayanlara bilet.
+
+//	@tag.name			Harita bölgeleri
+//	@tag.description	Kulübün etkinlik haritasındaki bölgeler.
+
+>>>>>>> docs/api-belge-08-a
 import (
 	"bytes"
 	"encoding/json"
