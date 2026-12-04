@@ -85,12 +85,18 @@ consumer after the HTTP drain and before the database pool closes
 ## A delivery
 
 1. **Decode.** A queue's decoder reads the message; the default is CloudEvents
-   1.0 in structured JSON mode (ADR-0071 §5): `specversion` `1.0`, a non-empty
-   `id`, `source` and `type` (each at most 255 bytes), `time` RFC 3339 when
-   present, JSON `data` (no `data_base64`, `datacontenttype` absent or
-   `application/json`), the AMQP content type absent or
-   `application/cloudevents+json`, the body at most 64 KiB. Attributes core
-   does not know are ignored. The optional `traceparent` extension is read
+   1.0 (ADR-0071 §5 and its 2026-12-04 addendum) in either content mode of the
+   CloudEvents AMQP binding, told apart by the AMQP content type as the
+   binding says: structured JSON mode when it is `application/cloudevents+json`
+   (or absent and the message has no CloudEvents headers), binary mode
+   otherwise, the attributes in headers named `cloudEvents_<attribute>` (or
+   `cloudEvents:<attribute>`), strings or an AMQP timestamp for `time`, the
+   body the data and the content type its `datacontenttype`. Either way:
+   `specversion` `1.0`, a non-empty `id`, `source` and `type` (each at most 255
+   bytes), `time` RFC 3339 when present, JSON `data` (no `data_base64`,
+   `datacontenttype` absent or `application/json`; another event format such
+   as `application/cloudevents+avro` is refused), the body at most 64 KiB.
+   Attributes core does not know are ignored. The optional `traceparent` extension is read
    (below); an invalid one is ignored, never a reason to refuse. A queue
    whose publisher has its own format (Keycloak's provider, `core.keycloak`
    below) registers its own decoder. A
@@ -142,28 +148,40 @@ automatically.
 
 The publisher sets it from the request that caused the event (Forms: .NET's
 `Activity.Current` when its id is W3C), and leaves it out in background work;
-`tracestate` is not used. Keycloak's events (`core.keycloak`) never carry it:
-the provider's format is not CloudEvents. Passing it on as a `traceparent`
+`tracestate` is not used. Keycloak's events (`core.keycloak`) do not carry it:
+Keycloak publishes after its commit, outside the request. Passing it on as a `traceparent`
 header when a handler calls another service is not done yet.
 
 ## `core.keycloak`: Keycloak's events
 
 Keycloak's RabbitMQ provider (keycloak-to-rabbitmq, on `keycloak.events`)
-publishes Keycloak's own event JSON, not CloudEvents (ADR-0071 §5). Ops binds
+publishes Keycloak's own event JSON as the data of a CloudEvent in the AMQP
+binding's binary mode from 3.4.0 (ADR-0071, 2026-12-04 addendum): the
+`cloudEvents_*` headers carry the `id` (Keycloak's event id), the `source`
+(the realm's issuer, `https://e.yildizskylab.com/realms/<realm>`), the
+reverse-DNS `type` (`com.yildizskylab.keycloak.register`,
+`com.yildizskylab.keycloak.admin.user.update`), `time`, `subject` and
+`dataschema`. Before 3.4.0 the body came alone (the legacy format below,
+still read until the migration's last step, "Names"). Ops binds
 `core.keycloak` to the `e-skylab` realm's successful `REGISTER`,
 `UPDATE_EMAIL`, `UPDATE_PROFILE` and `DELETE_ACCOUNT` user events, to every
 admin event on a `USER`, and to the admin `GROUP DELETE`
 (`KK.EVENT.ADMIN.e-skylab.SUCCESS.GROUP.DELETE`; the provider publishes no
 other `GROUP` event).
 
-Its decoder (`events.DecodeKeycloak`) reads:
+Its decoder (`events.DecodeKeycloak`) reads, from 3.4.0's headers, the
+event's `id`, `source`, `type` (it must start with
+`com.yildizskylab.keycloak.` and match the body's kind), `time`, `subject`
+and `dataschema`; the body's `id`, when there, must be the same id. From the
+body, as from the legacy format:
 
 - an admin event (an `operationType` and a `resourceType`) or a user event (a
   `type`), each an upper-case Keycloak name; anything else goes to the DLQ;
-- the id: Keycloak's event id, else the message-id, else the body's SHA-256
-  (the provider before SKY LAB's fork, hub ticket R07, sends none; the same
-  body is the same event). The source is `/keycloak`;
-- the type as `keycloak.register`, `keycloak.admin.user.update`;
+- in the legacy format (no CloudEvents headers): the id is Keycloak's event
+  id, else the message-id, else the body's SHA-256 (the provider before SKY
+  LAB's fork, hub ticket R07, sends none; the same body is the same event),
+  the source `/keycloak`, the type `keycloak.register`,
+  `keycloak.admin.user.update`;
 - `realmId`, `clientId`, `userId`, whether Keycloak sent an `error`, and
   `time` when it is Keycloak's milliseconds;
 - an admin event's `resourcePath` when it is `users/<id>` or `groups/<id>`
@@ -224,11 +242,15 @@ says which parts are on.
 ## `core.forms`: Forms' events
 
 Forms publishes CloudEvents 1.0 on `forms.events` from its outbox
-(ADR-0071; the contract Forms writes to: hub
-`notes/fatih-forms-rabbitmq-20261124.md` §2). Ops binds `core.forms` to
-`forms.response.*` and `forms.form.*` (and, for ADR-0075, to
-`forms.workflow_run.*` and `forms.attempt.*`). The default decoder reads the
-envelope; code: `internal/formsfeed`.
+(ADR-0071; the contract Forms writes to: e-skylab
+`docs/events/forms.asyncapi.json`, until Forms carries it). Ops binds
+`core.forms` to `forms.response.*` and `forms.form.*` (and, for ADR-0075, to
+`forms.workflow_run.*` and `forms.attempt.*`): the routing key is the type
+without its `com.yildizskylab.` prefix. The default decoder reads the
+envelope; code: `internal/formsfeed`. The table's types are the reverse-DNS
+ones (`com.yildizskylab.forms.response.created`); until Forms' release moves
+to them, its legacy types (`forms.response.created`) and source (`/forms`)
+are read the same way ("Names").
 
 | Type | `data` core reads | What core does |
 | --- | --- | --- |
@@ -237,8 +259,10 @@ envelope; code: `internal/formsfeed`.
 | `forms.form.updated` | `formId`, `status` (`open`, `closed`, `deleted`), `closesAt` (null or RFC 3339), `version` | the feedback reminders ([event-feedback.md](event-feedback.md): a closed form's are cancelled for good) |
 | any other (`forms.workflow_run.reopened`, `forms.attempt.updated` until ADR-0075's mail moves to core) | | unrelated: acked, not recorded |
 
-An event whose `source` is not `/forms`, whose `dataschema` names a version
-other than 1, or whose data lacks an id, a known status or a `version` goes
+An event whose `source` is neither `https://forms.yildizskylab.com` nor the
+legacy `/forms`, whose `dataschema` names a version other than 1 (the number
+after its last colon: `tag:yildizskylab.com,2026:schema:forms.response.created:1`,
+the legacy `urn:skylab:schema:forms.response.created:1`), or whose data lacks an id, a known status or a `version` goes
 to the DLQ. A `dataschema` that is absent is read as version 1.
 
 **Version order.** Events of one record may come out of order (ADR-0071
@@ -312,6 +336,45 @@ report's: `via` (`event`), `event_id`, `form_id`, `response_id`, `status`,
 e-mail. A form's state writes `"event":"form_state"` with `form_id`,
 `status`, `outcome` and `reminders_cancelled`.
 
+## Names and the catalog
+
+The catalog is machine-readable (ADR-0071, 2026-12-04 addendum, closing its
+deviation 10): each publisher carries the AsyncAPI 3 document of what it
+sends (Keycloak: `e-skylab-keycloak` `rabbitmq-provider/asyncapi.json`;
+Forms: e-skylab `docs/events/forms.asyncapi.json` until Forms carries it),
+e-skylab `docs/events/README.md` lists them with the exchanges, queues, DLX,
+DLQs and the alternate exchange, and core's [`asyncapi.json`](../asyncapi.json)
+says what core reads, on which queue. CI checks core's document, its
+examples against their schemas and the CloudEvents rule (`lint`,
+`scripts/asyncapi`), and `cmd/core-backend`'s test reads every example
+through core's own decoders.
+
+The rule (CloudEvents 1.0, its MUSTs and SHOULDs): `type` reverse-DNS under
+`com.yildizskylab.` (the routing key is the type without that prefix, so the
+topology's bindings and users' write prefixes do not change), `source` an
+absolute URI (`https://forms.yildizskylab.com`; Keycloak's realm issuer),
+`time` RFC 3339, `dataschema` a URI whose last number is the data's version
+(`tag:yildizskylab.com,2026:schema:<type>:<n>`, RFC 4151), structured mode
+or the AMQP binding's binary mode.
+
+The move to these names, publisher and consumer together (short downtime
+over a compatibility window):
+
+1. This release: core reads the new names and the legacy ones (Forms'
+   `/forms` and `forms.response.created`, Keycloak's body without headers).
+2. Keycloak 3.4.0 and Forms' release that publishes the new names, in any
+   order after step 1. An outbox row keeps the envelope it was written with,
+   so a retry never mixes the two.
+3. When `core.forms`, `core.keycloak`, their DLQs and Forms' outbox hold no
+   message of the legacy names (the release log checks, not a window of
+   days): core drops the legacy reading (`formsfeed.LegacySource`, the
+   legacy types, `events.KeycloakSource` and the headerless Keycloak path).
+
+A consumed event's record keys on its source: an event Keycloak or Forms
+published before its move and handed over again after it is recorded under
+its old source, still the same event; its handlers are safe to repeat
+either way.
+
 ## `consumed_events`
 
 Migration `20261021153000` (expand only):
@@ -361,9 +424,9 @@ outcome: processed, duplicate or unrelated), `events_retry`,
 
 ## Tests
 
-`internal/events` has unit tests for the settings, the envelope and its
-`traceparent`, Keycloak's
-format, every outcome of a delivery, the masking of a handler's error in the
+`internal/events` has unit tests for the settings, the envelope (both
+content modes) and its `traceparent`, Keycloak's
+format (3.4.0's CloudEvents and the legacy body), every outcome of a delivery, the masking of a handler's error in the
 log, the reconnection wait and a broker that cannot be reached, and integration tests against PostgreSQL and a real RabbitMQ 4.2
 (`internal/testrabbitmq`, the image e-skylab-keycloak's tests run). The broker
 test sets up ADR-0071's topology (quorum queue, `delivery-limit`,
@@ -376,7 +439,8 @@ hand to its queue, Keycloak's provider format (no id; the same body twice is
 one event), and a consumer the broker cancels while both handlers are busy.
 `cmd/core-backend` tests which Keycloak events wake the user sync, the
 `EVENTS_FORMS_ENABLED` switch and that the forms events' authority passes the
-real authorizer. `internal/formsfeed` tests Forms' data, the version order
+real authorizer, and reads every example of `asyncapi.json` through core's
+decoders. `internal/formsfeed` tests Forms' data, the legacy names, the version order
 (and `forms_record_versions` against PostgreSQL), the claim check with a
 fake Forms (a guest's name never in a log line), every way to the DLQ, the
 form state, and the same answers through an event and through the HTTP
@@ -385,7 +449,10 @@ pending, declined).
 
 ## Against the standard
 
-What matches: RabbitMQ's data safety guidance (manual acknowledgements after
+What matches: CloudEvents 1.0 and its AMQP binding (both content modes read,
+reverse-DNS types, absolute sources; RabbitMQ 4 hands AMQP 0-9-1 headers to an
+AMQP 1.0 consumer as application properties, where the binding puts the
+attributes), an AsyncAPI 3 catalog checked in CI, RabbitMQ's data safety guidance (manual acknowledgements after
 the work is committed, a bounded prefetch, an idempotent consumer, no
 immediate requeue on a quorum queue), the idempotent consumer pattern
 (microservices.io: the message id recorded in the same transaction as the

@@ -13,7 +13,9 @@ import (
 const Queue = "core.forms"
 
 // Subscription is the core.forms subscription (CloudEvents, the default
-// decoder). An event of another source, or of a data schema version other
+// decoder). Forms' legacy source and types (/forms, forms.response.created)
+// are read as Source and the reverse-DNS types until the migration's last
+// step (ADR-0071, 2026-12-04 addendum). An event of another source, or of a data schema version other
 // than SchemaVersion, goes to the DLQ: core cannot read it. A response
 // created or whose status changed goes through Recorder.Response, an
 // updated form through Recorder.FormState; any other type (Forms' later
@@ -27,10 +29,11 @@ func Subscription(r *Recorder) events.Subscription {
 }
 
 func (r *Recorder) handle(ctx context.Context, tx pgx.Tx, e events.Event) error {
-	if e.Source != Source {
+	if e.Source != Source && e.Source != LegacySource {
 		return events.Permanent(fmt.Errorf("formsfeed: source is not %s", Source))
 	}
-	switch e.Type {
+	typ := CanonicalType(e.Type)
+	switch typ {
 	case TypeResponseCreated, TypeResponseStatusChanged, TypeFormUpdated:
 	default:
 		return events.ErrUnrelated
@@ -41,7 +44,7 @@ func (r *Recorder) handle(ctx context.Context, tx pgx.Tx, e events.Event) error 
 		}
 	}
 	origin := Origin{Via: ViaEvent, EventID: e.ID}
-	if e.Type == TypeFormUpdated {
+	if typ == TypeFormUpdated {
 		st, err := DecodeFormState(e.Data)
 		if err != nil {
 			return events.Permanent(err)
@@ -52,7 +55,7 @@ func (r *Recorder) handle(ctx context.Context, tx pgx.Tx, e events.Event) error 
 	if err != nil {
 		return events.Permanent(err)
 	}
-	outcome, err := r.Response(ctx, tx, origin, in, e.Type == TypeResponseCreated)
+	outcome, err := r.Response(ctx, tx, origin, in, typ == TypeResponseCreated)
 	if err != nil {
 		return err
 	}

@@ -364,3 +364,32 @@ func TestPrometheusListsTheCounters(t *testing.T) {
 		}
 	}
 }
+
+// Until Forms' release moves to the reverse-DNS names (ADR-0071, 2026-12-04
+// addendum), its legacy source and types are read the same way.
+func TestLegacySourceAndTypesAreReadTheSameWay(t *testing.T) {
+	for _, tc := range []struct{ source, typ string }{
+		{LegacySource, "forms.response.created"},
+		{Source, "forms.response.created"},
+		{LegacySource, TypeResponseCreated},
+	} {
+		h := newHarness()
+		e := cloudEvent(tc.typ, created(applicationForm, StatusAccepted, 3, map[string]any{"userId": personID}))
+		e.Source = tc.source
+		if err := h.handle(t, e); err != nil {
+			t.Fatalf("%s %s: %v", tc.source, tc.typ, err)
+		}
+		if len(h.reports) != 1 {
+			t.Fatalf("%s %s: %d reports to the Ticket rule", tc.source, tc.typ, len(h.reports))
+		}
+	}
+	h := newHarness()
+	e := cloudEvent(TypeResponseCreated, created(applicationForm, StatusAccepted, 3, map[string]any{"userId": personID}))
+	e.Source = "https://forms.example.com"
+	if err := h.handle(t, e); !events.IsPermanent(err) {
+		t.Fatalf("another source: err = %v", err)
+	}
+	if got := CanonicalType("forms.form.updated"); got != TypeFormUpdated {
+		t.Fatalf("CanonicalType = %q", got)
+	}
+}
