@@ -8,6 +8,7 @@ import (
 
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 )
 
 // noticePass drops the notices past GiveUpAfter, then handles the due ones
@@ -22,6 +23,7 @@ func (s *Service) noticePass(ctx context.Context) (NoticeReport, error) {
 	}
 	report.Expired = expired
 	s.noticeOutcome("expired", expired)
+	outbox.GaveUp(outbox.PrivilegeNoticeMails, outbox.Expired, expired)
 	for range maxSends {
 		claimed, err := queue.Claim(ctx, s.now().UTC(), lease, 1)
 		if err != nil {
@@ -46,6 +48,7 @@ func (s *Service) noticePass(ctx context.Context) (NoticeReport, error) {
 			report.Sent++
 		case "rejected":
 			report.Rejected++
+			outbox.GaveUp(outbox.PrivilegeNoticeMails, outbox.Refused, 1)
 		case "failed":
 			report.Failed++
 		default:

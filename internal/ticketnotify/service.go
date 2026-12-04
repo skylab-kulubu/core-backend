@@ -20,6 +20,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/ticketpage"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -251,6 +252,7 @@ func (s *Service) Pass(ctx context.Context) (Report, error) {
 			// A day late is no longer news, whether it failed until now or
 			// waited while the worker was off.
 			report.Expired++
+			outbox.GaveUp(outbox.TicketNotifications, outbox.Expired, 1)
 			err = s.config.Queue.Complete(writeCtx, q)
 		case err != nil && ctx.Err() != nil:
 			// Core is stopping: the row is taken again once its lease runs
@@ -269,6 +271,7 @@ func (s *Service) Pass(ctx context.Context) (Report, error) {
 				report.Dropped++
 			case rejected:
 				report.Rejected++
+				outbox.GaveUp(outbox.TicketNotifications, outbox.Refused, 1)
 			case uncertain:
 				report.Uncertain++
 			}

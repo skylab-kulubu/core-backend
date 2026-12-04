@@ -59,6 +59,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 	"github.com/skylab-kulubu/core-backend/internal/season"
@@ -1239,6 +1240,11 @@ func main() {
 	}
 	retentionMetrics, retentionStopped := startRetentionSweep(workers, pool, retentionConfig)
 	worker("retention sweep", retentionStopped)
+	// Every outbox's backlog, read every 30 seconds for /v1/metrics, and
+	// the deliveries its worker gave up on (docs/outbox-metrics.md).
+	outboxGauges := outbox.NewGauges(pool, outbox.Delays{EventUpdate: event.UpdateNotificationWindow,
+		Attendance: ticket.AttendanceMailDelay, DoorStaff: event.DoorStaffMailDelay, CoOrganizer: event.CoOrganizerMailDelay})
+	worker("outbox gauges", outbox.Maintain(workers, outboxGauges, outbox.RefreshInterval, func(err error) { log.Print(err) }))
 	// core.keycloak's events (docs/integration-events.md): they wake the
 	// user sync, and with Keycloak they remove a person deleted outside the
 	// erasure saga and wake the deleted teams cleanup.
@@ -1579,6 +1585,7 @@ func main() {
 		Recipients:                recipients,
 		ClubMembers:               clubMembersFor(keycloakConfigured, dir, users, privilegedRoots),
 		TrackingWithdrawalMetrics: communicationPreferenceMetrics{communicationPreferences},
+		OutboxMetrics:             outboxGauges,
 		Readiness:                 readiness,
 		MediaDecodeMetrics:        decodeBudget,
 		MemoryMetrics:             memory,

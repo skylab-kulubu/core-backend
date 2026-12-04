@@ -14,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 )
 
 const (
@@ -369,6 +370,7 @@ func (s *Service) membershipPass(ctx context.Context) (Report, error) {
 	}
 	report.Expired = expired
 	s.add("expired", expired)
+	outbox.GaveUp(outbox.TeamMembershipMails, outbox.Expired, expired)
 	for range maxSends {
 		changes, err := s.queue.Claim(ctx, s.now().UTC(), lease, 1)
 		if err != nil {
@@ -396,6 +398,7 @@ func (s *Service) membershipPass(ctx context.Context) (Report, error) {
 			report.Sent++
 		case "rejected":
 			report.Rejected++
+			outbox.GaveUp(outbox.TeamMembershipMails, outbox.Refused, 1)
 		case "failed":
 			report.Failed++
 		default:
