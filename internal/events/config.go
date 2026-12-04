@@ -1,11 +1,14 @@
-// Package events is core's consumer of Integration events (ADR-0071,
-// docs/integration-events.md): it reads the queues ops sets up on RabbitMQ,
-// hands each event to the handler registered for its queue, and records the
-// event's source and id in the same database transaction as the handler's
-// writes, so a repeat delivery has no second effect. It never declares an
-// exchange or a queue: core's RabbitMQ user may only read its own queues
-// and publish to RetryExchange, which takes a delivery to its wait queue for
-// a delayed retry (retry.go).
+// Package events is core's side of the broker (ADR-0071): the consumer of
+// Integration events (docs/integration-events.md), which reads the queues
+// ops sets up on RabbitMQ, hands each event to the handler registered for
+// its queue, and records the event's source and id in the same database
+// transaction as the handler's writes, so a repeat delivery has no second
+// effect; and the publishing side, one connection of its own
+// (PublishConnection) with a channel per job: a delivery's copy for a
+// delayed retry to RetryExchange (retry.go) and core's own events on
+// core.events (docs/core-events.md), both with publisher confirms. It never
+// declares an exchange or a queue: core's RabbitMQ user may only read its
+// own queues and write to RetryExchange and core.events.
 package events
 
 import (
@@ -28,6 +31,11 @@ const (
 	VhostEnv    = "RABBITMQ_VHOST"
 	UsernameEnv = "RABBITMQ_USERNAME"
 	PasswordEnv = "RABBITMQ_PASSWORD"
+	// PublishEnv turns the publisher of core's own events on with true
+	// (docs/core-events.md); it needs EnabledEnv=true, whose broker
+	// settings it shares. Off (the default), core publishes nothing and
+	// records no member events.
+	PublishEnv = "EVENTS_PUBLISH_ENABLED"
 )
 
 const (
@@ -40,7 +48,9 @@ const (
 
 // Config is how core reaches the broker. Password is never printed.
 type Config struct {
-	Enabled  bool
+	Enabled bool
+	// Publish is the publisher's switch (PublishEnv).
+	Publish  bool
 	Host     string
 	Port     int
 	Vhost    string
@@ -53,8 +63,18 @@ type Config struct {
 // error, which names the variable and never the value.
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	config := Config{Port: DefaultPort, Vhost: DefaultVhost}
+	switch raw := strings.TrimSpace(getenv(PublishEnv)); raw {
+	case "", "false":
+	case "true":
+		config.Publish = true
+	default:
+		return Config{}, fmt.Errorf("%s must be true or false", PublishEnv)
+	}
 	switch raw := strings.TrimSpace(getenv(EnabledEnv)); raw {
 	case "", "false":
+		if config.Publish {
+			return Config{}, fmt.Errorf("%s=true needs %s=true: the publisher uses its broker settings", PublishEnv, EnabledEnv)
+		}
 		return config, nil
 	case "true":
 		config.Enabled = true
@@ -99,7 +119,11 @@ func (c Config) String() string {
 	if !c.Enabled {
 		return fmt.Sprintf("off (%s=false); core does not connect to RabbitMQ", EnabledEnv)
 	}
-	return fmt.Sprintf("on, %s vhost %q as %q", c.addr(), c.Vhost, c.Username)
+	publish := "core's events off (" + PublishEnv + "=false)"
+	if c.Publish {
+		publish = "core's events on " + "core.events"
+	}
+	return fmt.Sprintf("on, %s vhost %q as %q; %s", c.addr(), c.Vhost, c.Username, publish)
 }
 
 // GoString keeps %#v from printing the password.
