@@ -1,6 +1,31 @@
 {
     "components": {
         "schemas": {
+            "CapabilityFeatures": {
+                "description": "Features are what core sends now whatever an Event asks for\n(capabilityFeatures).",
+                "properties": {
+                    "attendanceRecordedMail": {
+                        "type": "boolean"
+                    },
+                    "attendanceWelcomeMail": {
+                        "description": "AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan\nqueues the door's \"hoş geldin\" and \"katılımın alındı\" mails now;\noff, an Event's attendanceWelcomeMail/attendanceRecordedMail is kept\nbut sends nothing.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "EmailVerifyRequest": {
+                "properties": {
+                    "kind": {
+                        "enum": [
+                            "primary",
+                            "personal"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "MemberSearchHit": {
                 "properties": {
                     "firstName": {
@@ -40,6 +65,220 @@
                 },
                 "type": "object"
             },
+            "MyCapabilities": {
+                "properties": {
+                    "can": {
+                        "additionalProperties": {
+                            "type": "boolean"
+                        },
+                        "description": "Can are the decisions that name no Owner team, every key of\nAppAbilities present.",
+                        "type": "object"
+                    },
+                    "editableSites": {
+                        "description": "EditableSites are the Site clients the caller holds cms:access on, in\nthe configured order. Only a hint for which \"Düzenle\" links to show:\nthe CMS decides every edit. Empty when Keycloak cannot be read.",
+                        "items": {
+                            "$ref": "#/components/schemas/editablesites.Site"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "expiredManagementMemberships": {
+                        "description": "ExpiredManagementMemberships are the caller's YK, DK and Team Leader\nmemberships whose term has expired (they are still in the Group):\nthe panel's banner (grup-yonetimi 11, 12). A hint: the term decides\nnothing. Empty when the terms are off or cannot be read.",
+                        "items": {
+                            "$ref": "#/components/schemas/membershipterm.ExpiredMembership"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "features": {
+                        "$ref": "#/components/schemas/CapabilityFeatures"
+                    },
+                    "managedTeams": {
+                        "description": "ManagedTeams are the Teams the caller is a Leader of, read from\nKeycloak's current membership with core's service account\n(docs/team-delegation.md), in path order. A hint for the admin\npanel's \"Ekiplerim\" menu: core decides every request. Empty with\nteam delegation off, and when Keycloak cannot be read.",
+                        "items": {
+                            "$ref": "#/components/schemas/identity.ManagedTeam"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "news": {
+                        "$ref": "#/components/schemas/news.Capabilities"
+                    },
+                    "noOwnerTeam": {
+                        "$ref": "#/components/schemas/authz.ScopeCapabilities"
+                    },
+                    "otherTeams": {
+                        "$ref": "#/components/schemas/authz.ScopeCapabilities"
+                    },
+                    "permissions": {
+                        "description": "Permissions are the roles of the contract (PermissionRoles) the\ncaller holds as the role mode reads them, in the contract's order. In\nthe groups mode a Privileged member holds them all.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "teams": {
+                        "description": "Teams are the Owner teams the caller is a member or Leader of, by\nname, with the decisions for a record of that team: the Sub-teams a\nLeader leads from above too (WithTeamTree).",
+                        "items": {
+                            "$ref": "#/components/schemas/authz.TeamCapabilities"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "workspace": {
+                        "$ref": "#/components/schemas/workspace.Capabilities"
+                    }
+                },
+                "type": "object"
+            },
+            "MyProfile": {
+                "properties": {
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "department": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "faculty": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "linkedin": {
+                        "type": "string"
+                    },
+                    "phone": {
+                        "type": "string"
+                    },
+                    "profilePictureId": {
+                        "type": "string"
+                    },
+                    "profilePictureSizes": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/media.ImageAddress"
+                        },
+                        "description": "ProfilePictureSizes are the picture's card and page addresses, built\nlike the Media JSON's sizes.",
+                        "type": "object"
+                    },
+                    "profilePictureUrl": {
+                        "type": "string"
+                    },
+                    "schoolEmail": {
+                        "type": "string"
+                    },
+                    "skyNumber": {
+                        "type": "string"
+                    },
+                    "studentCardLinked": {
+                        "type": "boolean"
+                    },
+                    "university": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    },
+                    "username": {
+                        "type": "string"
+                    },
+                    "ytuLinked": {
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "MyProfilePatch": {
+                "properties": {
+                    "department": {
+                        "type": "string"
+                    },
+                    "faculty": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "linkedin": {
+                        "type": "string"
+                    },
+                    "university": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "MyProfileReplace": {
+                "properties": {
+                    "department": {
+                        "type": "string"
+                    },
+                    "faculty": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "example": "Ayşe",
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "example": "Işık",
+                        "type": "string"
+                    },
+                    "linkedin": {
+                        "type": "string"
+                    },
+                    "university": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "PersonalEmailChange": {
+                "properties": {
+                    "address": {
+                        "example": "ayse@example.com",
+                        "type": "string"
+                    },
+                    "primary": {
+                        "type": "boolean"
+                    },
+                    "verified": {
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "address"
+                ],
+                "type": "object"
+            },
+            "PrimaryEmailChange": {
+                "properties": {
+                    "kind": {
+                        "enum": [
+                            "school",
+                            "personal"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "kind"
+                ],
+                "type": "object"
+            },
             "Problem": {
                 "properties": {
                     "code": {
@@ -64,6 +303,1069 @@
                     },
                     "type": {
                         "example": "about:blank",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ProfilePictureUpload": {
+                "properties": {
+                    "file": {
+                        "format": "binary",
+                        "type": "string"
+                    },
+                    "image": {
+                        "format": "binary",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "RequiredActionsChange": {
+                "properties": {
+                    "actions": {
+                        "example": [
+                            "UPDATE_PASSWORD"
+                        ],
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "actions"
+                ],
+                "type": "object"
+            },
+            "TemporaryPasswordRequest": {
+                "properties": {
+                    "password": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "UserCreate": {
+                "properties": {
+                    "email": {
+                        "example": "ayse@example.com",
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "example": "Ayşe",
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "example": "Işık",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "email"
+                ],
+                "type": "object"
+            },
+            "UserEnabledChange": {
+                "properties": {
+                    "enabled": {
+                        "example": false,
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "enabled"
+                ],
+                "type": "object"
+            },
+            "UserPatch": {
+                "properties": {
+                    "department": {
+                        "type": "string"
+                    },
+                    "faculty": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "example": "Ayşe",
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "example": "Işık",
+                        "type": "string"
+                    },
+                    "linkedin": {
+                        "type": "string"
+                    },
+                    "phone": {
+                        "example": "+905550000000",
+                        "type": "string"
+                    },
+                    "university": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "authz.Level": {
+                "enum": [
+                    "LEADER",
+                    "MEMBER"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "LevelLeader",
+                    "LevelMember"
+                ]
+            },
+            "authz.ScopeCapabilities": {
+                "description": "NoOwnerTeam are the decisions for a record without an Owner team.",
+                "properties": {
+                    "can": {
+                        "additionalProperties": {
+                            "type": "boolean"
+                        },
+                        "type": "object"
+                    }
+                },
+                "type": "object"
+            },
+            "authz.TeamCapabilities": {
+                "properties": {
+                    "can": {
+                        "additionalProperties": {
+                            "type": "boolean"
+                        },
+                        "type": "object"
+                    },
+                    "levels": {
+                        "description": "Levels are the caller's levels in the team: LEADER, MEMBER or both.",
+                        "items": {
+                            "$ref": "#/components/schemas/authz.Level"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "team": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "editablesites.Site": {
+                "properties": {
+                    "clientId": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "url": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.Account": {
+                "properties": {
+                    "can": {
+                        "$ref": "#/components/schemas/identity.AccountCan"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "credentials": {
+                        "items": {
+                            "$ref": "#/components/schemas/identity.AccountCredential"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "email": {
+                        "$ref": "#/components/schemas/identity.AccountEmail"
+                    },
+                    "enabled": {
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "identityProviders": {
+                        "items": {
+                            "$ref": "#/components/schemas/identity.LinkedIdentity"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "lockout": {
+                        "$ref": "#/components/schemas/identity.AccountLockout"
+                    },
+                    "logins": {
+                        "$ref": "#/components/schemas/identity.AccountLogins"
+                    },
+                    "requiredActions": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "sessions": {
+                        "items": {
+                            "$ref": "#/components/schemas/identity.AccountSession"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/user.ReadStatus"
+                    },
+                    "username": {
+                        "description": "The rest is absent for a person who is erased or being erased.",
+                        "type": "string"
+                    },
+                    "ytuVerified": {
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AccountCan": {
+                "properties": {
+                    "manage": {
+                        "type": "boolean"
+                    },
+                    "reason": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AccountCredential": {
+                "properties": {
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AccountEmail": {
+                "properties": {
+                    "personal": {
+                        "type": "string"
+                    },
+                    "personalVerified": {
+                        "type": "boolean"
+                    },
+                    "primary": {
+                        "type": "string"
+                    },
+                    "primaryKind": {
+                        "type": "string"
+                    },
+                    "primaryVerified": {
+                        "type": "boolean"
+                    },
+                    "school": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AccountLockout": {
+                "properties": {
+                    "failures": {
+                        "type": "integer"
+                    },
+                    "lastFailure": {
+                        "type": "string"
+                    },
+                    "locked": {
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AccountLogins": {
+                "description": "Logins is nil when the sign-in events cannot be read.",
+                "properties": {
+                    "events": {
+                        "items": {
+                            "$ref": "#/components/schemas/identity.LoginEvent"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "last": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AccountSession": {
+                "properties": {
+                    "clients": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "lastAccess": {
+                        "type": "string"
+                    },
+                    "start": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AppActor": {
+                "description": "AssignedBy and AssignedAt are the last app.assign row that ended ok,\nwhen no later app.unassign did; nil without one (made before the\npanel, or in Keycloak's console) or for a caller who does not read\nthe audit record (AppAssignments.AuditVisible).",
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AppAssignment": {
+                "properties": {
+                    "area": {
+                        "description": "Area is AppAreaPanel when the panel may take it off, AppAreaCode for\na mapping the code owns (a Privileged root, /ROLLER, a service\naccount, or a Group no app role belongs on).",
+                        "type": "string"
+                    },
+                    "assignedAt": {
+                        "type": "string"
+                    },
+                    "assignedBy": {
+                        "$ref": "#/components/schemas/identity.AppActor"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "inheritsTo": {
+                        "type": "integer"
+                    },
+                    "members": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "description": "Path, Name and the counts are the Group's: its path, its Turkish\ndisplay name (the code without one), how many Groups are below it\n(they inherit the role: Keycloak's subgroups do) and how many enabled\npeople it and they hold, each once. Name and Email are a person's.",
+                        "type": "string"
+                    },
+                    "reason": {
+                        "description": "Reason is why a code mapping is not the panel's (authz.Placement…).",
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AppAssignmentInput": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AppAssignments": {
+                "properties": {
+                    "app": {
+                        "$ref": "#/components/schemas/identity.AppSummary"
+                    },
+                    "assignments": {
+                        "items": {
+                            "$ref": "#/components/schemas/identity.AppAssignment"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "auditVisible": {
+                        "description": "AuditVisible is whether the caller reads the audit record\n(audit:read): only then AssignedBy and AssignedAt say anything.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AppAuditEntry": {
+                "properties": {
+                    "action": {
+                        "type": "string"
+                    },
+                    "actor": {
+                        "$ref": "#/components/schemas/identity.AppActor"
+                    },
+                    "errorCode": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "occurredAt": {
+                        "type": "string"
+                    },
+                    "outcome": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "targetId": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AppSummary": {
+                "properties": {
+                    "assignmentRequired": {
+                        "type": "boolean"
+                    },
+                    "clientId": {
+                        "type": "string"
+                    },
+                    "groups": {
+                        "description": "Groups and Users are how many Groups and people one of Roles is\nmapped to directly, each once, the code's included.",
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "roles": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "suggestedRoles": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "users": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AppTarget": {
+                "properties": {
+                    "assignedRoles": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "inheritsTo": {
+                        "type": "integer"
+                    },
+                    "members": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.ClientRole": {
+                "properties": {
+                    "clientId": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.DirectoryPerson": {
+                "properties": {
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "profilePictureSizes": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/media.ImageAddress"
+                        },
+                        "type": "object"
+                    },
+                    "profilePictureUrl": {
+                        "description": "ProfilePictureURL and ProfilePictureSizes are the person's profile\npicture as the public team list and /v1/users/me answer it: its\naddress and its card and page addresses. Only the user reads (GET\n/v1/users, GET /v1/users/{id}) set them, from the profile core\nstores; they are empty and omitted for a person without a picture and\nfor one who is erased or being erased.",
+                        "type": "string"
+                    },
+                    "schoolEmail": {
+                        "type": "string"
+                    },
+                    "skyNumber": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/user.ReadStatus"
+                    },
+                    "username": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.Group": {
+                "properties": {
+                    "attributes": {
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "type": "object"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.LinkedIdentity": {
+                "properties": {
+                    "provider": {
+                        "type": "string"
+                    },
+                    "userName": {
+                        "type": "string"
+                    },
+                    "ytu": {
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.LocalizedText": {
+                "properties": {
+                    "en": {
+                        "type": "string"
+                    },
+                    "tr": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.LoginEvent": {
+                "properties": {
+                    "client": {
+                        "type": "string"
+                    },
+                    "error": {
+                        "type": "string"
+                    },
+                    "time": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.ManagedNode": {
+                "properties": {
+                    "can": {
+                        "additionalProperties": {
+                            "type": "boolean"
+                        },
+                        "description": "Can are the caller's decisions on the Team: reading it and its\nmembers (group.read), changing its members (members.write) and its\nLeaders' (leaders.write).",
+                        "type": "object"
+                    },
+                    "children": {
+                        "items": {
+                            "$ref": "#/components/schemas/identity.ManagedNode"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "code": {
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "$ref": "#/components/schemas/identity.LocalizedText"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "leaderCount": {
+                        "type": "integer"
+                    },
+                    "memberCount": {
+                        "description": "MemberCount are the Team Group's direct members; LeaderCount the\npeople in its Leader groups, each once.",
+                        "type": "integer"
+                    },
+                    "path": {
+                        "type": "string"
+                    },
+                    "protected": {
+                        "description": "Protected is whether the Team or a Group above it maps a protected\nrole: only Privileged manages it.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.ManagedTeam": {
+                "properties": {
+                    "code": {
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "$ref": "#/components/schemas/identity.LocalizedText"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.PasswordResult": {
+                "properties": {
+                    "generated": {
+                        "type": "boolean"
+                    },
+                    "password": {
+                        "type": "string"
+                    },
+                    "sessionsClosed": {
+                        "type": "boolean"
+                    },
+                    "temporary": {
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.Person": {
+                "properties": {
+                    "displayName": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "profilePictureSizes": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/media.ImageAddress"
+                        },
+                        "type": "object"
+                    },
+                    "profilePictureUrl": {
+                        "description": "ProfilePictureURL and ProfilePictureSizes are the person's profile\npicture as the public team list and /v1/users/me answer it: its\naddress and its card and page addresses. Only the user reads (GET\n/v1/users, GET /v1/users/{id}) set them, from the profile core\nstores; they are empty and omitted for a person without a picture and\nfor one who is erased or being erased.",
+                        "type": "string"
+                    },
+                    "schoolEmail": {
+                        "type": "string"
+                    },
+                    "skyNumber": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/user.ReadStatus"
+                    },
+                    "username": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.UserCard": {
+                "properties": {
+                    "department": {
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "extraRoles": {
+                        "items": {
+                            "$ref": "#/components/schemas/identity.ClientRole"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "faculty": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "groups": {
+                        "items": {
+                            "$ref": "#/components/schemas/identity.Group"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "inheritedRoles": {
+                        "items": {
+                            "$ref": "#/components/schemas/identity.ClientRole"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "linkedin": {
+                        "type": "string"
+                    },
+                    "phone": {
+                        "type": "string"
+                    },
+                    "profilePictureSizes": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/media.ImageAddress"
+                        },
+                        "type": "object"
+                    },
+                    "profilePictureUrl": {
+                        "description": "ProfilePictureURL and ProfilePictureSizes are the person's profile\npicture as the public team list and /v1/users/me answer it: its\naddress and its card and page addresses. Only the user reads (GET\n/v1/users, GET /v1/users/{id}) set them, from the profile core\nstores; they are empty and omitted for a person without a picture and\nfor one who is erased or being erased.",
+                        "type": "string"
+                    },
+                    "schoolEmail": {
+                        "type": "string"
+                    },
+                    "skyNumber": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/user.ReadStatus"
+                    },
+                    "studentCardUid": {
+                        "type": "string"
+                    },
+                    "university": {
+                        "type": "string"
+                    },
+                    "username": {
+                        "type": "string"
+                    },
+                    "ytuLinked": {
+                        "description": "YTULinked marks university, faculty and department as following the\nYTÜ login; an admin edit that changes them is refused.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.UserDirectoryPage": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/identity.DirectoryPerson"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "page": {
+                        "type": "integer"
+                    },
+                    "size": {
+                        "type": "integer"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "media.ImageAddress": {
+                "properties": {
+                    "height": {
+                        "type": "integer"
+                    },
+                    "url": {
+                        "type": "string"
+                    },
+                    "width": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "membershipterm.ExpiredMembership": {
+                "properties": {
+                    "endsAt": {
+                        "type": "string"
+                    },
+                    "expiredAt": {
+                        "type": "string"
+                    },
+                    "groupId": {
+                        "type": "string"
+                    },
+                    "groupPath": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "termId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "news.Capabilities": {
+                "description": "News is the News switch, the Teams whose News the caller writes and\nreviews, whether they approve and manage, and the surfaces they may\ntarget (docs/news-workflow.md): the panel's News menu. A hint: every\nrequest is decided again.",
+                "properties": {
+                    "canApprove": {
+                        "type": "boolean"
+                    },
+                    "canManage": {
+                        "type": "boolean"
+                    },
+                    "canReadAll": {
+                        "type": "boolean"
+                    },
+                    "mode": {
+                        "$ref": "#/components/schemas/news.Mode"
+                    },
+                    "reviewTeams": {
+                        "items": {
+                            "$ref": "#/components/schemas/news.TeamRef"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "surfaces": {
+                        "items": {
+                            "$ref": "#/components/schemas/news.ProjectedTarget"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "writableTeams": {
+                        "items": {
+                            "$ref": "#/components/schemas/news.WritableTeam"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "news.Mode": {
+                "enum": [
+                    "off",
+                    "on"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "ModeOff",
+                    "ModeOn"
+                ]
+            },
+            "news.ProjectedTarget": {
+                "properties": {
+                    "key": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "url": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "news.TeamRef": {
+                "properties": {
+                    "code": {
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "$ref": "#/components/schemas/identity.LocalizedText"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "news.WritableTeam": {
+                "properties": {
+                    "basis": {
+                        "type": "string"
+                    },
+                    "code": {
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "$ref": "#/components/schemas/identity.LocalizedText"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "user.ReadStatus": {
+                "description": "Status and DisplayName are what the user reads (GET /v1/users/{id},\nGET /v1/users, PATCH /v1/users/{id}) answer for every person: an erased\nor deletion-pending person is answered as erasedPerson. Other answers\nleave them empty and omit them.",
+                "enum": [
+                    "active",
+                    "deletion_pending",
+                    "deleted"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "ReadStatusActive",
+                    "ReadStatusDeletionPending",
+                    "ReadStatusDeleted"
+                ]
+            },
+            "workspace.Capabilities": {
+                "description": "Workspace is the team workspace's switch, the caller's workspaces\nwith their role, and whether they see the club overview\n(docs/team-workspace.md): the panel's \"İşlerim\" and \"Ekibim\"\nmenu. A hint: every request is decided again.",
+                "properties": {
+                    "clubOverview": {
+                        "type": "boolean"
+                    },
+                    "mode": {
+                        "$ref": "#/components/schemas/workspace.Mode"
+                    },
+                    "teams": {
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.WorkTeam"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.Mode": {
+                "enum": [
+                    "off",
+                    "pilot",
+                    "on"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "ModeOff",
+                    "ModePilot",
+                    "ModeOn"
+                ]
+            },
+            "workspace.WorkTeam": {
+                "properties": {
+                    "code": {
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "$ref": "#/components/schemas/identity.LocalizedText"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "type": "string"
+                    },
+                    "role": {
                         "type": "string"
                     }
                 },
@@ -112,6 +1414,596 @@
     },
     "openapi": "3.1.0",
     "paths": {
+        "/apps": {
+            "get": {
+                "description": "Uygulama kataloğundaki her uygulama: rolleri, önerilen rolleri, atama gerekip gerekmediği ve rollerinin doğrudan verildiği grup ve kişi sayısı (kodun yönettikleri dahil). Yanıt önbelleğe alınmaz. Yetki: groups:manage ya da Privileged okuyucu (global:read). Rota yalnız APP_ASSIGNMENTS açıkken var (kapalıyken 404). Yalnız kişiler çağırır; servis hesabı 403.",
+                "operationId": "listApps",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/identity.AppSummary"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Atamaları okuma yetkisi yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Uygulamaları listele",
+                "tags": [
+                    "Uygulamalar"
+                ]
+            }
+        },
+        "/apps/{clientId}/assignments": {
+            "delete": {
+                "description": "Hedefin doğrudan taşıdığı uygulama rolünü kaldırır; gövde atamadakiyle aynı. Hedef rolü doğrudan taşımıyorsa 404 not_assigned. Kodun yönettiği hedef (Privileged kök, /ROLLER, servis hesabı) 409 role_placement. Her değişiklik ve reddedilen her istek Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Rota yalnız APP_ASSIGNMENTS açıkken var (kapalıyken 404). Yalnız kişiler çağırır; servis hesabı 403.",
+                "operationId": "unassignAppRole",
+                "parameters": [
+                    {
+                        "description": "Uygulamanın Keycloak client'ı (ör. forms)",
+                        "in": "path",
+                        "name": "clientId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/identity.AppAssignmentInput",
+                                "description": "Hedef ve rol"
+                            }
+                        }
+                    },
+                    "description": "Hedef ve rol",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Rol kaldırıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da type, id, role geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "groups:manage yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Uygulama, grup ya da kişi yok, ya da hedef rolü doğrudan taşımıyor (not_assigned)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Rol bu hedeften panelde alınamaz (role_placement)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Uygulama rolünü geri al",
+                "tags": [
+                    "Uygulamalar"
+                ]
+            },
+            "get": {
+                "description": "Uygulama rollerinin doğrudan verildiği gruplar (yola göre) ve kişiler (ada göre). area code olan atamayı kod (Keycloak uzlaştırıcısı) yönetir, panel kaldıramaz; reason nedenini söyler. assignedBy ve assignedAt yalnız audit:read taşıyana dolu döner (auditVisible). Yanıt önbelleğe alınmaz. Yetki: groups:manage ya da Privileged okuyucu (global:read). Rota yalnız APP_ASSIGNMENTS açıkken var (kapalıyken 404). Yalnız kişiler çağırır; servis hesabı 403.",
+                "operationId": "listAppAssignments",
+                "parameters": [
+                    {
+                        "description": "Uygulamanın Keycloak client'ı (ör. forms)",
+                        "in": "path",
+                        "name": "clientId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yalnız bu türden hedefler",
+                        "in": "query",
+                        "name": "type",
+                        "schema": {
+                            "enum": [
+                                "group",
+                                "user"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yalnız bu rol; uygulamanın rollerinden biri",
+                        "in": "query",
+                        "name": "role",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.AppAssignments"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "type ya da role geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Atamaları okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Uygulama yok ya da APP_ASSIGNMENTS kapalı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Uygulama atamalarını listele",
+                "tags": [
+                    "Uygulamalar"
+                ]
+            },
+            "post": {
+                "description": "Uygulamanın bir rolünü bir ekibe, alt ekibe, bunların Lider grubuna ya da bir kişiye doğrudan verir. Yeni atama 201; hedef rolü zaten doğrudan taşıyorsa değişiklik yok, 200 ve aynı satır. Uygulamanın olmayan rolü, Privileged kök, /ROLLER, servis hesabı, etkin olmayan kişi ve uygun olmayan grup 409 role_placement (reason alanında neden); Keycloak yönetim rolünü taşıyan rol 403 keycloak_admin_role. Her değişiklik ve reddedilen her istek Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Rota yalnız APP_ASSIGNMENTS açıkken var (kapalıyken 404). Yalnız kişiler çağırır; servis hesabı 403.",
+                "operationId": "assignAppRole",
+                "parameters": [
+                    {
+                        "description": "Uygulamanın Keycloak client'ı (ör. forms)",
+                        "in": "path",
+                        "name": "clientId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/identity.AppAssignmentInput",
+                                "description": "Hedef ve rol"
+                            }
+                        }
+                    },
+                    "description": "Hedef ve rol",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.AppAssignment"
+                                }
+                            }
+                        },
+                        "description": "Hedef rolü zaten taşıyordu"
+                    },
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.AppAssignment"
+                                }
+                            }
+                        },
+                        "description": "Rol verildi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da type, id, role geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "groups:manage yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Uygulama, grup ya da kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Rol bu hedefe verilemez (role_placement)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Uygulama rolü ata",
+                "tags": [
+                    "Uygulamalar"
+                ]
+            }
+        },
+        "/apps/{clientId}/audit": {
+            "get": {
+                "description": "Uygulamanın Ekip denetim kaydındaki son yüz satırı (atama, geri alma, reddedilen istekler), en yeni önce. Yanıt önbelleğe alınmaz. Yetki: atamaları okuma (groups:manage ya da Privileged okuyucu, global:read) ve audit:read. Rota yalnız APP_ASSIGNMENTS açıkken var (kapalıyken 404). Yalnız kişiler çağırır; servis hesabı 403.",
+                "operationId": "listAppAudit",
+                "parameters": [
+                    {
+                        "description": "Uygulamanın Keycloak client'ı (ör. forms)",
+                        "in": "path",
+                        "name": "clientId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/identity.AppAuditEntry"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Atamaları okuma yetkisi ya da audit:read yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Uygulama yok ya da APP_ASSIGNMENTS kapalı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Uygulamanın denetim kaydını getir",
+                "tags": [
+                    "Uygulamalar"
+                ]
+            }
+        },
+        "/apps/{clientId}/targets": {
+            "get": {
+                "description": "type=group: yolu, kodu ya da Türkçe adı q'yu içeren ve uygulama rolü verilebilen gruplar, yola göre, en çok 20. type=user: q en az 3 harf; adına göre en çok 10 kişi, e-posta q'nun kendisi değilse maskeli. Her hedefte uygulamanın onda doğrudan duran rolleri. Yanıt önbelleğe alınmaz. Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Rota yalnız APP_ASSIGNMENTS açıkken var (kapalıyken 404). Yalnız kişiler çağırır; servis hesabı 403.",
+                "operationId": "searchAppTargets",
+                "parameters": [
+                    {
+                        "description": "Uygulamanın Keycloak client'ı (ör. forms)",
+                        "in": "path",
+                        "name": "clientId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Hedef türü",
+                        "in": "query",
+                        "name": "type",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "group",
+                                "user"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aranan metin; kişide en az 3 harf",
+                        "in": "query",
+                        "name": "q",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/identity.AppTarget"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "type geçersiz ya da kişi aramasında q 3 harften kısa"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "groups:manage yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Uygulama yok ya da APP_ASSIGNMENTS kapalı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Atama hedeflerini ara",
+                "tags": [
+                    "Uygulamalar"
+                ]
+            }
+        },
+        "/client-roles": {
+            "get": {
+                "description": "Keycloak'taki client'ların rolleri (Keycloak'ın kendi client'ları hariç), client ve rol adına göre sıralı. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur.",
+                "operationId": "listClientRoles",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/identity.ClientRole"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişileri okuma yetkisi yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Client rollerini listele",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
         "/health": {
             "get": {
                 "description": "Süreç cevap verdiği sürece 204. Hiçbir bağımlılığa sormaz; yayın denetimleri bunu okur.",
@@ -304,6 +2196,2475 @@
                 "summary": "Hazırlık",
                 "tags": [
                     "Durum"
+                ]
+            }
+        },
+        "/users": {
+            "get": {
+                "description": "Keycloak'taki kişiler; silinmiş ya da silinmekte olanlar listede yok, ötekiler status active ile döner. q ad, soyad ve e-postada arar. role=skyforms:… verilirse yalnız o Forms rolünü taşıyanlar. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur. users:manage ve Privileged okuyucu kaydın tamamını, yalnız users:read taşıyan sınırlı kaydı (id, e-posta, ad, soyad, fotoğraf, status, displayName) görür. Okuma yetkisi olmayan üye ya da Forms koltuğu sahibi yalnız role=skyforms:access ile koltuk sahiplerini arar (açıksa): q en az 3 harf (daha kısası boş liste), en çok 10 kişi, e-posta q'nun kendisi değilse maskeli, kişi başına dakikada 30 arama (aşılınca 429 rate_limited).",
+                "operationId": "listUsers",
+                "parameters": [
+                    {
+                        "description": "Aranan metin: ad, soyad ya da e-posta",
+                        "in": "query",
+                        "name": "q",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yalnız bu Forms rolünü taşıyanlar; skyforms: ile başlar",
+                        "in": "query",
+                        "name": "role",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/identity.Person"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "role skyforms: ile başlamıyor"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişileri okuma yetkisi yok ve koltuk araması da yapamaz"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Koltuk araması bütçesi aşıldı (rate_limited)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişileri listele",
+                "tags": [
+                    "Kişiler"
+                ]
+            },
+            "post": {
+                "description": "Keycloak'ta etkin bir hesap açar (kullanıcı adı e-posta), core kaydını ve Sky numarasını verir; hoş geldin e-postasını kullanıcı eşitlemesi gönderir. email zorunlu. Yetki: users:manage (Privileged okuyucu yazamaz).",
+                "operationId": "createUser",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UserCreate",
+                                "description": "Yeni kişi"
+                            }
+                        }
+                    },
+                    "description": "Yeni kişi",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.Person"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı, email yok ya da Keycloak hesabı reddetti (adres kullanımda)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "core kaydı başka bir hesapla çakışıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişi oluştur",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/directory": {
+            "get": {
+                "description": "core'un kendi kayıtlarındaki etkin kişiler, en yeni önce; Keycloak okunmaz. page 1'den sayar; size varsayılan 50, en çok 100 (daha büyüğü 100 sayılır). filter no_school_email okul e-postası olmayanları, new bu ay (İstanbul saatiyle) kaydı açılanları verir. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read). Yalnız users:read taşıyan sınırlı kaydı görür, createdAt görmez, q yalnız e-posta ve adlarda arar ve filter kullanamaz (403).",
+                "operationId": "listUserDirectory",
+                "parameters": [
+                    {
+                        "description": "Aranan metin",
+                        "in": "query",
+                        "name": "q",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Süzgeç",
+                        "in": "query",
+                        "name": "filter",
+                        "schema": {
+                            "enum": [
+                                "no_school_email",
+                                "new"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sayfa, 1'den",
+                        "in": "query",
+                        "name": "page",
+                        "schema": {
+                            "default": 1,
+                            "maximum": 1000000,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Sayfa boyu; 100'den büyüğü 100 sayılır",
+                        "in": "query",
+                        "name": "size",
+                        "schema": {
+                            "default": 50,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.UserDirectoryPage"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "page, size ya da filter geçersiz; page 1000000'u aşıyor (page_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişileri okuma yetkisi yok ya da sınırlı okuyucu filter kullandı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişi dizinini sayfala",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/me": {
+            "get": {
+                "description": "Girişli kişinin core kaydı. Telefon (salt okunur) yalnız bu yanıtta döner. ytuLinked true ise üniversite, fakülte ve bölüm YTÜ girişinden gelir ve burada değiştirilemez. Profil fotoğrafının adresi ve kart, sayfa boyutları.",
+                "operationId": "getMe",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MyProfile"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi kaydımı getir",
+                "tags": [
+                    "Hesabım"
+                ]
+            },
+            "patch": {
+                "description": "Yalnız verilen alanları yazar; verilmeyen alan kalır. ytuLinked kişide üniversite, fakülte ya da bölümü değiştiren yazım 409 ytu_managed_field. Yanıt GET /users/me ile aynı.",
+                "operationId": "updateMe",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/MyProfilePatch",
+                                "description": "Değişecek alanlar"
+                            }
+                        }
+                    },
+                    "description": "Değişecek alanlar",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MyProfile"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da bir alan geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz, ya da hesap silinmekte"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "core kaydı yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "YTÜ girişinden gelen alan değişiyor (ytu_managed_field)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi profilimi güncelle",
+                "tags": [
+                    "Hesabım"
+                ]
+            },
+            "put": {
+                "description": "Profil alanlarının hepsini yazar: verilmeyen alan boşalır. ytuLinked kişide üniversite, fakülte ya da bölümü değiştiren yazım 409 ytu_managed_field. E-posta, kullanıcı adı ve telefon burada değişmez. Yanıt GET /users/me ile aynı.",
+                "operationId": "replaceMe",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/MyProfileReplace",
+                                "description": "Profilin tamamı"
+                            }
+                        }
+                    },
+                    "description": "Profilin tamamı",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MyProfile"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da bir alan geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz, ya da hesap silinmekte"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "core kaydı yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "YTÜ girişinden gelen alan değişiyor (ytu_managed_field)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi profilimi yaz",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
+        "/users/me/capabilities": {
+            "get": {
+                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.",
+                "operationId": "getMyCapabilities",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MyCapabilities"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yeteneklerimi getir",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
+        "/users/me/managed-groups": {
+            "get": {
+                "description": "Girişli kişinin yönettiği ekipler, ağaç olarak: Privileged kişiye bütün ekipler (Privileged okuyucuya yalnız okuma kararıyla), ekip yetkilendirmesi açıksa Lidere kendi ekipleri, başkasına ve servis hesabına boş liste. Her düğümde kişinin o ekipteki kararları (can: group.read, members.write, leaders.write). Yalnız arayüz ipucudur; her istek yeniden karar verilir.",
+                "operationId": "listMyManagedGroups",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/identity.ManagedNode"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yönettiğim ekipleri getir",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
+        "/users/me/profile-picture": {
+            "delete": {
+                "description": "Profilin fotoğraf bağını kaldırır; fotoğraf kişinin kendi yüklemesiyse arşivlenir. Fotoğraf yoksa ya da tekrar çağrılırsa yine 204.",
+                "operationId": "deleteMyProfilePicture",
+                "responses": {
+                    "204": {
+                        "description": "Fotoğraf kaldırıldı"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz, ya da hesap silinmekte"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Profil fotoğrafımı kaldır",
+                "tags": [
+                    "Hesabım"
+                ]
+            },
+            "post": {
+                "description": "image (yoksa file) alanındaki resmi kişinin profil fotoğrafı yapar: JPEG, PNG, WebP ya da GIF, en çok 5 MiB; yeniden kodlanır (en çok 2560 piksel), kart (400) ve sayfa (1200) boyutları üretilir. Kişi başına yükleme bütçesi (yükleme sayısı ve günlük bayt) aşılınca 429 media_rate_limited (Retry-After). Yanıt GET /users/me ile aynı.",
+                "operationId": "uploadMyProfilePicture",
+                "requestBody": {
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ProfilePictureUpload",
+                                "description": "Resim, image ya da file alanında"
+                            }
+                        }
+                    },
+                    "description": "Resim, image ya da file alanında",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MyProfile"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya yok, resim okunamadı ya da dosya adı geçersiz (media_name_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz, ya da hesap silinmekte"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya 5 MiB'tan ya da resim piksel sınırından büyük (media_too_large, media_image_too_large)"
+                    },
+                    "415": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosyanın türü kabul edilmiyor (media_type_not_allowed)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin yükleme bütçesi aşıldı (media_rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "core başka resimleri çözüyor; yeniden deneyin (media_busy)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Profil fotoğrafımı yükle",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
+        "/users/{id}": {
+            "delete": {
+                "description": "Kişinin hesabı için silme isteği açar: hesabın erişimi kapanır ve hesap silme akışıyla silinir. Tekrar çağrı aynı isteği döner (204). Hesap silme kapalıyken ya da erişim kapısına yazılamazsa 503. Yetki: users:manage (Privileged okuyucu silemez).",
+                "operationId": "deleteUser",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Silme isteği açıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id uuid değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi zaten silinmiş ya da kaydı çakışıyor"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Hesap silme kapalı ya da erişim kapısı yazılamadı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişiyi sil",
+                "tags": [
+                    "Kişiler"
+                ]
+            },
+            "get": {
+                "description": "Kişinin kartı. users:manage ya da Privileged okuyucu (global:read) kartın tamamını görür: profil alanları, telefon, öğrenci kartı, gruplar, gruplardan gelen ve doğrudan verilen client rolleri. Yalnız users:read taşıyan sınırlı kartı (id, e-posta, ad, soyad, fotoğraf) görür. Silinmiş ya da silinmekte olan kişi 200 ile yalnız id, status ve Silinmiş kullanıcı adıyla döner. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur.",
+                "operationId": "getUser",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.UserCard"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id uuid değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişileri okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişi kartını getir",
+                "tags": [
+                    "Kişiler"
+                ]
+            },
+            "patch": {
+                "description": "Verilen alanları yazar; verilmeyen alan kalır. Ad ve soyad önce kişinin Keycloak hesabına yazılır (token, e-posta ve Hesap merkezi oradan okur): değişen ad kişinin kendi hesabında yazılamaz (409 own_account; Hesap merkezi kullanılır), servis hesabında da (409 service_account); Privileged kişinin adını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). YTÜ bağlı kişinin üniversite, fakülte ve bölümü değişmez (409 ytu_managed_field). Ad değişikliği Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yanıt GET /users/{id} kartıdır. Yetki: users:manage (Privileged okuyucu yazamaz).",
+                "operationId": "updateUser",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UserPatch",
+                                "description": "Değişecek alanlar"
+                            }
+                        }
+                    },
+                    "description": "Değişecek alanlar",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.UserCard"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da gövde geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok ya da Privileged kişi (privileged_target)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kendi hesabının adı (own_account), servis hesabı (service_account), YTÜ alanı (ytu_managed_field) ya da hesap durumu çakışıyor"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak adı reddetti (name_invalid, account_invalid)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişinin profilini değiştir",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/account": {
+            "get": {
+                "description": "Kişinin Keycloak hesabı: giriş açık mı, e-postalar (Birincil, Okul, Kişisel), gerekli işlemler, kimlik bilgileri (gizli verisi olmadan), bağlı kimlik sağlayıcıları, oturumlar, kaba kuvvet kilidi, son girişler (okunamazsa logins null) ve çağıranın hesabı burada değiştirip değiştiremeyeceği (can; değiştiremezse nedeni). Silinmiş ya da silinmekte olan kişide yalnız id, status ve boş listeler. Yanıt önbelleğe alınmaz. Yetki: users:manage ya da Privileged okuyucu (global:read); users:read yetmez.",
+                "operationId": "getUserAccount",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.Account"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id uuid değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage ya da Privileged okuyucu değil"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin Keycloak hesabı yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişinin hesabını getir",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/client-roles": {
+            "delete": {
+                "description": "Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Yetki: users:manage.",
+                "operationId": "removeUserClientRole",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Rolün client'ı",
+                        "in": "query",
+                        "name": "clientId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Rolün adı",
+                        "in": "query",
+                        "name": "role",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Rol kaldırıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id uuid değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi, client ya da rol yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişiden client rolünü al",
+                "tags": [
+                    "Kişiler"
+                ]
+            },
+            "post": {
+                "description": "Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Yetki: users:manage.",
+                "operationId": "addUserClientRole",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/identity.ClientRole",
+                                "description": "Verilecek rol"
+                            }
+                        }
+                    },
+                    "description": "Verilecek rol",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Rol verildi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da gövde geçersiz, clientId ya da role boş"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok, kişiye doğrudan rol kapalı (direct_role_not_allowed) ya da Keycloak yönetim rolü (keycloak_admin_role)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi, client ya da rol yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişiye client rolü ver",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/credentials/{credentialId}": {
+            "delete": {
+                "description": "Kişinin parola, doğrulayıcı uygulama ya da geçiş anahtarı (passkey) kimlik bilgisini siler. Yetki: users:manage (Privileged okuyucu ve global:read yazamaz). Kişinin kendi hesabında yapılamaz (409 own_account; kişi Hesap merkezini kullanır), servis hesabında (409 service_account) ve silinmiş ya da silinmekte olan kişide (409 account_not_active) de yapılamaz; Privileged kişinin hesabını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). Her değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable).",
+                "operationId": "deleteUserCredential",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kimlik bilgisinin kimliği (GET /users/{id}/account)",
+                        "in": "path",
+                        "name": "credentialId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Silindi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id uuid değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok ya da Privileged kişi (privileged_target)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok ya da kimlik bilgisi yok ya da bu türden değil (credential_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kimlik bilgisini sil",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/email": {
+            "put": {
+                "description": "Kişiye yeni Kişisel e-posta verir; verified true ise çağıranın sözüyle kanıtlanmış sayılır. primary true ise, eski Kişisel e-posta Birincil idiyse ya da Birincil e-posta yoksa Birincil e-posta da olur. Geçersiz adres 422 email_invalid, okul alan adı 422 school_domain, kulüp alan adı 422 club_domain, başka hesabın adresi 409 email_taken. Okul e-postası burada yazılmaz (YTÜ bağından gelir). Yetki: users:manage (Privileged okuyucu ve global:read yazamaz). Kişinin kendi hesabında yapılamaz (409 own_account; kişi Hesap merkezini kullanır), servis hesabında (409 service_account) ve silinmiş ya da silinmekte olan kişide (409 account_not_active) de yapılamaz; Privileged kişinin hesabını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). Her değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable).",
+                "operationId": "changeUserEmail",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PersonalEmailChange",
+                                "description": "Yeni Kişisel e-posta; bilinmeyen alan reddedilir"
+                            }
+                        }
+                    },
+                    "description": "Yeni Kişisel e-posta; bilinmeyen alan reddedilir",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "E-posta değişti"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da gövde geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok ya da Privileged kişi (privileged_target)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da adres başka hesapta (email_taken)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Adres geçersiz (email_invalid), okul (school_domain) ya da kulüp alan adında (club_domain)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişisel e-postayı değiştir",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/email/primary": {
+            "put": {
+                "description": "Okul ya da Kişisel e-postayı Birincil e-posta yapar. Kişisel e-posta önce kanıtlanmış olmalı (409 email_not_verified); adres yoksa 409 no_address; kulüp alan adındaki adres Birincil olmaz (422 club_domain). Zaten öyleyse değişiklik yok (204). Yetki: users:manage (Privileged okuyucu ve global:read yazamaz). Kişinin kendi hesabında yapılamaz (409 own_account; kişi Hesap merkezini kullanır), servis hesabında (409 service_account) ve silinmiş ya da silinmekte olan kişide (409 account_not_active) de yapılamaz; Privileged kişinin hesabını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). Her değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable).",
+                "operationId": "setUserPrimaryEmail",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrimaryEmailChange",
+                                "description": "Hangi e-posta"
+                            }
+                        }
+                    },
+                    "description": "Hangi e-posta",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Birincil e-posta seçildi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da gövde geçersiz, kind school ya da personal değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok ya da Privileged kişi (privileged_target)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active), adres yok (no_address) ya da kanıtlanmamış (email_not_verified)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Adres kulüp alan adında (club_domain)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Birincil e-postayı seç",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/email/verification-mail": {
+            "post": {
+                "description": "Keycloak kişinin Birincil e-postasına adresi kanıtlayan bağlantıyı gönderir. Birincil e-posta yoksa 409 no_email; kulüp alan adındaysa 422 club_domain; e-posta gönderilemezse 502 mail_not_sent. Yetki: users:manage (Privileged okuyucu ve global:read yazamaz). Kişinin kendi hesabında yapılamaz (409 own_account; kişi Hesap merkezini kullanır), servis hesabında (409 service_account) ve silinmiş ya da silinmekte olan kişide (409 account_not_active) de yapılamaz; Privileged kişinin hesabını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). Her değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable).",
+                "operationId": "sendUserVerificationMail",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "E-posta gönderildi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id uuid değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok ya da Privileged kişi (privileged_target)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da Birincil e-posta yok (no_email)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Birincil e-posta kulüp alan adında (club_domain)"
+                    },
+                    "502": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "E-posta gönderilemedi (mail_not_sent)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Doğrulama e-postası gönder",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/email/verify": {
+            "post": {
+                "description": "Çağıranın sözüyle bir adresi kanıtlanmış işaretler: gövdesiz ya da kind primary ise Birincil e-postayı, kind personal ise Kişisel e-postayı. Zaten kanıtlıysa değişiklik yok (204). Adres yoksa 409 no_email ya da no_address; kulüp alan adındaki adres kanıtlanmaz (422 club_domain). Yetki: users:manage (Privileged okuyucu ve global:read yazamaz). Kişinin kendi hesabında yapılamaz (409 own_account; kişi Hesap merkezini kullanır), servis hesabında (409 service_account) ve silinmiş ya da silinmekte olan kişide (409 account_not_active) de yapılamaz; Privileged kişinin hesabını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). Her değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable).",
+                "operationId": "verifyUserEmail",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/EmailVerifyRequest",
+                                "description": "İsteğe bağlı; gövdesiz Birincil e-posta"
+                            }
+                        }
+                    },
+                    "description": "İsteğe bağlı; gövdesiz Birincil e-posta"
+                },
+                "responses": {
+                    "204": {
+                        "description": "Kanıtlanmış işaretlendi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da gövde geçersiz, kind bilinmiyor"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok ya da Privileged kişi (privileged_target)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da adres yok (no_email, no_address)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Adres kulüp alan adında (club_domain)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "E-postayı kanıtlanmış işaretle",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/enabled": {
+            "put": {
+                "description": "Hesabın girişini açar ya da kapatır; kapatmak bütün oturumları da sonlandırır, hesap içindekilerle kalır. Zaten o durumdaysa değişiklik yok (204). Yetki: users:manage (Privileged okuyucu ve global:read yazamaz). Kişinin kendi hesabında yapılamaz (409 own_account; kişi Hesap merkezini kullanır), servis hesabında (409 service_account) ve silinmiş ya da silinmekte olan kişide (409 account_not_active) de yapılamaz; Privileged kişinin hesabını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). Her değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable).",
+                "operationId": "setUserEnabled",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UserEnabledChange",
+                                "description": "enabled zorunlu; bilinmeyen alan reddedilir"
+                            }
+                        }
+                    },
+                    "description": "enabled zorunlu; bilinmeyen alan reddedilir",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Giriş açıldı ya da kapandı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da gövde geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok ya da Privileged kişi (privileged_target)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişinin girişini aç ya da kapat",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/identity-providers/{provider}": {
+            "delete": {
+                "description": "Hesabın bir kimlik sağlayıcıyla bağını kaldırır. YTÜ bağı kaldırılırsa Doğrulanmış YTÜ hesabının kilidi biter; core'daki YTÜ bağlı işareti kalır (sonraki YTÜ girişine uyar). Yetki: users:manage (Privileged okuyucu ve global:read yazamaz). Kişinin kendi hesabında yapılamaz (409 own_account; kişi Hesap merkezini kullanır), servis hesabında (409 service_account) ve silinmiş ya da silinmekte olan kişide (409 account_not_active) de yapılamaz; Privileged kişinin hesabını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). Her değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable).",
+                "operationId": "unlinkUserIdentityProvider",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kimlik sağlayıcının takma adı (ör. OBS)",
+                        "in": "path",
+                        "name": "provider",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Bağ kaldırıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id uuid değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok ya da Privileged kişi (privileged_target)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok ya da bu sağlayıcıyla bağı yok (provider_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kimlik sağlayıcı bağını kaldır",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/lockout": {
+            "delete": {
+                "description": "Kaba kuvvet korumasının hesaba koyduğu geçici kilidi kaldırır. Yetki: users:manage (Privileged okuyucu ve global:read yazamaz). Kişinin kendi hesabında yapılamaz (409 own_account; kişi Hesap merkezini kullanır), servis hesabında (409 service_account) ve silinmiş ya da silinmekte olan kişide (409 account_not_active) de yapılamaz; Privileged kişinin hesabını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). Her değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable).",
+                "operationId": "clearUserLockout",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Kilit kaldırıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id uuid değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok ya da Privileged kişi (privileged_target)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Hesap kilidini kaldır",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/logout": {
+            "post": {
+                "description": "Kişinin bütün Keycloak oturumlarını sonlandırır. Yetki: users:manage.",
+                "operationId": "logoutUser",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Oturumlar kapandı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id uuid değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişinin oturumlarını kapat",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/password": {
+            "post": {
+                "description": "Geçici parola verir: password verilmezse core 16 karakterlik bir parola üretir ve yanıtta yalnız bir kez gösterir. Kişi sonraki girişte parolasını değiştirir; bütün oturumlar kapanır (kapanamazsa sessionsClosed false). Yanıt önbelleğe alınmaz. Parola en çok 128 karakter; realm politikası reddederse 422 password_policy (policy alanında politika anahtarı). Parola hiçbir günlüğe ya da kayda yazılmaz. Yetki: users:manage (Privileged okuyucu ve global:read yazamaz). Kişinin kendi hesabında yapılamaz (409 own_account; kişi Hesap merkezini kullanır), servis hesabında (409 service_account) ve silinmiş ya da silinmekte olan kişide (409 account_not_active) de yapılamaz; Privileged kişinin hesabını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). Her değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable).",
+                "operationId": "setUserTemporaryPassword",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TemporaryPasswordRequest",
+                                "description": "İsteğe bağlı; gövdesiz de gönderilir"
+                            }
+                        }
+                    },
+                    "description": "İsteğe bağlı; gövdesiz de gönderilir"
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.PasswordResult"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da gövde geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok ya da Privileged kişi (privileged_target)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Parola politikaya uymuyor (password_policy)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Geçici parola ver",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/password-reset-mail": {
+            "post": {
+                "description": "Keycloak kişinin Birincil e-postasına yeni parola seçme bağlantısı gönderir. Birincil e-posta yoksa 409 no_email; kulüp alan adındaysa (paylaşılan info@ kutusu) gönderilmez, 422 club_domain; e-posta gönderilemezse 502 mail_not_sent. Yetki: users:manage (Privileged okuyucu ve global:read yazamaz). Kişinin kendi hesabında yapılamaz (409 own_account; kişi Hesap merkezini kullanır), servis hesabında (409 service_account) ve silinmiş ya da silinmekte olan kişide (409 account_not_active) de yapılamaz; Privileged kişinin hesabını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). Her değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable).",
+                "operationId": "sendUserPasswordResetMail",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "E-posta gönderildi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id uuid değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok ya da Privileged kişi (privileged_target)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da Birincil e-posta yok (no_email)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Birincil e-posta kulüp alan adında (club_domain)"
+                    },
+                    "502": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "E-posta gönderilemedi (mail_not_sent)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Parola sıfırlama e-postası gönder",
+                "tags": [
+                    "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/required-actions": {
+            "put": {
+                "description": "Panelin yönettiği gerekli işlemleri (UPDATE_PASSWORD, CONFIGURE_TOTP, webauthn-register-passwordless, VERIFY_EMAIL) tam olarak verilen liste yapar; hesabın taşıdığı başka işlemler kalır. actions boş liste olabilir, verilmezse 400. Bilinmeyen işlem 422 unknown_required_action. Yetki: users:manage (Privileged okuyucu ve global:read yazamaz). Kişinin kendi hesabında yapılamaz (409 own_account; kişi Hesap merkezini kullanır), servis hesabında (409 service_account) ve silinmiş ya da silinmekte olan kişide (409 account_not_active) de yapılamaz; Privileged kişinin hesabını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). Her değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable).",
+                "operationId": "setUserRequiredActions",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RequiredActionsChange",
+                                "description": "İşlemlerin tamamı"
+                            }
+                        }
+                    },
+                    "description": "İşlemlerin tamamı",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Gerekli işlemler ayarlandı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da gövde geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "users:manage yok ya da Privileged kişi (privileged_target)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bilinmeyen işlem (unknown_required_action)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Gerekli işlemleri ayarla",
+                "tags": [
+                    "Kişiler"
                 ]
             }
         }
