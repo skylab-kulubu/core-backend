@@ -106,3 +106,6 @@ like `audience:read` for SkyNotify. The default `roles` scope then puts
 
 Code: `internal/identity/club_members.go`, the routes
 `internal/handlers/club_members.go`.
+
+Core's member events ([core-events.md](core-events.md)) read people with
+the same answer: an event tells SkyMail whom to ask again.

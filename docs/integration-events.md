@@ -54,7 +54,9 @@ with the variable's name, never its value.
 Core's user has no `configure` permission, `read` of the queues it consumes,
 by name (`^core\.(forms|keycloak)$`, ADR-0071 §4.1; not its exchanges, not
 the DLQs or the wait queues), and `write` of `core.retry`, which takes a
-delivery's copy to its wait queue for a delayed retry (below). Through
+delivery's copy to its wait queue for a delayed retry (below), and of
+`core.events`, with `core.`-prefixed routing keys only, for its own events
+([core-events.md](core-events.md)). Through
 `core.retry` it reaches its wait queues and, by their way back (the binding
 `core.retry` → each queue by its name), the queues it consumes; it cannot
 publish to their DLQs, `dlx` or a publisher's exchange. Core declares nothing: ops sets up the exchanges, the
@@ -82,16 +84,18 @@ experimental recovery is left off), so core does:
   closes, or a consumer the broker cancels, while both are busy (two handlers
   in their six seconds of in-process retries, or publishing a copy to a wait
   queue) stops them at once, not after their retries;
-- a second connection, `core-backend-retry`, publishes the delayed retries'
-  copies (below), one at a time on one confirm channel. It is opened when the
-  first copy needs it and again after it is lost, and closed at shutdown with
-  a 2-second deadline. Publishing on a connection of its own is RabbitMQ's
-  advice: a resource alarm blocks a connection that publishes, and the
-  consumer's must keep acking. While the broker says it is blocked
-  (`connection.blocked`: a memory or disk alarm) a copy fails at once; no call
-  on it (opening the channel, confirm mode, the publish and its confirm)
-  waits longer than 10 seconds, and one the broker leaves unanswered
-  otherwise costs the connection.
+- core's one publishing connection, `core-backend-publisher`
+  (`events.PublishConnection`), publishes the delayed retries' copies
+  (below), one at a time on one long-lived confirm channel, and core's own
+  events on a confirm channel of theirs ([core-events.md](core-events.md)).
+  It is opened when the first copy or event needs it and again after it is
+  lost, and closed at shutdown with a 2-second deadline. Publishing on a
+  connection of its own is RabbitMQ's advice: a resource alarm blocks a
+  connection that publishes, and the consumer's must keep acking. While the
+  broker says it is blocked (`connection.blocked`: a memory or disk alarm)
+  a copy and an event fail at once; no call on it (opening a channel,
+  confirm mode, the publish and its confirm) waits longer than 10 seconds,
+  and one the broker leaves unanswered otherwise costs the connection.
 
 When a connection or a channel is lost, the handlers running on it are
 stopped: their transactions roll back, their deliveries were not acked, and
@@ -263,8 +267,9 @@ body, as from the legacy format:
   `keycloak.admin.user.update`;
 - `realmId`, `clientId`, `userId`, whether Keycloak sent an `error`, and
   `time` when it is Keycloak's milliseconds;
-- an admin event's `resourcePath` when it is `users/<id>` or `groups/<id>`
-  (any other path is left out; the event is still read);
+- an admin event's `resourcePath` when it is `users/<id>`, `groups/<id>`
+  or `users/<id>/groups/<id>` (a `GROUP_MEMBERSHIP` event; any other path
+  is left out, the event is still read);
 - the realm's name from the routing key's fourth word
   (`KK.EVENT.ADMIN.<realm>.…`, `KK.EVENT.CLIENT.<realm>.…`): `realmId` is
   Keycloak's internal id of the realm, which core does not know;
@@ -309,6 +314,14 @@ caught by the periodic passes, which stay. The handler:
   reaches one replica of competing consumers, and the caches refresh within a
   minute. What else a deleted Group leaves in core is in
   [group-deletion.md](group-deletion.md#what-a-deletion-leaves-in-core).
+
+- **Marks the person for core's member events** with
+  `EVENTS_PUBLISH_ENABLED=true` ([core-events.md](core-events.md)): the
+  person of a user event above, of an admin's `USER` event and of an admin
+  `GROUP_MEMBERSHIP` event (a person added to or removed from a Group;
+  ADR-0071's 2026-12-04 addendum has the provider publish it and ops bind
+  `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.*`), in the event's
+  transaction; a `GROUP DELETE` brings the hourly pass forward.
 
 A `DELETE_ACCOUNT` (deletion from Keycloak's account console, off in our
 realm) is also logged as a warning, `keycloak_account_deleted_by_user` with
