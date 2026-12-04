@@ -121,6 +121,18 @@ package openapi
 //	@tag.name			Medya
 //	@tag.description	Medya yükleme ve kütüphane, büyük dosyalar için doğrudan (parçalı) yükleme, okuma bağlantısı; ürünlerin servis hesabıyla adres sorgusu ve ek.
 
+//	@tag.name			Sertifikalar
+//	@tag.description	Etkinlik sertifikaları: uygunluk, düzenleme, yeniden düzenleme, iptal, e-posta; kişinin kendi sertifikaları ve herkese açık doğrulama.
+
+//	@tag.name			Sertifika şablonları
+//	@tag.description	Sertifika şablonları, bağlamaları, yazı tipleri, görsel varlıkları ve düzenleme partileri.
+
+//	@tag.name			Kısa bağlantılar
+//	@tag.description	Kısa bağlantılar (skyl.app): oluşturma, form bağlantıları, istatistik, yönlendirme ve QR.
+
+//	@tag.name			Duyuru alıcıları
+//	@tag.description	SkyNotify'ın duyuru alıcılarını çözdüğü servisler arası uçlar (Uygulama izni).
+
 import (
 	"bytes"
 	"encoding/json"

@@ -43534,6 +43534,22 @@
         {
             "description": "Medya yükleme ve kütüphane, büyük dosyalar için doğrudan (parçalı) yükleme, okuma bağlantısı; ürünlerin servis hesabıyla adres sorgusu ve ek.",
             "name": "Medya"
+        },
+        {
+            "description": "Etkinlik sertifikaları: uygunluk, düzenleme, yeniden düzenleme, iptal, e-posta; kişinin kendi sertifikaları ve herkese açık doğrulama.",
+            "name": "Sertifikalar"
+        },
+        {
+            "description": "Sertifika şablonları, bağlamaları, yazı tipleri, görsel varlıkları ve düzenleme partileri.",
+            "name": "Sertifika şablonları"
+        },
+        {
+            "description": "Kısa bağlantılar (skyl.app): oluşturma, form bağlantıları, istatistik, yönlendirme ve QR.",
+            "name": "Kısa bağlantılar"
+        },
+        {
+            "description": "SkyNotify'ın duyuru alıcılarını çözdüğü servisler arası uçlar (Uygulama izni).",
+            "name": "Duyuru alıcıları"
         }
     ]
 }
