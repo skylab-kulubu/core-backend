@@ -94,7 +94,6 @@ func ticketCodesApp(t *testing.T, ident authn.Identity, events event.Store, tick
 	app.Post("/v1/events/:eventId/attendee-imports", h.ImportAttendees)
 	app.Post("/v1/events/:eventId/entries/resolve", h.ResolveEntry)
 	app.Get("/v1/events/:eventId/entries", h.ListEntries)
-	app.Post("/v1/forms/:formId/responses", h.RecordFormResponse)
 	return app
 }
 
@@ -329,29 +328,6 @@ func TestAttendeeImportRequestCodes(t *testing.T) {
 		wantCode(t, path+" bad body", callCoded(t, app, fiber.MethodPost, "/v1/events/"+f.ev.ID.String()+path, `{"text":`),
 			fiber.StatusBadRequest, "invalid_body")
 	}
-}
-
-// The forms service's report: what of it core cannot use.
-func TestFormResponseCodes(t *testing.T) {
-	t.Parallel()
-	f := newTicketCodesFixture(t)
-	forms := authn.Identity{ID: uuid.New(), Client: "forms", ServiceAccount: true, Product: authz.ProductForms, Roles: []string{"ticket:forms"}}
-	app := ticketCodesApp(t, forms, f.events, f.tickets)
-	formID := uuid.New().String()
-	report := func(form, body string) codedAnswer {
-		return callCoded(t, app, fiber.MethodPost, "/v1/forms/"+form+"/responses", body)
-	}
-	wantCode(t, "no form", report(uuid.Nil.String(), `{"status":"accepted"}`), fiber.StatusBadRequest, "form_id_required")
-	wantCode(t, "status", report(formID, `{"status":"maybe"}`), fiber.StatusBadRequest, "form_status_invalid")
-	wantCode(t, "user", report(formID, `{"status":"accepted","userId":"`+uuid.Nil.String()+`"}`), fiber.StatusBadRequest, "user_id_invalid")
-	wantCode(t, "guest name", report(formID, `{"status":"accepted","guest":{"firstName":"Ada","lastName":"","email":"ada@example.com"}}`),
-		fiber.StatusBadRequest, "guest_name_required")
-	got := report("x", `{}`)
-	wantCode(t, "bad form id", got, fiber.StatusBadRequest, "invalid_id")
-	if got.body["param"] != "formId" {
-		t.Fatalf("param: %s", got.raw)
-	}
-	wantCode(t, "bad body", report(formID, `{"status":`), fiber.StatusBadRequest, "invalid_body")
 }
 
 // Guest apply's observer answers with a problem even when the error

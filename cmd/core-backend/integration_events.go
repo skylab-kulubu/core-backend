@@ -21,7 +21,7 @@ import (
 // (keycloakEvents; a part that is off acks its events unread). With forms
 // (EVENTS_FORMS_ENABLED=true) it reads core.forms too, whose events write
 // Tickets, mark feedback invites answered and close feedback forms' reminders
-// by the HTTP report's rule (formsfeed). The hourly cleanup of
+// by the one Ticket rule (formsfeed). The hourly cleanup of
 // forms_record_versions runs always, as consumed_events'. With core (the
 // publishing side, EVENTS_PUBLISH_ENABLED=true; docs/core-events.md) it runs
 // the publisher's connection, the outbox's relay and the record of people's
@@ -59,7 +59,7 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, 
 	log.Printf("integration events: %s", config)
 	publishers := []<-chan struct{}{}
 	if core != nil {
-		publishers = append(publishers, core.publisher.Run(ctx), core.relay.Run(ctx), core.recorder.Run(ctx))
+		publishers = append(publishers, core.relay.Run(ctx), core.recorder.Run(ctx))
 		log.Printf("integration events: core's member events on %s (%s=true): outbox relay, hourly pass", coreevents.Exchange, events.PublishEnv)
 	}
 	done := make(chan struct{})
@@ -71,10 +71,13 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, 
 			<-stopped
 		}
 		// Everything that publishes has stopped.
+		if core != nil {
+			core.publisher.Close()
+		}
 		publishing.Close()
 		close(done)
 	}()
-	metrics := eventsMetrics{consumer: consumer, cleanup: cleanup, core: core}
+	metrics := eventsMetrics{consumer: consumer, cleanup: cleanup, core: core, publishing: publishing}
 	if consumer != nil {
 		metrics.keycloak = keycloak
 	}
@@ -111,10 +114,11 @@ func closedChannel() chan struct{} {
 // deleted outside the erasure saga. core.forms' counters are formsMetrics'
 // (the pulls share its recorder).
 type eventsMetrics struct {
-	consumer *events.Consumer
-	cleanup  *events.Retention
-	keycloak *keycloakHandling
-	core     *coreEventParts
+	consumer   *events.Consumer
+	cleanup    *events.Retention
+	keycloak   *keycloakHandling
+	core       *coreEventParts
+	publishing *events.PublishConnection
 }
 
 func (m eventsMetrics) Prometheus() string {
@@ -125,7 +129,8 @@ func (m eventsMetrics) Prometheus() string {
 	publish := 0
 	if m.core != nil {
 		publish = 1
-		out += m.core.publisher.Prometheus() + m.core.relay.Prometheus() + m.core.recorder.Prometheus()
+		out += m.core.relay.Prometheus() + m.core.recorder.Prometheus()
 	}
+	out += m.publishing.Prometheus()
 	return out + fmt.Sprintf("# TYPE skylab_core_events_publish_enabled gauge\nskylab_core_events_publish_enabled %d\n", publish)
 }

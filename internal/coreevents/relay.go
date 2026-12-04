@@ -2,7 +2,6 @@ package coreevents
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -15,10 +14,10 @@ import (
 )
 
 // Publisher sends one message and says whether the broker confirmed it
-// (events.Publisher).
+// (events.Publisher, which opens its connection and channel when it needs
+// them).
 type Publisher interface {
 	Publish(ctx context.Context, m events.Publishing) error
-	Connected() bool
 }
 
 const (
@@ -127,12 +126,11 @@ func (r *Relay) Run(ctx context.Context) <-chan struct{} {
 	return done
 }
 
-// Pass publishes the due rows of one batch and returns how many it took.
-// Without a connection it takes none.
+// Pass publishes the due rows of one batch and returns how many it took. A
+// failure that is the broker's or the connection's (none could be opened,
+// the broker blocks it, no answer in time, the channel closed) puts the row
+// off and leaves the rest of the batch for the next pass.
 func (r *Relay) Pass(ctx context.Context) (int, error) {
-	if !r.publisher.Connected() {
-		return 0, nil
-	}
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return 0, err
@@ -186,8 +184,8 @@ func (r *Relay) Pass(ctx context.Context) (int, error) {
 		}
 		r.logf(`{"event":"core_event_publish_failed","level":"warn","type":%q,"id":%q,"reason":%q,"attempts":%d,"retry_in":%q}`,
 			x.kind, x.id.String(), reason, x.attempts+1, wait.String())
-		if ctx.Err() != nil || errors.Is(err, events.ErrNotConnected) || reason == "closed" || reason == "timeout" {
-			// The channel is gone or stuck: the rest wait for the next
+		if ctx.Err() != nil || reason == "not_connected" || reason == "blocked" || reason == "closed" || reason == "timeout" {
+			// The broker or the channel: the rest wait for the next
 			// pass, untouched.
 			break
 		}
@@ -245,7 +243,7 @@ func (r *Relay) Prometheus() string {
 		fmt.Fprintf(&b, "skylab_core_events_published_total{type=%q} %d\n", t, r.published[t])
 	}
 	b.WriteString("# TYPE skylab_core_events_publish_failures_total counter\n")
-	for _, reason := range []string{"not_connected", "nacked", "returned", "timeout", "closed"} {
+	for _, reason := range events.PublishFailures {
 		fmt.Fprintf(&b, "skylab_core_events_publish_failures_total{reason=%q} %d\n", reason, r.failures[reason])
 	}
 	fmt.Fprintf(&b, "# TYPE skylab_core_events_outbox_pending gauge\nskylab_core_events_outbox_pending %d\n", r.pending)

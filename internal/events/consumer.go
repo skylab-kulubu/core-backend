@@ -127,9 +127,9 @@ func NewConsumer(config Config, store Store, options Options) *Consumer {
 	}
 	c.metrics = newMetrics(waits)
 	if options.Publishing != nil {
-		c.retry = &brokerRetry{conn: options.Publishing}
+		c.retry = &brokerRetry{confirm: confirmChannel{conn: options.Publishing}}
 	} else {
-		c.retry = &brokerRetry{conn: NewPublishConnection(config), owned: true}
+		c.retry = &brokerRetry{confirm: confirmChannel{conn: NewPublishConnection(config)}, owned: true}
 	}
 	if c.minBackoff <= 0 {
 		c.minBackoff = minBackoff

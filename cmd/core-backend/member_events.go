@@ -15,9 +15,9 @@ import (
 )
 
 // coreEventParts is the publishing side of core's Integration events
-// (docs/core-events.md), with EVENTS_PUBLISH_ENABLED=true: the publisher's
-// connection, the outbox's relay and the record of people's relations
-// whose changes are the events.
+// (docs/core-events.md), with EVENTS_PUBLISH_ENABLED=true: the publisher (a
+// confirm channel on core's publishing connection), the outbox's relay and
+// the record of people's relations whose changes are the events.
 type coreEventParts struct {
 	publisher *events.Publisher
 	relay     *coreevents.Relay
@@ -36,7 +36,7 @@ func newCoreEvents(config events.Config, publishing *events.PublishConnection, p
 	if !members.Enabled() {
 		log.Fatalf("%s=true needs Keycloak (KEYCLOAK_URL): core reads the people it publishes about", events.PublishEnv)
 	}
-	publisher := events.NewPublisher(publishing, coreevents.Exchange, events.PublisherOptions{Logf: logf})
+	publisher := events.NewPublisher(publishing, coreevents.Exchange)
 	relay := coreevents.NewRelay(pool, publisher, coreevents.RelayOptions{Logf: logf})
 	recorder := memberstate.NewRecorder(pool, members, memberstate.Options{Relay: relay, Logf: logf})
 	return &coreEventParts{publisher: publisher, relay: relay, recorder: recorder}

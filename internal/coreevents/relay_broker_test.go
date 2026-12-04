@@ -61,14 +61,46 @@ func get(t *testing.T, ch *amqp.Channel, queue string) (amqp.Delivery, bool) {
 	return amqp.Delivery{}, false
 }
 
-func waitConnected(t *testing.T, p *events.Publisher, want bool) {
+// publishingConnections counts core's publishing connections on the broker.
+func publishingConnections(t *testing.T, broker *testrabbitmq.Broker) int {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for p.Connected() != want {
-		if time.Now().After(deadline) {
-			t.Fatalf("publisher connected = %v, want %v", p.Connected(), want)
+	return strings.Count(broker.Ctl(t, "list_connections", "-p", testrabbitmq.Vhost, "client_properties"), "core-backend-publisher")
+}
+
+// waitAlarm waits until the node's memory alarm is on or off.
+func waitAlarm(t *testing.T, broker *testrabbitmq.Broker, on bool) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		alarms := broker.Ctl(t, "eval", "rabbit_alarm:get_alarms().")
+		if strings.Contains(alarms, "memory") == on {
+			return
 		}
-		time.Sleep(50 * time.Millisecond)
+		if time.Now().After(deadline) {
+			t.Fatalf("memory alarm never %v: %s", on, alarms)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// passUntil makes passes until id is published, for at most d.
+func passUntil(t *testing.T, ctx context.Context, relay *coreevents.Relay, pool *pgxpool.Pool, id string, d time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for {
+		if _, _, present := outboxRow(t, pool, id); !present {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s not published", id)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE core_event_outbox SET next_attempt_at = clock_timestamp()`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := relay.Pass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 
@@ -127,12 +159,8 @@ func TestRelayBroker(t *testing.T) {
 		Username: coreUser, Password: corePassword}
 	publishing := events.NewPublishConnection(config)
 	defer publishing.Close()
-	publisher := events.NewPublisher(publishing, coreevents.Exchange, events.PublisherOptions{
-		MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond, Logf: t.Logf,
-	})
-	stopped := publisher.Run(ctx)
-	defer func() { cancel(); <-stopped }()
-	waitConnected(t, publisher, true)
+	publisher := events.NewPublisher(publishing, coreevents.Exchange)
+	defer publisher.Close()
 	relay := coreevents.NewRelay(pool, publisher, coreevents.RelayOptions{Logf: t.Logf})
 	at := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	sub := "5f7c2a8e-0000-4000-8000-000000000001"
@@ -190,44 +218,32 @@ func TestRelayBroker(t *testing.T) {
 	})
 
 	t.Run("core's user writes core.events only", func(t *testing.T) {
-		// Another job's channel on the same connection.
-		other := events.NewPublisher(publishing, "forms.events", events.PublisherOptions{MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond})
-		otherCtx, otherCancel := context.WithCancel(ctx)
-		otherStopped := other.Run(otherCtx)
-		defer func() { otherCancel(); <-otherStopped }()
-		waitConnected(t, other, true)
-		// Two jobs, one publishing connection.
-		if n := strings.Count(broker.Ctl(t, "list_connections", "-p", testrabbitmq.Vhost, "client_properties"), "core-backend-publisher"); n != 1 {
-			t.Fatalf("%d publishing connections, want 1", n)
-		}
+		// Another job's channel on the same connection: still one.
+		other := events.NewPublisher(publishing, "forms.events")
+		defer other.Close()
 		err := other.Publish(ctx, events.Publishing{ID: "x", RoutingKey: "forms.response.created", Type: "com.yildizskylab.forms.response.created", Body: []byte(`{}`), Time: at})
 		if err == nil {
 			t.Fatal("core's user published on forms.events")
 		}
-		// The refusal closed that job's channel only.
-		if !publisher.Connected() {
-			t.Fatal("a refused channel took the shared connection down")
+		if n := publishingConnections(t, broker); n != 1 {
+			t.Fatalf("%d publishing connections, want 1", n)
+		}
+		// The refusal closed that job's channel only: core.events still
+		// goes, on the same connection.
+		ids := insert(t, pool, coreevents.Event{Type: coreevents.TypeYKLeft, Time: at, Data: map[string]any{"sub": sub, "version": 5}})
+		passUntil(t, ctx, relay, pool, ids[0], 5*time.Second)
+		if n := publishingConnections(t, broker); n != 1 {
+			t.Fatalf("%d publishing connections after the refusal, want 1", n)
+		}
+		if d, ok := get(t, admin, "skymail.core"); !ok || d.MessageId != ids[0] {
+			t.Fatalf("after the refusal: %v %s", ok, d.MessageId)
 		}
 	})
 
 	t.Run("reconnects", func(t *testing.T) {
 		broker.Ctl(t, "close_all_connections", "-p", testrabbitmq.Vhost, "test")
-		waitConnected(t, publisher, false)
-		waitConnected(t, publisher, true)
 		ids := insert(t, pool, coreevents.Event{Type: coreevents.TypeYKJoined, Time: at, Data: map[string]any{"sub": sub, "version": 4}})
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			if _, err := relay.Pass(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if _, _, present := outboxRow(t, pool, ids[0]); !present {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("not published after the reconnection")
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
+		passUntil(t, ctx, relay, pool, ids[0], 15*time.Second)
 		// The administrator's connection was closed too.
 		if d, ok := get(t, broker.Admin(t), "skymail.core"); !ok || d.MessageId != ids[0] {
 			t.Fatalf("after the reconnection: %v %s", ok, d.MessageId)
@@ -236,5 +252,60 @@ func TestRelayBroker(t *testing.T) {
 		if err != nil || pending != 0 || oldest != 0 {
 			t.Fatalf("backlog %d %f %v", pending, oldest, err)
 		}
+	})
+
+	// A memory alarm blocks the publishing connection: the first event
+	// gives up within the publish's bound, the next fails at once, both rows
+	// stay (put off, never given up), the relay stops at once on shutdown,
+	// and once the alarm is over both go. Run last: the alarm is the whole
+	// node's.
+	t.Run("a resource alarm holds nothing up and loses nothing", func(t *testing.T) {
+		broker.Ctl(t, "set_vm_memory_high_watermark", "0.0000001")
+		t.Cleanup(func() {
+			broker.Ctl(t, "set_vm_memory_high_watermark", "0.6")
+			waitAlarm(t, broker, false)
+		})
+		waitAlarm(t, broker, true)
+		first := insert(t, pool, coreevents.Event{Type: coreevents.TypeMemberJoined, Time: at, Data: map[string]any{"sub": sub, "version": 6}})
+		started := time.Now()
+		if _, err := relay.Pass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(started); took > events.ConfirmTimeout+5*time.Second {
+			t.Fatalf("the first publish took %s to give up", took)
+		}
+		second := insert(t, pool, coreevents.Event{Type: coreevents.TypeMemberJoined, Time: at, Data: map[string]any{"sub": sub, "version": 7}})
+		if _, err := pool.Exec(ctx, `UPDATE core_event_outbox SET next_attempt_at = clock_timestamp()`); err != nil {
+			t.Fatal(err)
+		}
+		started = time.Now()
+		if _, err := relay.Pass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(started); took > 2*time.Second {
+			t.Fatalf("a publish on the blocked connection took %s", took)
+		}
+		for _, id := range []string{first[0], second[0]} {
+			if attempts, last, present := outboxRow(t, pool, id); !present || attempts < 1 || (last != "blocked" && last != "timeout") {
+				t.Fatalf("row %s: present %v attempts %d last %q", id, present, attempts, last)
+			}
+		}
+		if !strings.Contains(publishing.Prometheus(), "skylab_events_publishing_blocked 1") {
+			t.Fatalf("not shown blocked:\n%s", publishing.Prometheus())
+		}
+		// A relay running during the alarm stops at once.
+		runCtx, stop := context.WithCancel(ctx)
+		done := relay.Run(runCtx)
+		time.Sleep(500 * time.Millisecond)
+		stop()
+		select {
+		case <-done:
+		case <-time.After(events.ConfirmTimeout + 5*time.Second):
+			t.Fatal("the relay did not stop during the alarm")
+		}
+		broker.Ctl(t, "set_vm_memory_high_watermark", "0.6")
+		waitAlarm(t, broker, false)
+		passUntil(t, ctx, relay, pool, first[0], 20*time.Second)
+		passUntil(t, ctx, relay, pool, second[0], 20*time.Second)
 	})
 }

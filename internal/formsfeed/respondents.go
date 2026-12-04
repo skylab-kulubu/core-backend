@@ -152,7 +152,7 @@ func respondentRow(r Respondent, eventID, formID, responseID uuid.UUID, submitte
 }
 
 // Route is the way of an answer whose respondents ResolveRespondents found,
-// whichever way it came (the HTTP report, a core.forms event, a pull), once
+// whichever way it came (a core.forms event, a pull), once
 // the Unticketed respondents are on (hub SPEC §6a.3):
 //
 //   - declined: the answer's rows go; the Ticket rule marks its Tickets

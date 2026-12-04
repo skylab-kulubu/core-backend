@@ -112,12 +112,25 @@ known yet) and an erasure request marks nobody.
 The relay (`coreevents.Relay`, one per replica) takes the due outbox rows,
 20 at a time, with `FOR UPDATE SKIP LOCKED`, publishes them one by one and,
 in the same transaction, deletes each one the broker confirmed. The
-publisher (`events.Publisher`) keeps one channel in confirm mode on core's
+publisher (`events.Publisher`) has one long-lived confirm channel on core's
 one publishing connection (`events.PublishConnection`,
 `core-backend-publisher` in the management UI; RabbitMQ advises a
 connection either publishes or consumes), which the consumer's delayed
-retries share, a channel each; it opens the channel again, and the
-connection when it was lost, as the consumer reconnects.
+retries share on a channel of theirs. Both are opened when the first event
+needs them and again after they are lost, and the connection carries the
+delayed retries' alarm protections ([integration-events.md](integration-events.md)):
+
+- While the broker says the connection is blocked (`connection.blocked`: a
+  memory or disk alarm) a publish fails at once (`blocked`); one the broker
+  blocks mid-way gives up within 10 seconds, its channel let go and the
+  connection kept, so the next goes as soon as the broker unblocks it.
+- No call waits on the broker longer than 10 seconds (`ConfirmTimeout`):
+  opening the connection or the channel, confirm mode, the publish and its
+  confirm. A broker that leaves one unanswered otherwise costs the
+  connection, closed with a 2-second deadline; so does the shutdown.
+- A failure that is the broker's or the connection's (`not_connected`,
+  `blocked`, `timeout`, `closed`) puts its row off and leaves the rest of
+  the batch for the next pass.
 
 - A row goes only on `basic.ack` for a message the broker did not return.
 - Every message is `mandatory`. A type nobody binds goes to `unrouted`
@@ -155,18 +168,16 @@ The sequence `member_state_version` gives the versions. The trigger
 
 Log lines (JSON, ids only): `core_event_published` (type, id),
 `core_event_publish_failed` (type, id, reason, attempts, retry_in),
-`core_events_relay_failed`, `events_publisher_connected`,
-`events_publisher_connect_failed`, `events_publisher_connection_lost`,
-`member_state_changed` (type, subject), `member_state_read_failed`,
+`core_events_relay_failed`, `member_state_changed` (type, subject), `member_state_read_failed`,
 `member_state_pass` (people, recorded, marked), `member_state_baseline`,
 `member_state_pass_failed`, `member_state_mark_failed`.
 
 `/v1/metrics` (internal):
 
 - `skylab_core_events_publish_enabled` (0 when off; no other series then)
-- `skylab_events_publisher_connected`, `skylab_events_publisher_connect_failures_total`
+- `skylab_events_publishing_connected`, `skylab_events_publishing_blocked` (the shared publishing connection; 0 until something publishes)
 - `skylab_core_events_published_total{type}`
-- `skylab_core_events_publish_failures_total{reason="not_connected|nacked|returned|timeout|closed"}`
+- `skylab_core_events_publish_failures_total{reason="not_connected|blocked|nacked|returned|timeout|closed"}`
 - `skylab_core_events_outbox_pending`, **`skylab_core_events_outbox_oldest_age_seconds`** (alarm when over 10 minutes)
 - `skylab_core_events_outbox_read_failures_total`
 - `skylab_member_state_changes_total{type}`, `skylab_member_state_read_failures_total`
@@ -196,7 +207,11 @@ during a read, a failed read and pass, and the outbox rows' envelopes.
 against PostgreSQL and a real RabbitMQ 4.2 with ops' topology, a bound
 type reaching its queue with the contract's properties, an unbound type
 through the alternate exchange, a return without it (the row stays, put
-off), core's user refused outside `core.events`, and a reconnection.
+off), core's user refused outside `core.events` on the shared connection
+(one connection, the other job's channel unharmed), a reconnection, and a
+memory alarm (`set_vm_memory_high_watermark`): the first event gives up
+within the bound, the next at once, both rows stay, the relay stops at
+once, and both go once the alarm is over.
 `internal/identity`: the trees' walk. `cmd/core-backend`: which Keycloak
 events mark whom, and `memberWatch`.
 
