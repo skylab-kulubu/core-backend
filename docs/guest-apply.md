@@ -60,10 +60,9 @@ that calls core):
 | core-frontend Event hub, "Katılımcı ekle" → "Misafir kaydı yaz" | browser → `api.` (through the edge) | the operator's | nothing: the page reloads the roster |
 
 forms-backend no longer calls it: since `refactor!: drop event knowledge from
-forms` (2026-10-07, in its production since) it reports every answer to
-`POST /v1/forms/{formId}/responses` with its service token
-([form-response-tickets.md](form-response-tickets.md)), over
-`Integrations__SkylabCore__BaseUrl`, core's internal address. sky-app, the
+forms` (2026-10-07, in its production since) its answers reach core as
+`core.forms` events ([form-response-tickets.md](form-response-tickets.md);
+the deprecated `POST /v1/forms/{formId}/responses` writes nothing). sky-app, the
 site and the other products do not call it. The archived superadmin copies
 send the operator's token like the Event hub.
 

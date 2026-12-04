@@ -2,7 +2,7 @@
 
 Core reads a form's accepted answers from Forms' internal list and writes
 their Tickets by the one Ticket rule ([form-response-tickets.md](form-response-tickets.md)),
-the rule the HTTP report and the `core.forms` events take
+the rule the `core.forms` events take
 ([integration-events.md](integration-events.md#coreforms-forms-events)). Two
 things ask for it (hub SPEC §10 eki, R13 eki; rabbitmq-olaylar 18):
 
@@ -61,7 +61,7 @@ the daily pass had not seen gets its watermark then.
 The gathering reads every answer of the form, any status, and keeps rows,
 never a Ticket. What follows is the daily catch-up's way, as the backfill
 did before bilet 04. Each
-answer takes the Ticket rule as the HTTP report's does: on every current
+answer takes the Ticket rule as an event's does: on every current
 Event that lists the form, not cancelled, not ended, open to applications
 when the answer was sent (`submittedAt`), within capacity or on the waiting
 list; an answer that already has its Ticket keeps it. A cancelled Ticket
@@ -69,7 +69,7 @@ takes the forms report's one rule (`Admission.FormResponse`,
 [form-response-tickets.md](form-response-tickets.md)): only one Forms' own
 decline cancelled is reopened by an accepted answer; one the holder or an
 organizer cancelled stays cancelled and nobody is mailed. The same holds
-for the daily catch-up overlapping an event or the HTTP report. The rule reads the
+for the daily catch-up overlapping an event. The rule reads the
 Events at each answer, so an Event cancelled while the job runs gets no more
 Tickets. A Ticket written this way is mailed as any other
 ([ticket-created-notification.md](ticket-created-notification.md)): at once on
@@ -177,7 +177,7 @@ queue with `SKIP LOCKED` and leases for in-service jobs (ADR-0071 karar 9).
 Deviations: the watermark is a time, not an opaque token (SPEC §10 eki: no
 new table in Forms); a form's first watermark is when the daily pass first
 saw it linked, not the linking itself (core keeps no link time; the pass
-runs hourly, and answers in between come as events or the HTTP report).
+runs hourly, and answers in between come as events).
 
 ## Rolling back
 

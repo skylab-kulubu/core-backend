@@ -2,20 +2,14 @@ package handlers
 
 import (
 	"context"
-	"log"
-	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/feedback"
-	"github.com/skylab-kulubu/core-backend/internal/ticket"
-	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 type fixedCounts struct{ counts feedback.Counts }
@@ -70,48 +64,5 @@ func TestFeedbackCountsEndpoint(t *testing.T) {
 				t.Errorf("%s: %s", tc.name, got.raw)
 			}
 		}
-	}
-}
-
-type invitesSeen struct{ codes []string }
-
-func (s *invitesSeen) MarkAnswered(_ context.Context, _ uuid.UUID, code string, _ *uuid.UUID) (bool, error) {
-	s.codes = append(s.codes, code)
-	return true, nil
-}
-
-// The report's invite reaches the marking, and the log line does not carry
-// it.
-func TestFormResponseInviteIsPassedOnNotLogged(t *testing.T) {
-	t.Parallel()
-	events := event.NewMemoryStore()
-	form := uuid.New()
-	if _, err := events.Create(t.Context(), event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB", FeedbackFormURL: "https://forms.yildizskylab.com/" + form.String()}); err != nil {
-		t.Fatal(err)
-	}
-	seen := &invitesSeen{}
-	var logs lockedBuffer
-	h := NewTicketHandler(ticket.NewService(ticket.NewMemoryStore(), events, authz.NewAuthorizer(authz.DefaultPolicy()), user.NewMemoryStore(), seen))
-	h.logger = log.New(&logs, "", 0)
-	app := fiber.New()
-	app.Use(requestid.New())
-	app.Use(func(c fiber.Ctx) error {
-		c.Locals(authn.LocalsIdentity, authn.Identity{ID: uuid.New(), Client: "forms", ServiceAccount: true, Product: authz.ProductForms, Roles: []string{"ticket:forms"}})
-		return c.Next()
-	})
-	app.Post("/v1/forms/:formId/responses", h.RecordFormResponse)
-	code := "Q2FuIHlvdSBzZWUgbWU_Pw"
-	req := httptest.NewRequest(fiber.MethodPost, "/v1/forms/"+form.String()+"/responses",
-		strings.NewReader(`{"responseId":"`+uuid.NewString()+`","status":"accepted","invite":"`+code+`"}`))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := app.Test(req)
-	if err != nil || resp.StatusCode != fiber.StatusNoContent {
-		t.Fatalf("%v %v", resp, err)
-	}
-	if len(seen.codes) != 1 || seen.codes[0] != code {
-		t.Fatalf("codes %v", seen.codes)
-	}
-	if strings.Contains(logs.String(), code) {
-		t.Fatalf("log carries the code: %s", logs.String())
 	}
 }

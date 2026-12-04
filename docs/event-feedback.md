@@ -58,7 +58,7 @@ The feedback forms' links are the Event's to manage, as its application forms' l
 
 ## Forms report
 
-`POST /v1/forms/{formId}/responses` for a current Event's or Session's feedback form answers `204` and writes no Ticket, whatever the status (`pending`, `accepted`, `declined`) and whoever answered (a guest needs no name: a feedback form asks for none). The log line says `outcome: feedback`. Forms sees a `2xx` and does not send the report again. Drafts, cancelled Events and Events closed to applications behave the same ([form-response-tickets.md](form-response-tickets.md)). A `pending` or `accepted` answer marks its invite answered (below); a `declined` one changes nothing and does not take back an earlier mark.
+An answer to a current Event's or Session's feedback form (a `core.forms` event or a pull) writes no Ticket, whatever the status (`pending`, `accepted`, `declined`) and whoever answered (a guest needs no name: a feedback form asks for none). The log line says `outcome: feedback`. Drafts, cancelled Events and Events closed to applications behave the same ([form-response-tickets.md](form-response-tickets.md)). A `pending` or `accepted` answer marks its invite answered (below); a `declined` one changes nothing and does not take back an earlier mark.
 
 ## Invites and who answered
 
