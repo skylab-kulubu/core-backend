@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/events"
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
 // The envelope is CloudEvents 1.0 in structured mode as ADR-0071 karar 5

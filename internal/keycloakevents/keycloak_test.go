@@ -1,10 +1,13 @@
-package events
+package keycloakevents
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
 // What keycloak-to-rabbitmq 3.1.1 sends today: Keycloak's Event with the IP
@@ -33,60 +36,60 @@ const keycloakGroupDelete = `{"id":"7d2f0c55-3333-4333-8333-000000000004","realm
 
 func TestDecodeKeycloak(t *testing.T) {
 	for name, tc := range map[string]struct {
-		message Message
+		message events.Message
 		id      string
 		typ     string
-		want    KeycloakEvent
+		want    Event
 	}{
 		"today's provider: no id, so the body's hash": {
-			message: Message{Body: []byte(keycloakRegisterToday), ContentType: "application/json"},
+			message: events.Message{Body: []byte(keycloakRegisterToday), ContentType: "application/json"},
 			typ:     "keycloak.register",
-			want:    KeycloakEvent{Type: "REGISTER", RealmID: "e-skylab", ClientID: "account", UserID: "5f7c2a8e-0000-4000-8000-000000000001"},
+			want:    Event{Type: "REGISTER", RealmID: "e-skylab", ClientID: "account", UserID: "5f7c2a8e-0000-4000-8000-000000000001"},
 		},
 		"the fork's: Keycloak's id": {
-			message: Message{Body: []byte(keycloakRegisterFiltered), ContentType: "application/json", MessageID: "ignored"},
+			message: events.Message{Body: []byte(keycloakRegisterFiltered), ContentType: "application/json", MessageID: "ignored"},
 			id:      "0b5e8f9e-1111-4111-8111-000000000002",
 			typ:     "keycloak.register",
-			want:    KeycloakEvent{Type: "REGISTER", RealmID: "e-skylab", ClientID: "account", UserID: "5f7c2a8e-0000-4000-8000-000000000001"},
+			want:    Event{Type: "REGISTER", RealmID: "e-skylab", ClientID: "account", UserID: "5f7c2a8e-0000-4000-8000-000000000001"},
 		},
 		"no id in the body: the message-id": {
-			message: Message{Body: []byte(`{"type":"UPDATE_EMAIL","userId":"u-1"}`), MessageID: "m-1"},
+			message: events.Message{Body: []byte(`{"type":"UPDATE_EMAIL","userId":"u-1"}`), MessageID: "m-1"},
 			id:      "m-1",
 			typ:     "keycloak.update_email",
-			want:    KeycloakEvent{Type: "UPDATE_EMAIL", UserID: "u-1"},
+			want:    Event{Type: "UPDATE_EMAIL", UserID: "u-1"},
 		},
 		"an admin event": {
-			message: Message{Body: []byte(keycloakAdminUpdate), ContentType: "application/json; charset=utf-8"},
+			message: events.Message{Body: []byte(keycloakAdminUpdate), ContentType: "application/json; charset=utf-8"},
 			typ:     "keycloak.admin.user.update",
-			want: KeycloakEvent{Admin: true, ResourceType: "USER", OperationType: "UPDATE", RealmID: "e-skylab",
+			want: Event{Admin: true, ResourceType: "USER", OperationType: "UPDATE", RealmID: "e-skylab",
 				ResourcePath: "users/5f7c2a8e-0000-4000-8000-000000000001"},
 		},
 		"an admin's deleted group, with the realm of its routing key": {
-			message: Message{Body: []byte(keycloakGroupDelete), ContentType: "application/json", RoutingKey: "KK.EVENT.ADMIN.e-skylab.SUCCESS.GROUP.DELETE"},
+			message: events.Message{Body: []byte(keycloakGroupDelete), ContentType: "application/json", RoutingKey: "KK.EVENT.ADMIN.e-skylab.SUCCESS.GROUP.DELETE"},
 			id:      "7d2f0c55-3333-4333-8333-000000000004",
 			typ:     "keycloak.admin.group.delete",
-			want: KeycloakEvent{Admin: true, ResourceType: "GROUP", OperationType: "DELETE", RealmID: "5b0e2d9a-2222-4222-8222-000000000003",
+			want: Event{Admin: true, ResourceType: "GROUP", OperationType: "DELETE", RealmID: "5b0e2d9a-2222-4222-8222-000000000003",
 				Realm: "e-skylab", ResourcePath: "groups/9a1c4e7b-4444-4444-8444-000000000005"},
 		},
 		"a user event's realm from its routing key": {
-			message: Message{Body: []byte(keycloakRegisterFiltered), RoutingKey: "KK.EVENT.CLIENT.e-skylab.SUCCESS.account.REGISTER"},
+			message: events.Message{Body: []byte(keycloakRegisterFiltered), RoutingKey: "KK.EVENT.CLIENT.e-skylab.SUCCESS.account.REGISTER"},
 			id:      "0b5e8f9e-1111-4111-8111-000000000002",
 			typ:     "keycloak.register",
-			want:    KeycloakEvent{Type: "REGISTER", RealmID: "e-skylab", Realm: "e-skylab", ClientID: "account", UserID: "5f7c2a8e-0000-4000-8000-000000000001"},
+			want:    Event{Type: "REGISTER", RealmID: "e-skylab", Realm: "e-skylab", ClientID: "account", UserID: "5f7c2a8e-0000-4000-8000-000000000001"},
 		},
 		"a failed event": {
-			message: Message{Body: []byte(`{"id":"e-1","type":"REGISTER","error":"invalid_registration"}`)},
+			message: events.Message{Body: []byte(`{"id":"e-1","type":"REGISTER","error":"invalid_registration"}`)},
 			id:      "e-1",
 			typ:     "keycloak.register",
-			want:    KeycloakEvent{Type: "REGISTER", Failed: true},
+			want:    Event{Type: "REGISTER", Failed: true},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			e, err := DecodeKeycloak(tc.message)
+			e, err := Decode(tc.message)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if e.Source != KeycloakSource || e.Type != tc.typ {
+			if e.Source != Source || e.Type != tc.typ {
 				t.Fatalf("event = %+v", e)
 			}
 			switch {
@@ -95,7 +98,7 @@ func TestDecodeKeycloak(t *testing.T) {
 			case tc.id == "" && !strings.HasPrefix(e.ID, "sha256:"):
 				t.Fatalf("id = %q, want the body's hash", e.ID)
 			}
-			kc, err := KeycloakOf(e)
+			kc, err := Of(e)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -133,11 +136,11 @@ func TestDecodeKeycloakResourcePath(t *testing.T) {
 		"":                                     "",
 	} {
 		body := `{"id":"e","resourceType":"GROUP","operationType":"DELETE","resourcePath":` + strconv.Quote(path) + `}`
-		e, err := DecodeKeycloak(Message{Body: []byte(body)})
+		e, err := Decode(events.Message{Body: []byte(body)})
 		if err != nil {
 			t.Fatalf("%q: %v", path, err)
 		}
-		kc, err := KeycloakOf(e)
+		kc, err := Of(e)
 		if err != nil || kc.ResourcePath != want {
 			t.Fatalf("%q: kept %q (%v), want %q", path, kc.ResourcePath, err, want)
 		}
@@ -157,19 +160,19 @@ func TestDecodeKeycloakRealm(t *testing.T) {
 		"core.keycloak":  "",
 		"":               "",
 	} {
-		e, err := DecodeKeycloak(Message{Body: []byte(keycloakGroupDelete), RoutingKey: key})
+		e, err := Decode(events.Message{Body: []byte(keycloakGroupDelete), RoutingKey: key})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if kc, _ := KeycloakOf(e); kc.Realm != want {
+		if kc, _ := Of(e); kc.Realm != want {
 			t.Fatalf("%q: realm %q, want %q", key, kc.Realm, want)
 		}
 	}
 }
 
 func TestDecodeKeycloakTimeAndRepeats(t *testing.T) {
-	m := Message{Body: []byte(keycloakRegisterToday)}
-	first, err := DecodeKeycloak(m)
+	m := events.Message{Body: []byte(keycloakRegisterToday)}
+	first, err := Decode(m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,19 +180,19 @@ func TestDecodeKeycloakTimeAndRepeats(t *testing.T) {
 		t.Fatalf("time = %v, want %v", first.Time, want)
 	}
 	// The same body is the same event: its id does not change.
-	again, _ := DecodeKeycloak(m)
+	again, _ := Decode(m)
 	if again.ID != first.ID {
 		t.Fatalf("ids %q and %q", first.ID, again.ID)
 	}
 	// A time that is not Keycloak's milliseconds is left out, not refused.
-	odd, err := DecodeKeycloak(Message{Body: []byte(`{"id":"e","type":"REGISTER","time":"yesterday"}`)})
+	odd, err := Decode(events.Message{Body: []byte(`{"id":"e","type":"REGISTER","time":"yesterday"}`)})
 	if err != nil || !odd.Time.IsZero() {
 		t.Fatalf("time %v, err %v", odd.Time, err)
 	}
 }
 
 func TestDecodeKeycloakRefuses(t *testing.T) {
-	for name, m := range map[string]Message{
+	for name, m := range map[string]events.Message{
 		"not JSON":             {Body: []byte(`not json`)},
 		"two values":           {Body: []byte(`{"type":"REGISTER"} {}`)},
 		"no type":              {Body: []byte(`{"id":"e","userId":"u"}`)},
@@ -197,13 +200,13 @@ func TestDecodeKeycloakRefuses(t *testing.T) {
 		"a type of lower case": {Body: []byte(`{"id":"e","type":"register"}`)},
 		"half an admin event":  {Body: []byte(`{"id":"e","resourceType":"USER"}`)},
 		"a number for a type":  {Body: []byte(`{"id":"e","type":7}`)},
-		"another content type": {Body: []byte(keycloakRegisterFiltered), ContentType: CloudEventsContentType},
-		"too large":            {Body: []byte(`{"type":"REGISTER","x":"` + strings.Repeat("a", MaxBody) + `"}`)},
+		"another content type": {Body: []byte(keycloakRegisterFiltered), ContentType: events.CloudEventsContentType},
+		"too large":            {Body: []byte(`{"type":"REGISTER","x":"` + strings.Repeat("a", events.MaxBody) + `"}`)},
 		"a long id":            {Body: []byte(`{"id":"` + strings.Repeat("a", 256) + `","type":"REGISTER"}`)},
 		"a long user id":       {Body: []byte(`{"id":"e","type":"REGISTER","userId":"` + strings.Repeat("a", 256) + `"}`)},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := DecodeKeycloak(m); err == nil {
+			if _, err := Decode(m); err == nil {
 				t.Fatal("decoded")
 			}
 		})
@@ -211,11 +214,96 @@ func TestDecodeKeycloakRefuses(t *testing.T) {
 }
 
 func TestKeycloakOfOtherEvents(t *testing.T) {
-	e, err := DecodeCloudEvent(Message{Body: []byte(event("1"))})
+	e, err := events.DecodeCloudEvent(events.Message{Body: []byte(`{"specversion":"1.0","id":"1","source":"/forms","type":"forms.form.updated","data":{"formId":"f"}}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := KeycloakOf(e); err == nil {
+	if _, err := Of(e); err == nil {
 		t.Fatal("read a CloudEvent as a Keycloak event")
+	}
+}
+
+// keycloak-to-rabbitmq 3.4.0: the same body, the CloudEvents attributes in
+// headers; the source is the realm's issuer.
+func keycloak34(body string, extra map[string]any) events.Message {
+	h := map[string]any{
+		"cloudEvents_specversion": "1.0",
+		"cloudEvents_id":          "7d2f0c55-3333-4333-8333-000000000004",
+		"cloudEvents_source":      "https://e.yildizskylab.com/realms/e-skylab",
+		"cloudEvents_type":        "com.yildizskylab.keycloak.admin.group.delete",
+		"cloudEvents_time":        "2025-10-23T10:00:01Z",
+		"cloudEvents_subject":     "groups/9a1c4e7b-4444-4444-8444-000000000005",
+		"cloudEvents_dataschema":  "tag:yildizskylab.com,2026:schema:keycloak.admin-event:1",
+	}
+	for k, v := range extra {
+		if v == nil {
+			delete(h, k)
+		} else {
+			h[k] = v
+		}
+	}
+	return events.Message{Body: []byte(body), ContentType: "application/json", Headers: h,
+		RoutingKey: "KK.EVENT.ADMIN.e-skylab.SUCCESS.GROUP.DELETE", MessageID: "7d2f0c55-3333-4333-8333-000000000004"}
+}
+
+func TestDecodeKeycloakCloudEvent(t *testing.T) {
+	e, err := Decode(keycloak34(keycloakGroupDelete, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.ID != "7d2f0c55-3333-4333-8333-000000000004" || e.Source != "https://e.yildizskylab.com/realms/e-skylab" ||
+		e.Type != "com.yildizskylab.keycloak.admin.group.delete" || e.Subject != "groups/9a1c4e7b-4444-4444-8444-000000000005" ||
+		!e.Time.Equal(time.Date(2025, 10, 23, 10, 0, 1, 0, time.UTC)) {
+		t.Fatalf("event = %+v", e)
+	}
+	kc, err := Of(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Event{Admin: true, ResourceType: "GROUP", OperationType: "DELETE", RealmID: "5b0e2d9a-2222-4222-8222-000000000003",
+		Realm: "e-skylab", ResourcePath: "groups/9a1c4e7b-4444-4444-8444-000000000005"}
+	if kc != want {
+		t.Fatalf("kept %+v, want %+v", kc, want)
+	}
+
+	user := keycloak34(keycloakRegisterFiltered, map[string]any{
+		"cloudEvents_id": "0b5e8f9e-1111-4111-8111-000000000002", "cloudEvents_type": "com.yildizskylab.keycloak.register",
+		"cloudEvents_subject": "users/5f7c2a8e-0000-4000-8000-000000000001",
+	})
+	user.RoutingKey = "KK.EVENT.CLIENT.e-skylab.SUCCESS.account.REGISTER"
+	e, err = Decode(user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kc, _ := Of(e); e.Type != "com.yildizskylab.keycloak.register" || kc.Type != "REGISTER" || kc.Realm != "e-skylab" {
+		t.Fatalf("event = %+v, kept %+v", e, kc)
+	}
+}
+
+func TestDecodeKeycloakCloudEventRefuses(t *testing.T) {
+	for name, m := range map[string]events.Message{
+		"another id in the body":      keycloak34(keycloakGroupDelete, map[string]any{"cloudEvents_id": "other"}),
+		"a type of another event":     keycloak34(keycloakGroupDelete, map[string]any{"cloudEvents_type": "com.yildizskylab.keycloak.admin.user.delete"}),
+		"a type outside Keycloak's":   keycloak34(keycloakGroupDelete, map[string]any{"cloudEvents_type": "com.yildizskylab.forms.form.updated"}),
+		"no source":                   keycloak34(keycloakGroupDelete, map[string]any{"cloudEvents_source": nil}),
+		"a body that is not Keycloak": keycloak34(`{"id":"7d2f0c55-3333-4333-8333-000000000004"}`, nil),
+	} {
+		if _, err := Decode(m); !errors.Is(err, events.ErrInvalidEnvelope) {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+	}
+}
+
+// The migration's last step waits for no legacy envelope: Keycloak's body
+// without headers is marked Legacy (the consumer counts and logs it), a
+// 3.4.0 message is not.
+func TestDecodeKeycloakMarksTheLegacyFormat(t *testing.T) {
+	old, err := Decode(events.Message{Body: []byte(keycloakRegisterFiltered), ContentType: "application/json"})
+	if err != nil || !old.Legacy {
+		t.Fatalf("the legacy body: legacy %v, err = %v", old.Legacy, err)
+	}
+	current, err := Decode(keycloak34(keycloakGroupDelete, nil))
+	if err != nil || current.Legacy {
+		t.Fatalf("3.4.0: legacy %v, err = %v", current.Legacy, err)
 	}
 }
