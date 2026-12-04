@@ -177,16 +177,23 @@ func (c *Consumer) Subscribe(s Subscription) error {
 func dial(config Config) (*amqp.Connection, error) { return dialAs(config, "core-backend") }
 
 // dialAs connects with the user's credentials passed as SASL PLAIN, never in
-// a URL, so no error or log line can carry the password.
+// a URL, so no error or log line can carry the password. With TLS on
+// (tls.go) it is AMQP over TLS that verifies the broker's chain and name;
+// the TLS handshake shares the dial's deadline.
 func dialAs(config Config, name string) (*amqp.Connection, error) {
+	tlsConfig, err := config.tlsConfig()
+	if err != nil {
+		return nil, err
+	}
 	properties := amqp.NewConnectionProperties()
 	properties.SetClientConnectionName(name)
-	return amqp.DialConfig("amqp://"+config.addr()+"/", amqp.Config{
-		SASL:       []amqp.Authentication{&amqp.PlainAuth{Username: config.Username, Password: config.Password}},
-		Vhost:      config.Vhost,
-		Heartbeat:  heartbeat,
-		Properties: properties,
-		Dial:       amqp.DefaultDial(dialTimeout),
+	return amqp.DialConfig(config.url(), amqp.Config{
+		SASL:            []amqp.Authentication{&amqp.PlainAuth{Username: config.Username, Password: config.Password}},
+		Vhost:           config.Vhost,
+		Heartbeat:       heartbeat,
+		Properties:      properties,
+		Dial:            amqp.DefaultDial(dialTimeout),
+		TLSClientConfig: tlsConfig,
 	})
 }
 
