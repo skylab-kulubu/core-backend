@@ -78,6 +78,9 @@ type check struct {
 	news   *uuid.UUID
 	before Content
 	now    time.Time
+	// history: an imported News (source import, Imported): a duyuru's end
+	// is what the post said, or none, and may have passed.
+	history bool
 }
 
 // validate cleans next and checks every field (spec §4.1, §4.4, §5): the
@@ -381,10 +384,10 @@ func (k check) schedule(c *Content) error {
 	if c.PublishAt != nil && c.PublishAt.After(start) {
 		start = *c.PublishAt
 	}
-	if k.kind == KindDuyuru && c.ExpiresAt == nil {
+	if k.kind == KindDuyuru && c.ExpiresAt == nil && !k.history {
 		return fieldProblem(422, CodeExpiresRequired, "expiresAt", "a duyuru ends")
 	}
-	if c.ExpiresAt != nil && !sameTime(c.ExpiresAt, k.before.ExpiresAt) && !c.ExpiresAt.After(start) {
+	if c.ExpiresAt != nil && !sameTime(c.ExpiresAt, k.before.ExpiresAt) && !c.ExpiresAt.After(start) && !k.history {
 		return fieldProblem(422, CodeScheduleInvalid, "expiresAt", "the end is after the publication")
 	}
 	if c.ExpiresAt != nil && c.PublishAt != nil && !c.ExpiresAt.After(*c.PublishAt) {

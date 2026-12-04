@@ -126,7 +126,8 @@ func (c PostgresCoreSnapshot) Get(ctx context.Context, id uuid.UUID) (user.User,
 }
 
 // erasureAddressAttributes are the Keycloak user attributes that hold an
-// address besides `email`, in the order the live identity adapter reads them.
+// address besides `email`, in the order the live identity adapter reads them;
+// the Club e-mail (`clubEmail`) is left out there too (ADR-0100).
 var erasureAddressAttributes = []string{"schoolEmail", "personalEmail"}
 
 // PostgresKeycloakSnapshot reads users of one realm from a snapshot of

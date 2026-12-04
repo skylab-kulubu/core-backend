@@ -68,7 +68,12 @@ type Surface struct {
 	// Team whose path names one of them (the Team, or a Team or area above
 	// it), case aside. Everyone opens it to every author.
 	OwnerTeams []string `json:"ownerTeams,omitempty"`
-	Everyone   bool     `json:"everyone,omitempty"`
+	// DefaultTeams are those of OwnerTeams whose site it is: their new
+	// News targets it at once and it is their canonical page. For the
+	// others it is only a surface they may choose (a Lab's News on an
+	// event's site: AIRLAB on ARTLAB's; orchestrator 2026-12-02).
+	DefaultTeams []string `json:"defaultTeams,omitempty"`
+	Everyone     bool     `json:"everyone,omitempty"`
 }
 
 // Surfaces is the register (config/news-surfaces.json), in its order.
@@ -137,6 +142,11 @@ func ParseSurfaces(data []byte) (Surfaces, error) {
 				return nil, fmt.Errorf("%w: %s: Team code %q", ErrSurfacesInvalid, s.Key, code)
 			}
 		}
+		for _, code := range s.DefaultTeams {
+			if !slices.ContainsFunc(s.OwnerTeams, func(owner string) bool { return strings.EqualFold(owner, code) }) {
+				return nil, fmt.Errorf("%w: %s: default Team %q is not one of its Teams", ErrSurfacesInvalid, s.Key, code)
+			}
+		}
 	}
 	return Surfaces(file.Surfaces), nil
 }
@@ -164,6 +174,26 @@ func (s Surfaces) Keys() []string {
 // open to everyone): those open to everyone and those whose Team codes
 // name the Team or a Group above it.
 func (s Surfaces) TeamSurfaces(path string) []string {
+	return s.matching(path, func(x Surface) []string { return x.OwnerTeams }, true)
+}
+
+// DefaultSurfaces are the keys a new News of the Team at path targets when
+// its author names none (spec §5): those open to everyone and the Team's
+// own sites (DefaultTeams); a site it may only choose is left out.
+func (s Surfaces) DefaultSurfaces(path string) []string {
+	return s.matching(path, func(x Surface) []string { return x.DefaultTeams }, true)
+}
+
+// OwnTeamSurfaces are the keys of the surfaces a Team's own site makes
+// (its canonical pages): DefaultSurfaces without those open to everyone.
+func (s Surfaces) OwnTeamSurfaces(path string) []string {
+	return s.matching(path, func(x Surface) []string { return x.DefaultTeams }, false)
+}
+
+// matching are the keys of the surfaces whose codes name the Team at path
+// or a Group above it, case aside, and those open to everyone when
+// everyone.
+func (s Surfaces) matching(path string, codes func(Surface) []string, everyone bool) []string {
 	var segments []string
 	for _, seg := range strings.Split(path, "/") {
 		if seg != "" {
@@ -172,7 +202,7 @@ func (s Surfaces) TeamSurfaces(path string) []string {
 	}
 	out := []string{}
 	for _, x := range s {
-		if x.Everyone || slices.ContainsFunc(x.OwnerTeams, func(code string) bool {
+		if everyone && x.Everyone || slices.ContainsFunc(codes(x), func(code string) bool {
 			return slices.ContainsFunc(segments, func(seg string) bool { return strings.EqualFold(seg, code) })
 		}) {
 			out = append(out, x.Key)
@@ -181,14 +211,91 @@ func (s Surfaces) TeamSurfaces(path string) []string {
 	return out
 }
 
-// OwnTeamSurfaces are the keys of the surfaces a Team's own site makes:
-// TeamSurfaces without those open to everyone.
-func (s Surfaces) OwnTeamSurfaces(path string) []string {
-	out := []string{}
-	for _, key := range s.TeamSurfaces(path) {
-		if x, _ := s.Get(key); !x.Everyone {
-			out = append(out, key)
-		}
+// SurfaceRootsEnv overrides the roots of the surfaces with News pages, for
+// an environment whose sites live elsewhere (the sandbox):
+// "key=https://root,key=https://root". Unset, the register's own
+// (production's) stand.
+const SurfaceRootsEnv = "NEWS_SURFACE_ROOTS"
+
+// WithRoots is s with the roots raw names (SurfaceRootsEnv): each key a
+// surface with News pages, each root an https root as the register's. An
+// error names the variable and the key, never stops at a typo silently.
+func (s Surfaces) WithRoots(raw string) (Surfaces, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return s, nil
 	}
-	return out
+	out := slices.Clone(s)
+	for _, pair := range strings.Split(raw, ",") {
+		key, root, ok := strings.Cut(strings.TrimSpace(pair), "=")
+		key, root = strings.TrimSpace(key), strings.TrimSpace(root)
+		i := slices.IndexFunc(out, func(x Surface) bool { return x.Key == key })
+		if !ok || i < 0 {
+			return nil, fmt.Errorf("%s: %q names no surface", SurfaceRootsEnv, key)
+		}
+		if out[i].URL == "" {
+			return nil, fmt.Errorf("%s: %s has no News pages to move", SurfaceRootsEnv, key)
+		}
+		u, err := url.Parse(root)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+			strings.HasSuffix(root, "/") {
+			return nil, fmt.Errorf("%s: %s's root is not an https root", SurfaceRootsEnv, key)
+		}
+		out[i].URL = root
+	}
+	return out, nil
+}
+
+// The publisher's variables (docs/news-workflow.md "Publisher"):
+// inscribed's internal base with its /cms prefix (as
+// ACCOUNT_ERASURE_CMS_URL), and the core-news-publisher client's id and
+// secret (an OpenBao reference in Dokploy, ADR-0049; rotated with the
+// others, ADR-0050).
+const (
+	InscribedURLEnv          = "NEWS_INSCRIBED_URL"
+	PublisherClientIDEnv     = "NEWS_PUBLISHER_CLIENT_ID"
+	PublisherClientSecretEnv = "NEWS_PUBLISHER_CLIENT_SECRET"
+	// DefaultPublisherClientID is the Keycloak client e-skylab-keycloak
+	// reconciles (ticket 06).
+	DefaultPublisherClientID = "core-news-publisher"
+)
+
+// PublisherConfig is where the publisher writes and who it is.
+type PublisherConfig struct {
+	BaseURL  string
+	ClientID string
+	// Secret reads the client secret for every token request; it is
+	// never kept.
+	Secret func() (string, error)
+}
+
+// PublisherConfigFromEnv reads the publisher's variables: nil while
+// NEWS_INSCRIBED_URL is unset (no publisher: the jobs wait in the
+// outbox). Set, the secret is required; an error names the variable,
+// never its value.
+func PublisherConfigFromEnv(getenv func(string) string) (*PublisherConfig, error) {
+	raw := strings.TrimSpace(getenv(InscribedURLEnv))
+	if raw == "" {
+		return nil, nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" ||
+		u.Fragment != "" || u.Opaque != "" {
+		return nil, fmt.Errorf("%s must be an absolute http or https base URL without credentials, query or fragment", InscribedURLEnv)
+	}
+	out := &PublisherConfig{BaseURL: strings.TrimRight(raw, "/"), ClientID: strings.TrimSpace(getenv(PublisherClientIDEnv))}
+	if out.ClientID == "" {
+		out.ClientID = DefaultPublisherClientID
+	}
+	out.Secret = func() (string, error) {
+		if secret := strings.TrimSpace(getenv(PublisherClientSecretEnv)); secret != "" {
+			return secret, nil
+		}
+		return "", fmt.Errorf("%s is not set", PublisherClientSecretEnv)
+	}
+	// Startup only proves the secret is there; the value is not kept.
+	if _, err := out.Secret(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

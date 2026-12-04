@@ -65,7 +65,8 @@ type guestAnswer struct {
 // apply posts a Guest apply. forwardedFor, when set, is the client address
 // the edge proxy wrote, so the request came through the public ingress:
 // without it the request comes from inside the trusted proxy ranges, like
-// the old forms hop.
+// the old forms hop (off since 2026-12-03: it is answered as any other
+// token-less request).
 func (e guestApplyEnv) apply(t *testing.T, token, forwardedFor, body string) guestAnswer {
 	t.Helper()
 	req := httptest.NewRequest(fiber.MethodPost, "/v1/events/"+e.eventID+"/applications/guest", strings.NewReader(body))
@@ -179,7 +180,8 @@ func TestGuestApplyAnswersEachCallerClass(t *testing.T) {
 	assertForbidden(t, "forms with ticket:forms", e.apply(t, serviceToken(t, e.keys, "forms", "ticket:forms"), "", guest("Mallory", "ada@example.com", "")))
 	assertForbidden(t, "forms without ticket:forms", e.apply(t, serviceToken(t, e.keys, "forms"), "", guest("Mallory", "mallory@example.com", "")))
 	assertForbidden(t, "service account of no product", e.apply(t, serviceToken(t, e.keys, "some-other-client", "ticket:forms"), "", guest("Mallory", "mallory@example.com", "")))
-	assertApplied(t, "internal hop", e.apply(t, "", "", guest("Ada", "ada@example.com", "")))
+	// The old internal hop gets no permission from its address.
+	assertHidden(t, "token-less from inside", e.apply(t, "", "", guest("Ada", "ada@example.com", "")))
 
 	got := e.apply(t, leader, publicClient, guest("Augusta", "ada@example.com", ""))
 	if got.status != fiber.StatusCreated || got.body["guestFirstName"] != "Augusta" || got.body["guestPhoneNumber"] != "555" {
@@ -194,19 +196,20 @@ func TestGuestApplyAnswersEachCallerClass(t *testing.T) {
 	text := e.metrics(t)
 	for _, line := range []string{
 		`skylab_guest_apply_requests_total{caller="person",outcome="created"} 2`,
-		`skylab_guest_apply_requests_total{caller="anonymous_public",outcome="not_found"} 3`,
+		`skylab_guest_apply_requests_total{caller="anonymous_public",outcome="not_found"} 4`,
 		`skylab_guest_apply_requests_total{caller="person",outcome="refused"} 2`,
 		`skylab_guest_apply_requests_total{caller="service",outcome="refused"} 3`,
-		`skylab_guest_apply_requests_total{caller="anonymous_internal",outcome="existing"} 1`,
 		`skylab_guest_apply_requests_total{caller="person",outcome="existing"} 1`,
-		"skylab_guest_apply_anonymous_public_total 3",
-		"skylab_guest_apply_anonymous_internal_total 1",
+		"skylab_guest_apply_anonymous_public_total 4",
 		"skylab_guest_apply_person_total 5",
 		"skylab_guest_apply_service_total 3",
 	} {
 		if !strings.Contains(text, line+"\n") {
 			t.Fatalf("metrics lack %q:\n%s", line, text)
 		}
+	}
+	if strings.Contains(text, "anonymous_internal") {
+		t.Fatalf("the internal hop's class is still rendered:\n%s", text)
 	}
 }
 
@@ -237,14 +240,16 @@ func TestGuestApplyFromTheEdgeIsDecidedBeforeTheBody(t *testing.T) {
 			t.Fatalf("%s token through the edge: status %d body %v", who, got.status, got.body)
 		}
 	}
-	// The same expired token on the internal network stays anonymous.
-	assertApplied(t, "expired token, internal hop", e.apply(t, expired, "", guest("Ada", "hop@example.com", "")))
+	// The same expired token from inside is 401 too: the address is no
+	// permission.
+	if got := e.apply(t, expired, "", guest("Ada", "hop@example.com", "")); got.status != fiber.StatusUnauthorized {
+		t.Fatalf("expired token from inside: status %d body %v", got.status, got.body)
+	}
 
 	text := e.metrics(t)
 	for _, line := range []string{
 		`skylab_guest_apply_requests_total{caller="anonymous_public",outcome="not_found"} 4`,
-		`skylab_guest_apply_requests_total{caller="anonymous_public",outcome="refused"} 2`,
-		`skylab_guest_apply_requests_total{caller="anonymous_internal",outcome="created"} 1`,
+		`skylab_guest_apply_requests_total{caller="anonymous_public",outcome="refused"} 3`,
 	} {
 		if !strings.Contains(text, line+"\n") {
 			t.Fatalf("metrics lack %q:\n%s", line, text)
@@ -275,7 +280,7 @@ func TestGuestApplyLimitsEachTokenSubject(t *testing.T) {
 	if got := e.apply(t, yk, publicClient, guest("Ada", "yk@example.com", "")); got.status != fiber.StatusCreated {
 		t.Fatalf("another subject: status %d body %v", got.status, got.body)
 	}
-	assertApplied(t, "internal hop without a token", e.apply(t, "", "", guest("Ada", "hop@example.com", "")))
+	assertHidden(t, "token-less from inside", e.apply(t, "", "", guest("Ada", "hop@example.com", "")))
 
 	text := e.metrics(t)
 	for _, line := range []string{
@@ -289,8 +294,8 @@ func TestGuestApplyLimitsEachTokenSubject(t *testing.T) {
 }
 
 // A valid token meets the account access gate as on every other route: a
-// blocked account's token is refused, while the token-less internal hop is
-// not asked about at all.
+// blocked account's token is refused; a token-less request from inside is
+// not asked about and finds no route.
 func TestGuestApplyRefusesABlockedAccountsToken(t *testing.T) {
 	t.Parallel()
 	gate := &httpAccessGate{decision: accessgate.Allowed}
@@ -302,7 +307,7 @@ func TestGuestApplyRefusesABlockedAccountsToken(t *testing.T) {
 	if got := e.apply(t, leader, "", guest("Ada", "ada@example.com", "")); got.status != fiber.StatusUnauthorized {
 		t.Fatalf("blocked account: status %d body %v", got.status, got.body)
 	}
-	assertApplied(t, "internal hop", e.apply(t, "", "", guest("Ada", "ada@example.com", "")))
+	assertHidden(t, "token-less from inside", e.apply(t, "", "", guest("Ada", "ada@example.com", "")))
 	if text := e.metrics(t); !strings.Contains(text, `skylab_guest_apply_requests_total{caller="person",outcome="refused"} 1`+"\n") {
 		t.Fatalf("refusal not counted:\n%s", text)
 	}

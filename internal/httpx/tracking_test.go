@@ -15,7 +15,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 )
 
-const trackingResolvePath = "/internal/v1/communication-preferences/tracking:resolve"
+const trackingResolvePath = "/v1/communication-preferences/tracking/resolve"
 
 type trackingResult struct {
 	Sub     string  `json:"sub"`
@@ -23,8 +23,8 @@ type trackingResult struct {
 	Reason  *string `json:"reason"`
 }
 
-// SkyNotify's question, as its client sends it: the colon is literal, every
-// sub answered once in order, and the route works without the link key.
+// SkyNotify's question, as its client sends it: every sub answered once in
+// order, and the route works without the link key.
 // Since B9 someone in no club Group is tracked too.
 func TestTrackingResolveRoute(t *testing.T) {
 	for _, keyed := range []bool{true, false} {
@@ -46,10 +46,10 @@ func TestTrackingResolveRoute(t *testing.T) {
 			!strings.Contains(string(got.raw), `"reason":null`) {
 			t.Fatalf("keyed=%v: %s", keyed, got.raw)
 		}
-		// The colon is no parameter: another verb is no route.
-		if other := audienceCall(t, env.app, env.service(t, commpref.TrackingResolveRole), fiber.MethodPost,
-			"/internal/v1/communication-preferences/tracking:other", body); other.status != fiber.StatusNotFound {
-			t.Fatalf("keyed=%v other verb: %d %s", keyed, other.status, other.raw)
+		// The old internal path is no route.
+		if old := audienceCall(t, env.app, env.service(t, commpref.TrackingResolveRole), fiber.MethodPost,
+			"/internal/v1/communication-preferences/tracking:resolve", body); old.status != fiber.StatusNotFound {
+			t.Fatalf("keyed=%v old path: %d %s", keyed, old.status, old.raw)
 		}
 	}
 }
@@ -82,9 +82,11 @@ func TestTrackingResolveAuthorization(t *testing.T) {
 	}
 }
 
-// A request that came through the public edge (it carries a forwarding
-// header) is 404 before its token is read, whatever it carries.
-func TestTrackingResolveIsNotOnTheEdge(t *testing.T) {
+// The route is a public /v1 route (ADR 0101): through the edge (a forwarding
+// header) a request without a token is 401, not a hidden 404, and SkyNotify's
+// service account gets its answer as from inside. The old /internal path is
+// gone.
+func TestTrackingResolveThroughTheEdge(t *testing.T) {
 	env := newAudienceEnv(t, true)
 	body := fmt.Sprintf(`{"subs":[%q]}`, env.person)
 	for _, header := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded", "X-Real-Ip"} {
@@ -101,17 +103,18 @@ func TestTrackingResolveIsNotOnTheEdge(t *testing.T) {
 			}
 			raw, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			if resp.StatusCode != fiber.StatusNotFound || strings.Contains(string(raw), "allowed") {
+			want := fiber.StatusOK
+			if token == "" {
+				want = fiber.StatusUnauthorized
+			}
+			if resp.StatusCode != want || (token == "" && strings.Contains(string(raw), "allowed")) {
 				t.Fatalf("%s token=%v: %d %s", header, token != "", resp.StatusCode, raw)
 			}
 		}
 	}
-	// The guard is the internal prefix's only: the public routes still
-	// answer through the edge.
-	req := httptest.NewRequest(fiber.MethodGet, "/v1/health", nil)
-	req.Header.Set("X-Forwarded-For", "203.0.113.7")
-	if resp, err := env.app.Test(req, fiber.TestConfig{Timeout: 0}); err != nil || resp.StatusCode != fiber.StatusNoContent {
-		t.Fatalf("health through the edge: %v %v", resp, err)
+	if old := audienceCall(t, env.app, env.service(t, commpref.TrackingResolveRole), fiber.MethodPost,
+		"/internal/v1/communication-preferences/tracking:resolve", body); old.status != fiber.StatusNotFound {
+		t.Fatalf("old path: %d %s", old.status, old.raw)
 	}
 }
 

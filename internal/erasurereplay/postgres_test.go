@@ -213,6 +213,7 @@ func TestPostgresReadersReadTheRestoreWindowAndThePeopleInTheSnapshots(t *testin
 	keycloakUser(t, keycloakRaw, "3a4d7c1e-0000-4000-8000-00000000e5k1", person, &email, map[string][]string{
 		"schoolEmail":   {"Ada.Lovelace@std.yildiz.edu.tr"},
 		"personalEmail": {" ", "ada.personal@example.org"},
+		"clubEmail":     {"ada.lovelace@yildizskylab.com"},
 		"department":    {"Bilgisayar Mühendisliği"},
 	})
 	long := strings.Repeat("x", 250) + "@example.org"

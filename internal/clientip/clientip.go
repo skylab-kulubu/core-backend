@@ -38,8 +38,8 @@ const EnvKey = "TRUSTED_PROXY_RANGES"
 const DefaultRanges = "dokploy-traefik,127.0.0.0/8,::1/128"
 
 // PrivateRanges is the address space a container network hands out. It was
-// the default proxy list until 2026-11-22; it now only tells an internal
-// caller from the internet (Internal), never whose header to believe.
+// the default proxy list until 2026-11-22; core no longer reads it (an
+// address is no permission, ADR 0101), only tests that trust a whole network.
 const PrivateRanges = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,::1/128,fc00::/7"
 
 // How often the named proxies are looked up again, and the shortest gap
@@ -76,7 +76,6 @@ type state struct {
 
 var (
 	defaultRanges = mustParseRanges(DefaultRanges)
-	privateRanges = mustParseRanges(PrivateRanges)
 	hostName      = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9_-]{0,62})(\.[A-Za-z0-9]([A-Za-z0-9_-]{0,62}))*$`)
 )
 
@@ -178,15 +177,6 @@ func (r Ranges) Contains(addr netip.Addr) bool {
 		}
 	}
 	return false
-}
-
-// Internal reports whether addr is a caller inside the container network
-// rather than on the internet: a trusted proxy itself, or any private or
-// loopback address. It decides limits only (Guest apply's internal hop),
-// never whose header to believe; a request's answer is InternalFromCtx,
-// which also refuses a header from a peer that is not trusted.
-func (r Ranges) Internal(addr netip.Addr) bool {
-	return r.Contains(addr) || privateRanges.Contains(addr)
 }
 
 // String renders the configured entries for startup logs.
@@ -376,20 +366,6 @@ func Resolve(trusted bool, peer string, forwarded []string, ranges Ranges) strin
 // (internal/httpx); c.IP() is the socket's address.
 func FromCtx(c fiber.Ctx, ranges Ranges) string {
 	return resolve(c, ranges).addr
-}
-
-// InternalFromCtx reports whether the request came from inside the container
-// network: a trusted proxy or a private address, and no X-Forwarded-For from
-// a peer that is not trusted. A proxy whose name did not resolve still writes
-// that header, so its requests (the internet's) are never internal; a caller
-// on the network that names nobody (the forms hop) is.
-func InternalFromCtx(c fiber.Ctx, ranges Ranges) bool {
-	r := resolve(c, ranges)
-	if r.ignored {
-		return false
-	}
-	addr, err := netip.ParseAddr(r.addr)
-	return err == nil && ranges.Internal(addr)
 }
 
 type resolution struct {

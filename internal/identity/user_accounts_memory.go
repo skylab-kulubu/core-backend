@@ -173,7 +173,8 @@ func (m *MemoryAccounts) AddressHolders(_ context.Context, address string) ([]uu
 	var out []uuid.UUID
 	for id, u := range m.users {
 		if strings.EqualFold(u.Email, address) || strings.EqualFold(u.attribute(schoolEmailAttribute), address) ||
-			strings.EqualFold(u.attribute(personalEmailAttribute), address) {
+			strings.EqualFold(u.attribute(personalEmailAttribute), address) ||
+			strings.EqualFold(u.attribute(clubEmailAttribute), address) {
 			out = append(out, id)
 		}
 	}

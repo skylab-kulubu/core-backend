@@ -1045,7 +1045,9 @@ func (k *Keycloak) GetUser(ctx context.Context, id uuid.UUID) (Person, error) {
 
 // erasureAddressAttributes are the user attributes that hold an address of
 // the person besides the Primary e-mail (`email`): the School e-mail and the
-// Personal e-mail.
+// Personal e-mail. The Club e-mail (`clubEmail`) is left out on purpose: it
+// is the club's info@ box, no service keeps data by it, and SkyMail releases
+// it on erasure (ADR-0100, 2026-12-03 addendum item 8).
 var erasureAddressAttributes = []string{"schoolEmail", "personalEmail"}
 
 // UserAddresses reads, without changing anything, every address Keycloak holds

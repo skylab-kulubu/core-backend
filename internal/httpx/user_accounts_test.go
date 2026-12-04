@@ -76,6 +76,20 @@ func TestUserAccountRoutes(t *testing.T) {
 	if bad.status != fiber.StatusUnprocessableEntity || !strings.Contains(string(bad.raw), identity.AccountSchoolDomain) {
 		t.Fatalf("school domain %d %s", bad.status, bad.raw)
 	}
+	club := audienceCall(t, app, admin, fiber.MethodPut, "/v1/users/"+target.String()+"/email", `{"address":"ada@yildizskylab.com","primary":true}`)
+	if club.status != fiber.StatusUnprocessableEntity || !strings.Contains(string(club.raw), identity.AccountClubDomain) {
+		t.Fatalf("club domain %d %s", club.status, club.raw)
+	}
+	clubPrimary, _ := accounts.Get(target)
+	primary := clubPrimary.Email
+	clubPrimary.Email = "ada@yildizskylab.com"
+	accounts.PutAccount(clubPrimary)
+	mail := audienceCall(t, app, admin, fiber.MethodPost, "/v1/users/"+target.String()+"/password-reset-mail", "")
+	if mail.status != fiber.StatusUnprocessableEntity || !strings.Contains(string(mail.raw), identity.AccountClubDomain) {
+		t.Fatalf("club primary mail %d %s", mail.status, mail.raw)
+	}
+	clubPrimary.Email = primary
+	accounts.PutAccount(clubPrimary)
 	if got := audienceCall(t, app, admin, fiber.MethodPut, "/v1/users/"+target.String()+"/enabled", `{"enabled":false}`); got.status != fiber.StatusNoContent {
 		t.Fatalf("disable %d %s", got.status, got.raw)
 	}

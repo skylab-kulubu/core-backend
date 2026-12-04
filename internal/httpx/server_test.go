@@ -513,7 +513,10 @@ func TestCheckInUsesSessionPathNotEventDay(t *testing.T) {
 	}
 }
 
-func TestGuestApplyWithInvalidBearerStillCreatesTicket(t *testing.T) {
+// A token core cannot verify is 401 on Guest apply wherever the request
+// comes from: since 2026-12-03 an address is no permission (the old internal
+// hop is off), and nothing is written.
+func TestGuestApplyWithInvalidBearerIsRefused(t *testing.T) {
 	t.Parallel()
 	keys := testauth.New(t)
 	app := memoryApp(keys.Parse())
@@ -547,7 +550,7 @@ func TestGuestApplyWithInvalidBearerStillCreatesTicket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.StatusCode != fiber.StatusCreated {
+	if resp.StatusCode != fiber.StatusUnauthorized {
 		body, _ := io.ReadAll(resp.Body)
 		t.Fatalf("guest apply with bad bearer %d body %s", resp.StatusCode, body)
 	}
@@ -568,7 +571,7 @@ func TestGuestApplyWithInvalidBearerStillCreatesTicket(t *testing.T) {
 	if err := json.NewDecoder(listed.Body).Decode(&tickets); err != nil {
 		t.Fatal(err)
 	}
-	if len(tickets) != 1 || tickets[0].TicketType != ticket.Guest || tickets[0].GuestEmail != "yusuf@example.com" {
+	if len(tickets) != 0 {
 		t.Fatalf("roster %+v", tickets)
 	}
 }

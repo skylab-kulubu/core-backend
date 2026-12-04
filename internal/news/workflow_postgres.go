@@ -3,6 +3,7 @@ package news
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,8 +23,13 @@ type wtx struct {
 	outbox Outbox
 	now    time.Time
 	n      News
-	// correlation is the request's id for the audit rows.
+	// correlation is the request's id for the audit rows; source their
+	// source when a row names none (panel, else the import's: Import).
 	correlation string
+	source      string
+	// warnings are what the transition's answer tells the caller (Media
+	// left out of a draft).
+	warnings []Warning
 }
 
 // errNoSweep: the record a sweep took has nothing for it any more (it
@@ -79,7 +85,8 @@ func (s *PostgresStore) run(ctx context.Context, tx pgx.Tx, n News, now time.Tim
 	if outbox == nil {
 		outbox = NoOutbox{}
 	}
-	w := &wtx{ctx: ctx, tx: tx, store: s, outbox: outbox, now: now, n: list[0], correlation: correlationID(ctx)}
+	w := &wtx{ctx: ctx, tx: tx, store: s, outbox: outbox, now: now, n: list[0], correlation: correlationID(ctx),
+		source: sourceOf(ctx)}
 	if err := fn(w); err != nil {
 		return err
 	}
@@ -94,7 +101,7 @@ func (w *wtx) event(e Event) error {
 	e.OwnerTeamID = w.n.OwnerTeamID
 	e.OccurredAt = w.now
 	if e.Source == "" {
-		e.Source = SourcePanel
+		e.Source = w.source
 	}
 	if e.CorrelationID == "" {
 		e.CorrelationID = w.correlation
@@ -170,12 +177,42 @@ func (w *wtx) copyToDraft(from Version, by *uuid.UUID) error {
 	if w.n.DraftVersionID != nil {
 		return nil
 	}
-	content, err := w.withoutGoneMedia(from.Terms())
+	terms := from.Terms()
+	content, err := w.withoutGoneMedia(terms)
 	if err != nil {
 		return err
 	}
-	_, err = w.writeDraft(content, by)
-	return err
+	d, err := w.writeDraft(content, by)
+	if err != nil {
+		return err
+	}
+	gone := slices.DeleteFunc(mediaIDs(terms), func(id uuid.UUID) bool { return slices.Contains(mediaIDs(content), id) })
+	if len(gone) == 0 {
+		return nil
+	}
+	// The author finds the draft without them: the record says which, and
+	// the transition's answer warns.
+	w.warnings = append(w.warnings, Warning{Code: WarnMediaLeftOut, Field: "media", Count: len(gone),
+		Detail: "Media gone since the version was written (archived, purged or rejected by the malware scan) are not in the draft"})
+	note := mediaLeftOutNote(from.Number, gone)
+	return w.versionEvent(EventMediaLeftOut, d, Event{ActorBasis: BasisSystem, Source: SourceSystem, Note: &note})
+}
+
+// mediaLeftOutNote names the Media a draft copied from version number
+// lacks, within an audit note's length.
+func mediaLeftOutNote(number int, gone []uuid.UUID) string {
+	note := itoa(len(gone)) + " Media of version " + itoa(number) + " could no longer be linked and were left out:"
+	for i, id := range gone {
+		next := " " + id.String()
+		if len(note)+len(next)+2 > MaxNote {
+			return note + " …"
+		}
+		if i > 0 {
+			next = "," + next
+		}
+		note += next
+	}
+	return note
 }
 
 // withoutGoneMedia leaves out of c the Media a new version could not link

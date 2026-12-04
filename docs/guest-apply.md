@@ -30,13 +30,11 @@ be recorded for a passing reason turns the `201` into `503`
 (`consent_not_recorded`); sending the application again finds the Ticket and
 records it.
 
-The route is served on `api.`, but not to the internet without a token. A
-request without a token that came through the public ingress (Traefik adds
-`X-Forwarded-*` or `X-Real-Ip` to everything it passes on), or whose address
-is not internal, is answered a bare `404` with `Cache-Control: no-store`
-before its body is read (a broken body or a `consents` field changes
-nothing): the same answer as the internal routes' guard
-(`middlewares.InternalRouteGuard`, ADR-0016). A token core cannot verify
+The route is served on `api.`, but not to a caller without a token. A
+request without a token is answered a bare `404` with `Cache-Control:
+no-store` before its body is read (a broken body or a `consents` field
+changes nothing), wherever it comes from: an address is never a permission
+(ADR 0101). A token core cannot verify
 (invalid, expired) gets `401` there instead, as on every route behind
 Bearer, so the panel fetches a new token and sends the request again. Event
 ids are public, and with Kontenjan a token-less caller could fill an Event
@@ -69,49 +67,34 @@ forms` (2026-10-07, in its production since) it reports every answer to
 site and the other products do not call it. The archived superadmin copies
 send the operator's token like the Event hub.
 
-### The internal hop
-
-A request without a token from a private address that sends no forwarding
-header is still answered: the old forms hop, which called this route on the
-internal network without a token. No caller is known today;
-`skylab_guest_apply_anonymous_internal_total` shows whether one appears. Its
-answer is the untrusted one below, and any container on the overlay network
-can make it, so the address is never a reason to show or change anything.
-Once that counter has stayed unchanged for seven days (the log lines cover
-restarts), the hop can be refused too.
-
 ## Caller classes
 
 Every request is put in one class before anything else:
 
 | Class | Request | Answer |
 |---|---|---|
-| `anonymous_public` | no usable token, and either it carries a forwarding header (it came through the edge) or its resolved address ([client-ip-trust.md](client-ip-trust.md)) is not internal | `404`, nothing read |
-| `anonymous_internal` | no usable token, no forwarding header, from a private address (the overlay network) or a trusted proxy | the untrusted answer |
+| `anonymous_public` | no usable token, wherever it comes from | `404`, nothing read |
 | `person` | a person's valid token | an operator of the Event: the trusted answer; anybody else `403` |
 | `service` | a service account's valid token | `403`, whatever its roles |
 
-An invalid or expired token leaves the request anonymous: from the edge it
-is `401` (counted `anonymous_public`, `refused`), on the internal network
-the internal hop's answer. A valid token meets the account
+An invalid or expired token leaves the request anonymous: it is `401`
+(counted `anonymous_public`, `refused`). A valid token meets the account
 access gate and the Group overage step as on every other route, so a blocked
 account's token gets `401` and a Group overage token gets `503` while
 Keycloak is unreachable.
 
 ## What the caller gets
 
-| | An operator of the Event | The internal hop |
-|---|---|---|
-| Answer | `201` and the Ticket | `201` and `{"status":"applied"}`, the same for a new guest and an existing one: no id, name, e-mail, phone number or check-ins |
-| New e-mail on the Event | Ticket written | Ticket written |
-| E-mail already has a guest Ticket | name and e-mail written; phone number written when sent | only a detail the Ticket lacks is filled; a different name or phone number is ignored and the stored one kept |
+An operator of the Event gets `201` and the Ticket. A new e-mail on the
+Event gets a Ticket written; for an e-mail that already has a guest Ticket
+the name and e-mail are written, the phone number when sent.
 
 Two applications for one new e-mail at the same moment (a double submit)
 write one Ticket: the one that loses the race finds the other's and is
 answered as for an existing guest.
 
 The form reports ([form-response-tickets.md](form-response-tickets.md)) are
-not trusted either, so a guest who sends the form again with another name
+not trusted, so a guest who sends the form again with another name
 keeps the first name. An operator can correct it from the Event hub.
 
 Errors: `400` for a body without the required fields (`guest_fields_required`
@@ -142,8 +125,7 @@ replica.
 A refused request gets `429`, `application/problem+json` with code
 `guest_apply_rate_limited`, and `Retry-After` (also as `retryAfterSeconds`).
 
-The internal hop (`anonymous_internal`) is not limited, as before (it was the
-forms hop, where a `429` lost a form answer). The address and e-mail budgets that limited
+The address and e-mail budgets that limited
 `anonymous_public`, and their switch `GUEST_APPLY_PUBLIC_IP_LIMIT_MODE`, are
 gone with that class's access: a request they limited is now answered `404`
 before any budget. The variable is no longer read.
@@ -153,14 +135,13 @@ before any budget. The variable is no longer read.
 `/v1/metrics`:
 
 - `skylab_guest_apply_requests_total{caller, outcome}`: `caller` is one of the
-  four classes, `outcome` one of `created`, `existing` (the Ticket was there;
+  three classes, `outcome` one of `created`, `existing` (the Ticket was there;
   what the caller may write was written), `kept` (the Ticket was there and a
   detail the caller may not change was ignored), `invalid`, `not_found`
   (an unknown Event, and an `anonymous_public` request without a token: the
   edge's `404`), `refused` (401/403), `rate_limited`, `failed`. Every pair is rendered, zero
   included; nothing else is ever a label value.
 - `skylab_guest_apply_anonymous_public_total`,
-  `skylab_guest_apply_anonymous_internal_total`,
   `skylab_guest_apply_person_total`, `skylab_guest_apply_service_total`: the
   same requests by class alone.
 - `skylab_guest_apply_daily_cap_total`: requests the daily ceiling refused

@@ -108,7 +108,7 @@ ADR-0051 has this worker send SkyNotify, CMS and Forms one Erasure command each,
 
 **Addresses.** Read the first time a pass needs them, by a service step or by `anonymize_core`, and handed to both; the next pass reads them again.
 
-- **Sources:** Keycloak's user representation, read-only (`email`, `attributes.schoolEmail`, `attributes.personalEmail`; the user is disabled but present), and core's `users.email` and `users.school_email`.
+- **Sources:** Keycloak's user representation, read-only (`email`, `attributes.schoolEmail`, `attributes.personalEmail`; the user is disabled but present), and core's `users.email` and `users.school_email`. The Club e-mail (`attributes.clubEmail`) is never one of them: it is the club's `info@` box, no service keeps data by it, and SkyMail releases it itself (ADR-0100, 2026-12-03 addendum).
 - **Shape:** trimmed, lower-cased, blanks and repeats dropped, at most three.
 - **Nowhere durable:** they live in memory for the pass and go only into the command body and `anonymize_core`'s transaction. They are not written to the outbox, a table, a log, an error message or a metric.
 - **Keycloak unreachable:** `erasure_addresses_failed`. The pass calls no service and leaves core untouched; it never goes on with core's row alone.

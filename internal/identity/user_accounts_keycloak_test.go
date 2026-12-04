@@ -67,7 +67,7 @@ func (f *accountKeycloak) last() accountRequest {
 
 func newAccountKeycloak() *accountKeycloak {
 	id := uuid.New()
-	user := `{"id":"` + id.String() + `","username":"ada","email":"ada@example.com","emailVerified":false,"firstName":"Ada","lastName":"Lovelace","enabled":true,"createdTimestamp":1760000000000,"requiredActions":["CONFIGURE_TOTP"],"attributes":{"schoolEmail":["ada@std.yildiz.edu.tr"],"personalEmail":["ada@example.com"],"skyNumber":["SKY-1"]}}`
+	user := `{"id":"` + id.String() + `","username":"ada","email":"ada@example.com","emailVerified":false,"firstName":"Ada","lastName":"Lovelace","enabled":true,"createdTimestamp":1760000000000,"requiredActions":["CONFIGURE_TOTP"],"attributes":{"schoolEmail":["ada@std.yildiz.edu.tr"],"personalEmail":["ada@example.com"],"clubEmail":["ada.lovelace@yildizskylab.com"],"skyNumber":["SKY-1"]}}`
 	return &accountKeycloak{id: id, answers: map[string]accountAnswer{
 		"GET /users/" + id.String():                              {200, user},
 		"GET /users/" + id.String() + "/credentials":             {200, `[{"id":"c1","type":"otp","userLabel":"Telefon","createdDate":1760000000000,"credentialData":"{\"secret\":\"x\"}","secretData":"s"}]`},
@@ -174,7 +174,9 @@ func TestKeycloakProfileWriteSendsTheProfileWhole(t *testing.T) {
 		body.EmailVerified == nil || *body.EmailVerified || body.Enabled != nil {
 		t.Fatalf("body = %s", f.last().body)
 	}
-	if body.Attributes["personalEmail"][0] != address || body.Attributes["skyNumber"][0] != "SKY-1" || body.Attributes["schoolEmail"][0] != "ada@std.yildiz.edu.tr" {
+	// The Club e-mail is SkyMail's to write (ADR-0100): it goes back as read.
+	if body.Attributes["personalEmail"][0] != address || body.Attributes["skyNumber"][0] != "SKY-1" || body.Attributes["schoolEmail"][0] != "ada@std.yildiz.edu.tr" ||
+		len(body.Attributes["clubEmail"]) != 1 || body.Attributes["clubEmail"][0] != "ada.lovelace@yildizskylab.com" {
 		t.Fatalf("attributes = %v", body.Attributes)
 	}
 	if _, ok := body.Attributes["personalEmailVerifiedAt"]; ok {

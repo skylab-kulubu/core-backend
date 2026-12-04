@@ -89,3 +89,29 @@ func TestMetricsPublishTheDecodeBudgetAndMemoryLimit(t *testing.T) {
 		t.Fatalf("without them status=%d body=\n%s", status, text)
 	}
 }
+
+// Core answers /v1/metrics 404 to a request that came through the ingress,
+// as the edge does: the second layer.
+func TestMetricsAreHiddenFromTheIngress(t *testing.T) {
+	t.Parallel()
+	app := httpx.New(httpx.Deps{AccountAccessMetrics: accessgate.NewMetrics()})
+	for _, header := range []string{"X-Forwarded-For", "X-Real-Ip", "Forwarded"} {
+		req := httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil)
+		req.Header.Set(header, "203.0.113.7")
+		response, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(response.Body)
+		if response.StatusCode != fiber.StatusNotFound || strings.Contains(string(body), "skylab_") {
+			t.Fatalf("%s: %d %s", header, response.StatusCode, body)
+		}
+	}
+	response, err := app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != fiber.StatusOK {
+		t.Fatalf("from inside: %d", response.StatusCode)
+	}
+}

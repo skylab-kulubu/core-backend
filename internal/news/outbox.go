@@ -27,6 +27,19 @@ const (
 	ReasonArchived      = "archived"
 )
 
+// The publisher's own reasons (docs/news-workflow.md "Publisher"): the
+// consistency check's re-apply (YK asked: core's state written over
+// inscribed's whatever it holds), its refresh (inscribed holds what core
+// last wrote, but core would write it otherwise now: a Team or Season
+// renamed, a file's scan ended), a Team renamed or moved, and a file that
+// was still being scanned when the record was written.
+const (
+	ReasonReapplied   = "reapplied"
+	ReasonRefreshed   = "refreshed"
+	ReasonTeamChanged = "team_changed"
+	ReasonMediaReady  = "media_ready"
+)
+
 // Publication is a job for the publisher (ticket 10): what inscribed's
 // record of the News should become after this transition. It is written in
 // the transition's own transaction, so a transition and its job commit or
@@ -58,9 +71,30 @@ type Outbox interface {
 	Enqueue(ctx context.Context, tx pgx.Tx, job Publication) error
 }
 
-// NoOutbox keeps no job: before ticket 10 nothing is written to inscribed.
-// The record's pointers and its audit rows (published, unpublished,
-// expired, …) say what the publisher has to catch up with when it comes.
+// NoOutbox keeps no job: nothing is written to inscribed. The record's
+// pointers and its audit rows (published, unpublished, expired, …) say what
+// a publisher would have to catch up with (the consistency check finds it).
 type NoOutbox struct{}
 
 func (NoOutbox) Enqueue(context.Context, pgx.Tx, Publication) error { return nil }
+
+// PostgresOutbox is core's Outbox: a news_publications row (migration
+// 20261205130000) in the transition's transaction, due at once. The
+// database refuses a job naming a version that may not go out
+// (news_publications_publishable).
+type PostgresOutbox struct{}
+
+func (PostgresOutbox) Enqueue(ctx context.Context, tx pgx.Tx, job Publication) error {
+	return insertPublication(ctx, tx, job, job.At)
+}
+
+// insertPublication writes job, due at due.
+func insertPublication(ctx context.Context, q querier, job Publication, due time.Time) error {
+	if job.ID == uuid.Nil {
+		job.ID = uuid.New()
+	}
+	_, err := q.Exec(ctx, `INSERT INTO news_publications (id, news_id, op, reason, version_id, version_number, created_at,
+		next_attempt_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		job.ID, job.NewsID, job.Op, job.Reason, job.VersionID, job.VersionNumber, job.At, due)
+	return err
+}

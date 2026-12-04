@@ -578,7 +578,7 @@ core's own membership writes.
 
 ## A person's Teams
 
-`GET /internal/v1/users/{sub}/teams` tells another service which Teams a
+`GET /v1/users/{sub}/teams` tells another service which Teams a
 person is in and which they lead, **with `TEAM_DELEGATION` on or off**: the
 answer changes nobody's rights in Keycloak, so the switch does not gate it
 (ADR-0067 addendum of 2026-11-08, Team mail; ADR-0075 addendum of
@@ -586,7 +586,7 @@ answer changes nobody's rights in Keycloak, so the switch does not gate it
 with delegation off; this route opens no write and no managed tree.
 
 ```
-GET /internal/v1/users/{sub}/teams
+GET /v1/users/{sub}/teams
 → {"teams": [
     {"id": "…", "path": "/UYELER/ARGE/WEBLAB", "code": "WEBLAB",
      "displayName": {"tr": "Web Lab", "en": "…"}, "role": "member"},
@@ -610,7 +610,7 @@ GET /internal/v1/users/{sub}/teams
   (`/UYELER/<area>`), the members' tree and Privileged roots never appear.
 - No other person, no address, no count. An unknown `sub` is `{"teams":
   []}`.
-- **Callers**: a **service account** token with core's client role
+- **Callers (application permission)**: a **service account** token with core's client role
   `audience:read` (SkyNotify's alone), or Forms' service account (its
   client in `MEDIA_SERVICE_CLIENTS`) with `users:read`; both already hold
   theirs, nothing new in Keycloak. `users:read` is shared (profile reads),
@@ -618,8 +618,11 @@ GET /internal/v1/users/{sub}/teams
   token is `403 person_teams_service_only` whatever it carries; any other
   service account `403 person_teams_role_missing`. A `sub` that is no
   id is `400 person_teams_sub_invalid`.
-- An `/internal` route: through the public edge it is a bare `404` before
-  its token is read. `Cache-Control: no-store` on every answer.
+- A public `/v1` route (ADR 0101): the callers still reach core over the
+  Docker network (ADR-0016); through the public edge no token is `401`.
+  600 requests a minute per service client (`azp`) in each core process,
+  past it `429 person_teams_rate_limited` with `Retry-After`.
+  `Cache-Control: no-store` on every answer.
 - Keycloak that cannot be read is `503 person_teams_directory_unavailable`
   with `Retry-After: 30`, never a partial answer; no Team reads configured
   is `503 person_teams_unavailable`.
@@ -640,7 +643,7 @@ Code: `internal/identity/person_teams.go` (`PersonTeams`), the route
 | the realm's names (`team_code_not_unique`) | 60 s | renames, Sub-team creates, code changes, deletions |
 | `managedTeams` | 60 s (a failure 10 s) | core's membership writes of that person |
 | a managed tree | 60 s | every core membership write |
-| a person's Teams (`/internal/v1/users/{sub}/teams`) | 60 s (a failure is not kept) | every core membership write, renames, role mapping writes |
+| a person's Teams (`/v1/users/{sub}/teams`) | 60 s (a failure is not kept) | every core membership write, renames, role mapping writes |
 | the realm's Groups (Owner team inheritance, Team settings) | 60 s (a failure 10 s) | core's renames, attribute writes and Team settings writes |
 | a Group by id with its chain, a person's direct Groups (the team workspace, [team-workspace.md](team-workspace.md#who)) | 60 s (a failure is not kept) | core's membership writes of that person, renames, role mapping writes |
 

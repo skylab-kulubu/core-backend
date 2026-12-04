@@ -152,6 +152,7 @@ func (s *Service) transitionOf(ctx context.Context, p authz.Principal, id uuid.U
 		return View{}, err
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
+	var warnings []Warning
 	saved, err := s.store.transition(ctx, id, now, s.outbox, func(w *wtx) error {
 		switch {
 		case revision != nil && w.n.Revision != *revision:
@@ -159,7 +160,9 @@ func (s *Service) transitionOf(ctx context.Context, p authz.Principal, id uuid.U
 		case w.n.TrashedAt != nil:
 			return problem(409, CodeTrashed, "the News is in the trash")
 		}
-		return fn(w, c, a)
+		err := fn(w, c, a)
+		warnings = w.warnings
+		return err
 	})
 	if errors.Is(err, ErrMediaGone) {
 		return View{}, problem(422, CodeMediaInvalid, "a Media of the version can no longer be linked")
@@ -167,7 +170,9 @@ func (s *Service) transitionOf(ctx context.Context, p authz.Principal, id uuid.U
 	if err != nil {
 		return View{}, err
 	}
-	return s.view(ctx, c, saved, a)
+	v, err := s.view(ctx, c, saved, a)
+	v.Warnings = warnings
+	return v, err
 }
 
 func notArchived(w *wtx) error {
@@ -240,6 +245,11 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, id uuid.UUID, r
 		ev.Surfaces = d.Surfaces
 		if err := w.versionEvent(EventSubmitted, *d, ev); err != nil {
 			return err
+		}
+		if w.source == SourceImport {
+			// An import's version is approved by the same person right
+			// after (Import): nobody is told it waits.
+			return nil
 		}
 		return w.queueNotice(to, *d)
 	})
@@ -331,9 +341,9 @@ func complete(n News, d Version, now time.Time) error {
 		return fieldProblem(422, CodeIncomplete, "surfaces", "a News goes somewhere")
 	case AltRequired(d.Content) != nil:
 		return AltRequired(d.Content)
-	case n.Kind == KindDuyuru && d.ExpiresAt == nil:
+	case n.Kind == KindDuyuru && d.ExpiresAt == nil && !Imported(n):
 		return fieldProblem(422, CodeExpiresRequired, "expiresAt", "a duyuru ends")
-	case d.ExpiresAt != nil && !d.ExpiresAt.After(now):
+	case d.ExpiresAt != nil && !d.ExpiresAt.After(now) && !Imported(n):
 		return fieldProblem(422, CodeScheduleInvalid, "expiresAt", "the end has passed")
 	case n.LiveVersionID != nil && strings.TrimSpace(d.ChangeNote) == "":
 		return fieldProblem(422, CodeChangeNoteRequired, "changeNote", "say what changed in the published News")
@@ -582,7 +592,7 @@ func (s *Service) approvalTerms(w *wtx, v Version, in ApproveInput) (approvalTer
 	if out.publishAt != nil && out.publishAt.After(start) {
 		start = *out.publishAt
 	}
-	if v.ExpiresAt != nil && !v.ExpiresAt.After(start) {
+	if v.ExpiresAt != nil && !v.ExpiresAt.After(start) && !Imported(w.n) {
 		return out, fieldProblem(422, CodeScheduleInvalid, "publishAt", "the version ends before it would be published")
 	}
 	if in.FeaturedUntil.Set {
@@ -999,7 +1009,8 @@ func (s *Service) RestoreVersion(ctx context.Context, p authz.Principal, id uuid
 	now := s.now().UTC().Truncate(time.Microsecond)
 	// What the version had passes again (YK's surfaces and featuring, a
 	// time now past): the checks refuse only what changes.
-	content, _, err = check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: content, now: now}.validate(ctx, content)
+	content, _, err = check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: content, now: now,
+		history: Imported(n)}.validate(ctx, content)
 	if err != nil {
 		return View{}, err
 	}

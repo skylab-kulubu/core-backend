@@ -63,18 +63,18 @@ type querier interface {
 
 const newsColumns = `n.id, n.kind, n.owner_team_group_id, n.slug, n.source, n.created_by, n.created_at, n.updated_at, n.revision,
 	n.draft_version_id, n.pending_version_id, n.live_version_id, n.published_slug, n.inscribed_version, n.inscribed_state,
-	n.inscribed_synced_at, n.unpublished_at, n.archived_at, n.trashed_at, n.expired_at`
+	n.inscribed_synced_at, n.unpublished_at, n.archived_at, n.trashed_at, n.expired_at, n.inscribed_digest, n.sync_failing_since`
 
 func scanNews(row pgx.Row) (News, error) {
 	var n News
 	err := row.Scan(&n.ID, &n.Kind, &n.OwnerTeamID, &n.Slug, &n.Source, &n.CreatedBy, &n.CreatedAt, &n.UpdatedAt, &n.Revision,
 		&n.DraftVersionID, &n.PendingVersionID, &n.LiveVersionID, &n.Inscribed.PublishedSlug, &n.Inscribed.Version, &n.Inscribed.State,
-		&n.Inscribed.SyncedAt, &n.UnpublishedAt, &n.ArchivedAt, &n.TrashedAt, &n.ExpiredAt)
+		&n.Inscribed.SyncedAt, &n.UnpublishedAt, &n.ArchivedAt, &n.TrashedAt, &n.ExpiredAt, &n.Inscribed.Digest, &n.Inscribed.FailingSince)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return News{}, ErrNotFound
 	}
 	n.CreatedAt, n.UpdatedAt = n.CreatedAt.UTC(), n.UpdatedAt.UTC()
-	utc(&n.Inscribed.SyncedAt, &n.UnpublishedAt, &n.ArchivedAt, &n.TrashedAt, &n.ExpiredAt)
+	utc(&n.Inscribed.SyncedAt, &n.UnpublishedAt, &n.ArchivedAt, &n.TrashedAt, &n.ExpiredAt, &n.Inscribed.FailingSince)
 	return n, err
 }
 
@@ -565,7 +565,7 @@ func (s *PostgresStore) SlugTaken(ctx context.Context, slug string) (bool, error
 // ticket 09's).
 func (s *PostgresStore) Events(ctx context.Context, newsID uuid.UUID) ([]Event, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, news_id, version_id, version_number, kind, occurred_at, actor_id, actor_basis,
-		actor_via_group_id, source, surfaces, email_decision, self_approved, note, correlation_id, owner_team_group_id
+		actor_via_group_id, source, surfaces, email_decision, self_approved, note, correlation_id, owner_team_group_id, sync
 		FROM news_events WHERE news_id = $1 ORDER BY occurred_at, id`, newsID)
 	if err != nil {
 		return nil, err
@@ -573,10 +573,14 @@ func (s *PostgresStore) Events(ctx context.Context, newsID uuid.UUID) ([]Event, 
 	return collect(rows, func(row pgx.Row) (Event, error) {
 		var e Event
 		var basis *string
+		var sync []byte
 		err := row.Scan(&e.ID, &e.NewsID, &e.VersionID, &e.VersionNumber, &e.Kind, &e.OccurredAt, &e.ActorID, &basis,
-			&e.ActorViaGroupID, &e.Source, &e.Surfaces, &e.EmailDecision, &e.SelfApproved, &e.Note, &e.CorrelationID, &e.OwnerTeamID)
+			&e.ActorViaGroupID, &e.Source, &e.Surfaces, &e.EmailDecision, &e.SelfApproved, &e.Note, &e.CorrelationID, &e.OwnerTeamID, &sync)
 		if basis != nil {
 			e.ActorBasis = *basis
+		}
+		if err == nil && len(sync) > 0 {
+			err = json.Unmarshal(sync, &e.Sync)
 		}
 		e.OccurredAt = e.OccurredAt.UTC()
 		return e, err
@@ -590,10 +594,18 @@ func insertEvent(ctx context.Context, q querier, e Event) error {
 	if e.ActorBasis != "" {
 		basis = &e.ActorBasis
 	}
+	var sync any
+	if e.Sync != nil {
+		raw, err := json.Marshal(e.Sync)
+		if err != nil {
+			return err
+		}
+		sync = string(raw)
+	}
 	_, err := q.Exec(ctx, `INSERT INTO news_events (id, news_id, version_id, version_number, kind, occurred_at, actor_id,
-		actor_basis, actor_via_group_id, source, surfaces, email_decision, self_approved, note, correlation_id, owner_team_group_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+		actor_basis, actor_via_group_id, source, surfaces, email_decision, self_approved, note, correlation_id, owner_team_group_id, sync)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb)`,
 		e.ID, e.NewsID, e.VersionID, e.VersionNumber, e.Kind, e.OccurredAt, e.ActorID, basis, e.ActorViaGroupID, e.Source,
-		e.Surfaces, e.EmailDecision, e.SelfApproved, e.Note, e.CorrelationID, e.OwnerTeamID)
+		e.Surfaces, e.EmailDecision, e.SelfApproved, e.Note, e.CorrelationID, e.OwnerTeamID, sync)
 	return err
 }
