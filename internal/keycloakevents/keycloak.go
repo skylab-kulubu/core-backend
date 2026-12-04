@@ -1,4 +1,9 @@
-package events
+// Package keycloakevents reads the events of Keycloak's RabbitMQ provider
+// (keycloak-to-rabbitmq) for core's consumer of core.keycloak: the legacy
+// Keycloak JSON, and from 3.4.0 the same body as a CloudEvent in the AMQP
+// binding's binary mode. Decode is the queue's events.Decoder
+// (github.com/skylab-kulubu/skykit-go/events), Of reads back what it kept.
+package keycloakevents
 
 import (
 	"bytes"
@@ -6,23 +11,26 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"mime"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
-// KeycloakSource is the source of an event of the provider before 3.4.0,
+// Source is the source of an event of the provider before 3.4.0,
 // which publishes no CloudEvents attributes: with the event's id it is the
 // event's record in consumed_events. 3.4.0 publishes a CloudEvent in binary
 // mode whose source is the realm's issuer (ADR-0071, 2026-12-04 addendum);
 // the legacy format is read until the migration's last step drops it.
-const KeycloakSource = "/keycloak"
+const Source = "/keycloak"
 
-// KeycloakTypePrefix is the reverse-DNS prefix of every Keycloak event type
+// TypePrefix is the reverse-DNS prefix of every Keycloak event type
 // (com.yildizskylab.keycloak.register, ….admin.user.update).
-const KeycloakTypePrefix = "com.yildizskylab.keycloak."
+const TypePrefix = "com.yildizskylab.keycloak."
 
 // keycloakToken is a Keycloak event type, resource type or operation type
 // (REGISTER, USER, CREATE): the provider puts them in its routing keys.
@@ -34,11 +42,11 @@ var keycloakToken = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 // core keeps.
 var keycloakResourcePath = regexp.MustCompile(`^(users|groups)/[0-9a-fA-F-]{36}$|^users/[0-9a-fA-F-]{36}/groups/[0-9a-fA-F-]{36}$`)
 
-// KeycloakEvent is what core keeps of a Keycloak event: kinds and ids, never
+// Event is what core keeps of a Keycloak event: kinds and ids, never
 // the IP address, the details (a sign-up's e-mail, a change's old and new
 // address), the session or an admin event's representation, which the
 // provider may still send.
-type KeycloakEvent struct {
+type Event struct {
 	// Admin is an admin event (KK.EVENT.ADMIN…): ResourceType and
 	// OperationType say what changed. Otherwise a user event (KK.EVENT.CLIENT…)
 	// whose Type says what happened.
@@ -79,7 +87,7 @@ type keycloakBody struct {
 	ResourcePath  *string         `json:"resourcePath"`
 }
 
-// DecodeKeycloak reads an event of Keycloak's RabbitMQ provider (ADR-0071
+// Decode reads an event of Keycloak's RabbitMQ provider (ADR-0071
 // §5): Keycloak's own Event or AdminEvent JSON, not CloudEvents. An admin
 // event has an operationType and a resourceType, a user event a type; each
 // is an upper-case Keycloak name. The id is the event's id, else the
@@ -97,33 +105,33 @@ type keycloakBody struct {
 // Keycloak JSON): its id, source, type (com.yildizskylab.keycloak.…), time,
 // subject and dataschema are the event's, and the body's id, when there,
 // must be the same id.
-func DecodeKeycloak(m Message) (Event, error) {
-	if len(m.Body) > MaxBody {
-		return Event{}, invalid("body of %d bytes is over %d", len(m.Body), MaxBody)
+func Decode(m events.Message) (events.Event, error) {
+	if len(m.Body) > events.MaxBody {
+		return events.Event{}, invalid("body of %d bytes is over %d", len(m.Body), events.MaxBody)
 	}
 	if m.ContentType != "" {
 		media, _, err := mime.ParseMediaType(m.ContentType)
 		if err != nil || media != "application/json" {
-			return Event{}, invalid("content-type is not application/json")
+			return events.Event{}, invalid("content-type is not application/json")
 		}
 	}
-	if hasBinaryAttributes(m.Headers) {
-		ce, err := decodeBinary(m)
+	if events.HasBinaryAttributes(m.Headers) {
+		ce, err := events.DecodeBinary(m)
 		if err != nil {
-			return Event{}, err
+			return events.Event{}, err
 		}
-		if !strings.HasPrefix(ce.Type, KeycloakTypePrefix) {
-			return Event{}, invalid("type is not a Keycloak event type")
+		if !strings.HasPrefix(ce.Type, TypePrefix) {
+			return events.Event{}, invalid("type is not a Keycloak event type")
 		}
 		legacy, err := decodeKeycloakBody(m)
 		if err != nil {
-			return Event{}, err
+			return events.Event{}, err
 		}
 		if body := keycloakBodyID(m); body != "" && body != ce.ID {
-			return Event{}, invalid("the body's id is not the event's id")
+			return events.Event{}, invalid("the body's id is not the event's id")
 		}
-		if want := KeycloakTypePrefix + strings.TrimPrefix(legacy.Type, "keycloak."); ce.Type != want {
-			return Event{}, invalid("type does not match the body")
+		if want := TypePrefix + strings.TrimPrefix(legacy.Type, "keycloak."); ce.Type != want {
+			return events.Event{}, invalid("type does not match the body")
 		}
 		ce.Data = legacy.Data
 		return ce, nil
@@ -134,7 +142,7 @@ func DecodeKeycloak(m Message) (Event, error) {
 }
 
 // keycloakBodyID is the id in a Keycloak body, empty when there is none.
-func keycloakBodyID(m Message) string {
+func keycloakBodyID(m events.Message) string {
 	var body struct {
 		ID *string `json:"id"`
 	}
@@ -145,32 +153,32 @@ func keycloakBodyID(m Message) string {
 }
 
 // decodeKeycloakBody reads the provider's Keycloak JSON, the legacy way: the
-// source is KeycloakSource and the type keycloak.<type>.
-func decodeKeycloakBody(m Message) (Event, error) {
+// source is Source and the type keycloak.<type>.
+func decodeKeycloakBody(m events.Message) (events.Event, error) {
 	var body keycloakBody
 	decoder := json.NewDecoder(bytes.NewReader(m.Body))
 	if err := decoder.Decode(&body); err != nil {
-		return Event{}, invalid("body is not a Keycloak event")
+		return events.Event{}, invalid("body is not a Keycloak event")
 	}
 	if decoder.More() {
-		return Event{}, invalid("body has more than one JSON value")
+		return events.Event{}, invalid("body has more than one JSON value")
 	}
-	kc := KeycloakEvent{
+	kc := Event{
 		RealmID: text(body.RealmID), ClientID: text(body.ClientID), UserID: text(body.UserID),
 		Failed: text(body.Error) != "",
 	}
 	for _, field := range []struct{ name, value string }{{"realmId", kc.RealmID}, {"clientId", kc.ClientID}, {"userId", kc.UserID}} {
-		if len(field.value) > maxAttribute {
-			return Event{}, invalid("%s is longer than %d bytes", field.name, maxAttribute)
+		if len(field.value) > events.MaxAttribute {
+			return events.Event{}, invalid("%s is longer than %d bytes", field.name, events.MaxAttribute)
 		}
 	}
 	kc.Realm = keycloakRealm(m.RoutingKey)
-	event := Event{Source: KeycloakSource, Subject: kc.UserID}
+	event := events.Event{Source: Source, Subject: kc.UserID}
 	if text(body.OperationType) != "" || text(body.ResourceType) != "" {
 		kc.Admin = true
 		kc.ResourceType, kc.OperationType = text(body.ResourceType), text(body.OperationType)
 		if !keycloakToken.MatchString(kc.ResourceType) || !keycloakToken.MatchString(kc.OperationType) {
-			return Event{}, invalid("an admin event's resourceType or operationType is not a Keycloak name")
+			return events.Event{}, invalid("an admin event's resourceType or operationType is not a Keycloak name")
 		}
 		event.Type = "keycloak.admin." + strings.ToLower(kc.ResourceType) + "." + strings.ToLower(kc.OperationType)
 		if path := text(body.ResourcePath); keycloakResourcePath.MatchString(path) {
@@ -179,7 +187,7 @@ func decodeKeycloakBody(m Message) (Event, error) {
 	} else {
 		kc.Type = text(body.Type)
 		if !keycloakToken.MatchString(kc.Type) {
-			return Event{}, invalid("type is missing or not a Keycloak name")
+			return events.Event{}, invalid("type is missing or not a Keycloak name")
 		}
 		event.Type = "keycloak." + strings.ToLower(kc.Type)
 	}
@@ -192,15 +200,15 @@ func decodeKeycloakBody(m Message) (Event, error) {
 		sum := sha256.Sum256(m.Body)
 		event.ID = "sha256:" + hex.EncodeToString(sum[:])
 	}
-	if len(event.ID) > maxAttribute {
-		return Event{}, invalid("id is longer than %d bytes", maxAttribute)
+	if len(event.ID) > events.MaxAttribute {
+		return events.Event{}, invalid("id is longer than %d bytes", events.MaxAttribute)
 	}
 	if ms, err := strconv.ParseInt(string(bytes.TrimSpace(body.Time)), 10, 64); err == nil && ms > 0 {
 		event.Time = time.UnixMilli(ms).UTC()
 	}
 	data, err := json.Marshal(kc)
 	if err != nil {
-		return Event{}, invalid("event cannot be kept")
+		return events.Event{}, invalid("event cannot be kept")
 	}
 	event.Data = data
 	return event, nil
@@ -211,16 +219,16 @@ func decodeKeycloakBody(m Message) (Event, error) {
 // KK.EVENT.CLIENT.<realm>.SUCCESS.<client>.REGISTER), empty for any other key.
 func keycloakRealm(key string) string {
 	words := strings.Split(key, ".")
-	if len(words) < 5 || words[0] != "KK" || words[1] != "EVENT" || (words[2] != "ADMIN" && words[2] != "CLIENT") || len(words[3]) > maxAttribute {
+	if len(words) < 5 || words[0] != "KK" || words[1] != "EVENT" || (words[2] != "ADMIN" && words[2] != "CLIENT") || len(words[3]) > events.MaxAttribute {
 		return ""
 	}
 	return words[3]
 }
 
-// KeycloakOf reads back what DecodeKeycloak kept of an event.
-func KeycloakOf(e Event) (KeycloakEvent, error) {
-	var kc KeycloakEvent
-	if e.Source != KeycloakSource && !strings.HasPrefix(e.Type, KeycloakTypePrefix) {
+// Of reads back what Decode kept of an event.
+func Of(e events.Event) (Event, error) {
+	var kc Event
+	if e.Source != Source && !strings.HasPrefix(e.Type, TypePrefix) {
 		return kc, errors.New("events: not a Keycloak event")
 	}
 	if err := json.Unmarshal(e.Data, &kc); err != nil {
@@ -235,4 +243,10 @@ func text(s *string) string {
 		return ""
 	}
 	return strings.TrimSpace(*s)
+}
+
+// invalid is a decoding failure: events.ErrInvalidEnvelope, which the
+// consumer rejects to the queue's DLQ.
+func invalid(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", events.ErrInvalidEnvelope, fmt.Sprintf(format, args...))
 }

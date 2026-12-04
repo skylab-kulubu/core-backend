@@ -12,12 +12,15 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
-	"github.com/skylab-kulubu/core-backend/internal/events"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
-	"github.com/skylab-kulubu/core-backend/internal/testrabbitmq"
+	"github.com/skylab-kulubu/skykit-go/events"
+	"github.com/skylab-kulubu/skykit-go/testkit/rabbitmq"
 )
+
+// testBroker is core's RabbitMQ for its broker tests.
+var testBroker = rabbitmq.Fixture{Name: "core", ImageEnv: "CORE_TEST_RABBITMQ_IMAGE"}
 
 // Keycloak's deletions end to end, once: the provider's GROUP.DELETE and
 // USER DELETE on a real RabbitMQ with ops' topology, core.keycloak's
@@ -25,7 +28,7 @@ import (
 // deleted person's preferences go; the saga's person keeps theirs; a repeat
 // of the event has no second effect.
 func TestKeycloakDeletionsThroughTheBroker(t *testing.T) {
-	broker := testrabbitmq.Start(t)
+	broker := testBroker.Start(t)
 	broker.AddUser(t, "core_test", "core-test-password", "^$", "^$", `^core\.`)
 	pool := testpostgres.Start(t)
 	ctx := context.Background()
@@ -115,10 +118,13 @@ func TestKeycloakDeletionsThroughTheBroker(t *testing.T) {
 			logs = append(logs, fmt.Sprintf(format, args...))
 		},
 	}
-	consumer := events.NewConsumer(events.Config{
-		Enabled: true, Host: broker.Host, Port: broker.Port, Vhost: testrabbitmq.Vhost,
-		Username: "core_test", Password: "core-test-password",
-	}, events.NewPostgres(pool), events.Options{Logf: t.Logf, MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond})
+	consumer, err := events.NewConsumer(events.Broker{
+		Host: broker.Host, Port: broker.Port, Vhost: rabbitmq.Vhost,
+		Username: "core_test", Password: "core-test-password", ConnectionName: eventsConnectionName,
+	}, events.NewPostgres(pool), events.Options{RetryExchange: retryExchange, Logf: t.Logf, MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := consumer.Subscribe(keycloakEvents(h)); err != nil {
 		t.Fatal(err)
 	}
