@@ -436,7 +436,7 @@ func (s *service) PDF(ctx context.Context, serial string) ([]byte, error) {
 	}
 	if c.PDFKey != "" {
 		if s.artifacts == nil {
-			return nil, ErrInvalid
+			return nil, notSetUp(CodeStorageUnavailable)
 		}
 		return s.artifacts.Read(ctx, c.PDFKey)
 	}

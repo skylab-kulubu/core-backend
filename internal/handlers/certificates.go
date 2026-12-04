@@ -50,7 +50,7 @@ func certError(c fiber.Ctx, err error) error {
 	case errors.Is(err, certificate.ErrJustificationTooLong):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "justification_too_long")
 	case errors.As(err, &unavailable):
-		log.Printf("certificate renderer unavailable: %s %s: %v", c.Method(), loggedPath(c.Path()), err)
+		log.Printf("certificate unavailable: %s %s: %v", c.Method(), loggedPath(c.Path()), err)
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", unavailable.Code)
 	case errors.As(err, &refused):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", refused.Code)
@@ -110,9 +110,9 @@ func (h *CertificateHandler) PublicVerify(c fiber.Ctx) error { return h.Verify(c
 //	@Produce		application/pdf
 //	@Param			serial	path		string	true	"Sertifikanın seri numarası"
 //	@Success		200	{file}		binary			"PDF sertifika"
-//	@Failure		400	{object}	openapi.Problem	"Sertifikanın dosyası ayrı depoda ama depo yapılandırılmamış"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor ya da sertifika iptal edilmiş"
 //	@Failure		429	"İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+//	@Failure		503	{object}	openapi.Problem	"Sertifika dosyalarının deposu kurulu değil (certificate_storage_unavailable)"
 //	@Router			/certificates/verify/{serial}/pdf [get]
 func (h *CertificateHandler) Download(c fiber.Ctx) error {
 	pdf, err := h.svc.PDF(c.Context(), c.Params("serial"))
@@ -268,6 +268,7 @@ func (h *CertificateHandler) Issue(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
 //	@Failure		409	{object}	openapi.Problem	"Yoklama henüz kapanamaz ya da kapandı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Failure		503	{object}	openapi.Problem	"Sertifika kuyruğu kurulu değil (certificate_queue_unavailable); şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/events/{eventId}/certificates/recompute [post]
 func (h *CertificateHandler) Recompute(c fiber.Ctx) error {
 	p, err := caller(c)

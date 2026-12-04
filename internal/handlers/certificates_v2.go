@@ -124,6 +124,7 @@ func (h *CertificateHandler) Attendance(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
 //	@Failure		409	{object}	openapi.Problem	"Yoklama henüz kapanamaz ya da kapandı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Failure		503	{object}	openapi.Problem	"Sertifika kuyruğu kurulu değil (certificate_queue_unavailable); şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/events/{eventId}/certificates/finalize [post]
 func (h *CertificateHandler) Finalize(c fiber.Ctx) error {
 	p, eventID, err := certificateEventCaller(c)
@@ -155,6 +156,7 @@ func (h *CertificateHandler) Finalize(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
 //	@Failure		409	{object}	openapi.Problem	"Yoklama kapanmadı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Failure		503	{object}	openapi.Problem	"Sertifika kuyruğu kurulu değil (certificate_queue_unavailable); şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/events/{eventId}/certificates/rescan [post]
 func (h *CertificateHandler) Rescan(c fiber.Ctx) error {
 	p, eventID, err := certificateEventCaller(c)
@@ -203,7 +205,7 @@ func (h *CertificateHandler) Resolve(c fiber.Ctx) error {
 // Event's certificate drawn with sample data.
 //
 //	@Summary		Etkinliğin sertifikasını önizle
-//	@Description	Etkinliğin kullandığı şablonun yayımlanmış son sürümünü örnek verilerle (Örnek Katılımcı, etkinliğin adı ve tarihleri, bugünün tarihi, seri ÖRNEK-2026) PDF olarak çizer; gövde okunmaz, hiçbir şey saklanmaz. Şablon ya da varlığı çizilemiyorsa 400 ve nedenin kodu (docs/certificate-template-errors.md: layout_…, background_pdf_…, asset_storage_unavailable, render_failed …). Çizici ya da pdf-tools yoksa veya cevap vermiyorsa 503 (renderer_unavailable, pdf_tools_unavailable). Bağlı yayımlanmış şablon yoksa 404. Yetki: sertifika çalışma alanını okuyabilen (certificate:manage ya da ADMIN, YK grubu, Privileged okuyucu DK ya da global:read, düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi, düzenleyici ekipte certificate:issue, certificate:revoke, certificate:template:manage ya da certificate:binding:manage taşıyan üye) ya da etkinliği düzenleyebilen. Taslağı göremeyen kişiye taslak etkinlik 404.
+//	@Description	Etkinliğin kullandığı şablonun yayımlanmış son sürümünü örnek verilerle (Örnek Katılımcı, etkinliğin adı ve tarihleri, bugünün tarihi, seri ÖRNEK-2026) PDF olarak çizer; gövde okunmaz, hiçbir şey saklanmaz. Şablon ya da varlığı çizilemiyorsa 400 ve nedenin kodu (docs/certificate-template-errors.md: layout_…, background_pdf_…, render_failed …). Çizici ya da pdf-tools yoksa veya cevap vermiyorsa 503 (renderer_unavailable, pdf_tools_unavailable). Bağlı yayımlanmış şablon yoksa 404. Yetki: sertifika çalışma alanını okuyabilen (certificate:manage ya da ADMIN, YK grubu, Privileged okuyucu DK ya da global:read, düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi, düzenleyici ekipte certificate:issue, certificate:revoke, certificate:template:manage ya da certificate:binding:manage taşıyan üye) ya da etkinliği düzenleyebilen. Taslağı göremeyen kişiye taslak etkinlik 404.
 //	@ID				previewEventCertificate
 //	@Tags			Sertifikalar
 //	@Security		keycloak
@@ -243,6 +245,7 @@ func (h *CertificateHandler) PreviewEvent(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikalarını okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi göremiyor (taslak)"
+//	@Failure		503	{object}	openapi.Problem	"Sertifika kuyruğu kurulu değil (certificate_queue_unavailable)"
 //	@Router			/events/{eventId}/certificate-batches [get]
 func (h *CertificateHandler) ListBatches(c fiber.Ctx) error {
 	p, eventID, err := certificateEventCaller(c)
@@ -270,6 +273,7 @@ func (h *CertificateHandler) ListBatches(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikalarını okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Parti yok ya da etkinliğini kişi göremiyor"
+//	@Failure		503	{object}	openapi.Problem	"Sertifika kuyruğu kurulu değil (certificate_queue_unavailable)"
 //	@Router			/certificate-batches/{id} [get]
 func (h *CertificateHandler) GetBatch(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -360,6 +364,7 @@ func (h *CertificateHandler) Reissue(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"eventId'deki etkinliğin şablonlarını okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"eventId'deki etkinlik yok ya da kişi göremiyor"
+//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/certificate-templates [get]
 func (h *CertificateHandler) ListTemplates(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -399,6 +404,7 @@ func (h *CertificateHandler) ListTemplates(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifika şablonlarını okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi göremiyor (taslak)"
+//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/events/{eventId}/certificate-template [get]
 func (h *CertificateHandler) EventTemplate(c fiber.Ctx) error {
 	p, eventID, err := certificateEventCaller(c)
@@ -431,6 +437,7 @@ func (h *CertificateHandler) EventTemplate(c fiber.Ctx) error {
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi göremiyor; from'daki şablon yok, yayımlanmamış ya da etkinliğe bağlanamaz"
 //	@Failure		409	{object}	openapi.Problem	"Etkinliğin zaten Etkinlik şablonu var (template_event_exists: templateId)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/events/{eventId}/certificate-template [post]
 func (h *CertificateHandler) CreateEventTemplate(c fiber.Ctx) error {
 	p, eventID, err := certificateEventCaller(c)
@@ -462,6 +469,7 @@ func (h *CertificateHandler) CreateEventTemplate(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Şablonu okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
+//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/certificate-templates/{id} [get]
 func (h *CertificateHandler) GetTemplate(c fiber.Ctx) error {
 	p, id, err := certificateTemplateCaller(c)
@@ -490,6 +498,7 @@ func (h *CertificateHandler) GetTemplate(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Bu Owner team'de şablon oluşturma yetkisi yok"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/certificate-templates [post]
 func (h *CertificateHandler) CreateTemplate(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -524,6 +533,7 @@ func (h *CertificateHandler) CreateTemplate(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Şablonu ya da yeni Owner team'i yazma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/certificate-templates/{id} [put]
 func (h *CertificateHandler) UpdateTemplate(c fiber.Ctx) error {
 	p, id, err := certificateTemplateCaller(c)
@@ -551,11 +561,11 @@ func (h *CertificateHandler) UpdateTemplate(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			id	path	string	true	"Şablon"	format(uuid)
 //	@Success		201	{object}	certificate.TemplateVersion
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil; düzen geçersiz (layout_… kodları); varlık boş, çok büyük ya da okunamıyor (asset_empty, asset_too_large, asset_storage_unavailable, background_pdf_unreadable, background_pdf_too_large, background_pdf_pages, background_pdf_encrypted); PDF çizilemedi (render_failed)"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil; düzen geçersiz (layout_… kodları); varlık boş, çok büyük ya da okunamıyor (asset_empty, asset_too_large, background_pdf_unreadable, background_pdf_too_large, background_pdf_pages, background_pdf_encrypted); PDF çizilemedi (render_failed)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Şablonu yazma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
-//	@Failure		503	{object}	openapi.Problem	"PDF çizici ya da pdf-tools cevap vermiyor (renderer_unavailable, pdf_tools_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"PDF çizici ya da pdf-tools cevap vermiyor (renderer_unavailable, pdf_tools_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
 //	@Router			/certificate-templates/{id}/publish [post]
 func (h *CertificateHandler) PublishTemplate(c fiber.Ctx) error {
 	p, id, err := certificateTemplateCaller(c)
@@ -621,6 +631,7 @@ func (h *CertificateHandler) PreviewTemplate(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Bu kapsama bağlama yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Şablon yok ya da yayımlanmış sürümü yok; etkinlik yok ya da kişi göremiyor"
+//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/certificate-template-bindings [put]
 func (h *CertificateHandler) SetBinding(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -647,8 +658,9 @@ func (h *CertificateHandler) SetBinding(c fiber.Ctx) error {
 //	@Security		keycloak
 //	@Produce		json
 //	@Success		200	{array}	certificate.Binding
-//	@Failure		400	{object}	openapi.Problem	"Şablon deposu kurulu değil ya da kayıtlı bir etkinlik bağlamasının anahtarı uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"Kayıtlı bir etkinlik bağlamasının anahtarı uuid değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/certificate-template-bindings [get]
 func (h *CertificateHandler) ListBindings(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -676,6 +688,7 @@ func (h *CertificateHandler) ListBindings(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Bu kapsamın bağlamasını kaldırma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Kapsamın bağlaması yok; etkinlik yok ya da kişi göremiyor"
+//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/certificate-template-bindings/{scope}/{scopeKey} [delete]
 func (h *CertificateHandler) ClearBinding(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -716,18 +729,18 @@ func certificateTemplateCaller(c fiber.Ctx) (authz.Principal, uuid.UUID, error) 
 // 202 with what was queued; 409 for a revoked certificate.
 //
 //	@Summary		Sertifika postasını yeniden gönder
-//	@Description	Tek sertifikanın postasını yeniden kuyruğa yazar, son postası ne olursa olsun; 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. İptal edilmiş sertifika kodsuz 409. Sertifika postası kuyruğu kapalıysa 400. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Tek sertifikanın postasını yeniden kuyruğa yazar, son postası ne olursa olsun; 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. İptal edilmiş sertifika kodsuz 409. Sertifika postası kuyruğu kapalıysa 503 certificate_mail_unavailable. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				resendCertificateMail
 //	@Tags			Sertifikalar
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			serial	path		string	true	"Sertifikanın seri numarası"
 //	@Success		202	{object}	certificate.MailResend
-//	@Failure		400	{object}	openapi.Problem	"Sertifika postası kuyruğu kapalı"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor ya da etkinliği yok veya kişi göremiyor (taslak)"
 //	@Failure		409	{object}	openapi.Problem	"Sertifika iptal edilmiş"
+//	@Failure		503	{object}	openapi.Problem	"Sertifika postası kuyruğu kapalı (certificate_mail_unavailable)"
 //	@Router			/certificates/{serial}/mail/resend [post]
 func (h *CertificateHandler) ResendMail(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -751,7 +764,7 @@ type resendMailsBody struct {
 // how many were queued and how many already waited.
 //
 //	@Summary		Etkinliğin sertifika postalarını yeniden gönder
-//	@Description	Etkinliğin sertifika postalarını yeniden kuyruğa yazar: scope failed son postası başarısız olan etkin sertifikaları, all adresi olan her etkin sertifikayı alır; başka scope 400. 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. all bir etkinlik için 10 dakikada bir çalışır: arada ikincisi 429 resend_too_soon; failed beklemesizdir. Sertifika postası kuyruğu kapalıysa 400. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Taslağı göremeyen kişiye taslak etkinlik 404.
+//	@Description	Etkinliğin sertifika postalarını yeniden kuyruğa yazar: scope failed son postası başarısız olan etkin sertifikaları, all adresi olan her etkin sertifikayı alır; başka scope 400. 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. all bir etkinlik için 10 dakikada bir çalışır: arada ikincisi 429 resend_too_soon; failed beklemesizdir. Sertifika postası kuyruğu kapalıysa 503 certificate_mail_unavailable. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Taslağı göremeyen kişiye taslak etkinlik 404.
 //	@ID				resendEventCertificateMails
 //	@Tags			Sertifikalar
 //	@Security		keycloak
@@ -760,11 +773,12 @@ type resendMailsBody struct {
 //	@Param			eventId	path		string							true	"Etkinlik kimliği"	format(uuid)
 //	@Param			body	body		CertificateMailResendRequest	true	"Hangi postalar"
 //	@Success		202	{object}	certificate.MailResend
-//	@Failure		400	{object}	openapi.Problem	"eventId, gövde ya da scope geçersiz veya sertifika postası kuyruğu kapalı"
+//	@Failure		400	{object}	openapi.Problem	"eventId, gövde ya da scope geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi göremiyor (taslak)"
 //	@Failure		429	{object}	openapi.Problem	"scope all 10 dakika dolmadan yeniden istendi (resend_too_soon)"
+//	@Failure		503	{object}	openapi.Problem	"Sertifika postası kuyruğu kapalı (certificate_mail_unavailable)"
 //	@Router			/events/{eventId}/certificates/mail/resend [post]
 func (h *CertificateHandler) ResendEventMails(c fiber.Ctx) error {
 	p, eventID, err := certificateEventCaller(c)
