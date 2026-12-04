@@ -55,8 +55,9 @@ type fakeRows struct {
 type row struct {
 	State
 	username string
-	// tried is welcome_tried_at.
+	// tried is welcome_tried_at, tryID welcome_try_id.
 	tried *time.Time
+	tryID uuid.UUID
 }
 
 func newFakeRows() *fakeRows { return &fakeRows{rows: map[uuid.UUID]*row{}} }
@@ -107,9 +108,9 @@ func (r *fakeRows) TryWelcome(_ context.Context, id uuid.UUID) (user.User, Welco
 	}
 	try := WelcomeTry{First: got.tried == nil}
 	if got.tried == nil {
-		got.tried = at(time.Now())
+		got.tried, got.tryID = at(time.Now()), uuid.New()
 	}
-	try.At = *got.tried
+	try.At, try.ID = *got.tried, got.tryID
 	return user.User{ID: id, Email: got.Email, FirstName: got.FirstName, LastName: got.LastName, SkyNumber: got.SkyNumber, Username: got.username}, try, true, nil
 }
 
@@ -161,15 +162,17 @@ func (r *fakeRows) Ensure(_ context.Context, id uuid.UUID, p user.Profile) (user
 type fakeMailer struct {
 	outcome mail.WelcomeOutcome
 	sent    []user.User
+	keys    []string
 	// during runs inside the send, with the send's context.
 	during func(ctx context.Context)
 }
 
-func (m *fakeMailer) Welcome(ctx context.Context, u user.User) mail.WelcomeOutcome {
+func (m *fakeMailer) Welcome(ctx context.Context, key string, u user.User) mail.WelcomeOutcome {
 	if m.during != nil {
 		m.during(ctx)
 	}
 	m.sent = append(m.sent, u)
+	m.keys = append(m.keys, key)
 	if m.outcome == "" {
 		return mail.WelcomeSent
 	}
@@ -367,6 +370,10 @@ func TestPassSendsAgainAfterNoAnswer(t *testing.T) {
 	}
 	if len(mailer.sent) != 3 || mailer.sent[0].ID != p.ID || mailer.sent[2].ID != p.ID || !rows.rows[p.ID].Welcomed || rows.rows[p.ID].tried != nil || report.Welcome[mail.WelcomeSent] != 1 {
 		t.Fatalf("sent %d, row %+v, report %+v", len(mailer.sent), rows.rows[p.ID], report)
+	}
+	// One key for the three tries, the first try's, naming nobody.
+	if mailer.keys[0] != mailer.keys[1] || mailer.keys[1] != mailer.keys[2] || !strings.HasPrefix(mailer.keys[0], "core:welcome:") || strings.Contains(mailer.keys[0], p.ID.String()) {
+		t.Fatalf("keys %q", mailer.keys)
 	}
 }
 

@@ -47,24 +47,18 @@ const (
 // WelcomeOutcomes lists every outcome, in the order metrics print them.
 var WelcomeOutcomes = []WelcomeOutcome{WelcomeSent, WelcomeRefused, WelcomeDeferred, WelcomeNotSent, WelcomeUnknown, WelcomeExpired}
 
-// WelcomeIdempotencyKeyPrefix names a person's Welcome mail at SkyNotify:
-// the prefix and the person's id (their Keycloak sub), the same on every
-// try. SkyNotify keeps a key 72 hours.
-const WelcomeIdempotencyKeyPrefix = "core-welcome:"
+// WelcomeIdempotencyKey names a Welcome mail at SkyNotify by its try: the
+// user sync's random id for the person's first try (welcome_try_id), the
+// same on every try after it. Never the person's id or address: SkyNotify
+// keeps a key 72 hours as it is, and its contract keeps people out of keys.
+func WelcomeIdempotencyKey(try uuid.UUID) string {
+	return "core:welcome:" + try.String() + ":v1"
+}
 
 // WelcomeKeyLimit is how long after a person's first try the user sync
 // tries again under the same key: well inside SkyNotify's 72 hours, as the
 // certificate mail's MailKeyLimit.
 const WelcomeKeyLimit = 48 * time.Hour
-
-// welcomeKey is u's Welcome mail's Idempotency-Key; none for a user without
-// an id.
-func welcomeKey(u user.User) string {
-	if u.ID == uuid.Nil {
-		return ""
-	}
-	return WelcomeIdempotencyKeyPrefix + u.ID.String()
-}
 
 // Diagnostic reasons only the Welcome mail logs (the other kinds stay silent
 // about them, as they always have).
@@ -82,15 +76,15 @@ func (s *SkyNotify) WelcomeConfigured() bool {
 
 // Welcome posts u's Welcome mail by its template key, falling back to the
 // template id when SkyNotify does not know the key, and says what became of it.
-// Both its posts (the template key's and the id's) go under u's one
-// Idempotency-Key (welcomeKey), so a try after one that got no answer cannot
-// mail twice, whichever template it reached SkyNotify by: the key is the
-// first try's. SkyNotify stores a key only with a mail it took, so the id's
+// Both its posts (the template key's and the id's) go under the one
+// idempotencyKey (WelcomeIdempotencyKey; empty sends none), so a try after
+// one that got no answer cannot mail twice, whichever template it reached
+// SkyNotify by: the key is the first try's. SkyNotify stores a key only with a mail it took, so the id's
 // post after the key's 404 is the key's first; a later try with the other
 // template is another body under a key that went, 422
 // mail_task.idempotency_key_reused, which is sent. Every outcome but sent is warned about in the log (event
 // skynotify_call_failed, kind welcome) with no recipient, name or template.
-func (s *SkyNotify) Welcome(ctx context.Context, u user.User) WelcomeOutcome {
+func (s *SkyNotify) Welcome(ctx context.Context, idempotencyKey string, u user.User) WelcomeOutcome {
 	tpl := s.welcomeTemplate()
 	if s.noBaseURL() || !s.WelcomeConfigured() {
 		// Said once at startup (WarnUnconfiguredTemplates).
@@ -111,7 +105,7 @@ func (s *SkyNotify) Welcome(ctx context.Context, u user.User) WelcomeOutcome {
 		"SkyNumber":   u.SkyNumber,
 		"CreatedAt":   u.CreatedAt.UTC().Format(time.RFC3339),
 	}
-	key := welcomeKey(u)
+	key := idempotencyKey
 	attempt := func(t template, key string) (int, WelcomeOutcome) {
 		status, reached, code := s.postTask(ctx, kindWelcome, token, key, t.task(u.Email, fullName, vars))
 		switch {

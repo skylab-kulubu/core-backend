@@ -111,15 +111,16 @@ func (p *Postgres) TryWelcome(ctx context.Context, id uuid.UUID) (user.User, Wel
 		WITH before AS (
 			SELECT id, welcome_tried_at FROM users WHERE id = $1 FOR UPDATE
 		)
-		UPDATE users u SET welcome_tried_at = COALESCE(u.welcome_tried_at, clock_timestamp())
+		UPDATE users u SET welcome_tried_at = COALESCE(u.welcome_tried_at, clock_timestamp()),
+		                   welcome_try_id = COALESCE(u.welcome_try_id, gen_random_uuid())
 		  FROM before b
 		 WHERE u.id = b.id
 		   AND u.welcome_sent_at IS NULL
 		   AND u.email <> ''
 		   AND u.account_state = 'active'
 		RETURNING u.id, u.email, u.first_name, u.last_name, u.username, u.school_email, u.sky_number, u.created_at,
-		          u.welcome_tried_at, b.welcome_tried_at IS NULL`, id).Scan(
-		&u.ID, &u.Email, &u.FirstName, &u.LastName, &u.Username, &u.SchoolEmail, &u.SkyNumber, &u.CreatedAt, &try.At, &try.First)
+		          u.welcome_tried_at, u.welcome_try_id, b.welcome_tried_at IS NULL`, id).Scan(
+		&u.ID, &u.Email, &u.FirstName, &u.LastName, &u.Username, &u.SchoolEmail, &u.SkyNumber, &u.CreatedAt, &try.At, &try.ID, &try.First)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return user.User{}, WelcomeTry{}, false, nil
 	}
@@ -131,14 +132,14 @@ func (p *Postgres) TryWelcome(ctx context.Context, id uuid.UUID) (user.User, Wel
 
 func (p *Postgres) MarkWelcome(ctx context.Context, id uuid.UUID) error {
 	_, err := p.pool.Exec(ctx, `
-		UPDATE users SET welcome_sent_at = clock_timestamp(), welcome_tried_at = NULL
+		UPDATE users SET welcome_sent_at = clock_timestamp(), welcome_tried_at = NULL, welcome_try_id = NULL
 		 WHERE id = $1 AND welcome_sent_at IS NULL`, id)
 	return err
 }
 
 func (p *Postgres) ExpireWelcomeTries(ctx context.Context, before time.Time) (int, error) {
 	tag, err := p.pool.Exec(ctx, `
-		UPDATE users SET welcome_sent_at = clock_timestamp(), welcome_tried_at = NULL
+		UPDATE users SET welcome_sent_at = clock_timestamp(), welcome_tried_at = NULL, welcome_try_id = NULL
 		 WHERE welcome_tried_at IS NOT NULL AND welcome_tried_at <= $1 AND welcome_sent_at IS NULL`, before)
 	if err != nil {
 		return 0, err
@@ -148,7 +149,7 @@ func (p *Postgres) ExpireWelcomeTries(ctx context.Context, before time.Time) (in
 
 func (p *Postgres) ForgetWelcomeTry(ctx context.Context, id uuid.UUID, at time.Time) error {
 	_, err := p.pool.Exec(ctx, `
-		UPDATE users SET welcome_tried_at = NULL
+		UPDATE users SET welcome_tried_at = NULL, welcome_try_id = NULL
 		 WHERE id = $1 AND welcome_tried_at = $2 AND welcome_sent_at IS NULL`, id, at)
 	return err
 }

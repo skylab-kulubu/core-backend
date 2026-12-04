@@ -72,10 +72,12 @@ A person is owed the mail when all of these hold:
 Which path opened the row does not matter: the mark decides, so neither JIT nor
 the admin list nor any other path can use up the mail.
 
-The mail goes at least once and never twice: the sync posts it under the
-person's `Idempotency-Key`, `core-welcome:<id>` (the person's id, their
-Keycloak sub), and marks the row (`welcome_sent_at`) only after SkyNotify
-answered. Both its posts, the template key's and, after a 404, the template
+The mail goes at least once and never twice: the sync posts it under its
+try's `Idempotency-Key`, `core:welcome:<try id>:v1`, and marks the row
+(`welcome_sent_at`) only after SkyNotify answered. The try id is random,
+written with the first try (`welcome_try_id`) and the same on every try after
+it; it is not the person's id, as SkyNotify's contract keeps people out of
+keys (it keeps a key 72 hours as it is). Both its posts, the template key's and, after a 404, the template
 id's, go under that one key: SkyNotify keeps a key only with a mail it took,
 so the key belongs to the first try that went, whichever template it went by,
 and a later try by the other template is another body under it, `422
@@ -87,8 +89,9 @@ pattern is the certificate mails' ([certificate-mail.md](certificate-mail.md))
 and the transactional outbox's: the row is the outbox, the pass the relay,
 the key SkyNotify's idempotent receiver.
 
-Before the post the row notes its first try (`welcome_tried_at`, migration
-`20261206090000`; one statement that also says whether this try noted it).
+Before the post the row notes its first try (`welcome_tried_at` and
+`welcome_try_id`, migration `20261206090000`; one statement that also says
+whether this try noted it).
 After the post:
 
 | Outcome (`mail.WelcomeOutcome`) | Meaning | The row |

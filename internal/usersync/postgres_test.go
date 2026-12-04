@@ -2,6 +2,7 @@ package usersync_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,10 +24,14 @@ func (d pageDir) UsersPage(_ context.Context, first, max int) ([]identity.Person
 	return d[first:min(first+max, len(d))], nil
 }
 
-type sentMail struct{ sent []user.User }
+type sentMail struct {
+	sent []user.User
+	keys []string
+}
 
-func (m *sentMail) Welcome(_ context.Context, u user.User) mail.WelcomeOutcome {
+func (m *sentMail) Welcome(_ context.Context, key string, u user.User) mail.WelcomeOutcome {
 	m.sent = append(m.sent, u)
+	m.keys = append(m.keys, key)
 	return mail.WelcomeSent
 }
 
@@ -67,6 +72,11 @@ func TestPostgresPass(t *testing.T) {
 	if len(mailer.sent) != 2 {
 		t.Fatalf("sent %d mails, want 2 over two passes", len(mailer.sent))
 	}
+	// Each mail under its own try's key, which names nobody.
+	if mailer.keys[0] == mailer.keys[1] || !strings.HasPrefix(mailer.keys[0], "core:welcome:") ||
+		strings.Contains(mailer.keys[0]+mailer.keys[1], missing.ID.String()) || strings.Contains(mailer.keys[0]+mailer.keys[1], blank.ID.String()) {
+		t.Fatalf("keys %q", mailer.keys)
+	}
 	var marked int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE welcome_sent_at IS NOT NULL AND id = ANY($1)`, []uuid.UUID{missing.ID, blank.ID}).Scan(&marked); err != nil || marked != 2 {
 		t.Fatalf("marked %d %v", marked, err)
@@ -95,11 +105,11 @@ func TestPostgresWelcomeTryAndMark(t *testing.T) {
 	}
 
 	u, try, ok, err := rows.TryWelcome(ctx, id)
-	if err != nil || !ok || !try.First || try.At.IsZero() || u.Email != "a@example.com" || u.Username != "ada.lovelace" || u.SchoolEmail != "ada@std.yildiz.edu.tr" || u.SkyNumber != "SKY-0000001" {
+	if err != nil || !ok || !try.First || try.At.IsZero() || try.ID == uuid.Nil || try.ID == id || u.Email != "a@example.com" || u.Username != "ada.lovelace" || u.SchoolEmail != "ada@std.yildiz.edu.tr" || u.SkyNumber != "SKY-0000001" {
 		t.Fatalf("first try %+v %+v %v %v", u, try, ok, err)
 	}
 	_, again, ok, err := rows.TryWelcome(ctx, id)
-	if err != nil || !ok || again.First || !again.At.Equal(try.At) {
+	if err != nil || !ok || again.First || !again.At.Equal(try.At) || again.ID != try.ID {
 		t.Fatalf("second try %+v %v %v (first %s)", again, ok, err, try.At)
 	}
 	if err := rows.ForgetWelcomeTry(ctx, id, try.At.Add(time.Second)); err != nil {
@@ -112,7 +122,7 @@ func TestPostgresWelcomeTryAndMark(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, fresh, ok, err := rows.TryWelcome(ctx, id)
-	if err != nil || !ok || !fresh.First {
+	if err != nil || !ok || !fresh.First || fresh.ID == try.ID {
 		t.Fatalf("try after a forget %+v %v %v", fresh, ok, err)
 	}
 	if states, err := rows.States(ctx, []uuid.UUID{id}); err != nil || states[id].Welcomed {
@@ -122,8 +132,9 @@ func TestPostgresWelcomeTryAndMark(t *testing.T) {
 		t.Fatal(err)
 	}
 	var tried *time.Time
-	if err := pool.QueryRow(ctx, `SELECT welcome_tried_at FROM users WHERE id = $1`, id).Scan(&tried); err != nil || tried != nil {
-		t.Fatalf("the mark keeps the try: %v %v", tried, err)
+	var tryID *uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT welcome_tried_at, welcome_try_id FROM users WHERE id = $1`, id).Scan(&tried, &tryID); err != nil || tried != nil || tryID != nil {
+		t.Fatalf("the mark keeps the try: %v %v %v", tried, tryID, err)
 	}
 	if states, err := rows.States(ctx, []uuid.UUID{id}); err != nil || !states[id].Welcomed {
 		t.Fatalf("not marked: %+v %v", states, err)

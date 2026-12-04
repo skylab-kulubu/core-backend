@@ -27,9 +27,10 @@ type Accounts interface {
 	Ensure(ctx context.Context, id uuid.UUID, profile user.Profile) (user.User, bool, error)
 }
 
-// Mailer sends the Welcome mail and says what became of it (mail.SkyNotify).
+// Mailer sends the Welcome mail under idempotencyKey and says what became of
+// it (mail.SkyNotify).
 type Mailer interface {
-	Welcome(ctx context.Context, u user.User) mail.WelcomeOutcome
+	Welcome(ctx context.Context, idempotencyKey string, u user.User) mail.WelcomeOutcome
 }
 
 // State is what the sync needs to know of a row.
@@ -54,8 +55,8 @@ type Rows interface {
 	FillMissing(ctx context.Context, id uuid.UUID, email, firstName, lastName string) (bool, error)
 	// TryWelcome readies the Welcome mail of an active row that is not
 	// marked and has an e-mail: it notes the row's first try
-	// (welcome_tried_at) when there is none, and answers the row and the
-	// try. ok false when the row cannot take the mail (marked, no e-mail,
+	// (welcome_tried_at, and a random welcome_try_id, the mail's key at
+	// SkyNotify) when there is none, and answers the row and the try. ok false when the row cannot take the mail (marked, no e-mail,
 	// not active).
 	TryWelcome(ctx context.Context, id uuid.UUID) (u user.User, try WelcomeTry, ok bool, err error)
 	// MarkWelcome marks the row welcomed (welcome_sent_at) and forgets its
@@ -70,11 +71,13 @@ type Rows interface {
 	ExpireWelcomeTries(ctx context.Context, before time.Time) (int, error)
 }
 
-// WelcomeTry is a row's first try of its Welcome mail: At, and whether this
-// call noted it (First) or an earlier try did, which may have reached
-// SkyNotify.
+// WelcomeTry is a row's first try of its Welcome mail: At, its random ID
+// (the mail's Idempotency-Key, mail.WelcomeIdempotencyKey: no person in it),
+// and whether this call noted it (First) or an earlier try did, which may
+// have reached SkyNotify.
 type WelcomeTry struct {
 	At    time.Time
+	ID    uuid.UUID
 	First bool
 }
 
@@ -412,7 +415,7 @@ func (w *Worker) owed(p identity.Person, st State) bool {
 }
 
 // sendWelcome sends, then marks: at least once, never twice. The mail goes
-// under the person's Idempotency-Key (mail.WelcomeIdempotencyKeyPrefix), so
+// under its try's Idempotency-Key (mail.WelcomeIdempotencyKey), so
 // a try after one that may have gone (no answer, or a crash before the mark)
 // gets SkyNotify's first answer instead of a second mail. The row notes its
 // first try before the post (welcome_tried_at); the tries go on, a pass
@@ -439,7 +442,7 @@ func (w *Worker) sendWelcome(ctx context.Context, id uuid.UUID, report *Report) 
 		return w.forgetTry(ctx, id, try)
 	}
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), w.sendTimeout)
-	outcome := w.mailer.Welcome(sendCtx, u)
+	outcome := w.mailer.Welcome(sendCtx, mail.WelcomeIdempotencyKey(try.ID), u)
 	cancel()
 	report.Welcome[outcome]++
 	switch outcome {
