@@ -12256,6 +12256,50 @@
         {
             "description": "Etkinlik günlerinin oturumları, oturumda yoklama ve kapı QR'ı.",
             "name": "Oturumlar"
+        },
+        {
+            "description": "Etkinlikler: oluşturma, yayın, iptal, kopya, görsel/dosya/video, düzenleyenler, sertifika kuralı, geri bildirim, bilet görseli, katılımcı dışa aktarımı, e-posta listesi ve herkese açık takvim.",
+            "name": "Etkinlikler"
+        },
+        {
+            "description": "Etkinliğin günleri ve günün oturum listesi.",
+            "name": "Etkinlik günleri"
+        },
+        {
+            "description": "Etkinliğe başvuru (üye, başkası adına, misafir), biletler ve bilet işlemleri: iptal, geri alma, öne alma, yeniden gönderim, içe aktarma, oturum yoklaması.",
+            "name": "Başvurular ve biletler"
+        },
+        {
+            "description": "Biletin herkese açık sayfası; bağlantıdaki erişim anahtarı yetkidir: bilet, QR, PDF, yoklamalar, iptal.",
+            "name": "Bilet sayfası"
+        },
+        {
+            "description": "Kapı görevlisinin uçları: etkinlik girişi, tarama, katılımcı arama, yerinde kayıt, kapı istatistiği.",
+            "name": "Kapı"
+        },
+        {
+            "description": "Dönemler ve etkinliklerin döneme bağlanması.",
+            "name": "Dönemler"
+        },
+        {
+            "description": "Yarışma modülü (ADR-0068): yarışma, katılımcılar, puanlar, sıralama.",
+            "name": "Yarışmalar"
+        },
+        {
+            "description": "Eski yarışmacı kayıtları ve ekip/dönem sıralamaları.",
+            "name": "Yarışmacılar"
+        },
+        {
+            "description": "Etkinlik çekilişleri ve doğrulaması.",
+            "name": "Çekilişler"
+        },
+        {
+            "description": "Etkinliğe bağlı Forms formu: soru listesi, alan eşleme, geri doldurma ve biletsiz yanıtlayanlara bilet.",
+            "name": "Etkinlik formları"
+        },
+        {
+            "description": "Kulübün etkinlik haritasındaki bölgeler.",
+            "name": "Harita bölgeleri"
         }
     ]
 }
