@@ -1,10 +1,14 @@
 package events
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 // A CloudEvent in the AMQP binding's binary mode (ADR-0071, 2026-12-04
@@ -172,5 +176,42 @@ func TestDecodeKeycloakCloudEventRefuses(t *testing.T) {
 		if _, err := DecodeKeycloak(m); !errors.Is(err, ErrInvalidEnvelope) {
 			t.Fatalf("%s: err = %v", name, err)
 		}
+	}
+}
+
+// A delayed retry's copy keeps the CloudEvents headers: in binary mode they
+// are the event's attributes, so the copy is decoded as the same event.
+func TestRetryCopyKeepsCloudEventsHeaders(t *testing.T) {
+	m := keycloak34(keycloakGroupDelete, nil)
+	headers := amqp.Table{}
+	for k, v := range m.Headers {
+		headers[k] = v
+	}
+	c := retryCopy(amqp.Delivery{Exchange: "keycloak.events", RoutingKey: m.RoutingKey, Headers: headers,
+		ContentType: m.ContentType, MessageId: m.MessageID, Body: m.Body}, 1)
+	e, err := DecodeKeycloak(Message{Body: c.Body, ContentType: c.ContentType, MessageID: c.MessageId,
+		Headers: c.Headers, RoutingKey: m.RoutingKey})
+	if err != nil || e.Legacy || e.Source != "https://e.yildizskylab.com/realms/e-skylab" {
+		t.Fatalf("copy read as %+v, err = %v", e, err)
+	}
+}
+
+// The migration's last step waits for no legacy envelope: Keycloak's body
+// without headers is marked, counted and logged; a 3.4.0 message is not.
+func TestLegacyEnvelopesAreCounted(t *testing.T) {
+	c, s, logs := testConsumer(t, &memoryStore{}, func(context.Context, pgx.Tx, Event) error { return nil })
+	s.Decode = DecodeKeycloak
+	old, _ := delivery(keycloakRegisterFiltered, false)
+	old.ContentType = "application/json"
+	c.deliver(context.Background(), s, old)
+	m := keycloak34(keycloakGroupDelete, nil)
+	d, _ := delivery(string(m.Body), false)
+	d.ContentType, d.Headers, d.RoutingKey = m.ContentType, amqp.Table(m.Headers), m.RoutingKey
+	c.deliver(context.Background(), s, d)
+	if got := c.Prometheus(); !strings.Contains(got, `skylab_events_legacy_envelope_total{queue="core.test"} 1`) {
+		t.Fatalf("metrics:\n%s", got)
+	}
+	if n := strings.Count(strings.Join(*logs, "\n"), `"event":"events_legacy_envelope"`); n != 1 {
+		t.Fatalf("%d legacy log lines: %v", n, *logs)
 	}
 }

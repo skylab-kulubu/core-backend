@@ -4,7 +4,7 @@
   "info": {
     "title": "core-backend olayları",
     "version": "1.0.0",
-    "description": "core'un RabbitMQ'da okuduğu (ve ileride yayımladığı) olaylar, tüketici gözüyle (ADR-0071; `docs/integration-events.md`). Şemalar core'un okuduğu alanlardır; bilmediği alanı yok sayar. Üretici sözleşmeleri üreticinin deposunda: Keycloak `e-skylab-keycloak/rabbitmq-provider/asyncapi.json`, Forms (Fatih taşıyana kadar) `e-skylab/docs/events/forms.asyncapi.json`. Platform dizini: e-skylab `docs/events/README.md`.\n\nGeçiş (ADR-0071 eki 2026-12-04): core bugün Forms'un eski adlarını (`source` `/forms`, `type` `forms.response.created`…) ve Keycloak sağlayıcısının 3.4.0 öncesi düz JSON biçimini (CloudEvents başlıksız; `source` `/keycloak`) de okur; geçişin son adımında bu okuma kalkar. Bu belge hedef sözleşmeyi gösterir.\n\n`core.events` (core'un yayımladığı olaylar) yolda: bu belgeye `send` işlemleri olarak eklenecek.\n\nCI: belge ve örnekler `scripts/asyncapi` ile doğrulanır; `cmd/core-backend` testi her örneği core'un gerçek çözücüsünden geçirir.",
+    "description": "core'un RabbitMQ'da okuduğu (ve ileride yayımladığı) olaylar, tüketici gözüyle (ADR-0071; `docs/integration-events.md`). Şemalar core'un okuduğu alanlardır; bilmediği alanı yok sayar (tolerant reader). Yayıncı örneklerinin bu şemalara uyduğunu e-skylab `tools/asyncapi/contracts.cjs` denetler (consumer-driven); core'un `contracts/` kopyalarıyla `cmd/core-backend` testi yayıncı örneklerini core'un çözücüsünden geçirir. Üretici sözleşmeleri üreticinin deposunda: Keycloak `e-skylab-keycloak/rabbitmq-provider/asyncapi.json`, Forms (Fatih taşıyana kadar) `e-skylab/docs/events/forms.asyncapi.json`. Platform dizini: e-skylab `docs/events/README.md`.\n\nGeçiş (ADR-0071 eki 2026-12-04): core bugün Forms'un eski adlarını (`source` `/forms`, `type` `forms.response.created`…) ve Keycloak sağlayıcısının 3.4.0 öncesi düz JSON biçimini (CloudEvents başlıksız; `source` `/keycloak`) de okur; geçişin son adımında bu okuma kalkar. Bu belge hedef sözleşmeyi gösterir.\n\n`core.events` (core'un yayımladığı olaylar) yolda: bu belgeye `send` işlemleri olarak eklenecek.\n\nCI: belge ve örnekler `scripts/asyncapi` ile doğrulanır; `cmd/core-backend` testi her örneği core'un gerçek çözücüsünden geçirir.",
     "contact": {
       "name": "SKY LAB",
       "url": "https://github.com/skylab-kulubu/core-backend"
@@ -32,8 +32,11 @@
       "title": "core.keycloak kuyruğu",
       "description": "`keycloak.events`'ten bağlı: e-skylab realm'inin başarılı REGISTER, UPDATE_EMAIL, UPDATE_PROFILE, DELETE_ACCOUNT kullanıcı olayları, her admin `USER` olayı ve `GROUP.DELETE`. Quorum, teslim sınırı 5, at-least-once DLX → `core.keycloak.dlq`.",
       "messages": {
-        "keycloakEvent": {
-          "$ref": "#/components/messages/KeycloakEvent"
+        "keycloakUserEvent": {
+          "$ref": "#/components/messages/KeycloakUserEvent"
+        },
+        "keycloakAdminEvent": {
+          "$ref": "#/components/messages/KeycloakAdminEvent"
         }
       },
       "bindings": {
@@ -71,8 +74,11 @@
       "title": "core.keycloak DLQ",
       "description": "`dlx` (direct) exchange'inden kuyruğun adıyla bağlı; 14 gün, en çok 10000. Ops geri alır (shovel); tekrar core'da elenir.",
       "messages": {
-        "keycloakEvent": {
-          "$ref": "#/components/messages/KeycloakEvent"
+        "keycloakUserEvent": {
+          "$ref": "#/components/messages/KeycloakUserEvent"
+        },
+        "keycloakAdminEvent": {
+          "$ref": "#/components/messages/KeycloakAdminEvent"
         }
       },
       "bindings": {
@@ -172,6 +178,366 @@
           "x-max-length": 10000
         }
       }
+    },
+    "coreRetry": {
+      "address": "{routingKey}",
+      "title": "core.retry",
+      "description": "Gecikmeli yeniden deneme exchange'i (direct): core'un tek `write`'ı. Süreç içi denemeleri biten teslimin kopyası bekleme kuyruğunun adıyla buraya yayımlanır (mandatory, publisher confirms); bekleme bitince kuyruk kopyayı aynı exchange üzerinden ana kuyruğun adıyla geri verir. Kopya gövdeyi, `message-id`'yi, content-type'ı ve `cloudEvents_*` başlıklarını korur; `skylab-retry-count` ve `skylab-retry-routing-key` başlıklarını ekler, broker'ın `x-death`/`x-delivery-count`'unu bırakır (`docs/integration-events.md` Delayed retries).",
+      "parameters": {
+        "routingKey": {
+          "description": "Bekleme kuyruğunun ya da dönüşte ana kuyruğun adı.",
+          "enum": [
+            "core.keycloak.retry.10s",
+            "core.keycloak.retry.1m",
+            "core.keycloak.retry.10m",
+            "core.keycloak.retry.1h",
+            "core.forms.retry.10s",
+            "core.forms.retry.1m",
+            "core.forms.retry.10m",
+            "core.forms.retry.1h",
+            "core.keycloak",
+            "core.forms"
+          ]
+        }
+      },
+      "messages": {
+        "keycloakUserEvent": {
+          "$ref": "#/components/messages/KeycloakUserEvent"
+        },
+        "keycloakAdminEvent": {
+          "$ref": "#/components/messages/KeycloakAdminEvent"
+        },
+        "formsResponseCreated": {
+          "$ref": "#/components/messages/FormsResponseCreated"
+        },
+        "formsResponseStatusChanged": {
+          "$ref": "#/components/messages/FormsResponseStatusChanged"
+        },
+        "formsFormUpdated": {
+          "$ref": "#/components/messages/FormsFormUpdated"
+        }
+      },
+      "bindings": {
+        "amqp": {
+          "is": "routingKey",
+          "exchange": {
+            "name": "core.retry",
+            "type": "direct",
+            "durable": true,
+            "autoDelete": false,
+            "vhost": "skylab"
+          },
+          "bindingVersion": "0.3.0"
+        }
+      }
+    },
+    "CoreKeycloakRetry10s": {
+      "address": "core.keycloak.retry.10s",
+      "title": "core.keycloak.retry.10s",
+      "description": "Bekleme kuyruğu (10s): tüketicisi yok; süresi dolan kopya `core.retry` üzerinden `core.keycloak`'ya döner.",
+      "messages": {
+        "keycloakUserEvent": {
+          "$ref": "#/components/messages/KeycloakUserEvent"
+        },
+        "keycloakAdminEvent": {
+          "$ref": "#/components/messages/KeycloakAdminEvent"
+        }
+      },
+      "bindings": {
+        "amqp": {
+          "is": "queue",
+          "queue": {
+            "name": "core.keycloak.retry.10s",
+            "durable": true,
+            "exclusive": false,
+            "autoDelete": false,
+            "vhost": "skylab"
+          },
+          "bindingVersion": "0.3.0",
+          "x-exchange": "core.retry",
+          "x-routing-keys": [
+            "core.keycloak.retry.10s"
+          ],
+          "x-queue-type": "quorum",
+          "x-message-ttl": 10000,
+          "x-dead-letter-exchange": "core.retry",
+          "x-dead-letter-routing-key": "core.keycloak",
+          "x-dead-letter-strategy": "at-least-once",
+          "x-overflow": "reject-publish",
+          "x-max-length": 50000
+        }
+      }
+    },
+    "CoreKeycloakRetry1m": {
+      "address": "core.keycloak.retry.1m",
+      "title": "core.keycloak.retry.1m",
+      "description": "Bekleme kuyruğu (1m): tüketicisi yok; süresi dolan kopya `core.retry` üzerinden `core.keycloak`'ya döner.",
+      "messages": {
+        "keycloakUserEvent": {
+          "$ref": "#/components/messages/KeycloakUserEvent"
+        },
+        "keycloakAdminEvent": {
+          "$ref": "#/components/messages/KeycloakAdminEvent"
+        }
+      },
+      "bindings": {
+        "amqp": {
+          "is": "queue",
+          "queue": {
+            "name": "core.keycloak.retry.1m",
+            "durable": true,
+            "exclusive": false,
+            "autoDelete": false,
+            "vhost": "skylab"
+          },
+          "bindingVersion": "0.3.0",
+          "x-exchange": "core.retry",
+          "x-routing-keys": [
+            "core.keycloak.retry.1m"
+          ],
+          "x-queue-type": "quorum",
+          "x-message-ttl": 60000,
+          "x-dead-letter-exchange": "core.retry",
+          "x-dead-letter-routing-key": "core.keycloak",
+          "x-dead-letter-strategy": "at-least-once",
+          "x-overflow": "reject-publish",
+          "x-max-length": 50000
+        }
+      }
+    },
+    "CoreKeycloakRetry10m": {
+      "address": "core.keycloak.retry.10m",
+      "title": "core.keycloak.retry.10m",
+      "description": "Bekleme kuyruğu (10m): tüketicisi yok; süresi dolan kopya `core.retry` üzerinden `core.keycloak`'ya döner.",
+      "messages": {
+        "keycloakUserEvent": {
+          "$ref": "#/components/messages/KeycloakUserEvent"
+        },
+        "keycloakAdminEvent": {
+          "$ref": "#/components/messages/KeycloakAdminEvent"
+        }
+      },
+      "bindings": {
+        "amqp": {
+          "is": "queue",
+          "queue": {
+            "name": "core.keycloak.retry.10m",
+            "durable": true,
+            "exclusive": false,
+            "autoDelete": false,
+            "vhost": "skylab"
+          },
+          "bindingVersion": "0.3.0",
+          "x-exchange": "core.retry",
+          "x-routing-keys": [
+            "core.keycloak.retry.10m"
+          ],
+          "x-queue-type": "quorum",
+          "x-message-ttl": 600000,
+          "x-dead-letter-exchange": "core.retry",
+          "x-dead-letter-routing-key": "core.keycloak",
+          "x-dead-letter-strategy": "at-least-once",
+          "x-overflow": "reject-publish",
+          "x-max-length": 50000
+        }
+      }
+    },
+    "CoreKeycloakRetry1h": {
+      "address": "core.keycloak.retry.1h",
+      "title": "core.keycloak.retry.1h",
+      "description": "Bekleme kuyruğu (1h): tüketicisi yok; süresi dolan kopya `core.retry` üzerinden `core.keycloak`'ya döner.",
+      "messages": {
+        "keycloakUserEvent": {
+          "$ref": "#/components/messages/KeycloakUserEvent"
+        },
+        "keycloakAdminEvent": {
+          "$ref": "#/components/messages/KeycloakAdminEvent"
+        }
+      },
+      "bindings": {
+        "amqp": {
+          "is": "queue",
+          "queue": {
+            "name": "core.keycloak.retry.1h",
+            "durable": true,
+            "exclusive": false,
+            "autoDelete": false,
+            "vhost": "skylab"
+          },
+          "bindingVersion": "0.3.0",
+          "x-exchange": "core.retry",
+          "x-routing-keys": [
+            "core.keycloak.retry.1h"
+          ],
+          "x-queue-type": "quorum",
+          "x-message-ttl": 3600000,
+          "x-dead-letter-exchange": "core.retry",
+          "x-dead-letter-routing-key": "core.keycloak",
+          "x-dead-letter-strategy": "at-least-once",
+          "x-overflow": "reject-publish",
+          "x-max-length": 50000
+        }
+      }
+    },
+    "CoreFormsRetry10s": {
+      "address": "core.forms.retry.10s",
+      "title": "core.forms.retry.10s",
+      "description": "Bekleme kuyruğu (10s): tüketicisi yok; süresi dolan kopya `core.retry` üzerinden `core.forms`'ya döner.",
+      "messages": {
+        "formsResponseCreated": {
+          "$ref": "#/components/messages/FormsResponseCreated"
+        },
+        "formsResponseStatusChanged": {
+          "$ref": "#/components/messages/FormsResponseStatusChanged"
+        },
+        "formsFormUpdated": {
+          "$ref": "#/components/messages/FormsFormUpdated"
+        }
+      },
+      "bindings": {
+        "amqp": {
+          "is": "queue",
+          "queue": {
+            "name": "core.forms.retry.10s",
+            "durable": true,
+            "exclusive": false,
+            "autoDelete": false,
+            "vhost": "skylab"
+          },
+          "bindingVersion": "0.3.0",
+          "x-exchange": "core.retry",
+          "x-routing-keys": [
+            "core.forms.retry.10s"
+          ],
+          "x-queue-type": "quorum",
+          "x-message-ttl": 10000,
+          "x-dead-letter-exchange": "core.retry",
+          "x-dead-letter-routing-key": "core.forms",
+          "x-dead-letter-strategy": "at-least-once",
+          "x-overflow": "reject-publish",
+          "x-max-length": 50000
+        }
+      }
+    },
+    "CoreFormsRetry1m": {
+      "address": "core.forms.retry.1m",
+      "title": "core.forms.retry.1m",
+      "description": "Bekleme kuyruğu (1m): tüketicisi yok; süresi dolan kopya `core.retry` üzerinden `core.forms`'ya döner.",
+      "messages": {
+        "formsResponseCreated": {
+          "$ref": "#/components/messages/FormsResponseCreated"
+        },
+        "formsResponseStatusChanged": {
+          "$ref": "#/components/messages/FormsResponseStatusChanged"
+        },
+        "formsFormUpdated": {
+          "$ref": "#/components/messages/FormsFormUpdated"
+        }
+      },
+      "bindings": {
+        "amqp": {
+          "is": "queue",
+          "queue": {
+            "name": "core.forms.retry.1m",
+            "durable": true,
+            "exclusive": false,
+            "autoDelete": false,
+            "vhost": "skylab"
+          },
+          "bindingVersion": "0.3.0",
+          "x-exchange": "core.retry",
+          "x-routing-keys": [
+            "core.forms.retry.1m"
+          ],
+          "x-queue-type": "quorum",
+          "x-message-ttl": 60000,
+          "x-dead-letter-exchange": "core.retry",
+          "x-dead-letter-routing-key": "core.forms",
+          "x-dead-letter-strategy": "at-least-once",
+          "x-overflow": "reject-publish",
+          "x-max-length": 50000
+        }
+      }
+    },
+    "CoreFormsRetry10m": {
+      "address": "core.forms.retry.10m",
+      "title": "core.forms.retry.10m",
+      "description": "Bekleme kuyruğu (10m): tüketicisi yok; süresi dolan kopya `core.retry` üzerinden `core.forms`'ya döner.",
+      "messages": {
+        "formsResponseCreated": {
+          "$ref": "#/components/messages/FormsResponseCreated"
+        },
+        "formsResponseStatusChanged": {
+          "$ref": "#/components/messages/FormsResponseStatusChanged"
+        },
+        "formsFormUpdated": {
+          "$ref": "#/components/messages/FormsFormUpdated"
+        }
+      },
+      "bindings": {
+        "amqp": {
+          "is": "queue",
+          "queue": {
+            "name": "core.forms.retry.10m",
+            "durable": true,
+            "exclusive": false,
+            "autoDelete": false,
+            "vhost": "skylab"
+          },
+          "bindingVersion": "0.3.0",
+          "x-exchange": "core.retry",
+          "x-routing-keys": [
+            "core.forms.retry.10m"
+          ],
+          "x-queue-type": "quorum",
+          "x-message-ttl": 600000,
+          "x-dead-letter-exchange": "core.retry",
+          "x-dead-letter-routing-key": "core.forms",
+          "x-dead-letter-strategy": "at-least-once",
+          "x-overflow": "reject-publish",
+          "x-max-length": 50000
+        }
+      }
+    },
+    "CoreFormsRetry1h": {
+      "address": "core.forms.retry.1h",
+      "title": "core.forms.retry.1h",
+      "description": "Bekleme kuyruğu (1h): tüketicisi yok; süresi dolan kopya `core.retry` üzerinden `core.forms`'ya döner.",
+      "messages": {
+        "formsResponseCreated": {
+          "$ref": "#/components/messages/FormsResponseCreated"
+        },
+        "formsResponseStatusChanged": {
+          "$ref": "#/components/messages/FormsResponseStatusChanged"
+        },
+        "formsFormUpdated": {
+          "$ref": "#/components/messages/FormsFormUpdated"
+        }
+      },
+      "bindings": {
+        "amqp": {
+          "is": "queue",
+          "queue": {
+            "name": "core.forms.retry.1h",
+            "durable": true,
+            "exclusive": false,
+            "autoDelete": false,
+            "vhost": "skylab"
+          },
+          "bindingVersion": "0.3.0",
+          "x-exchange": "core.retry",
+          "x-routing-keys": [
+            "core.forms.retry.1h"
+          ],
+          "x-queue-type": "quorum",
+          "x-message-ttl": 3600000,
+          "x-dead-letter-exchange": "core.retry",
+          "x-dead-letter-routing-key": "core.forms",
+          "x-dead-letter-strategy": "at-least-once",
+          "x-overflow": "reject-publish",
+          "x-max-length": 50000
+        }
+      }
     }
   },
   "operations": {
@@ -183,7 +549,10 @@
       "summary": "Keycloak olaylarını okur (uyandırıcı)",
       "messages": [
         {
-          "$ref": "#/channels/coreKeycloak/messages/keycloakEvent"
+          "$ref": "#/channels/coreKeycloak/messages/keycloakUserEvent"
+        },
+        {
+          "$ref": "#/channels/coreKeycloak/messages/keycloakAdminEvent"
         }
       ],
       "bindings": {
@@ -216,20 +585,51 @@
           "bindingVersion": "0.3.0"
         }
       }
+    },
+    "publishDelayedRetry": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/coreRetry"
+      },
+      "summary": "Süreç içi denemeleri biten teslimin kopyasını bir sonraki bekleme kuyruğuna yayımlar",
+      "messages": [
+        {
+          "$ref": "#/channels/coreRetry/messages/keycloakUserEvent"
+        },
+        {
+          "$ref": "#/channels/coreRetry/messages/keycloakAdminEvent"
+        },
+        {
+          "$ref": "#/channels/coreRetry/messages/formsResponseCreated"
+        },
+        {
+          "$ref": "#/channels/coreRetry/messages/formsResponseStatusChanged"
+        },
+        {
+          "$ref": "#/channels/coreRetry/messages/formsFormUpdated"
+        }
+      ],
+      "bindings": {
+        "amqp": {
+          "deliveryMode": 2,
+          "mandatory": true,
+          "bindingVersion": "0.3.0"
+        }
+      }
     }
   },
   "components": {
     "messages": {
-      "KeycloakEvent": {
-        "name": "KeycloakEvent",
-        "title": "Keycloak olayı (ikili kip)",
+      "KeycloakUserEvent": {
+        "name": "KeycloakUserEvent",
+        "title": "Keycloak kullanıcı olayı (ikili kip)",
         "contentType": "application/json",
-        "summary": "Kullanıcı eşitlemesini, silme dışı kişi silmeyi ve silinen ekip temizliğini uyandırır; veri Keycloak'tan okunur.",
+        "summary": "Kullanıcı eşitlemesini uyandırır; `DELETE_ACCOUNT` silme dışı kişi silmeyi de. Veri Keycloak'tan okunur.",
         "headers": {
-          "$ref": "#/components/schemas/KeycloakCloudEventHeaders"
+          "$ref": "#/components/schemas/KeycloakUserHeaders"
         },
         "payload": {
-          "$ref": "#/components/schemas/KeycloakEventData"
+          "$ref": "#/components/schemas/KeycloakUserData"
         },
         "correlationId": {
           "description": "CloudEvents `id` (Keycloak olay kimliği).",
@@ -237,7 +637,6 @@
         },
         "bindings": {
           "amqp": {
-            "contentEncoding": "UTF-8",
             "bindingVersion": "0.3.0"
           }
         },
@@ -262,7 +661,30 @@
               "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
               "time": 1796385600000
             }
-          },
+          }
+        ]
+      },
+      "KeycloakAdminEvent": {
+        "name": "KeycloakAdminEvent",
+        "title": "Keycloak admin olayı (ikili kip)",
+        "contentType": "application/json",
+        "summary": "Admin `USER` yazımı eşitlemeyi uyandırır (silmede silme dışı kişi silme), `GROUP.DELETE` silinen ekip temizliğini. Veri Keycloak'tan okunur.",
+        "headers": {
+          "$ref": "#/components/schemas/KeycloakAdminHeaders"
+        },
+        "payload": {
+          "$ref": "#/components/schemas/KeycloakAdminData"
+        },
+        "correlationId": {
+          "description": "CloudEvents `id` (Keycloak olay kimliği).",
+          "location": "$message.header#/cloudEvents_id"
+        },
+        "bindings": {
+          "amqp": {
+            "bindingVersion": "0.3.0"
+          }
+        },
+        "examples": [
           {
             "name": "user-delete",
             "summary": "Admin API'siyle kişi silindi: core silme saga'sı dışındaysa tercih satırlarını siler",
@@ -436,7 +858,7 @@
       }
     },
     "schemas": {
-      "KeycloakCloudEventHeaders": {
+      "KeycloakUserHeaders": {
         "type": "object",
         "title": "CloudEvents başlıkları (ikili kip)",
         "required": [
@@ -462,7 +884,7 @@
           },
           "cloudEvents_type": {
             "type": "string",
-            "pattern": "^com\\.yildizskylab\\.keycloak\\.[a-z_.]+$",
+            "pattern": "^com\\.yildizskylab\\.keycloak\\.[a-z_]+$",
             "maxLength": 255
           },
           "cloudEvents_time": {
@@ -478,7 +900,7 @@
           }
         }
       },
-      "KeycloakEventData": {
+      "KeycloakUserData": {
         "type": "object",
         "title": "Keycloak olayının verisi (core'un okuduğu)",
         "description": "core yalnız bunları okur, gerisini yok sayar (tolerant reader). Kullanıcı olayı `type` taşır, admin olayı `resourceType` ve `operationType`.",
@@ -518,18 +940,98 @@
             "type": "integer"
           }
         },
-        "oneOf": [
-          {
-            "required": [
-              "type"
-            ]
+        "$id": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1",
+        "required": [
+          "type"
+        ]
+      },
+      "KeycloakAdminHeaders": {
+        "type": "object",
+        "title": "CloudEvents başlıkları (ikili kip)",
+        "required": [
+          "cloudEvents_specversion",
+          "cloudEvents_id",
+          "cloudEvents_source",
+          "cloudEvents_type"
+        ],
+        "properties": {
+          "cloudEvents_specversion": {
+            "type": "string",
+            "const": "1.0"
           },
-          {
-            "required": [
-              "resourceType",
-              "operationType"
-            ]
+          "cloudEvents_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "cloudEvents_source": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 255
+          },
+          "cloudEvents_type": {
+            "type": "string",
+            "pattern": "^com\\.yildizskylab\\.keycloak\\.admin\\.[a-z_]+\\.[a-z_]+$",
+            "maxLength": 255
+          },
+          "cloudEvents_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cloudEvents_subject": {
+            "type": "string"
+          },
+          "cloudEvents_dataschema": {
+            "type": "string",
+            "format": "uri"
           }
+        }
+      },
+      "KeycloakAdminData": {
+        "type": "object",
+        "title": "Keycloak olayının verisi (core'un okuduğu)",
+        "description": "core yalnız bunları okur, gerisini yok sayar (tolerant reader). Kullanıcı olayı `type` taşır, admin olayı `resourceType` ve `operationType`.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "type": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "realmId": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "clientId": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "userId": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "resourceType": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "operationType": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "resourcePath": {
+            "type": "string",
+            "description": "`users/<id>` ya da `groups/<id>` okunur; başka yol (ör. ileride `GROUP_MEMBERSHIP`'in `users/<id>/groups/<id>`'si) olay yine okunur ama yol tutulmaz."
+          },
+          "time": {
+            "type": "integer"
+          }
+        },
+        "$id": "tag:yildizskylab.com,2026:schema:keycloak.admin-event:1",
+        "required": [
+          "resourceType",
+          "operationType"
         ]
       },
       "FormsResponseCreatedEvent": {
@@ -585,6 +1087,7 @@
         }
       },
       "FormsResponseCreatedData": {
+        "$id": "tag:yildizskylab.com,2026:schema:forms.response.created:1",
         "type": "object",
         "additionalProperties": true,
         "required": [
@@ -710,6 +1213,7 @@
         }
       },
       "FormsResponseStatusChangedData": {
+        "$id": "tag:yildizskylab.com,2026:schema:forms.response.status_changed:1",
         "type": "object",
         "additionalProperties": true,
         "required": [
@@ -815,6 +1319,7 @@
         }
       },
       "FormsFormUpdatedData": {
+        "$id": "tag:yildizskylab.com,2026:schema:forms.form.updated:1",
         "type": "object",
         "additionalProperties": true,
         "required": [

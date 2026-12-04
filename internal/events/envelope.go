@@ -58,6 +58,12 @@ type Event struct {
 	// Queue it arrived on, and whether the broker delivered it before.
 	Queue       string
 	Redelivered bool
+	// Legacy is an event in a name or format the ADR-0071 2026-12-04
+	// addendum retires (Keycloak's body without CloudEvents headers, Forms'
+	// /forms and forms.* names): still read, counted
+	// (skylab_events_legacy_envelope_total) and logged until the migration's
+	// last step drops it.
+	Legacy bool
 }
 
 // TraceID is TraceParent's trace id, 32 hex digits; empty without one, or

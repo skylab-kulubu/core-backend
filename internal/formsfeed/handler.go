@@ -3,6 +3,7 @@ package formsfeed
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/core-backend/internal/events"
@@ -24,8 +25,27 @@ const Queue = "core.forms"
 func Subscription(r *Recorder) events.Subscription {
 	return events.Subscription{
 		Queue:  Queue,
+		Decode: Decode,
 		Handle: func(ctx context.Context, tx pgx.Tx, e events.Event) error { return r.handle(ctx, tx, e) },
 	}
+}
+
+// Decode is the core.forms decoder: CloudEvents (events.DecodeCloudEvent),
+// with an event in Forms' legacy names (its source /forms, a forms.* type or
+// an urn:skylab:schema: data schema) marked Legacy, so the consumer counts
+// it (ADR-0071, 2026-12-04 addendum: the migration's last step waits for
+// none).
+func Decode(m events.Message) (events.Event, error) {
+	e, err := events.DecodeCloudEvent(m)
+	if err == nil && IsLegacy(e) {
+		e.Legacy = true
+	}
+	return e, err
+}
+
+// IsLegacy: the event carries one of Forms' legacy names.
+func IsLegacy(e events.Event) bool {
+	return e.Source == LegacySource || CanonicalType(e.Type) != e.Type || strings.HasPrefix(e.DataSchema, "urn:skylab:")
 }
 
 func (r *Recorder) handle(ctx context.Context, tx pgx.Tx, e events.Event) error {

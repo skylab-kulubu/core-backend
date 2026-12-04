@@ -1,0 +1,711 @@
+{
+  "asyncapi": "3.0.0",
+  "id": "tag:yildizskylab.com,2026:asyncapi:keycloak-events",
+  "info": {
+    "title": "Keycloak olayları (keycloak-to-rabbitmq)",
+    "version": "3.4.0",
+    "description": "Keycloak'ın `keycloak-to-rabbitmq` sağlayıcısının `keycloak.events` exchange'ine yayımladığı olaylar (ADR-0071 karar 8; `docs/keycloak-events-to-rabbitmq.md`). Her mesaj bir CloudEvents 1.0 olayıdır, AMQP bağlamasının ikili kipinde: gövde olayın verisi (düz JSON), öznitelikler `cloudEvents_*` başlıklarıdır.\n\nYayın Keycloak işlemi commit edildikten sonra, giden kutusu ve publisher confirms olmadan yapılır; düşen olayı core'un eşitleme turu kapatır (ADR-0071 sapma 4). Routing key Keycloak'ın kendi biçimidir (`KK.EVENT.…`), realm ve istemciyi bağ için taşır.\n\nBu belge üretici sözleşmesidir: sağlayıcının birim testi her örneği aynı Keycloak olayından birebir üretir (`AsyncApiContractTest`), CI örnekleri şemaya karşı doğrular (`tests/asyncapi`). Platform dizini: e-skylab `docs/events/README.md`.",
+    "contact": {
+      "name": "SKY LAB",
+      "url": "https://github.com/skylab-kulubu/e-skylab-keycloak"
+    },
+    "license": {
+      "name": "Apache-2.0",
+      "url": "https://www.apache.org/licenses/LICENSE-2.0"
+    }
+  },
+  "defaultContentType": "application/json",
+  "servers": {
+    "production": {
+      "host": "{host}:5672",
+      "protocol": "amqp",
+      "protocolVersion": "0.9.1",
+      "pathname": "/skylab",
+      "title": "Production RabbitMQ",
+      "description": "Ortamın `sky-lab-production-events` iç ağındaki RabbitMQ 4.x; dışarı port yok, TLS yok (ADR-0071 karar 4 ve 7). vhost `skylab`.",
+      "variables": {
+        "host": {
+          "description": "RabbitMQ'nun events ağındaki servis adı (`KK_TO_RMQ_URL`)."
+        }
+      }
+    }
+  },
+  "channels": {
+    "userEvents": {
+      "address": "KK.EVENT.CLIENT.{realm}.SUCCESS.{clientId}.{eventType}",
+      "title": "Kullanıcı olayları",
+      "description": "Kataloğun kullanıcı olayları, yalnız başarılılar. `clientId` noktaları silinmiş istemci kimliği; istemcisi olmayan olayda `UNKNOWN`. Yönlendirilemeyen mesaj `unrouted` alternate exchange'ine düşer (policy `events`).",
+      "parameters": {
+        "realm": {
+          "description": "Realm adı, noktaları silinmiş. Dinleyici yalnız production'daki `e-skylab` realm'inde açıktır; sandbox realm'i broker'a bağlanmaz.",
+          "examples": [
+            "e-skylab"
+          ]
+        },
+        "clientId": {
+          "description": "İstemci kimliği, noktaları silinmiş; yoksa `UNKNOWN`.",
+          "examples": [
+            "account-center"
+          ]
+        },
+        "eventType": {
+          "description": "Keycloak olay türü.",
+          "enum": [
+            "REGISTER",
+            "UPDATE_EMAIL",
+            "UPDATE_PROFILE",
+            "DELETE_ACCOUNT"
+          ]
+        }
+      },
+      "messages": {
+        "userEvent": {
+          "name": "keycloakUserEvent",
+          "title": "Keycloak kullanıcı olayı",
+          "summary": "Kayıt, birincil e-posta ya da profil değişti, hesap silindi.",
+          "contentType": "application/json",
+          "headers": {
+            "type": "object",
+            "title": "Kullanıcı olayının CloudEvents başlıkları",
+            "description": "CloudEvents 1.0 öznitelikleri, AMQP bağlamasının ikili kipinde (binary content mode): her öznitelik `cloudEvents_` önekli bir uygulama başlığıdır, değeri kanonik dize biçimindedir. `datacontenttype` AMQP `content-type` özelliğidir (`application/json`).",
+            "additionalProperties": false,
+            "required": [
+              "cloudEvents_specversion",
+              "cloudEvents_id",
+              "cloudEvents_source",
+              "cloudEvents_type",
+              "cloudEvents_time",
+              "cloudEvents_subject",
+              "cloudEvents_dataschema"
+            ],
+            "properties": {
+              "cloudEvents_specversion": {
+                "type": "string",
+                "const": "1.0"
+              },
+              "cloudEvents_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "Keycloak'ın olay kimliği (olay deposundaki kimlik); gövdedeki `id` ve AMQP `message-id` ile aynı. `source` ile birlikte tekildir."
+              },
+              "cloudEvents_source": {
+                "type": "string",
+                "format": "uri",
+                "pattern": "^https://e\\.yildizskylab\\.com/realms/[A-Za-z0-9._~%-]+$",
+                "maxLength": 255,
+                "description": "Realm'in issuer adresi (`iss`): `https://e.yildizskylab.com/realms/<realm>`."
+              },
+              "cloudEvents_type": {
+                "type": "string",
+                "enum": [
+                  "com.yildizskylab.keycloak.register",
+                  "com.yildizskylab.keycloak.update_email",
+                  "com.yildizskylab.keycloak.update_profile",
+                  "com.yildizskylab.keycloak.delete_account"
+                ]
+              },
+              "cloudEvents_time": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Olayın Keycloak'taki zamanı, RFC 3339, UTC."
+              },
+              "cloudEvents_subject": {
+                "type": "string",
+                "pattern": "^users/[^/]+$"
+              },
+              "cloudEvents_dataschema": {
+                "type": "string",
+                "format": "uri",
+                "const": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"
+              }
+            }
+          },
+          "payload": {
+            "$ref": "#/components/schemas/KeycloakUserEventData"
+          },
+          "correlationId": {
+            "description": "Olayın kimliği: AMQP `message-id` (tüketici tekrarı buna göre eler).",
+            "location": "$message.header#/cloudEvents_id"
+          },
+          "bindings": {
+            "amqp": {
+              "bindingVersion": "0.3.0"
+            }
+          },
+          "examples": [
+            {
+              "name": "register",
+              "summary": "REGISTER (e-skylab realm'i, Account center istemcisi)",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "8c1f2a4e-6b3d-4f7a-9e1c-5d2b8a0f4e61",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.register",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"
+              },
+              "payload": {
+                "id": "8c1f2a4e-6b3d-4f7a-9e1c-5d2b8a0f4e61",
+                "type": "REGISTER",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "clientId": "account-center",
+                "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000
+              }
+            },
+            {
+              "name": "update_email",
+              "summary": "UPDATE_EMAIL (e-skylab realm'i, Account center istemcisi)",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "1a7e3c5b-9d2f-4e6a-8b1c-0f4d7e2a9c35",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.update_email",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"
+              },
+              "payload": {
+                "id": "1a7e3c5b-9d2f-4e6a-8b1c-0f4d7e2a9c35",
+                "type": "UPDATE_EMAIL",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "clientId": "account-center",
+                "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000
+              }
+            },
+            {
+              "name": "update_profile",
+              "summary": "UPDATE_PROFILE (e-skylab realm'i, Account center istemcisi)",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "4f2b8d6e-0a1c-4e3b-9f7d-6c5a2e8b1d07",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.update_profile",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"
+              },
+              "payload": {
+                "id": "4f2b8d6e-0a1c-4e3b-9f7d-6c5a2e8b1d07",
+                "type": "UPDATE_PROFILE",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "clientId": "account-center",
+                "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000
+              }
+            },
+            {
+              "name": "delete_account",
+              "summary": "DELETE_ACCOUNT (e-skylab realm'i, Account center istemcisi)",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "7d0e5a3c-2b8f-4c1e-a6d9-3e7b0f4c8a12",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.delete_account",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"
+              },
+              "payload": {
+                "id": "7d0e5a3c-2b8f-4c1e-a6d9-3e7b0f4c8a12",
+                "type": "DELETE_ACCOUNT",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "clientId": "account-center",
+                "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000
+              }
+            }
+          ]
+        }
+      },
+      "bindings": {
+        "amqp": {
+          "is": "routingKey",
+          "exchange": {
+            "name": "keycloak.events",
+            "type": "topic",
+            "durable": true,
+            "autoDelete": false,
+            "vhost": "skylab"
+          },
+          "bindingVersion": "0.3.0",
+          "x-alternate-exchange": "unrouted"
+        }
+      }
+    },
+    "adminUserEvents": {
+      "address": "KK.EVENT.ADMIN.{realm}.SUCCESS.USER.{operation}",
+      "title": "Admin kullanıcı olayları",
+      "description": "Admin API'siyle kullanıcı yazımı (`USER` için `CREATE`, `UPDATE`, `DELETE`; `ACTION` değil).",
+      "parameters": {
+        "realm": {
+          "description": "Realm adı, noktaları silinmiş. Dinleyici yalnız production'daki `e-skylab` realm'inde açıktır; sandbox realm'i broker'a bağlanmaz.",
+          "examples": [
+            "e-skylab"
+          ]
+        },
+        "operation": {
+          "description": "Admin işlemi.",
+          "enum": [
+            "CREATE",
+            "UPDATE",
+            "DELETE"
+          ]
+        }
+      },
+      "messages": {
+        "adminUserEvent": {
+          "name": "keycloakAdminUserEvent",
+          "title": "Keycloak admin kullanıcı olayı",
+          "summary": "Admin API'siyle kullanıcı açıldı, değişti ya da silindi.",
+          "contentType": "application/json",
+          "headers": {
+            "type": "object",
+            "title": "Admin kullanıcı olayının CloudEvents başlıkları",
+            "description": "CloudEvents 1.0 öznitelikleri, AMQP bağlamasının ikili kipinde (binary content mode): her öznitelik `cloudEvents_` önekli bir uygulama başlığıdır, değeri kanonik dize biçimindedir. `datacontenttype` AMQP `content-type` özelliğidir (`application/json`).",
+            "additionalProperties": false,
+            "required": [
+              "cloudEvents_specversion",
+              "cloudEvents_id",
+              "cloudEvents_source",
+              "cloudEvents_type",
+              "cloudEvents_time",
+              "cloudEvents_subject",
+              "cloudEvents_dataschema"
+            ],
+            "properties": {
+              "cloudEvents_specversion": {
+                "type": "string",
+                "const": "1.0"
+              },
+              "cloudEvents_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "Keycloak'ın olay kimliği (olay deposundaki kimlik); gövdedeki `id` ve AMQP `message-id` ile aynı. `source` ile birlikte tekildir."
+              },
+              "cloudEvents_source": {
+                "type": "string",
+                "format": "uri",
+                "pattern": "^https://e\\.yildizskylab\\.com/realms/[A-Za-z0-9._~%-]+$",
+                "maxLength": 255,
+                "description": "Realm'in issuer adresi (`iss`): `https://e.yildizskylab.com/realms/<realm>`."
+              },
+              "cloudEvents_type": {
+                "type": "string",
+                "enum": [
+                  "com.yildizskylab.keycloak.admin.user.create",
+                  "com.yildizskylab.keycloak.admin.user.update",
+                  "com.yildizskylab.keycloak.admin.user.delete"
+                ]
+              },
+              "cloudEvents_time": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Olayın Keycloak'taki zamanı, RFC 3339, UTC."
+              },
+              "cloudEvents_subject": {
+                "type": "string",
+                "pattern": "^users/[^/]+$"
+              },
+              "cloudEvents_dataschema": {
+                "type": "string",
+                "format": "uri",
+                "const": "tag:yildizskylab.com,2026:schema:keycloak.admin-event:1"
+              }
+            }
+          },
+          "payload": {
+            "$ref": "#/components/schemas/KeycloakAdminEventData"
+          },
+          "correlationId": {
+            "description": "Olayın kimliği: AMQP `message-id` (tüketici tekrarı buna göre eler).",
+            "location": "$message.header#/cloudEvents_id"
+          },
+          "bindings": {
+            "amqp": {
+              "bindingVersion": "0.3.0"
+            }
+          },
+          "examples": [
+            {
+              "name": "user-create",
+              "summary": "Admin API'siyle kullanıcı CREATE",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "41aa9c2e-7f3b-4d1e-8a6c-2b9e5f0d7c13",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.admin.user.create",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.admin-event:1"
+              },
+              "payload": {
+                "id": "41aa9c2e-7f3b-4d1e-8a6c-2b9e5f0d7c13",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "resourceType": "USER",
+                "operationType": "CREATE",
+                "resourcePath": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000
+              }
+            },
+            {
+              "name": "user-update",
+              "summary": "Admin API'siyle kullanıcı UPDATE",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "62bc0d4f-8e1a-4c2b-9d7e-3a6f1b8c5e24",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.admin.user.update",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.admin-event:1"
+              },
+              "payload": {
+                "id": "62bc0d4f-8e1a-4c2b-9d7e-3a6f1b8c5e24",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "resourceType": "USER",
+                "operationType": "UPDATE",
+                "resourcePath": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000
+              }
+            },
+            {
+              "name": "user-delete",
+              "summary": "Admin API'siyle kullanıcı DELETE",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "83cd1e5a-9f2b-4d3c-8e6f-4b7a2c9d6f35",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.admin.user.delete",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.admin-event:1"
+              },
+              "payload": {
+                "id": "83cd1e5a-9f2b-4d3c-8e6f-4b7a2c9d6f35",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "resourceType": "USER",
+                "operationType": "DELETE",
+                "resourcePath": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000
+              }
+            }
+          ]
+        }
+      },
+      "bindings": {
+        "amqp": {
+          "is": "routingKey",
+          "exchange": {
+            "name": "keycloak.events",
+            "type": "topic",
+            "durable": true,
+            "autoDelete": false,
+            "vhost": "skylab"
+          },
+          "bindingVersion": "0.3.0",
+          "x-alternate-exchange": "unrouted"
+        }
+      }
+    },
+    "adminGroupDelete": {
+      "address": "KK.EVENT.ADMIN.{realm}.SUCCESS.GROUP.DELETE",
+      "title": "Grup silme",
+      "description": "`GROUP` için yalnız `DELETE` (ADR-0071 eki 2026-10-26). `CREATE`/`UPDATE` ve `GROUP_MEMBERSHIP` gönderilmez.",
+      "parameters": {
+        "realm": {
+          "description": "Realm adı, noktaları silinmiş. Dinleyici yalnız production'daki `e-skylab` realm'inde açıktır; sandbox realm'i broker'a bağlanmaz.",
+          "examples": [
+            "e-skylab"
+          ]
+        }
+      },
+      "messages": {
+        "adminGroupDelete": {
+          "name": "keycloakAdminGroupDelete",
+          "title": "Keycloak grup silme",
+          "summary": "Konsoldan ya da Admin API'siyle grup (alt grup dahil) silindi.",
+          "contentType": "application/json",
+          "headers": {
+            "type": "object",
+            "title": "Grup silmenin CloudEvents başlıkları",
+            "description": "CloudEvents 1.0 öznitelikleri, AMQP bağlamasının ikili kipinde (binary content mode): her öznitelik `cloudEvents_` önekli bir uygulama başlığıdır, değeri kanonik dize biçimindedir. `datacontenttype` AMQP `content-type` özelliğidir (`application/json`).",
+            "additionalProperties": false,
+            "required": [
+              "cloudEvents_specversion",
+              "cloudEvents_id",
+              "cloudEvents_source",
+              "cloudEvents_type",
+              "cloudEvents_time",
+              "cloudEvents_subject",
+              "cloudEvents_dataschema"
+            ],
+            "properties": {
+              "cloudEvents_specversion": {
+                "type": "string",
+                "const": "1.0"
+              },
+              "cloudEvents_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "Keycloak'ın olay kimliği (olay deposundaki kimlik); gövdedeki `id` ve AMQP `message-id` ile aynı. `source` ile birlikte tekildir."
+              },
+              "cloudEvents_source": {
+                "type": "string",
+                "format": "uri",
+                "pattern": "^https://e\\.yildizskylab\\.com/realms/[A-Za-z0-9._~%-]+$",
+                "maxLength": 255,
+                "description": "Realm'in issuer adresi (`iss`): `https://e.yildizskylab.com/realms/<realm>`."
+              },
+              "cloudEvents_type": {
+                "type": "string",
+                "enum": [
+                  "com.yildizskylab.keycloak.admin.group.delete"
+                ]
+              },
+              "cloudEvents_time": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Olayın Keycloak'taki zamanı, RFC 3339, UTC."
+              },
+              "cloudEvents_subject": {
+                "type": "string",
+                "pattern": "^groups/[^/]+$"
+              },
+              "cloudEvents_dataschema": {
+                "type": "string",
+                "format": "uri",
+                "const": "tag:yildizskylab.com,2026:schema:keycloak.admin-event:1"
+              }
+            }
+          },
+          "payload": {
+            "$ref": "#/components/schemas/KeycloakAdminEventData"
+          },
+          "correlationId": {
+            "description": "Olayın kimliği: AMQP `message-id` (tüketici tekrarı buna göre eler).",
+            "location": "$message.header#/cloudEvents_id"
+          },
+          "bindings": {
+            "amqp": {
+              "bindingVersion": "0.3.0"
+            }
+          },
+          "examples": [
+            {
+              "name": "group-delete",
+              "summary": "Grup (alt grup dahil) silindi; adı ve yolu gitmez",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "7d02e6b1-4c9a-4f3e-b2d8-5a1c7e9f0b46",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.admin.group.delete",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "groups/9e3c1d7a-5b2f-4a6e-8c0d-3f1b7e9a2c54",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.admin-event:1"
+              },
+              "payload": {
+                "id": "7d02e6b1-4c9a-4f3e-b2d8-5a1c7e9f0b46",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "resourceType": "GROUP",
+                "operationType": "DELETE",
+                "resourcePath": "groups/9e3c1d7a-5b2f-4a6e-8c0d-3f1b7e9a2c54",
+                "time": 1796385600000
+              }
+            }
+          ]
+        }
+      },
+      "bindings": {
+        "amqp": {
+          "is": "routingKey",
+          "exchange": {
+            "name": "keycloak.events",
+            "type": "topic",
+            "durable": true,
+            "autoDelete": false,
+            "vhost": "skylab"
+          },
+          "bindingVersion": "0.3.0",
+          "x-alternate-exchange": "unrouted"
+        }
+      }
+    }
+  },
+  "operations": {
+    "publishUserEvent": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/userEvents"
+      },
+      "summary": "Kullanıcı olayını yayımlar",
+      "messages": [
+        {
+          "$ref": "#/channels/userEvents/messages/userEvent"
+        }
+      ],
+      "bindings": {
+        "amqp": {
+          "deliveryMode": 2,
+          "mandatory": false,
+          "timestamp": true,
+          "bindingVersion": "0.3.0"
+        }
+      }
+    },
+    "publishAdminUserEvent": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/adminUserEvents"
+      },
+      "summary": "Admin kullanıcı olayını yayımlar",
+      "messages": [
+        {
+          "$ref": "#/channels/adminUserEvents/messages/adminUserEvent"
+        }
+      ],
+      "bindings": {
+        "amqp": {
+          "deliveryMode": 2,
+          "mandatory": false,
+          "timestamp": true,
+          "bindingVersion": "0.3.0"
+        }
+      }
+    },
+    "publishAdminGroupDelete": {
+      "action": "send",
+      "channel": {
+        "$ref": "#/channels/adminGroupDelete"
+      },
+      "summary": "Grup silmeyi yayımlar",
+      "messages": [
+        {
+          "$ref": "#/channels/adminGroupDelete/messages/adminGroupDelete"
+        }
+      ],
+      "bindings": {
+        "amqp": {
+          "deliveryMode": 2,
+          "mandatory": false,
+          "timestamp": true,
+          "bindingVersion": "0.3.0"
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "KeycloakUserEventData": {
+        "$id": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1",
+        "type": "object",
+        "title": "Keycloak kullanıcı olayı (veri)",
+        "description": "Yalnız kimlikler. IP, oturum, `details` (kayıtta kullanıcı adı ve e-posta, UPDATE_EMAIL'de eski ve yeni adres) gönderilmez (ADR-0071 karar 5 ve 8). Değeri olmayan alan yazılmaz.",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "type",
+          "realmId",
+          "userId",
+          "time"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "REGISTER",
+              "UPDATE_EMAIL",
+              "UPDATE_PROFILE",
+              "DELETE_ACCOUNT"
+            ]
+          },
+          "realmId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "clientId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Olayı doğuran istemci; istemcisiz olayda yazılmaz."
+          },
+          "userId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "time": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Unix zamanı, milisaniye."
+          }
+        }
+      },
+      "KeycloakAdminEventData": {
+        "$id": "tag:yildizskylab.com,2026:schema:keycloak.admin-event:1",
+        "type": "object",
+        "title": "Keycloak admin olayı (veri)",
+        "description": "Yalnız kimlikler. Admin temsili (`representation`) ve yazarı (`authDetails`) gönderilmez; grup silmede grubun adı ve yolu gitmez.",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "realmId",
+          "resourceType",
+          "operationType",
+          "resourcePath",
+          "time"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "realmId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "resourceType": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "GROUP",
+              "GROUP_MEMBERSHIP"
+            ],
+            "description": "`GROUP_MEMBERSHIP` henüz yayımlanmıyor (ADR-0071'in core.events eki); geldiğinde `resourcePath` `users/<id>/groups/<id>` olur."
+          },
+          "operationType": {
+            "type": "string",
+            "enum": [
+              "CREATE",
+              "UPDATE",
+              "DELETE"
+            ]
+          },
+          "resourcePath": {
+            "type": "string",
+            "pattern": "^(users/[^/]+(/groups/[^/]+)?|groups/[^/]+)$",
+            "description": "`users/<id>`, `groups/<id>`; `GROUP_MEMBERSHIP`'te `users/<id>/groups/<id>`. Olayın `subject`'i aynı değerdir."
+          },
+          "time": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Unix zamanı, milisaniye."
+          }
+        }
+      }
+    }
+  }
+}

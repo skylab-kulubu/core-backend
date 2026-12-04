@@ -1,0 +1,11 @@
+{
+  "_aciklama": [
+    "Yayıncıların AsyncAPI belgelerinin kopyaları (ADR-0071 eki 2026-12-04, consumer-driven sözleşme): cmd/core-backend'in TestProducerExamplesAreReadByCore testi her yayıncı örneğini core'un çözücüsünden geçirir.",
+    "Kopya, ref'teki üst kaynakla bayt bayt aynı olmalı: scripts/asyncapi/upstream.cjs (lint işi). Yayıncı belgesi değişince ref ve kopya birlikte güncellenir; e-skylab'ın gece işi main'in ref'ten ilerlediğini yakalar.",
+    "queue: örneklerin core'da düştüğü kuyruk (çözücüyü seçer)."
+  ],
+  "producers": [
+    { "file": "keycloak.asyncapi.json", "repo": "skylab-kulubu/e-skylab-keycloak", "path": "rabbitmq-provider/asyncapi.json", "ref": "c572968011a4a33516a382d665860bef727cd5c9", "queue": "core.keycloak" },
+    { "file": "forms.asyncapi.json", "repo": "skylab-kulubu/e-skylab", "path": "docs/events/forms.asyncapi.json", "ref": "dbf3cb4d3604e20c1372ce361d42c174f8024239", "queue": "core.forms" }
+  ]
+}

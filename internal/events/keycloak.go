@@ -125,7 +125,9 @@ func DecodeKeycloak(m Message) (Event, error) {
 		ce.Data = legacy.Data
 		return ce, nil
 	}
-	return decodeKeycloakBody(m)
+	event, err := decodeKeycloakBody(m)
+	event.Legacy = err == nil
+	return event, err
 }
 
 // keycloakBodyID is the id in a Keycloak body, empty when there is none.

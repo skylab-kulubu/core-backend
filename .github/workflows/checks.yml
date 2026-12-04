@@ -199,6 +199,7 @@ jobs:
         run: |
           npm ci --prefix scripts/asyncapi --ignore-scripts --no-audit --no-fund --loglevel=error
           node scripts/asyncapi/check.cjs asyncapi.json
+          node scripts/asyncapi/upstream.cjs contracts/producers.json
 
       # The opt-in Keycloak integration test sits behind a build tag the
       # test jobs leave out; vet compiles it so it does not rot.

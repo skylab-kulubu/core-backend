@@ -393,3 +393,27 @@ func TestLegacySourceAndTypesAreReadTheSameWay(t *testing.T) {
 		t.Fatalf("CanonicalType = %q", got)
 	}
 }
+
+// The core.forms decoder marks Forms' legacy names, so the consumer counts
+// them until the migration's last step.
+func TestDecodeMarksLegacyNames(t *testing.T) {
+	envelope := func(source, typ, schema string) events.Message {
+		return events.Message{ContentType: events.CloudEventsContentType, Body: []byte(`{"specversion":"1.0","id":"1","source":"` +
+			source + `","type":"` + typ + `","dataschema":"` + schema + `","data":{}}`)}
+	}
+	for name, tc := range map[string]struct {
+		m      events.Message
+		legacy bool
+	}{
+		"the new names":    {envelope(Source, TypeFormUpdated, "tag:yildizskylab.com,2026:schema:forms.form.updated:1"), false},
+		"legacy source":    {envelope(LegacySource, TypeFormUpdated, "tag:yildizskylab.com,2026:schema:forms.form.updated:1"), true},
+		"legacy type":      {envelope(Source, "forms.form.updated", "tag:yildizskylab.com,2026:schema:forms.form.updated:1"), true},
+		"legacy schema":    {envelope(Source, TypeFormUpdated, "urn:skylab:schema:forms.form.updated:1"), true},
+		"all legacy today": {envelope(LegacySource, "forms.form.updated", "urn:skylab:schema:forms.form.updated:1"), true},
+	} {
+		e, err := Decode(tc.m)
+		if err != nil || e.Legacy != tc.legacy {
+			t.Fatalf("%s: legacy = %v, err = %v", name, e.Legacy, err)
+		}
+	}
+}

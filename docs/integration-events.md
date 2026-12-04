@@ -425,10 +425,22 @@ sends (Keycloak: `e-skylab-keycloak` `rabbitmq-provider/asyncapi.json`;
 Forms: e-skylab `docs/events/forms.asyncapi.json` until Forms carries it),
 e-skylab `docs/events/README.md` lists them with the exchanges, queues, DLX,
 DLQs and the alternate exchange, and core's [`asyncapi.json`](../asyncapi.json)
-says what core reads, on which queue. CI checks core's document, its
-examples against their schemas and the CloudEvents rule (`lint`,
-`scripts/asyncapi`), and `cmd/core-backend`'s test reads every example
-through core's own decoders.
+says what core reads, on which queue, with `core.retry` and the wait queues
+of the delayed retries. CI checks core's document, its examples against
+their schemas and the CloudEvents rule (each event's `dataschema` is the
+`$id` of its data's schema) (`lint`, `scripts/asyncapi`), and
+`cmd/core-backend`'s test reads every example through core's own decoders.
+
+The consumer-driven side: core's receive schemas are its contract.
+`contracts/` holds copies of the producers' documents, each pinned to a
+commit in `contracts/producers.json`; `lint` checks every copy is byte for
+byte the upstream file at its ref (`scripts/asyncapi/upstream.cjs`), and
+`TestProducerExamplesAreReadByCore` reads every producer example through
+the decoder of the queue it lands on. e-skylab's `tools/asyncapi/contracts.cjs`
+checks the producers' examples against core's receive schemas on every
+e-skylab pull request and nightly, and fails the nightly run when a
+producer's main has moved past the pinned ref: then the copy and the ref are
+updated here.
 
 The rule (CloudEvents 1.0, its MUSTs and SHOULDs): `type` reverse-DNS under
 `com.yildizskylab.` (the routing key is the type without that prefix, so the
@@ -446,9 +458,11 @@ over a compatibility window):
 2. Keycloak 3.4.0 and Forms' release that publishes the new names, in any
    order after step 1. An outbox row keeps the envelope it was written with,
    so a retry never mixes the two.
-3. When `core.forms`, `core.keycloak`, their DLQs and Forms' outbox hold no
-   message of the legacy names (the release log checks, not a window of
-   days): core drops the legacy reading (`formsfeed.LegacySource`, the
+3. When `core.forms`, `core.keycloak`, their DLQs, their wait queues and
+   Forms' outbox hold no message of the legacy names (the release log
+   checks, not a window of days; core counts every delivery in a legacy
+   envelope, `skylab_events_legacy_envelope_total{queue}`, and logs
+   `events_legacy_envelope`): core drops the legacy reading (`formsfeed.LegacySource`, the
    legacy types, `events.KeycloakSource` and the headerless Keycloak path).
 
 A consumed event's record keys on its source: an event Keycloak or Forms
@@ -485,7 +499,8 @@ outcome: processed, duplicate or unrelated), `events_retry` (an in-process
 retry), `events_retry_delayed` (handed to a wait queue: which retry of how
 many, the wait), `events_retry_unavailable` (no wait queue took the copy, and
 why), `events_dead_lettered` (with the in-process tries and the delayed
-retries it had), `events_settle_failed`,
+retries it had), `events_legacy_envelope` (an event in a legacy name or
+format, still read), `events_settle_failed`,
 `events_record_cleanup_failed`, `keycloak_account_deleted_by_user`,
 `keycloak_user_deleted_outside_erasure`, `form_response` (`via` `event`),
 `form_response_submitted_at_ignored`, `form_state`,
@@ -500,6 +515,10 @@ retries it had), `events_settle_failed`,
 - `skylab_events_consumed_total{queue,outcome="processed|duplicate|unrelated|delayed|dead_lettered"}`
 - `skylab_events_redelivered_total{queue}`, `skylab_events_retries_total{queue}` (in-process)
 - `skylab_events_delayed_retries_total{queue,wait="10s|1m|10m|1h"}`
+- `skylab_events_legacy_envelope_total{queue}`: deliveries in a legacy
+  envelope (Keycloak's body without CloudEvents headers, Forms' `/forms`,
+  `forms.*` or `urn:skylab:schema:` names); the migration's last step waits
+  for it to stop growing
 - `skylab_events_dlq_total{queue,reason="invalid_envelope|permanent|retries_exhausted|retry_unavailable|handler_panic"}`
 - `skylab_events_records_deleted_total`, `skylab_events_record_cleanup_failures_total`
 - `skylab_keycloak_users_deleted_outside_erasure_total` (with the consumer on)
