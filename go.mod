@@ -1,6 +1,8 @@
 module github.com/skylab-kulubu/core-backend
 
-go 1.25.0
+go 1.27.0
+
+toolchain go1.27.4
 
 require (
 	github.com/Nerzal/gocloak/v13 v13.9.0
