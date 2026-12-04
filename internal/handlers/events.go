@@ -452,7 +452,7 @@ func (h *EventHandler) List(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği silme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Yayımlanmış ya da iptal edilmiş etkinliği yalnız event:manage geri alır (event_not_draft); formu başka yerde kullanılıyor (form_in_use: formId, görebilene event)"
 //	@Router			/events/{id}/restore [post]
 func (h *EventHandler) Restore(c fiber.Ctx) error {
@@ -926,7 +926,7 @@ func (h *EventHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği silme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Taslak değil, yalnız event:manage arşivler (event_not_draft)"
 //	@Router			/events/{id} [delete]
 func (h *EventHandler) Delete(c fiber.Ctx) error {
@@ -959,7 +959,7 @@ func (h *EventHandler) Delete(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; Media başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/images [post]
 func (h *EventHandler) AddImages(c fiber.Ctx) error {
@@ -984,7 +984,7 @@ func (h *EventHandler) AddImages(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da Media galeride değil"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da Media galeride değil; kişinin göremediği taslak etkinlik de 404"
 //	@Router			/events/{id}/images [delete]
 func (h *EventHandler) RemoveImages(c fiber.Ctx) error {
 	return h.eventMediaChange(c, func(p authz.Principal, id uuid.UUID, ids []uuid.UUID) (event.Event, error) {
@@ -1060,7 +1060,7 @@ func (h *EventHandler) OrderFiles(list event.MediaList) fiber.Handler {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; Media başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/files [post]
 func (h *EventHandler) AddEventFiles(c fiber.Ctx) error { return h.AddFiles(event.Files)(c) }
@@ -1081,7 +1081,7 @@ func (h *EventHandler) AddEventFiles(c fiber.Ctx) error { return h.AddFiles(even
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da Media listede değil"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da Media listede değil; kişinin göremediği taslak etkinlik de 404"
 //	@Router			/events/{id}/files [delete]
 func (h *EventHandler) RemoveEventFiles(c fiber.Ctx) error { return h.RemoveFiles(event.Files)(c) }
 
@@ -1101,7 +1101,7 @@ func (h *EventHandler) RemoveEventFiles(c fiber.Ctx) error { return h.RemoveFile
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; bir kimlik iki kez"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Gövde listenin bütün öğelerini tam bir kez saymıyor (kodsuz)"
 //	@Router			/events/{id}/files/order [put]
 func (h *EventHandler) OrderEventFiles(c fiber.Ctx) error { return h.OrderFiles(event.Files)(c) }
@@ -1121,7 +1121,7 @@ func (h *EventHandler) OrderEventFiles(c fiber.Ctx) error { return h.OrderFiles(
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; Media başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/videos [post]
 func (h *EventHandler) AddEventVideos(c fiber.Ctx) error { return h.AddFiles(event.Videos)(c) }
@@ -1142,7 +1142,7 @@ func (h *EventHandler) AddEventVideos(c fiber.Ctx) error { return h.AddFiles(eve
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da Media listede değil"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da Media listede değil; kişinin göremediği taslak etkinlik de 404"
 //	@Router			/events/{id}/videos [delete]
 func (h *EventHandler) RemoveEventVideos(c fiber.Ctx) error { return h.RemoveFiles(event.Videos)(c) }
 
@@ -1162,7 +1162,7 @@ func (h *EventHandler) RemoveEventVideos(c fiber.Ctx) error { return h.RemoveFil
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; bir kimlik iki kez"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Gövde listenin bütün öğelerini tam bir kez saymıyor (kodsuz)"
 //	@Router			/events/{id}/videos/order [put]
 func (h *EventHandler) OrderEventVideos(c fiber.Ctx) error { return h.OrderFiles(event.Videos)(c) }
@@ -1190,7 +1190,7 @@ type posterBody struct {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, posterId yok"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; görsel başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da video etkinliğin değil"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da video etkinliğin değil; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Kapak aynı anda başka istekle değişip duruyor (kodsuz)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/videos/{mediaId}/poster [put]
@@ -1219,7 +1219,7 @@ func (h *EventHandler) SetVideoPoster(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da video etkinliğin değil"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da video etkinliğin değil; kişinin göremediği taslak etkinlik de 404"
 //	@Router			/events/{id}/videos/{mediaId}/poster [delete]
 func (h *EventHandler) ClearVideoPoster(c fiber.Ctx) error {
 	return h.videoPosterChange(c, func() (*uuid.UUID, bool) { return nil, true })
