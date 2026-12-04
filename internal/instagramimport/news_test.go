@@ -31,7 +31,7 @@ func newsRow(n int, kind, publish string, expires any) map[string]any {
 		"body": "<p>Gizli gövde</p>", "tags": []any{"skydays"}, "relatedTeams": []any{"SKYDAYS"}, "partners": []any{"MATE"},
 		"surfaces": []any{"ana-site", "uygulama"},
 		"cover":    img("medya/"+key[:16]+"/01.webp", map[string]any{"alt": "Sahnede konuşan bir kişi"}),
-		"gallery":  []any{img("medya/"+key[:16]+"/02.webp", nil)},
+		"gallery":  []any{img("medya/"+key[:16]+"/02.webp", map[string]any{"alt": "  Kürsüdeki   üç takım "})},
 	}
 }
 
@@ -78,6 +78,9 @@ func TestReadNews(t *testing.T) {
 	}
 	if plan.Rows[0].Cover == nil || plan.Rows[0].CoverAlt != "Sahnede konuşan bir kişi" || len(plan.Rows[0].Gallery) != 1 {
 		t.Fatalf("images %+v", plan.Rows[0])
+	}
+	if len(plan.Rows[0].GalleryAlts) != 1 || plan.Rows[0].GalleryAlts[0] != "Kürsüdeki üç takım" {
+		t.Fatalf("gallery alts %q", plan.Rows[0].GalleryAlts)
 	}
 	if len(plan.Rows[2].Gallery) != 0 {
 		t.Fatal("the withheld image was kept")

@@ -23,25 +23,12 @@ func (m mappingRows) ForForm(_ context.Context, formID uuid.UUID) ([]formsfeed.M
 	return out, nil
 }
 
-// answersReader is Forms' single read of an anonymous answer: the answers
-// of each response id.
-type answersReader map[uuid.UUID]map[string]string
-
-func (a answersReader) Response(_ context.Context, formID, responseID uuid.UUID, fields ...string) (formsfeed.Response, error) {
-	asked := map[string]string{}
-	for _, f := range fields {
-		if v, ok := a[responseID][f]; ok {
-			asked[f] = v
-		}
-	}
-	return formsfeed.Response{FormID: formID, ResponseID: responseID, Status: formsfeed.StatusAccepted, Version: 1, Answers: asked}, nil
-}
-
-// The HTTP report of an anonymous answer, through the mapping, by the one
-// Ticket rule: a guest Ticket; the same e-mail again writes no second one;
-// a declined answer marks the Ticket it wrote (K6); a second Event listing the
-// form without a mapping gets no guest.
-func TestTheHTTPReportOfAnAnonymousAnswerThroughTheMapping(t *testing.T) {
+// An anonymous answer, through the mapping, by the one Ticket rule (the
+// steps Recorder.Response takes for an event or a pull without the
+// Unticketed respondents): a guest Ticket; the same e-mail again writes no
+// second one; a declined answer marks the Ticket it wrote (K6); a second
+// Event listing the form without a mapping gets no guest.
+func TestAnAnonymousAnswerThroughTheMapping(t *testing.T) {
 	ctx := context.Background()
 	w := newWorld(t, 0, false, 0)
 	other, err := w.events.Create(ctx, event.Event{Name: "Eski", Location: "YTÜ", OwnerTeam: "WEBLAB", FormURL: "https://forms.yildizskylab.com/" + w.formID.String()})
@@ -49,21 +36,37 @@ func TestTheHTTPReportOfAnAnonymousAnswerThroughTheMapping(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, second, third := uuid.New(), uuid.New(), uuid.New()
-	reader := answersReader{
+	answers := map[uuid.UUID]map[string]string{
 		first:  {"n": "Ada Lovelace", "e": "Ada@Example.com", "phone": "555"},
 		second: {"n": "Ada King", "e": "ada@example.com"},
 		third:  {"n": "Ada", "e": "solo@example.com"},
 	}
 	m := &formsfeed.MappedGuests{
 		Store:  mappingRows{{EventID: w.ev.ID, FormID: w.formID, FullName: "n", Email: "e"}},
-		Events: w.events.(formsfeed.EventLister), Forms: reader,
+		Events: w.events.(formsfeed.EventLister),
 	}
 	record := func(ctx context.Context, r ticket.FormResponse) (ticket.FormResponseResult, error) {
 		return w.svc.RecordFormResponse(ctx, formsService, r)
 	}
+	// through is who the answer names (an accepted one through the
+	// mappings), then the rule.
+	through := func(m *formsfeed.MappedGuests, id uuid.UUID, status ticket.FormResponseStatus) (ticket.FormResponseResult, error) {
+		var mappings []formsfeed.Mapping
+		if status == ticket.FormResponseAccepted {
+			var err error
+			if mappings, err = m.Mappings(ctx, w.formID); err != nil {
+				return ticket.FormResponseResult{}, err
+			}
+		}
+		respondents, outcome := formsfeed.ResolveRespondents(nil, nil, answers[id], mappings)
+		if outcome != "" {
+			return ticket.FormResponseResult{Outcome: outcome}, nil
+		}
+		return formsfeed.RecordRespondents(ctx, record, ticket.FormResponse{FormID: w.formID, ResponseID: id, Status: status}, respondents)
+	}
 	report := func(id uuid.UUID, status ticket.FormResponseStatus) ticket.FormResponseResult {
 		t.Helper()
-		got, err := m.RecordReport(ctx, record, ticket.FormResponse{FormID: w.formID, ResponseID: id, Status: status})
+		got, err := through(m, id, status)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -112,9 +115,9 @@ func TestTheHTTPReportOfAnAnonymousAnswerThroughTheMapping(t *testing.T) {
 		t.Fatalf("after the decline %+v", held)
 	}
 
-	// Without a mapping the report is no_respondent, as before.
-	none := &formsfeed.MappedGuests{Store: mappingRows{}, Events: w.events.(formsfeed.EventLister), Forms: reader}
-	if got, err := none.RecordReport(ctx, record, ticket.FormResponse{FormID: w.formID, ResponseID: uuid.New(), Status: ticket.FormResponseAccepted}); err != nil || got.Outcome != ticket.FormResponseNoRespondent {
+	// Without a mapping the answer is no_respondent, as before.
+	none := &formsfeed.MappedGuests{Store: mappingRows{}, Events: w.events.(formsfeed.EventLister)}
+	if got, err := through(none, uuid.New(), ticket.FormResponseAccepted); err != nil || got.Outcome != ticket.FormResponseNoRespondent {
 		t.Fatalf("no mapping: %+v %v", got, err)
 	}
 }

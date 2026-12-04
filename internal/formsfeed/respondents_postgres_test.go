@@ -18,16 +18,18 @@ import (
 // respondentWorld is one PostgreSQL with an Event listing a form, the one
 // Ticket rule, and the Unticketed respondents.
 type respondentWorld struct {
-	pool    *pgxpool.Pool
-	events  *event.PostgresStore
-	svc     ticket.Service
-	rs      *formsfeed.Respondents
-	pulls   *formsfeed.PostgresPulls
-	ev      event.Event
-	formID  uuid.UUID
-	editor  authz.Principal
-	reports *formsfeed.MappedGuests
-	record  formsfeed.RecordFunc
+	pool   *pgxpool.Pool
+	events *event.PostgresStore
+	svc    ticket.Service
+	rs     *formsfeed.Respondents
+	pulls  *formsfeed.PostgresPulls
+	ev     event.Event
+	formID uuid.UUID
+	editor authz.Principal
+	mapped *formsfeed.MappedGuests
+	record formsfeed.RecordFunc
+	// details are Forms' answers to the mappings' questions, by answer.
+	details map[uuid.UUID]map[string]string
 }
 
 func newRespondentWorld(t *testing.T, auto bool, capacity int, waitlist bool) respondentWorld {
@@ -62,17 +64,28 @@ func newRespondentWorld(t *testing.T, auto bool, capacity int, waitlist bool) re
 	return respondentWorld{
 		pool: pool, events: evStore, svc: svc, rs: rs, pulls: pulls, ev: ev, formID: formID,
 		editor:  authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/YK"}},
-		reports: &formsfeed.MappedGuests{Store: formsfeed.NewPostgresMappings(pool), Events: evStore, Respondents: rs},
+		mapped:  &formsfeed.MappedGuests{Store: formsfeed.NewPostgresMappings(pool), Events: evStore},
 		record:  record,
+		details: map[uuid.UUID]map[string]string{},
 	}
 }
 
+// report is an answer of Forms' named guest, by the steps Recorder.Response
+// takes for an event or a pull: who it names (ResolveRespondents, with the
+// details w.details gives), then the Unticketed respondents
+// (Respondents.Route).
 func (w respondentWorld) report(t *testing.T, responseID uuid.UUID, status ticket.FormResponseStatus, email string) ticket.FormResponseResult {
 	t.Helper()
-	got, err := w.reports.RecordReport(context.Background(), w.record, ticket.FormResponse{
-		FormID: w.formID, ResponseID: responseID, Status: status,
-		Guest: &ticket.GuestInfo{FirstName: "Ada", LastName: "Lovelace", Email: email},
-	})
+	ctx := context.Background()
+	var mappings []formsfeed.Mapping
+	if answers := w.details[responseID]; answers != nil {
+		var err error
+		if mappings, err = w.mapped.Mappings(ctx, w.formID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	respondents, _ := formsfeed.ResolveRespondents(nil, &formsfeed.Guest{FirstName: "Ada", LastName: "Lovelace", Email: email}, w.details[responseID], mappings)
+	got, err := w.rs.Route(ctx, w.record, ticket.FormResponse{FormID: w.formID, ResponseID: responseID, Status: status}, respondents)
 	if err != nil {
 		t.Fatal(err)
 	}

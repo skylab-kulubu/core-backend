@@ -188,6 +188,19 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      # The RabbitMQ event catalog (ADR-0071, 2026-12-04 addendum): the
+      # document, every example against its schemas and the CloudEvents rule.
+      # cmd/core-backend's test reads every example through core's decoders.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.22.1
+
+      - name: Event contract (asyncapi.json)
+        run: |
+          npm ci --prefix scripts/asyncapi --ignore-scripts --no-audit --no-fund --loglevel=error
+          node scripts/asyncapi/check.cjs asyncapi.json
+          node scripts/asyncapi/upstream.cjs contracts/producers.json
+
       # The opt-in Keycloak integration test sits behind a build tag the
       # test jobs leave out; vet compiles it so it does not rot.
       - name: go vet (keycloakit)

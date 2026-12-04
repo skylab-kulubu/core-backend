@@ -48,7 +48,7 @@ type TxBeginner interface {
 
 // Puller runs the pulls: an organizer's backfill and the daily catch-up
 // (docs/form-pulls.md). Each answer goes through Recorder.Response, the
-// events' and the HTTP report's Ticket rule.
+// events' Ticket rule.
 type Puller struct {
 	Queue    PullQueue
 	Forms    Lister

@@ -28,8 +28,7 @@ Everything that reads Forms rides `EVENTS_FORMS_ENABLED` ([form-pulls.md](form-p
 
 ## Where an answer goes
 
-The HTTP report (`POST /v1/forms/{formId}/responses`), a `core.forms` event
-and a pull take the same way (`Respondents.Route`), after the person is
+A `core.forms` event and a pull take the same way (`Respondents.Route`), after the person is
 resolved (`ResolveRespondents`: a signed-in person, Forms' named guest, or a
 guest built from the Event's form mapping, [form-mappings.md](form-mappings.md)).
 "Open Events" are the current Events listing the form that are neither
@@ -112,7 +111,7 @@ cancelled or ended Event, nor for a form another current Event lists
 - otherwise kept as a row, `source` `collect`, `formsStatus` as Forms says.
 
 It writes no Ticket and moves no watermark: answers after the link reach the
-routing above (event, HTTP report, daily pass). A repeat finds the same rows.
+routing above (event, daily pass). A repeat finds the same rows.
 
 Asked again while one waits or runs (the mapping first saved during the
 gathering, the button), the job is marked to run again from its first page:

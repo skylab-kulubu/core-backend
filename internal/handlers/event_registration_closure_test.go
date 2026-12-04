@@ -19,7 +19,6 @@ import (
 var (
 	closureMember = authn.Identity{ID: uuid.MustParse("c0000000-0000-0000-0000-00000000000b"), Groups: []string{"/UYELER/ARGE/WEBLAB"}}
 	closureTarget = uuid.MustParse("c0000000-0000-0000-0000-0000000000aa")
-	closureForms  = authn.Identity{ID: uuid.MustParse("c0000000-0000-0000-0000-0000000000f0"), Client: "forms", ServiceAccount: true, Product: authz.ProductForms, Roles: []string{"ticket:forms"}}
 )
 
 type closureEnv struct {
@@ -76,7 +75,6 @@ func (e *closureEnv) app(t *testing.T, ident authn.Identity) *fiber.App {
 	app.Post("/v1/events/:eventId/applications/me", th.Apply)
 	app.Post("/v1/events/:eventId/applications/users/:userId", th.ApplyForOther)
 	app.Post("/v1/events/:eventId/applications/guest", th.ApplyGuest)
-	app.Post("/v1/forms/:formId/responses", th.RecordFormResponse)
 	return app
 }
 
@@ -221,97 +219,5 @@ func TestRegistrationClosureIsWrittenByPatch(t *testing.T) {
 	// A member may not close it.
 	if status, got := sendEventJSON(t, member, fiber.MethodPatch, path, `{"registrationClosed":true}`); status != fiber.StatusForbidden {
 		t.Fatalf("member: %d %v", status, got)
-	}
-}
-
-// Closing applying does not refuse a Forms report (Yusuf, 2026-10-20,
-// review B1): an answer sent in time and approved later, or reported late,
-// earns its Ticket. Only a report that says when the answer was sent
-// (submittedAt) is judged by it, against when applying was closed by hand
-// or by the deadline. A cancelled Event is refused first, as before; an
-// ended Event takes no new application (ADR 0069, addendum of 2026-11-22).
-func TestFormsAnswerToAClosedRegistration(t *testing.T) {
-	t.Parallel()
-	env := newClosureEnv(t)
-	now := time.Now()
-	past := now.Add(-time.Hour)
-	closedForm, deadlineForm, sharedForm, cancelledForm, endedForm := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	closed := env.create(t, "Elle kapalı", event.StatusPublished, false, true, nil, closedForm)
-	deadline := env.create(t, "Son tarih geçti", event.StatusPublished, false, false, &past, deadlineForm)
-	sharedClosed := env.create(t, "Ortak kapalı", event.StatusPublished, false, true, nil, sharedForm)
-	sharedOpen := env.create(t, "Ortak açık", event.StatusPublished, false, false, nil, sharedForm)
-	cancelled := env.create(t, "İptal ve kapalı", event.StatusCancelled, false, true, nil, cancelledForm)
-	ended := env.create(t, "Bitti", event.StatusPublished, true, false, nil, endedForm)
-	forms := env.app(t, closureForms)
-	report := func(formID uuid.UUID, submitted *time.Time) (int, map[string]any) {
-		at := ""
-		if submitted != nil {
-			at = `,"submittedAt":"` + submitted.UTC().Format(time.RFC3339Nano) + `"`
-		}
-		return sendEventJSON(t, forms, fiber.MethodPost, "/v1/forms/"+formID.String()+"/responses",
-			`{"responseId":"`+uuid.NewString()+`","status":"accepted","guest":{"firstName":"Ada","lastName":"Lovelace","email":"`+uuid.NewString()+`@example.com"}`+at+`}`)
-	}
-	before, after := now.Add(-2*time.Hour), now.Add(time.Minute)
-	for _, tc := range []struct {
-		name      string
-		form      uuid.UUID
-		ev        event.Event
-		submitted *time.Time
-		outcome   string // "" writes the Ticket (204)
-	}{
-		{"closed by hand, no submittedAt", closedForm, closed, nil, ""},
-		{"closed by hand, sent before", closedForm, closed, &before, ""},
-		{"closed by hand, sent after", closedForm, closed, &after, "registration_closed"},
-		{"deadline gone, no submittedAt", deadlineForm, deadline, nil, ""},
-		{"deadline gone, sent before", deadlineForm, deadline, &before, ""},
-		{"deadline gone, sent after", deadlineForm, deadline, &after, "registration_closed"},
-		{"cancelled", cancelledForm, cancelled, nil, "event_cancelled"},
-		{"cancelled, sent after closing", cancelledForm, cancelled, &after, "event_cancelled"},
-		{"ended", endedForm, ended, &after, "event_ended"},
-		{"ended, no submittedAt", endedForm, ended, nil, "event_ended"},
-	} {
-		count := env.ticketCount(t, tc.ev.ID)
-		status, body := report(tc.form, tc.submitted)
-		wrote := env.ticketCount(t, tc.ev.ID) - count
-		switch {
-		case tc.outcome == "" && (status != fiber.StatusNoContent || wrote != 1):
-			t.Errorf("%s: %d %v, %d Tickets", tc.name, status, body, wrote)
-		case tc.outcome != "" && (status != fiber.StatusOK || body["outcome"] != tc.outcome || wrote != 0):
-			t.Errorf("%s: %d %v, %d Tickets", tc.name, status, body, wrote)
-		}
-	}
-	// submittedAt Forms sends wrong is left out, never refused (review R1):
-	// no zone, not a string. A time to come counts as now: the deadline an
-	// hour away has not passed.
-	soon := now.Add(time.Hour)
-	soonForm := uuid.New()
-	soonEvent := env.create(t, "Son tarih yakın", event.StatusPublished, false, false, &soon, soonForm)
-	raw := func(formID uuid.UUID, value string) (int, map[string]any) {
-		return sendEventJSON(t, forms, fiber.MethodPost, "/v1/forms/"+formID.String()+"/responses",
-			`{"responseId":"`+uuid.NewString()+`","status":"accepted","guest":{"firstName":"Ada","lastName":"Lovelace","email":"`+uuid.NewString()+`@example.com"},"submittedAt":`+value+`}`)
-	}
-	for _, tc := range []struct {
-		name, value string
-		form        uuid.UUID
-		ev          event.Event
-	}{
-		{"no zone", `"` + after.UTC().Format("2006-01-02T15:04:05") + `"`, closedForm, closed},
-		{"not a string", `5`, deadlineForm, deadline},
-		{"not a time", `"dün"`, closedForm, closed},
-		{"a day to come", `"` + now.Add(24*time.Hour).UTC().Format(time.RFC3339) + `"`, soonForm, soonEvent},
-	} {
-		count := env.ticketCount(t, tc.ev.ID)
-		if status, body := raw(tc.form, tc.value); status != fiber.StatusNoContent || env.ticketCount(t, tc.ev.ID) != count+1 {
-			t.Errorf("submittedAt %s: %d %v", tc.name, status, body)
-		}
-	}
-
-	// A form two Events list: an answer sent after one closed writes the
-	// other's Ticket alone.
-	if status, body := report(sharedForm, &after); status != fiber.StatusNoContent {
-		t.Fatalf("shared: %d %v", status, body)
-	}
-	if env.ticketCount(t, sharedOpen.ID) != 1 || env.ticketCount(t, sharedClosed.ID) != 0 {
-		t.Fatalf("shared: open %d closed %d", env.ticketCount(t, sharedOpen.ID), env.ticketCount(t, sharedClosed.ID))
 	}
 }

@@ -11,15 +11,18 @@ import (
 )
 
 // WelcomeOutcome is what became of one Welcome mail. The user sync
-// (docs/user-sync.md) marks the person welcomed before it sends and keeps the
-// mark unless the outcome says no mail task can have been written.
+// (docs/user-sync.md) marks the person welcomed once SkyNotify took the mail
+// or refused it for good, and sends again under the same Idempotency-Key
+// otherwise.
 type WelcomeOutcome string
 
 const (
-	// WelcomeSent: SkyNotify took the mail task (2xx).
+	// WelcomeSent: SkyNotify took the mail task (2xx), now or on an earlier
+	// try under the same Idempotency-Key (its first answer again, or 422
+	// mail_task.idempotency_key_reused when the variables changed since).
 	WelcomeSent WelcomeOutcome = "sent"
 	// WelcomeRefused: SkyNotify refused the mail itself for good (400, 413,
-	// 422: an address or body it will not take). No mail task was written,
+	// any other 422: an address or body it will not take). No mail task was written,
 	// and sending the same mail again would be refused again.
 	WelcomeRefused WelcomeOutcome = "refused"
 	// WelcomeDeferred: SkyNotify refused the mail for now: any other status,
@@ -32,12 +35,30 @@ const (
 	// came, or SkyNotify could not be connected to.
 	WelcomeNotSent WelcomeOutcome = "not_sent"
 	// WelcomeUnknown: the request went out and no answer came back, so
-	// SkyNotify may have taken it.
+	// SkyNotify may have taken it. The next try goes under the same
+	// Idempotency-Key: SkyNotify answers it with the first answer if it did.
 	WelcomeUnknown WelcomeOutcome = "unknown"
+	// WelcomeExpired: the user sync's, never a send's: the person's first
+	// try is older than SkyNotify keeps a key (WelcomeKeyLimit), so another
+	// try could mail twice; the person is marked without one.
+	WelcomeExpired WelcomeOutcome = "expired"
 )
 
 // WelcomeOutcomes lists every outcome, in the order metrics print them.
-var WelcomeOutcomes = []WelcomeOutcome{WelcomeSent, WelcomeRefused, WelcomeDeferred, WelcomeNotSent, WelcomeUnknown}
+var WelcomeOutcomes = []WelcomeOutcome{WelcomeSent, WelcomeRefused, WelcomeDeferred, WelcomeNotSent, WelcomeUnknown, WelcomeExpired}
+
+// WelcomeIdempotencyKey names a Welcome mail at SkyNotify by its try: the
+// user sync's random id for the person's first try (welcome_try_id), the
+// same on every try after it. Never the person's id or address: SkyNotify
+// keeps a key 72 hours as it is, and its contract keeps people out of keys.
+func WelcomeIdempotencyKey(try uuid.UUID) string {
+	return "core:welcome:" + try.String() + ":v1"
+}
+
+// WelcomeKeyLimit is how long after a person's first try the user sync
+// tries again under the same key: well inside SkyNotify's 72 hours, as the
+// certificate mail's MailKeyLimit.
+const WelcomeKeyLimit = 48 * time.Hour
 
 // Diagnostic reasons only the Welcome mail logs (the other kinds stay silent
 // about them, as they always have).
@@ -55,9 +76,15 @@ func (s *SkyNotify) WelcomeConfigured() bool {
 
 // Welcome posts u's Welcome mail by its template key, falling back to the
 // template id when SkyNotify does not know the key, and says what became of it.
-// Every outcome but sent is warned about in the log (event
+// Both its posts (the template key's and the id's) go under the one
+// idempotencyKey (WelcomeIdempotencyKey; empty sends none), so a try after
+// one that got no answer cannot mail twice, whichever template it reached
+// SkyNotify by: the key is the first try's. SkyNotify stores a key only with a mail it took, so the id's
+// post after the key's 404 is the key's first; a later try with the other
+// template is another body under a key that went, 422
+// mail_task.idempotency_key_reused, which is sent. Every outcome but sent is warned about in the log (event
 // skynotify_call_failed, kind welcome) with no recipient, name or template.
-func (s *SkyNotify) Welcome(ctx context.Context, u user.User) WelcomeOutcome {
+func (s *SkyNotify) Welcome(ctx context.Context, idempotencyKey string, u user.User) WelcomeOutcome {
 	tpl := s.welcomeTemplate()
 	if s.noBaseURL() || !s.WelcomeConfigured() {
 		// Said once at startup (WarnUnconfiguredTemplates).
@@ -78,10 +105,15 @@ func (s *SkyNotify) Welcome(ctx context.Context, u user.User) WelcomeOutcome {
 		"SkyNumber":   u.SkyNumber,
 		"CreatedAt":   u.CreatedAt.UTC().Format(time.RFC3339),
 	}
-	attempt := func(t template) (int, WelcomeOutcome) {
-		status, reached := s.postReached(ctx, kindWelcome, token, t.task(u.Email, fullName, vars))
+	key := idempotencyKey
+	attempt := func(t template, key string) (int, WelcomeOutcome) {
+		status, reached, code := s.postTask(ctx, kindWelcome, token, key, t.task(u.Email, fullName, vars))
 		switch {
 		case succeeded(status):
+			return status, WelcomeSent
+		case key != "" && status == http.StatusUnprocessableEntity && strings.HasSuffix(code, "idempotency_key_reused"):
+			// An earlier try under this key went, with other variables
+			// (a name changed since).
 			return status, WelcomeSent
 		case status != 0 && permanentRefusal(status):
 			return status, WelcomeRefused
@@ -96,7 +128,7 @@ func (s *SkyNotify) Welcome(ctx context.Context, u user.User) WelcomeOutcome {
 		}
 	}
 	if tpl.key != "" {
-		status, outcome := attempt(template{key: tpl.key})
+		status, outcome := attempt(template{key: tpl.key}, key)
 		// A key SkyNotify does not know is the one refusal the id can still
 		// answer, because the key may not be seeded yet.
 		if status != http.StatusNotFound || tpl.id == uuid.Nil {
@@ -104,7 +136,7 @@ func (s *SkyNotify) Welcome(ctx context.Context, u user.User) WelcomeOutcome {
 		}
 		warn(s.Logger, eventCallFailed, kindWelcome, status, reasonKeyFallback, "")
 	}
-	_, outcome := attempt(template{id: tpl.id})
+	_, outcome := attempt(template{id: tpl.id}, key)
 	return outcome
 }
 

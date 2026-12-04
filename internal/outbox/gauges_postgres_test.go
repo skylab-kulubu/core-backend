@@ -1,0 +1,199 @@
+package outbox
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/skylab-kulubu/core-backend/internal/migrate"
+	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
+)
+
+var testDelays = Delays{EventUpdate: 15 * time.Minute, Attendance: 2 * time.Minute, DoorStaff: 2 * time.Minute, CoOrganizer: 2 * time.Minute}
+
+// The one statement reads every outbox on the real schema: rows still to be
+// delivered, and how long the oldest has been due, from when it first
+// became due (a scheduled row is no age before its time; a row done with is
+// not pending).
+func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
+	pool := testpostgres.Start(t)
+	ctx := context.Background()
+	if err := migrate.Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	read := postgresReader(pool, testDelays)
+
+	empty, err := read(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(empty) != len(Outboxes) {
+		t.Fatalf("%d readings for %d outboxes", len(empty), len(Outboxes))
+	}
+	for i, r := range empty {
+		if r.Outbox != Outboxes[i].Name || r.Pending != 0 || r.OldestDue != nil {
+			t.Fatalf("empty reading %+v", r)
+		}
+	}
+
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	id := uuid.New
+	// The rows name Events, Tickets and people that are not there: the
+	// foreign keys and triggers are off for this transaction alone.
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SET LOCAL session_replication_role = replica`); err != nil {
+			return err
+		}
+		for _, s := range []struct {
+			sql  string
+			args []any
+		}{
+			{`INSERT INTO team_membership_mails (id, subject_id, group_path, action, occurred_at, next_attempt_at) VALUES ($1, $2, '/UYELER/ARGE', 'added', $3, $4)`,
+				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
+			{`INSERT INTO team_membership_mails (id, subject_id, group_path, action, occurred_at, next_attempt_at) VALUES ($1, $2, '/UYELER/ARGE', 'added', $3, $3)`,
+				[]any{id(), id(), ago(10 * time.Minute)}},
+			{`INSERT INTO privilege_notice_mails (id, change_id, event, group_path, occurred_at, next_attempt_at) VALUES ($1, $2, 'member_added', '/ADMIN', $3, $4)`,
+				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
+			{`INSERT INTO management_term_mails (id, recipient_id, notice, occurred_at, next_attempt_at) VALUES ($1, $2, 'warning_14d', $3, $4)`,
+				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
+			{`INSERT INTO event_status_mails (id, event_id, kind, created_at, next_attempt_at) VALUES ($1, $2, 'cancelled', $3, $4)`,
+				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
+			{`INSERT INTO event_status_mails (id, event_id, kind, created_at, next_attempt_at, done_at) VALUES ($1, $2, 'cancelled', $3, $3, $4)`,
+				[]any{id(), id(), ago(5 * time.Hour), ago(4 * time.Hour)}},
+			{`INSERT INTO ticket_notifications (ticket_id, created_at, next_attempt_at, attempts) VALUES ($1, $2, $3, 3)`,
+				[]any{id(), ago(2 * time.Hour), now.Add(time.Hour)}},
+			// Gathered for UpdateNotificationWindow: due 15 minutes after.
+			{`INSERT INTO event_update_notifications (id, event_id, created_at, next_attempt_at) VALUES ($1, $2, $3, $4)`,
+				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
+			{`INSERT INTO event_update_notifications (id, event_id, created_at, next_attempt_at) VALUES ($1, $2, $3, $4)`,
+				[]any{id(), id(), ago(5 * time.Minute), now.Add(10 * time.Minute)}},
+			// Untried, planned 30 minutes ago (queued long before); tried and
+			// failed, queued 2 hours ago; done.
+			{`INSERT INTO feedback_mails (id, event_id, ticket_id, created_at, next_attempt_at) VALUES ($1, $2, $3, $4, $5)`,
+				[]any{id(), id(), id(), ago(5 * time.Hour), ago(30 * time.Minute)}},
+			{`INSERT INTO feedback_mails (id, event_id, ticket_id, created_at, next_attempt_at, attempts) VALUES ($1, $2, $3, $4, $5, 2)`,
+				[]any{id(), id(), id(), ago(2 * time.Hour), now.Add(time.Minute)}},
+			{`INSERT INTO feedback_mails (id, event_id, ticket_id, created_at, next_attempt_at, done_at) VALUES ($1, $2, $3, $4, $4, $5)`,
+				[]any{id(), id(), id(), ago(10 * time.Hour), ago(9 * time.Hour)}},
+			// Not yet due: planned for tomorrow's reminder.
+			{`INSERT INTO feedback_mails (id, event_id, ticket_id, created_at, next_attempt_at) VALUES ($1, $2, $3, $4, $5)`,
+				[]any{id(), id(), id(), ago(6 * time.Hour), now.Add(20 * time.Hour)}},
+			{`INSERT INTO event_reminder_mails (id, event_id, ticket_id, starts_at, created_at, next_attempt_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+				[]any{id(), id(), id(), now.Add(24 * time.Hour), ago(2 * time.Hour), now.Add(time.Hour)}},
+			{`INSERT INTO event_reminder_mails (id, event_id, ticket_id, starts_at, created_at, next_attempt_at, done_at, outcome) VALUES ($1, $2, $3, $4, $5, $5, $6, 'sent')`,
+				[]any{id(), id(), id(), now.Add(24 * time.Hour), ago(5 * time.Hour), ago(4 * time.Hour)}},
+			{`INSERT INTO certificate_mails (id, certificate_id, event_id, reason, created_at, next_attempt_at, attempts) VALUES ($1, $2, $3, 'issued', $4, $5, 4)`,
+				[]any{id(), id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
+			{`INSERT INTO certificate_mails (id, certificate_id, event_id, reason, status, created_at, sent_at) VALUES ($1, $2, $3, 'issued', 'sent', $4, $5)`,
+				[]any{id(), id(), id(), ago(5 * time.Hour), ago(4 * time.Hour)}},
+			{`INSERT INTO certificate_mails (id, certificate_id, event_id, reason, status, created_at) VALUES ($1, $2, $3, 'issued', 'failed', $4)`,
+				[]any{id(), id(), id(), ago(6 * time.Hour)}},
+			// Due AttendanceMailDelay after it was queued.
+			{`INSERT INTO attendance_mails (id, kind, ticket_id, event_id, entry_date, created_at, next_attempt_at) VALUES ($1, 'welcome', $2, $3, '2026-12-04', $4, $5)`,
+				[]any{id(), id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
+			{`INSERT INTO attendance_mails (id, kind, ticket_id, event_id, entry_date, created_at, next_attempt_at, done_at, outcome) VALUES ($1, 'welcome', $2, $3, '2026-12-03', $4, $4, $5, 'sent')`,
+				[]any{id(), id(), id(), ago(30 * time.Hour), ago(29 * time.Hour)}},
+			// Waited three days for its draft Event, untried, looked at again
+			// an hour ago; failed twice, queued two hours ago.
+			{`INSERT INTO door_staff_notifications (id, event_id, user_id, created_at, next_attempt_at) VALUES ($1, $2, $3, $4, $5)`,
+				[]any{id(), id(), id(), ago(72 * time.Hour), ago(time.Hour)}},
+			{`INSERT INTO door_staff_notifications (id, event_id, user_id, created_at, next_attempt_at, attempts) VALUES ($1, $2, $3, $4, $5, 2)`,
+				[]any{id(), id(), id(), ago(2 * time.Hour), now.Add(time.Minute)}},
+			{`INSERT INTO co_organizer_notifications (id, event_id, kind, user_id, created_at, next_attempt_at) VALUES ($1, $2, 'added', $3, $4, $5)`,
+				[]any{id(), id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
+			// Never failed, due two hours ago (written ten hours ago for
+			// later); failed first an hour ago; done.
+			{`INSERT INTO news_publications (id, news_id, op, reason, version_id, created_at, next_attempt_at) VALUES ($1, $2, 'upsert', 'media_ready', $3, $4, $5)`,
+				[]any{id(), id(), id(), ago(10 * time.Hour), ago(2 * time.Hour)}},
+			{`INSERT INTO news_publications (id, news_id, op, reason, version_id, created_at, next_attempt_at, attempts, first_failed_at) VALUES ($1, $2, 'upsert', 'published', $3, $4, $5, 3, $6)`,
+				[]any{id(), id(), id(), ago(10 * time.Hour), now.Add(time.Minute), ago(time.Hour)}},
+			{`INSERT INTO news_publications (id, news_id, op, reason, version_id, created_at, next_attempt_at, state, outcome, done_at) VALUES ($1, $2, 'upsert', 'published', $3, $4, $4, 'done', 'written', $5)`,
+				[]any{id(), id(), id(), ago(20 * time.Hour), ago(19 * time.Hour)}},
+			{`INSERT INTO news_publications (id, news_id, op, reason, version_id, created_at, next_attempt_at, state, outcome, done_at) VALUES ($1, $2, 'upsert', 'published', $3, $4, $4, 'stopped', 'stopped', $5)`,
+				[]any{id(), id(), id(), ago(20 * time.Hour), ago(19 * time.Hour)}},
+			{`INSERT INTO news_notices (id, kind, news_id, audience, created_at, due_at) VALUES ($1, 'reminder', $2, 'approvers', $3, $4)`,
+				[]any{id(), id(), ago(3 * time.Hour), ago(2 * time.Hour)}},
+			{`INSERT INTO news_notices (id, kind, news_id, audience, created_at, due_at) VALUES ($1, 'reminder', $2, 'approvers', $3, $4)`,
+				[]any{id(), id(), ago(3 * time.Hour), now.Add(time.Hour)}},
+			{`INSERT INTO news_notices (id, kind, news_id, audience, created_at, due_at, done_at, outcome) VALUES ($1, 'reminder', $2, 'approvers', $3, $3, $4, 'failed')`,
+				[]any{id(), id(), ago(30 * time.Hour), ago(6 * time.Hour)}},
+			{`INSERT INTO media_cdn_purges (url, queued_at, next_attempt_at, attempts) VALUES ('https://cdn.example/a.webp', $1, $2, 5)`,
+				[]any{ago(2 * time.Hour), now.Add(time.Hour)}},
+			{`INSERT INTO users (id, email, welcome_tried_at) VALUES ($1, 'tried@example.com', $2)`,
+				[]any{id(), ago(2 * time.Hour)}},
+			{`INSERT INTO users (id, email, welcome_tried_at, welcome_sent_at) VALUES ($1, 'sent@example.com', NULL, $2)`,
+				[]any{id(), ago(time.Hour)}},
+			{`INSERT INTO users (id, email) VALUES ($1, 'untried@example.com')`,
+				[]any{id()}},
+		} {
+			if _, err := tx.Exec(ctx, s.sql, s.args...); err != nil {
+				return &insertError{sql: s.sql, err: err}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := read(ctx, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]struct {
+		pending int64
+		age     time.Duration
+	}{
+		TeamMembershipMails:      {2, 2 * time.Hour},
+		PrivilegeNoticeMails:     {1, 2 * time.Hour},
+		ManagementTermMails:      {1, 2 * time.Hour},
+		EventStatusMails:         {1, 2 * time.Hour},
+		TicketNotifications:      {1, 2 * time.Hour},
+		EventUpdateNotifications: {2, 2*time.Hour - 15*time.Minute},
+		FeedbackMails:            {3, 2 * time.Hour},
+		EventReminderMails:       {1, 2 * time.Hour},
+		CertificateMails:         {1, 2 * time.Hour},
+		AttendanceMails:          {1, 2*time.Hour - 2*time.Minute},
+		DoorStaffNotifications:   {2, 2*time.Hour - 2*time.Minute},
+		CoOrganizerNotifications: {1, 2*time.Hour - 2*time.Minute},
+		NewsPublications:         {2, 2 * time.Hour},
+		NewsNotices:              {2, 2 * time.Hour},
+		MediaCDNPurges:           {1, 2 * time.Hour},
+		UserWelcomes:             {1, 2 * time.Hour},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("readings %+v", got)
+	}
+	for _, r := range got {
+		w := want[r.Outbox]
+		if r.Pending != w.pending || r.OldestDue == nil || now.Sub(*r.OldestDue) != w.age {
+			var due string
+			if r.OldestDue != nil {
+				due = now.Sub(*r.OldestDue).String()
+			}
+			t.Errorf("%s: pending %d oldest %s, want %d %s", r.Outbox, r.Pending, due, w.pending, w.age)
+		}
+	}
+
+	// Through the gauges, as /v1/metrics shows them.
+	g := newGauges(read, newCounters())
+	g.now = func() time.Time { return now }
+	if err := g.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if text := g.Prometheus(); !strings.Contains(text, `skylab_outbox_oldest_pending_seconds{outbox="attendance_mails"} 7080`+"\n") ||
+		!strings.Contains(text, `skylab_outbox_pending{outbox="feedback_mails"} 3`+"\n") {
+		t.Fatalf("metrics:\n%s", text)
+	}
+}
+
+type insertError struct {
+	sql string
+	err error
+}
+
+func (e *insertError) Error() string { return e.sql + ": " + e.err.Error() }

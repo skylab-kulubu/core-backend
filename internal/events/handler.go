@@ -20,7 +20,9 @@ import (
 //   - Permanent(err): it can never succeed (data that fails validation, an
 //     unknown schema version); rejected at once, to the DLQ.
 //   - any other error: transient (the database, a peer's 5xx or 429); tried
-//     again in the process after 1, 5 and 30 seconds, then to the DLQ.
+//     again in the process after 1 and 5 seconds, then later through the
+//     queue's wait queues (10 seconds, 1, 10 and 60 minutes; retry.go),
+//     then to the DLQ.
 //
 // A handler that calls another service should be idempotent on its own as
 // well: a call that went out is not undone by a rollback.

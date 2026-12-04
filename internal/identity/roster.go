@@ -21,7 +21,12 @@ type PublicMember struct {
 	ProfilePictureSizes map[string]media.ImageAddress `json:"profilePictureSizes,omitempty"`
 }
 
+// PublicTeam is one Team of GET /v1/teams. ID is the Team's Keycloak Group
+// id: the id a News's ownerTeamId and relatedTeamIds, the workspaces and
+// /v1/groups/{id} take. It is no personal data and grants nothing: every
+// route that takes it checks the caller (docs/team-page-consent.md).
 type PublicTeam struct {
+	ID          string        `json:"id"`
 	Team        string        `json:"team"`
 	Path        string        `json:"path"`
 	DisplayName LocalizedText `json:"displayName"`

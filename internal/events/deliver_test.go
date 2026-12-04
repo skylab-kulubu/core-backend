@@ -63,7 +63,47 @@ func (a *settlement) got() string {
 
 func delivery(body string, redelivered bool) (amqp.Delivery, *settlement) {
 	s := &settlement{}
-	return amqp.Delivery{Acknowledger: s, Body: []byte(body), ContentType: CloudEventsContentType, Redelivered: redelivered}, s
+	return amqp.Delivery{
+		Acknowledger: s, Body: []byte(body), ContentType: CloudEventsContentType, Redelivered: redelivered,
+		Exchange: "forms.events", RoutingKey: "forms.form.updated",
+	}, s
+}
+
+// fakeRetry is the broker's side of the delayed retries: it records the
+// copies, or answers err, or waits for the handler's context to end.
+type fakeRetry struct {
+	mu     sync.Mutex
+	copies []retried
+	err    error
+	block  bool
+	closed bool
+}
+
+type retried struct {
+	waitQueue string
+	msg       amqp.Publishing
+}
+
+func (f *fakeRetry) publish(ctx context.Context, waitQueue string, msg amqp.Publishing) error {
+	if f.block {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.copies = append(f.copies, retried{waitQueue, msg})
+	return nil
+}
+
+func (f *fakeRetry) close() { f.mu.Lock(); f.closed = true; f.mu.Unlock() }
+
+func (f *fakeRetry) got() []retried {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]retried(nil), f.copies...)
 }
 
 func event(id string) string {
@@ -82,6 +122,7 @@ func testConsumer(t *testing.T, store Store, handle Handler) (*Consumer, *subscr
 			mu.Unlock()
 		},
 	})
+	c.retry = &fakeRetry{}
 	if err := c.Subscribe(Subscription{Queue: "core.test", Handle: handle}); err != nil {
 		t.Fatal(err)
 	}
@@ -127,9 +168,15 @@ func TestDeliverOutcomes(t *testing.T) {
 			answer: "ack", calls: 3,
 			metrics: []string{`skylab_events_consumed_total{queue="core.test",outcome="processed"} 1`, `skylab_events_retries_total{queue="core.test"} 2`},
 		},
-		"retries exhausted": {
-			body: event("1"), handle: func(int) error { return transient }, answer: "nack requeue=false", calls: 4,
-			metrics: []string{`skylab_events_dlq_total{queue="core.test",reason="retries_exhausted"} 1`, `skylab_events_retries_total{queue="core.test"} 3`},
+		"transient after the in-process retries: to the first wait queue": {
+			body: event("1"), handle: func(int) error { return transient }, answer: "ack", calls: 4,
+			metrics: []string{
+				`skylab_events_consumed_total{queue="core.test",outcome="delayed"} 1`,
+				`skylab_events_delayed_retries_total{queue="core.test",wait="10s"} 1`,
+				`skylab_events_delayed_retries_total{queue="core.test",wait="1m"} 0`,
+				`skylab_events_retries_total{queue="core.test"} 3`,
+				`skylab_events_dlq_total{queue="core.test",reason="retries_exhausted"} 0`,
+			},
 		},
 		"panic": {
 			body: event("1"), handle: func(int) error { panic("index out of range") }, answer: "nack requeue=false", calls: 1,

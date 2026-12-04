@@ -115,6 +115,51 @@ func TestPublicTeamListOmitsYK(t *testing.T) {
 	}
 }
 
+// The list carries each Team's Keycloak id: the id a News's ownerTeamId and
+// relatedTeamIds take. The fields before it keep their names and values.
+func TestPublicTeamListCarriesTheGroupID(t *testing.T) {
+	t.Parallel()
+	dir := identity.NewMemory()
+	seedPublicTeam(t, dir)
+	dir.PutGroup(identity.Group{
+		ID:         "g-robotlab",
+		Name:       "ROBOTLAB",
+		Path:       "/UYELER/ARGE/ROBOTLAB",
+		Attributes: map[string]string{"public_listing": "true"},
+	})
+	app := teamApp(t, dir)
+
+	resp, err := app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/teams", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != fiber.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	var teams []map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&teams); err != nil {
+		t.Fatal(err)
+	}
+	if len(teams) != 2 {
+		t.Fatalf("teams %+v", teams)
+	}
+	want := map[string]string{"WEBLAB": "g-weblab", "ROBOTLAB": "g-robotlab"}
+	for _, got := range teams {
+		// Every listed Team carries its id: a client that reads ids from
+		// this list drops a Team that has none.
+		id, _ := got["id"].(string)
+		if id == "" || id != want[got["team"].(string)] {
+			t.Fatalf("team %+v", got)
+		}
+		if _, ok := got["displayName"].(map[string]any); !ok {
+			t.Fatalf("displayName %+v", got)
+		}
+		if _, ok := got["path"].(string); !ok || len(got) != 4 {
+			t.Fatalf("fields %+v", got)
+		}
+	}
+}
+
 func TestPublicLeadersEndpoint(t *testing.T) {
 	t.Parallel()
 	dir := identity.NewMemory()
