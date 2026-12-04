@@ -23,14 +23,24 @@ func TestPostgresSearchNames(t *testing.T) {
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"Kıvanç", "KIVANÇ", "İlkay Işık", "ÇAĞRI ÖZÜŞ", "Âlim Ûmit Îrem", "Ayşe-Nur", "Zoë"} {
+	// Every letter of the Latin blocks one by one, the Turkish ones and a
+	// decomposed İ, and a name with non-Turkish capitals: Postgres and Go
+	// fold alike.
+	samples := []string{"Kıvanç", "KIVANÇ", "İlkay Işık", "ÇAĞRI ÖZÜŞ", "Âlim Ûmit Îrem", "Ayşe-Nur", "Zoë", "ÉLODIE", "ÅSA ØRSTED", "I\u0307LKAY", "i\u0307"}
+	for r := rune(0x41); r <= 0x24f; r++ {
+		samples = append(samples, string(r))
+	}
+	for _, name := range samples {
 		var folded string
 		if err := pool.QueryRow(ctx, `SELECT core_name_fold($1)`, name).Scan(&folded); err != nil {
 			t.Fatal(err)
 		}
 		if folded != user.FoldName(name) {
-			t.Errorf("%q: Postgres %q, Go %q", name, folded, user.FoldName(name))
+			t.Errorf("%q (%U): Postgres %q, Go %q", name, []rune(name), folded, user.FoldName(name))
 		}
+	}
+	if got := user.FoldName("ÉLODIE I\u0307lkay"); got != "élodie ilkay" {
+		t.Fatalf("FoldName: %q", got)
 	}
 
 	store := user.NewPostgresStore(pool)
@@ -98,40 +108,47 @@ func TestPostgresSearchNames(t *testing.T) {
 		t.Fatalf("limit 1: %q %v", names(got), err)
 	}
 
-	// Each folded name index serves its range (an Index Cond, not a scan
-	// filtered afterwards), with the prefix a parameter as the search sends
-	// it.
+	// The search's own query, on enough rows for the planner to choose,
+	// with the prefix a parameter as the search sends it (a generic plan):
+	// each folded name index serves its range (an Index Cond), not a scan
+	// filtered afterwards.
+	if _, err := pool.Exec(ctx, `INSERT INTO users (id, email, first_name, last_name)
+		SELECT gen_random_uuid(), 'filler' || n || '@example.test', 'Ad' || n, 'Soyad' || n FROM generate_series(1, 3000) n`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `ANALYZE users`); err != nil {
+		t.Fatal(err)
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	for _, stmt := range []string{`SET LOCAL enable_seqscan = off`, `SET LOCAL plan_cache_mode = force_generic_plan`} {
-		if _, err := tx.Exec(ctx, stmt); err != nil {
+	if _, err := tx.Exec(ctx, `SET LOCAL plan_cache_mode = force_generic_plan`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `PREPARE name_search(text, text, int) AS `+user.NameSearchSQL); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := tx.Query(ctx, `EXPLAIN EXECUTE name_search('kiv', 'kiv' || chr(1114111), 10)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan strings.Builder
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
 			t.Fatal(err)
+		}
+		plan.WriteString(line + "\n")
+	}
+	rows.Close()
+	for _, want := range []string{"users_first_name_fold_idx", "users_last_name_fold_idx", "Index Cond"} {
+		if !strings.Contains(plan.String(), want) {
+			t.Fatalf("the plan has no %s:\n%s", want, plan.String())
 		}
 	}
-	for column, index := range map[string]string{"first_name": "users_first_name_fold_idx", "last_name": "users_last_name_fold_idx"} {
-		name := "explain_" + column
-		if _, err := tx.Exec(ctx, `PREPARE `+name+`(text, text) AS SELECT id FROM users WHERE account_state = 'active'
-			AND core_name_fold(`+column+`) ~>=~ $1 AND core_name_fold(`+column+`) ~<~ $2`); err != nil {
-			t.Fatal(err)
-		}
-		rows, err := tx.Query(ctx, `EXPLAIN EXECUTE `+name+`('kiv', 'kiv' || chr(1114111))`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var plan strings.Builder
-		for rows.Next() {
-			var line string
-			if err := rows.Scan(&line); err != nil {
-				t.Fatal(err)
-			}
-			plan.WriteString(line + "\n")
-		}
-		rows.Close()
-		if !strings.Contains(plan.String(), index) || !strings.Contains(plan.String(), "Index Cond") {
-			t.Fatalf("%s: the range is not read through %s:\n%s", column, index, plan.String())
-		}
+	if strings.Contains(plan.String(), "Seq Scan") {
+		t.Fatalf("the plan scans the table:\n%s", plan.String())
 	}
 }
