@@ -13,13 +13,23 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/handlers"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mapregion"
+	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
+	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/openapi"
+	"github.com/skylab-kulubu/core-backend/internal/season"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
+	"github.com/skylab-kulubu/core-backend/internal/teammail"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/core-backend/internal/ticketimage"
 	"github.com/skylab-kulubu/core-backend/internal/ticketpage"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
 
 // hiddenFromOpenAPI are the routes the API reference leaves out on purpose
@@ -35,13 +45,43 @@ const openAPIPendingFile = "testdata/openapi-pending.txt"
 
 // openAPIPendingCeiling is the most lines openAPIPendingFile may hold. Lower
 // it with every line documented; it reaches 0 with the last part (ticket 10).
-const openAPIPendingCeiling = 326
+const openAPIPendingCeiling = 400
 
-// openAPIApp is the app with every route group the tests can turn on (as
-// TestEveryRouteButThePublicOnesReadsTheBearer assembles it).
+// unusedRaffles is never called: the app is only read for its routes.
+type unusedRaffles struct{ handlers.Raffles }
+
+// openAPIApp is the app with every route group server.go can mount: the
+// groups TestEveryRouteButThePublicOnesReadsTheBearer assembles, and the ones
+// behind a switch (the News workflow on, the team workspace on, management
+// membership terms in apply mode), raffles and the ticket image. Its
+// services are never called.
 func openAPIApp(t *testing.T) *fiber.App {
 	t.Helper()
 	deps := memoryDeps()
+	dir := identity.NewMemory()
+	delegation := identity.NewTeamDelegation(authz.DefaultPolicy(), dir, dir, identity.TeamDelegationOptions{})
+	surfaces, err := news.LoadSurfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.News, err = news.NewService(news.Options{Mode: news.ModeOn, Store: news.NewPostgresStore(nil), Dir: delegation,
+		Authz: deps.Authz, Events: event.NewMemoryStore(), Seasons: season.NewMemoryStore(), Surfaces: surfaces})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.Workspace, err = workspace.NewService(workspace.Options{Config: workspace.Config{Mode: workspace.ModeOn},
+		Store: workspace.NewPostgresStore(nil), Dir: delegation, Authz: deps.Authz, Seasons: season.NewMemoryStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.ManagementTerms, err = membershipterm.NewService(membershipterm.Config{Mode: membershipterm.ModeApply,
+		Store: membershipterm.NewPostgresStore(nil), Directory: dir, Seasons: season.NewMemoryStore(),
+		Rosters: teammail.DirectoryRosters{Directory: dir}, Audit: teamaudit.NewMemory()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.Raffles = unusedRaffles{}
+	deps.TicketImages = &ticketimage.Service{}
 	deps.MapRegions = &mapregion.Service{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
 	deps.SelfDeletion = unusedSelfDeletion{}
@@ -149,8 +189,14 @@ func TestEveryRouteIsDocumentedOrPending(t *testing.T) {
 	served := servedOperations(openAPIApp(t))
 	documented := documentedOperations(t, openapi.Document(""))
 	pendingLines := readPending(t)
-	if len(pendingLines) > openAPIPendingCeiling {
-		t.Errorf("%s holds %d routes, more than the ceiling %d: document a new route instead of listing it", openAPIPendingFile, len(pendingLines), openAPIPendingCeiling)
+	// The ceiling is the list's length: a new line is refused, and a line
+	// documented lowers the ceiling in the same change, so it never rises
+	// back.
+	switch n := len(pendingLines); {
+	case n > openAPIPendingCeiling:
+		t.Errorf("%s holds %d routes, more than the ceiling %d: document a new route instead of listing it", openAPIPendingFile, n, openAPIPendingCeiling)
+	case n < openAPIPendingCeiling:
+		t.Errorf("%s holds %d routes: lower openAPIPendingCeiling to %d", openAPIPendingFile, n, n)
 	}
 	pending := map[string]bool{}
 	for _, op := range pendingLines {
@@ -191,8 +237,53 @@ func TestEveryRouteIsDocumentedOrPending(t *testing.T) {
 	for _, p := range problems {
 		t.Error(p)
 	}
-	if len(pendingLines) < openAPIPendingCeiling && len(problems) == 0 {
-		t.Logf("%s holds %d routes: lower openAPIPendingCeiling to %d", openAPIPendingFile, len(pendingLines), len(pendingLines))
+}
+
+var documentParam = regexp.MustCompile(`\{([A-Za-z0-9_]+)\}`)
+
+// A documented operation takes no sign-in (security: []) exactly when its
+// route is listed ahead of Bearer (route_bearer_test.go): the document
+// cannot call a route public that reads the token, nor ask a token of one
+// that never reads it.
+func TestPublicOperationsAreTheRoutesAheadOfBearer(t *testing.T) {
+	type operation struct {
+		Security *[]json.RawMessage `json:"security"`
+	}
+	var doc struct {
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.Unmarshal(openapi.Document(""), &doc); err != nil {
+		t.Fatal(err)
+	}
+	ahead := map[string]bool{}
+	for _, route := range routesAheadOfBearer {
+		ahead[route] = true
+	}
+	checked := 0
+	for path, item := range doc.Paths {
+		for method, raw := range item {
+			switch method {
+			case "get", "put", "post", "delete", "patch":
+			default:
+				continue
+			}
+			var op operation
+			if err := json.Unmarshal(raw, &op); err != nil {
+				t.Fatal(err)
+			}
+			route := strings.ToUpper(method) + " " + openapi.Server + documentParam.ReplaceAllString(path, ":$1")
+			public := op.Security != nil && len(*op.Security) == 0
+			switch {
+			case public && !ahead[route]:
+				t.Errorf("%s is documented with security: [] but reads the token through Bearer", route)
+			case !public && ahead[route]:
+				t.Errorf("%s is ahead of Bearer but documented with a sign-in", route)
+			}
+			checked++
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no operation checked")
 	}
 }
 
