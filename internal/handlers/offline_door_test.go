@@ -12,6 +12,17 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
+// sameIstanbulDay is ago before now, or the start of now's Europe/Istanbul
+// day (UTC+3, no daylight saving) when that would be the day before.
+func sameIstanbulDay(now time.Time, ago time.Duration) time.Time {
+	at := now.Add(-ago)
+	if ticket.IstanbulDate(at) == ticket.IstanbulDate(now) {
+		return at
+	}
+	day := now.In(time.FixedZone("Europe/Istanbul", 3*60*60))
+	return time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, day.Location())
+}
+
 func scanBody(token string, at time.Time) string {
 	return `{"token":` + jsonString(token) + `,"scannedAt":` + jsonString(at.Format(time.RFC3339Nano)) + `}`
 }
@@ -24,10 +35,14 @@ func scanBody(token string, at time.Time) string {
 // 422.
 func TestOfflineDoorRoutes(t *testing.T) {
 	t.Parallel()
-	d := newTicketQRDoor(t)
+	// The service's clock is held, and the offline scan is taken on its
+	// Istanbul day: past midnight a scan of a quarter of an hour ago was
+	// yesterday's entry, and the online scan after it today's first.
+	now := time.Now()
+	d := newTicketQRDoor(t, ticket.Clock(func() time.Time { return now }))
 	app := d.eventDoorApp(d.staff)
 	entries := "/v1/events/" + d.ev.ID.String() + "/entries/scan"
-	at := time.Now().Add(-15 * time.Minute).UTC().Truncate(time.Second)
+	at := sameIstanbulDay(now, 15*time.Minute).UTC().Truncate(time.Second)
 	token := d.qr(d.guest, d.ev)
 
 	got := d.call(app, fiber.MethodPost, entries, scanBody(token, at))
