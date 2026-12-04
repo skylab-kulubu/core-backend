@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -414,6 +415,7 @@ func (w *Worker) sendWelcome(ctx context.Context, id uuid.UUID, report *Report) 
 	}
 	if !try.First && !w.now().Before(try.At.Add(mail.WelcomeKeyLimit)) {
 		report.Welcome[mail.WelcomeExpired]++
+		outbox.GaveUp(outbox.UserWelcomes, outbox.Expired, 1)
 		return w.markWelcome(ctx, id)
 	}
 	if ctx.Err() != nil {
@@ -424,7 +426,10 @@ func (w *Worker) sendWelcome(ctx context.Context, id uuid.UUID, report *Report) 
 	cancel()
 	report.Welcome[outcome]++
 	switch outcome {
-	case mail.WelcomeSent, mail.WelcomeRefused:
+	case mail.WelcomeRefused:
+		outbox.GaveUp(outbox.UserWelcomes, outbox.Refused, 1)
+		return w.markWelcome(ctx, id)
+	case mail.WelcomeSent:
 		return w.markWelcome(ctx, id)
 	case mail.WelcomeDeferred, mail.WelcomeNotSent:
 		return w.forgetTry(ctx, id, try)

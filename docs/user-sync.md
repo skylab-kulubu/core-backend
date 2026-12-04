@@ -74,8 +74,12 @@ the admin list nor any other path can use up the mail.
 
 The mail goes at least once and never twice: the sync posts it under the
 person's `Idempotency-Key`, `core-welcome:<id>` (the person's id, their
-Keycloak sub; the template id's post under the same key with `:id`), and
-marks the row (`welcome_sent_at`) only after SkyNotify answered. SkyNotify
+Keycloak sub), and marks the row (`welcome_sent_at`) only after SkyNotify
+answered. Both its posts, the template key's and, after a 404, the template
+id's, go under that one key: SkyNotify keeps a key only with a mail it took,
+so the key belongs to the first try that went, whichever template it went by,
+and a later try by the other template is another body under it, `422
+mail_task.idempotency_key_reused`, read as sent. SkyNotify
 answers a repeat of an accepted key with its first answer and queues nothing,
 for 72 hours (`POST /v1/mail_tasks/single`), so a try after one that may have
 gone (no answer, a crash before the mark) cannot send the mail again. The
@@ -95,6 +99,12 @@ After the post:
 | `not_sent` | nothing left core: no token, SkyNotify could not be connected to | not marked; a first try takes its note back |
 | `unknown` | the request went out and no answer came: SkyNotify may have taken it | not marked, the note stays: the next pass sends again under the same key |
 | `expired` | not a post: a try that may have reached SkyNotify is `mail.WelcomeKeyLimit` (48 hours) old, and SkyNotify keeps a key 72 hours; another try could mail twice | marked without a post |
+
+`refused` and `expired` are give-ups the watchdog reads with every other
+outbox's: `skylab_outbox_given_up_total{outbox="users",reason="refused|expired"}`,
+and a try waiting for its answer is `skylab_outbox_pending{outbox="users"}`
+and `skylab_outbox_oldest_pending_seconds{outbox="users"}` (from
+`welcome_tried_at`; [outbox-metrics.md](outbox-metrics.md)).
 
 A note is taken back only after a first try that surely left nothing at
 SkyNotify, so a setup fixed days later still sends; once a try may have gone,

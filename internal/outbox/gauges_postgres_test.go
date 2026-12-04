@@ -123,6 +123,12 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 				[]any{id(), id(), ago(30 * time.Hour), ago(6 * time.Hour)}},
 			{`INSERT INTO media_cdn_purges (url, queued_at, next_attempt_at, attempts) VALUES ('https://cdn.example/a.webp', $1, $2, 5)`,
 				[]any{ago(2 * time.Hour), now.Add(time.Hour)}},
+			{`INSERT INTO users (id, email, welcome_tried_at) VALUES ($1, 'tried@example.com', $2)`,
+				[]any{id(), ago(2 * time.Hour)}},
+			{`INSERT INTO users (id, email, welcome_tried_at, welcome_sent_at) VALUES ($1, 'sent@example.com', NULL, $2)`,
+				[]any{id(), ago(time.Hour)}},
+			{`INSERT INTO users (id, email) VALUES ($1, 'untried@example.com')`,
+				[]any{id()}},
 		} {
 			if _, err := tx.Exec(ctx, s.sql, s.args...); err != nil {
 				return &insertError{sql: s.sql, err: err}
@@ -157,6 +163,7 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 		NewsPublications:         {2, 2 * time.Hour},
 		NewsNotices:              {2, 2 * time.Hour},
 		MediaCDNPurges:           {1, 2 * time.Hour},
+		UserWelcomes:             {1, 2 * time.Hour},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("readings %+v", got)

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -303,7 +304,7 @@ func TestPassLeavesOthersAlone(t *testing.T) {
 // first try noted: the next pass sends again under the same key. A first try
 // that surely left nothing at SkyNotify takes its note back.
 func TestPassMarksOnlyWhatSkyNotifyAnswered(t *testing.T) {
-	t.Parallel()
+	refusedBefore := outbox.GivenUp(outbox.UserWelcomes, outbox.Refused)
 	for outcome, want := range map[mail.WelcomeOutcome]struct{ marked, tried bool }{
 		mail.WelcomeSent:     {marked: true},
 		mail.WelcomeRefused:  {marked: true},
@@ -321,6 +322,11 @@ func TestPassMarksOnlyWhatSkyNotifyAnswered(t *testing.T) {
 		if got.Welcomed != want.marked || (got.tried != nil) != want.tried || report.Welcome[outcome] != 1 {
 			t.Fatalf("%s: welcomed %v, tried %v, report %+v", outcome, got.Welcomed, got.tried, report)
 		}
+	}
+	// A refusal for good is a give-up the watchdog sees
+	// (skylab_outbox_given_up_total{outbox="users",reason="refused"}).
+	if n := outbox.GivenUp(outbox.UserWelcomes, outbox.Refused) - refusedBefore; n != 1 {
+		t.Fatalf("refused give-ups %d", n)
 	}
 }
 
@@ -357,7 +363,7 @@ func TestPassSendsAgainAfterNoAnswer(t *testing.T) {
 // time there is not tried again: another try could mail twice. The row is
 // marked without a send and counted as expired.
 func TestPassGivesUpAfterTheKeyLimit(t *testing.T) {
-	t.Parallel()
+	expiredBefore := outbox.GivenUp(outbox.UserWelcomes, outbox.Expired)
 	p := person(at(cutoff.Add(time.Hour)))
 	rows := newFakeRows()
 	rows.rows[p.ID] = &row{State: State{Email: p.Email, FirstName: "Ada", LastName: "Lovelace", SkyNumber: "SKY-0000101", Active: true}}
@@ -385,6 +391,9 @@ func TestPassGivesUpAfterTheKeyLimit(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(lines, "\n"), `"welcome_expired":1`) || !strings.Contains(w.Prometheus(), `skylab_user_sync_welcome_total{outcome="expired"} 1`) {
 		t.Fatalf("lines %v\n%s", lines, w.Prometheus())
+	}
+	if n := outbox.GivenUp(outbox.UserWelcomes, outbox.Expired) - expiredBefore; n != 1 {
+		t.Fatalf("expired give-ups %d", n)
 	}
 }
 

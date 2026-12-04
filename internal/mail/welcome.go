@@ -82,10 +82,13 @@ func (s *SkyNotify) WelcomeConfigured() bool {
 
 // Welcome posts u's Welcome mail by its template key, falling back to the
 // template id when SkyNotify does not know the key, and says what became of it.
-// It goes under u's Idempotency-Key (welcomeKey; the template id's post under
-// the key with ":id" appended: the body differs, and SkyNotify refuses one
-// key for two bodies), so a try after one that got no answer cannot mail
-// twice. Every outcome but sent is warned about in the log (event
+// Both its posts (the template key's and the id's) go under u's one
+// Idempotency-Key (welcomeKey), so a try after one that got no answer cannot
+// mail twice, whichever template it reached SkyNotify by: the key is the
+// first try's. SkyNotify stores a key only with a mail it took, so the id's
+// post after the key's 404 is the key's first; a later try with the other
+// template is another body under a key that went, 422
+// mail_task.idempotency_key_reused, which is sent. Every outcome but sent is warned about in the log (event
 // skynotify_call_failed, kind welcome) with no recipient, name or template.
 func (s *SkyNotify) Welcome(ctx context.Context, u user.User) WelcomeOutcome {
 	tpl := s.welcomeTemplate()
@@ -138,9 +141,6 @@ func (s *SkyNotify) Welcome(ctx context.Context, u user.User) WelcomeOutcome {
 			return outcome
 		}
 		warn(s.Logger, eventCallFailed, kindWelcome, status, reasonKeyFallback, "")
-	}
-	if key != "" {
-		key += ":id"
 	}
 	_, outcome := attempt(template{id: tpl.id}, key)
 	return outcome

@@ -155,9 +155,9 @@ func TestWelcomeOutcomes(t *testing.T) {
 }
 
 // The Welcome mail goes under the person's Idempotency-Key, the same on
-// every try; the template id's post under the key with ":id". A key SkyNotify
-// knows for another body (the name changed since the try that went) means an
-// earlier try went: sent. A user without an id sends no key.
+// every try and for both template paths. A key SkyNotify knows for another
+// body (the name changed since the try that went) means an earlier try
+// went: sent. A user without an id sends no key.
 func TestWelcomeIdempotencyKey(t *testing.T) {
 	t.Parallel()
 	id := uuid.MustParse("0b8e7f4e-5c1d-4a57-9d3c-2f6a1b0c9d8e")
@@ -203,7 +203,7 @@ func TestWelcomeIdempotencyKey(t *testing.T) {
 		}
 		return http.StatusCreated, `{"id":"t1"}`
 	})
-	if outcome := mailer.Welcome(t.Context(), u); outcome != WelcomeSent || strings.Join(got(), " ") != want+" "+want+":id" {
+	if outcome := mailer.Welcome(t.Context(), u); outcome != WelcomeSent || strings.Join(got(), " ") != want+" "+want {
 		t.Fatalf("fallback to the id: %q, keys %q", outcome, got())
 	}
 
@@ -221,5 +221,62 @@ func TestWelcomeIdempotencyKey(t *testing.T) {
 	mailer, got = keys(t, func(int) (int, string) { return http.StatusCreated, `{"id":"t1"}` })
 	if outcome := mailer.Welcome(t.Context(), testUser()); outcome != WelcomeSent || got()[0] != "" {
 		t.Fatalf("no id: %q, key %q", outcome, got())
+	}
+}
+
+// The key is the first try's whichever template it went by: a try that went
+// by the template id (the key not seeded yet) and a later one by the key,
+// seeded in between, are one mail. SkyNotify as it keeps keys: only a mail
+// it took, its first answer again for the same body, 422
+// mail_task.idempotency_key_reused for another.
+func TestWelcomeKeyIsTheFirstTrysAcrossTemplates(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	seeded := false
+	taken := map[string]string{}
+	mails := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		key := r.Header.Get("Idempotency-Key")
+		mu.Lock()
+		defer mu.Unlock()
+		if earlier, ok := taken[key]; ok {
+			if earlier != string(body) {
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = w.Write([]byte(`{"code":"mail_task.idempotency_key_reused"}`))
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"t1"}`))
+			return
+		}
+		if strings.Contains(string(body), `"template_key"`) && !seeded {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"code":"template_not_found"}`))
+			return
+		}
+		taken[key] = string(body)
+		mails++
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"t1"}`))
+	}))
+	t.Cleanup(srv.Close)
+	mailer := &SkyNotify{BaseURL: srv.URL, TemplateKey: "core.welcome", TemplateID: uuid.New(), Tokens: StaticToken("tok"), HTTP: srv.Client(), Logger: log.New(io.Discard, "", 0)}
+	u := testUser()
+	u.ID = uuid.New()
+
+	if outcome := mailer.Welcome(t.Context(), u); outcome != WelcomeSent {
+		t.Fatalf("first try: %q", outcome)
+	}
+	mu.Lock()
+	seeded = true
+	mu.Unlock()
+	if outcome := mailer.Welcome(t.Context(), u); outcome != WelcomeSent {
+		t.Fatalf("second try, by the key now: %q", outcome)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if mails != 1 {
+		t.Fatalf("%d mails", mails)
 	}
 }
