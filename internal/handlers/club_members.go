@@ -16,11 +16,15 @@ import (
 
 // The club membership question (docs/club-members.md): SkyMail's service
 // account asks who of the people it names is a Member, in YK and enabled,
-// and lists YK.
+// lists YK, and searches the Members by name.
 const (
 	ClubMembersResolvePath = "/v1/members/resolve"
 	ClubMembersYKPath      = "/v1/members/yk"
+	ClubMembersSearchPath  = "/v1/members"
 )
+
+// defaultClubMembersSearch is a search's size when none is asked.
+const defaultClubMembersSearch = 10
 
 // ClubMembersPerClientMinute is each service client's budget for both
 // routes together: 60 requests a minute, 6 000 subjects.
@@ -225,6 +229,84 @@ func (h *ClubMembersHandler) YK(c fiber.Ctx) error {
 	// Counts only: never a subject or a name.
 	log.Printf(`{"event":"members_yk","client":%q,"listed":%d,"more":%t}`, ident.Client, len(rows), nextSub != nil)
 	return c.JSON(fiber.Map{"members": rows, "next": nextSub})
+}
+
+type searchMemberRow struct {
+	Sub       string `json:"sub" format:"uuid" example:"5f7c2a8e-0000-4000-8000-000000000001"`
+	FirstName string `json:"firstName" example:"Ayşe"`
+	LastName  string `json:"lastName" example:"Işık"`
+	YK        bool   `json:"yk" example:"false"`
+	// The school e-mail masked (a***@std.yildiz.edu.tr), when core has one.
+	SchoolEmail string `json:"schoolEmail,omitempty" example:"a***@std.yildiz.edu.tr"`
+} //	@name	MemberSearchHit
+
+// clubMembersSearchResult is GET /v1/members' answer.
+type clubMembersSearchResult struct {
+	Members []searchMemberRow `json:"members"`
+} //	@name	MemberSearchResult
+
+// Search is GET /v1/members?q=<2–64 characters>&limit=<1–20, 10> →
+// {"members": [{"sub", "firstName", "lastName", "yk", "schoolEmail"?}]}:
+// the enabled Members whose names hold every word of q, by family name,
+// given name and subject, for choosing whom to give a club address; the
+// school e-mail masked.
+//
+//	@Summary		Üye ara
+//	@Description	Adında q'nun her kelimesi geçen etkin Üyeler (Türkçe harfli ya da harfsiz yazılabilir), soyada, ada ve kimliğe göre; okul e-postası maskeli. Kulüp adresi verilecek kişiyi seçmek için (SkyMail). İstemci başına dakikada bütçe; aşılınca 429 members_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
+//	@ID				searchMembers
+//	@Tags			Üyeler
+//	@Security		keycloakApp[members:read]
+//	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
+//	@Produce		json
+//	@Param			q		query		string	true	"Aranan ad: en çok 64 karakter, en az bir kelimesi 2 karakter"
+//	@Param			limit	query		int		false	"Sonuç sayısı, 1–20"	default(10)
+//	@Success		200		{object}	clubMembersSearchResult
+//	@Failure		400		{object}	openapi.Problem	"q ya da limit geçersiz (members_invalid)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da members:read yok"
+//	@Failure		429		{object}	openapi.Problem	"İstemci başına bütçe aşıldı (members_rate_limited)"
+//	@Failure		503		{object}	openapi.Problem	"Üye dizini cevap vermiyor"
+//	@Router			/members [get]
+func (h *ClubMembersHandler) Search(c fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	ident, ok, refused := clubMembersCaller(c)
+	if !ok {
+		return refused
+	}
+	q := c.Query("q")
+	limit := defaultClubMembersSearch
+	if raw := c.Query("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || strconv.Itoa(n) != raw {
+			return clubMembersSearchInvalid(c)
+		}
+		limit = n
+	}
+	if !h.svc.Enabled() {
+		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "members_unavailable")
+	}
+	found, err := h.svc.Search(c.Context(), q, limit)
+	if errors.Is(err, identity.ErrClubMembersInvalid) {
+		return clubMembersSearchInvalid(c)
+	}
+	if err != nil {
+		return clubMembersError(c, err)
+	}
+	rows := make([]searchMemberRow, 0, len(found))
+	for _, s := range found {
+		rows = append(rows, searchMemberRow{Sub: s.Sub.String(), FirstName: s.FirstName, LastName: s.LastName, YK: s.YK, SchoolEmail: s.SchoolEmail})
+	}
+	// Counts only: never the search, a subject or a name.
+	log.Printf(`{"event":"members_search","client":%q,"listed":%d}`, ident.Client, len(rows))
+	return c.JSON(clubMembersSearchResult{Members: rows})
+}
+
+// clubMembersSearchInvalid is a search that cannot be asked: no word of at
+// least minQuery characters, more than maxQuery, or a size out of range.
+func clubMembersSearchInvalid(c fiber.Ctx) error {
+	return problemWithFields(c, fiber.StatusBadRequest, "Bad Request",
+		"q is at most maxQuery characters with a word of at least minQuery; limit takes 1 to maxLimit.", "members_invalid",
+		fiber.Map{"minQuery": identity.MinClubMemberQuery, "maxQuery": identity.MaxClubMemberQuery, "maxLimit": identity.MaxClubMemberSearch})
 }
 
 // LimitClubMembers keeps each service client's budget for the club
