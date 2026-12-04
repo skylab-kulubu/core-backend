@@ -11,7 +11,7 @@ package openapi
 
 //	@title			SKY LAB core
 //	@version		1.0
-//	@description	SKY LAB'ın üyelik, etkinlik, bilet, sertifika, içerik ve ekip API'si. Kişi uçları kişinin kendi token'ıyla (keycloak), servisler arası uçlar servis hesabının token'ıyla (keycloakApp, Uygulama izni; ADR-0101) çağrılır. Hatalar RFC 9457 problem+json gövdesiyle döner.
+//	@description	SKY LAB'ın üyelik, etkinlik, bilet, sertifika, içerik ve ekip API'si. Kişi uçları kişinin kendi token'ıyla (keycloak), servisler arası uçlar servis hesabının token'ıyla (keycloakApp, Uygulama izni; ADR-0101) çağrılır. Hatalar RFC 9457 problem+json gövdesiyle döner. Girişli her uç, hesap erişim kapısı ya da kişinin grupları (Group overage, ADR-0059) okunamazsa 503 dönebilir; bu, işlemlerde ayrıca yazılmaz. Yetki kararı kişinin kendi core client rolleri ve gruplarıyla verilir (ADR-0059); core, uygulama tercihleri dışında token'ın hangi istemciye kesildiğine bakmaz. Yönetim paneli aynı uçları kendi yönetici token'ıyla (ADR-0058) çağırır; belge sayfasından deneyen kişi yalnız kendi haklarıyla dener, sayfa yeni hak açmaz.
 
 //	@securityDefinitions.oauth2.accessCode	keycloak
 //	@authorizationUrl						https://e.yildizskylab.com/realms/e-skylab/protocol/openid-connect/auth
@@ -35,6 +35,39 @@ package openapi
 
 //	@tag.name			Üyeler
 //	@tag.description	Kulüp üyeliği: üye arama, üye çözümü, YK listesi (servisler arası, Uygulama izni).
+
+//	@tag.name			Hesabım
+//	@tag.description	Girişli kişinin kendi kaydı ve profil fotoğrafı, panelde ne yapabileceği (yetenekler), yönettiği gruplar, kendi iletişim izinleri, duyuru tercihi ve uygulama tercihleri.
+
+//	@tag.name			Kişiler
+//	@tag.description	Kişilerin core kaydı ve Keycloak hesabı: liste, kişi kartı, hesap işlemleri, ek client rolleri (yönetim paneli).
+
+//	@tag.name			İletişim izinleri
+//	@tag.description	İletişim izinleri (açık rıza): e-postadaki onay ve geri çekme bağlantıları, ürünlerin servis hesabıyla kayıt ve sorgu, yenileme isteği.
+
+//	@tag.name			Duyuru tercihleri
+//	@tag.description	Her duyuru e-postasındaki abonelikten çıkış bağlantısı.
+
+//	@tag.name			Veri sahibi başvuruları
+//	@tag.description	KVKK md. 11 veri sahibi başvurularının defteri.
+
+//	@tag.name			Hesap silme
+//	@tag.description	Kişinin kendi hesabını silmesi ve silmenin durumu.
+
+//	@tag.name			Uygulamalar
+//	@tag.description	Uygulama atamaları: bir uygulamanın rolünü kişilere ya da ekiplere vermek, geri almak ve geçmişi.
+
+//	@tag.name			Yönetim üyelikleri
+//	@tag.description	Yönetim gruplarındaki üyeliklerin dönemleri: uzatma, devir, kaldırma.
+
+//	@tag.name			Genel bakış
+//	@tag.description	Yönetim panelinin özet sayıları ve kulübün GitHub etkinliği.
+
+//	@tag.name			SkyPass
+//	@tag.description	Kişinin dijital üye kartı: QR, öğrenci kartı bağlama, Google Wallet ve kapının doğruladığı anahtarlar.
+
+//	@tag.name			Oturumlar
+//	@tag.description	Etkinlik günlerinin oturumları, oturumda yoklama ve kapı QR'ı.
 
 import (
 	"bytes"

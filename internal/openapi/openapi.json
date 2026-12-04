@@ -104,7 +104,7 @@
         "url": ""
     },
     "info": {
-        "description": "SKY LAB'ın üyelik, etkinlik, bilet, sertifika, içerik ve ekip API'si. Kişi uçları kişinin kendi token'ıyla (keycloak), servisler arası uçlar servis hesabının token'ıyla (keycloakApp, Uygulama izni; ADR-0101) çağrılır. Hatalar RFC 9457 problem+json gövdesiyle döner.",
+        "description": "SKY LAB'ın üyelik, etkinlik, bilet, sertifika, içerik ve ekip API'si. Kişi uçları kişinin kendi token'ıyla (keycloak), servisler arası uçlar servis hesabının token'ıyla (keycloakApp, Uygulama izni; ADR-0101) çağrılır. Hatalar RFC 9457 problem+json gövdesiyle döner. Girişli her uç, hesap erişim kapısı ya da kişinin grupları (Group overage, ADR-0059) okunamazsa 503 dönebilir; bu, işlemlerde ayrıca yazılmaz. Yetki kararı kişinin kendi core client rolleri ve gruplarıyla verilir (ADR-0059); core, uygulama tercihleri dışında token'ın hangi istemciye kesildiğine bakmaz. Yönetim paneli aynı uçları kendi yönetici token'ıyla (ADR-0058) çağırır; belge sayfasından deneyen kişi yalnız kendi haklarıyla dener, sayfa yeni hak açmaz.",
         "title": "SKY LAB core",
         "version": "1.0"
     },
@@ -319,6 +319,50 @@
         {
             "description": "Kulüp üyeliği: üye arama, üye çözümü, YK listesi (servisler arası, Uygulama izni).",
             "name": "Üyeler"
+        },
+        {
+            "description": "Girişli kişinin kendi kaydı ve profil fotoğrafı, panelde ne yapabileceği (yetenekler), yönettiği gruplar, kendi iletişim izinleri, duyuru tercihi ve uygulama tercihleri.",
+            "name": "Hesabım"
+        },
+        {
+            "description": "Kişilerin core kaydı ve Keycloak hesabı: liste, kişi kartı, hesap işlemleri, ek client rolleri (yönetim paneli).",
+            "name": "Kişiler"
+        },
+        {
+            "description": "İletişim izinleri (açık rıza): e-postadaki onay ve geri çekme bağlantıları, ürünlerin servis hesabıyla kayıt ve sorgu, yenileme isteği.",
+            "name": "İletişim izinleri"
+        },
+        {
+            "description": "Her duyuru e-postasındaki abonelikten çıkış bağlantısı.",
+            "name": "Duyuru tercihleri"
+        },
+        {
+            "description": "KVKK md. 11 veri sahibi başvurularının defteri.",
+            "name": "Veri sahibi başvuruları"
+        },
+        {
+            "description": "Kişinin kendi hesabını silmesi ve silmenin durumu.",
+            "name": "Hesap silme"
+        },
+        {
+            "description": "Uygulama atamaları: bir uygulamanın rolünü kişilere ya da ekiplere vermek, geri almak ve geçmişi.",
+            "name": "Uygulamalar"
+        },
+        {
+            "description": "Yönetim gruplarındaki üyeliklerin dönemleri: uzatma, devir, kaldırma.",
+            "name": "Yönetim üyelikleri"
+        },
+        {
+            "description": "Yönetim panelinin özet sayıları ve kulübün GitHub etkinliği.",
+            "name": "Genel bakış"
+        },
+        {
+            "description": "Kişinin dijital üye kartı: QR, öğrenci kartı bağlama, Google Wallet ve kapının doğruladığı anahtarlar.",
+            "name": "SkyPass"
+        },
+        {
+            "description": "Etkinlik günlerinin oturumları, oturumda yoklama ve kapı QR'ı.",
+            "name": "Oturumlar"
         }
     ]
 }
