@@ -360,6 +360,20 @@ func (h *TicketHandler) ApplyGuest(c fiber.Ctx) error {
 // old sender quiet until Forms drops it, then it goes with ticket:forms. The
 // caller is checked as before (401, 403); the request is never read, kept
 // or logged, and the answer is 204.
+//
+//	@Summary		Form yanıtını bildir (eski)
+//	@Description	Forms servisinin eski HTTP yanıt bildirimi. Biletleri artık Forms'un core.forms olayları yazar; bu rota yalnız Forms'un eski göndericisini susturmak için kalır ve Forms onu bırakınca ticket:forms ile birlikte kalkar. Çağıran eskisi gibi denetlenir (401, 403); istek okunmaz, saklanmaz, günlüğe yazılmaz ve yanıt her zaman 204. Yalnız Forms'un servis hesabı (ticket:forms) çağırır; başka ürünün servis hesabı da 403. Kişinin token'ı rolü taşısa da 403 alır.
+//	@ID				recordFormResponse
+//	@Tags			Etkinlik formları
+//	@Security		keycloakApp[ticket:forms]
+//	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
+//	@Deprecated
+//	@Produce		json
+//	@Param			formId	path	string	true	"Formun kimliği; okunmaz"
+//	@Success		204	"Bildirim alındı (okunmadan)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Forms'un servis hesabı değil ya da ticket:forms yok"
+//	@Router			/forms/{formId}/responses [post]
 func (h *TicketHandler) RecordFormResponse(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
