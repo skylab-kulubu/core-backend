@@ -163,6 +163,39 @@
                 },
                 "type": "object"
             },
+            "CertificateIssueRequest": {
+                "properties": {
+                    "justification": {
+                        "example": "Son oturuma görevli olarak katıldı",
+                        "type": "string"
+                    },
+                    "ticketId": {
+                        "example": "5f7c2a8e-0000-4000-8000-000000000001",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "ticketId"
+                ],
+                "type": "object"
+            },
+            "CertificateMailResendRequest": {
+                "properties": {
+                    "scope": {
+                        "description": "Scope is \"failed\" (the certificates whose latest mail failed) or\n\"all\" (every active certificate).",
+                        "enum": [
+                            "failed",
+                            "all"
+                        ],
+                        "example": "failed",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "scope"
+                ],
+                "type": "object"
+            },
             "CommunicationPreferenceChange": {
                 "properties": {
                     "category": {
@@ -2899,6 +2932,712 @@
                     "ViaCoPerson",
                     "ViaNone"
                 ]
+            },
+            "certificate.AttendanceList": {
+                "properties": {
+                    "countedTotal": {
+                        "type": "integer"
+                    },
+                    "effectiveMin": {
+                        "type": "integer"
+                    },
+                    "required": {
+                        "items": {
+                            "$ref": "#/components/schemas/certificate.RequiredSession"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "rows": {
+                        "items": {
+                            "$ref": "#/components/schemas/certificate.AttendanceRow"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "rule": {
+                        "type": "string"
+                    },
+                    "sessionless": {
+                        "description": "Sessionless: the Event has no live Session; attended 1 is a Venue\nentry (docs/certificate-rule.md).",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.AttendanceRow": {
+                "properties": {
+                    "attended": {
+                        "type": "integer"
+                    },
+                    "certificate": {
+                        "$ref": "#/components/schemas/certificate.CertificateRef"
+                    },
+                    "missingRequired": {
+                        "items": {
+                            "$ref": "#/components/schemas/certificate.RequiredSession"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "ticketId": {
+                        "type": "string"
+                    },
+                    "ticketType": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.BackgroundPlacement": {
+                "description": "BackgroundPlacement places the background; nil (a layout written\nbefore it) prints the background as before (LegacyImagePlacement,\nLegacyPDFPlacement), and is stored as before, so the checksum of\nsuch a layout does not change.",
+                "properties": {
+                    "fit": {
+                        "type": "string"
+                    },
+                    "scale": {
+                        "type": "number"
+                    },
+                    "x": {
+                        "type": "number"
+                    },
+                    "y": {
+                        "type": "number"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.Batch": {
+                "properties": {
+                    "completedAt": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "eventId": {
+                        "type": "string"
+                    },
+                    "failedCount": {
+                        "type": "integer"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "issuedCount": {
+                        "type": "integer"
+                    },
+                    "jobs": {
+                        "items": {
+                            "$ref": "#/components/schemas/certificate.Job"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "justification": {
+                        "description": "Justification is why a manual issue was given, required below the\nrule's threshold (docs/certificate-rule.md); with RequestedBy and\nCreatedAt it is the manual issue's audit record.",
+                        "type": "string"
+                    },
+                    "queuedCount": {
+                        "type": "integer"
+                    },
+                    "reason": {
+                        "type": "string"
+                    },
+                    "requestedBy": {
+                        "type": "string"
+                    },
+                    "startedAt": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "templateSource": {
+                        "type": "string"
+                    },
+                    "templateVersionId": {
+                        "type": "string"
+                    },
+                    "totalCount": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.Certificate": {
+                "properties": {
+                    "batchId": {
+                        "type": "string"
+                    },
+                    "eventId": {
+                        "type": "string"
+                    },
+                    "eventName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "issuedAt": {
+                        "type": "string"
+                    },
+                    "jobId": {
+                        "type": "string"
+                    },
+                    "mail": {
+                        "$ref": "#/components/schemas/certificate.MailState"
+                    },
+                    "ownerId": {
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "type": "string"
+                    },
+                    "pdfSha256": {
+                        "type": "string"
+                    },
+                    "recipientEmail": {
+                        "type": "string"
+                    },
+                    "recipientName": {
+                        "type": "string"
+                    },
+                    "revokedAt": {
+                        "type": "string"
+                    },
+                    "serial": {
+                        "type": "string"
+                    },
+                    "templateSource": {
+                        "type": "string"
+                    },
+                    "templateVersionId": {
+                        "type": "string"
+                    },
+                    "ticketId": {
+                        "type": "string"
+                    },
+                    "verifyUrl": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.CertificateRef": {
+                "properties": {
+                    "issuedAt": {
+                        "type": "string"
+                    },
+                    "mail": {
+                        "$ref": "#/components/schemas/certificate.MailState"
+                    },
+                    "revokedAt": {
+                        "type": "string"
+                    },
+                    "serial": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.Element": {
+                "properties": {
+                    "align": {
+                        "type": "string"
+                    },
+                    "backgroundColor": {
+                        "type": "string"
+                    },
+                    "borderColor": {
+                        "type": "string"
+                    },
+                    "borderRadius": {
+                        "type": "number"
+                    },
+                    "borderWidth": {
+                        "type": "number"
+                    },
+                    "color": {
+                        "type": "string"
+                    },
+                    "fit": {
+                        "type": "string"
+                    },
+                    "fontFamily": {
+                        "type": "string"
+                    },
+                    "fontMediaId": {
+                        "description": "FontMediaID names the checked file of a team's or the club's\ncertificate font (docs/certificate-fonts.md) a text element is set\nin; FontFamily stays its name as the editor shows it. The page embeds\nthe file and falls back to FontFamily's stack.",
+                        "type": "string"
+                    },
+                    "fontSize": {
+                        "type": "number"
+                    },
+                    "fontStyle": {
+                        "description": "FontStyle is \"italic\" or empty (normal).",
+                        "type": "string"
+                    },
+                    "fontWeight": {
+                        "type": "integer"
+                    },
+                    "height": {
+                        "type": "number"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string"
+                    },
+                    "letterSpacing": {
+                        "type": "number"
+                    },
+                    "lineHeight": {
+                        "type": "number"
+                    },
+                    "locked": {
+                        "type": "boolean"
+                    },
+                    "mediaId": {
+                        "type": "string"
+                    },
+                    "minFontSize": {
+                        "type": "number"
+                    },
+                    "opacity": {
+                        "description": "nil (left out) = 1, as the panel's editor shows it; an explicit 0 stays 0",
+                        "type": "number"
+                    },
+                    "origin": {
+                        "description": "Origin is OriginBackgroundText for an element converted from the\nbackground PDF's text, empty otherwise. SourceFont is then the PDF's\nfont name, which FontFamily stands in for.",
+                        "type": "string"
+                    },
+                    "rotation": {
+                        "type": "number"
+                    },
+                    "sourceFont": {
+                        "type": "string"
+                    },
+                    "text": {
+                        "type": "string"
+                    },
+                    "width": {
+                        "type": "number"
+                    },
+                    "x": {
+                        "type": "number"
+                    },
+                    "y": {
+                        "type": "number"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.EventSummary": {
+                "properties": {
+                    "attendanceFinalizedAt": {
+                        "type": "string"
+                    },
+                    "autoFinalizeAt": {
+                        "description": "AutoFinalizeAt is when the attendance closes by itself: an hour after\nthe last live Session ends, while the rule issues, the Event's switch\nis on, it is published and not closed yet, and that time is within\nAutoFinalizeWindow (docs/certificate-rule.md). FinalizedSource is who\nclosed it, once closed: \"manual\" or \"auto\".",
+                        "type": "string"
+                    },
+                    "belowCount": {
+                        "type": "integer"
+                    },
+                    "countedTotal": {
+                        "description": "CountedTotal is N, the live counted Sessions; EffectiveMin the fewest\ncounted check-ins the rule takes over them; BelowCount the Tickets\nwith no certificate, no job and not eligible (the list's \"below\").",
+                        "type": "integer"
+                    },
+                    "effectiveMin": {
+                        "type": "integer"
+                    },
+                    "eligibleCount": {
+                        "type": "integer"
+                    },
+                    "eventId": {
+                        "type": "string"
+                    },
+                    "failedCount": {
+                        "type": "integer"
+                    },
+                    "finalizedSource": {
+                        "type": "string"
+                    },
+                    "issuedCount": {
+                        "type": "integer"
+                    },
+                    "mailFailedCount": {
+                        "type": "integer"
+                    },
+                    "mailQueuedCount": {
+                        "description": "MailQueuedCount and MailFailedCount are the active certificates whose\nlatest mail waits or failed (docs/certificate-mail.md).",
+                        "type": "integer"
+                    },
+                    "queuedCount": {
+                        "type": "integer"
+                    },
+                    "resolution": {
+                        "$ref": "#/components/schemas/certificate.ResolvedTemplate"
+                    },
+                    "revokedCount": {
+                        "type": "integer"
+                    },
+                    "sessionless": {
+                        "description": "Sessionless: the Event has no live Session, so N is the Event itself\n(1) and a Venue entry is its attendance (docs/certificate-rule.md).",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.Job": {
+                "properties": {
+                    "attemptCount": {
+                        "type": "integer"
+                    },
+                    "batchId": {
+                        "type": "string"
+                    },
+                    "certificateId": {
+                        "type": "string"
+                    },
+                    "completedAt": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "errorCode": {
+                        "type": "string"
+                    },
+                    "eventId": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "leaseUntil": {
+                        "type": "string"
+                    },
+                    "nextAttemptAt": {
+                        "type": "string"
+                    },
+                    "startedAt": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "ticketId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.Layout": {
+                "properties": {
+                    "backgroundColor": {
+                        "type": "string"
+                    },
+                    "backgroundMediaId": {
+                        "type": "string"
+                    },
+                    "backgroundOriginalMediaId": {
+                        "description": "BackgroundOriginalMediaID is the PDF a background's text was\nconverted from (POST /v1/certificate-assets/{id}/text-conversion,\ndocs/certificate-template-errors.md, \"Background text conversion\"):\nBackgroundMediaID is then that PDF without the converted text. It is\nnever printed and a published version copies no asset of it; the\ntemplate keeps it linked so the editor can go back to it.",
+                        "type": "string"
+                    },
+                    "backgroundPlacement": {
+                        "$ref": "#/components/schemas/certificate.BackgroundPlacement"
+                    },
+                    "elements": {
+                        "items": {
+                            "$ref": "#/components/schemas/certificate.Element"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "height": {
+                        "type": "number"
+                    },
+                    "orientation": {
+                        "type": "string"
+                    },
+                    "width": {
+                        "type": "number"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.MailResend": {
+                "properties": {
+                    "alreadyQueued": {
+                        "type": "integer"
+                    },
+                    "queued": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.MailState": {
+                "description": "Mail is the active certificate's latest mail (docs/certificate-mail.md);\nleft out for a revoked one and one issued before the queue.",
+                "properties": {
+                    "attempts": {
+                        "type": "integer"
+                    },
+                    "errorCode": {
+                        "type": "string"
+                    },
+                    "sentAt": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.MineCertificate": {
+                "properties": {
+                    "event": {
+                        "$ref": "#/components/schemas/certificate.MineCertificateEvent"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "issuedAt": {
+                        "type": "string"
+                    },
+                    "pdfUrl": {
+                        "type": "string"
+                    },
+                    "revokedAt": {
+                        "type": "string"
+                    },
+                    "serial": {
+                        "type": "string"
+                    },
+                    "share": {
+                        "$ref": "#/components/schemas/certificate.ShareInfo"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "verifyUrl": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.MineCertificateEvent": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "organizerName": {
+                        "description": "OrganizerName is organizer.Name(OwnerTeam), as PublicCertificate's.",
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.PublicAttendance": {
+                "description": "Attendance is the attendance the certificate was issued on, absent\nfor one issued before core kept it. It names no Session, check-in\ntime or manual issue.",
+                "properties": {
+                    "attended": {
+                        "type": "integer"
+                    },
+                    "programMinutes": {
+                        "type": "integer"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.PublicCertificate": {
+                "properties": {
+                    "attendance": {
+                        "$ref": "#/components/schemas/certificate.PublicAttendance"
+                    },
+                    "coOrganizerNames": {
+                        "description": "CoOrganizerNames names the Co-organizer teams shown outside the panel\nwhen it was issued (its snapshot, docs/co-organizers.md); left out\nfor none and for a certificate issued before core kept it.",
+                        "type": "string"
+                    },
+                    "eventName": {
+                        "type": "string"
+                    },
+                    "issuedAt": {
+                        "type": "string"
+                    },
+                    "organizerName": {
+                        "description": "organizer.Name(OwnerTeam)",
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "type": "string"
+                    },
+                    "pdfUrl": {
+                        "type": "string"
+                    },
+                    "recipientName": {
+                        "type": "string"
+                    },
+                    "revokedAt": {
+                        "type": "string"
+                    },
+                    "serial": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "verifyUrl": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.RequiredSession": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.RescanResult": {
+                "properties": {
+                    "batch": {
+                        "$ref": "#/components/schemas/certificate.Batch"
+                    },
+                    "queued": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.ResolvedTemplate": {
+                "properties": {
+                    "source": {
+                        "type": "string"
+                    },
+                    "template": {
+                        "$ref": "#/components/schemas/certificate.Template"
+                    },
+                    "version": {
+                        "$ref": "#/components/schemas/certificate.TemplateVersion"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.ShareInfo": {
+                "properties": {
+                    "text": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "url": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.Template": {
+                "properties": {
+                    "archivedAt": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "createdBy": {
+                        "type": "string"
+                    },
+                    "draftLayout": {
+                        "$ref": "#/components/schemas/certificate.Layout"
+                    },
+                    "eventId": {
+                        "description": "EventID names the Event an Event template belongs to: it is bound to\nthat Event only and its rules follow the Event's\n(docs/certificate-event-templates.md). Nil for a team or club\ntemplate.",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "type": "string"
+                    },
+                    "publishedVersion": {
+                        "$ref": "#/components/schemas/certificate.TemplateVersion"
+                    },
+                    "sourceEditUrl": {
+                        "type": "string"
+                    },
+                    "sourceKind": {
+                        "type": "string"
+                    },
+                    "sourceRef": {
+                        "type": "string"
+                    },
+                    "system": {
+                        "type": "boolean"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.TemplateVersion": {
+                "properties": {
+                    "checksum": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "layout": {
+                        "$ref": "#/components/schemas/certificate.Layout"
+                    },
+                    "publishedAt": {
+                        "type": "string"
+                    },
+                    "publishedBy": {
+                        "type": "string"
+                    },
+                    "templateId": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
             },
             "commpref.Cell": {
                 "properties": {
@@ -12174,6 +12913,425 @@
                 ]
             }
         },
+        "/certificates/me": {
+            "get": {
+                "description": "Girişli kişinin kendi sertifikaları, iptal edilmişler dahil: seri numarası, etkinlik (kimlik, ad, düzenleyen ekip ve adı), durum (status: valid ya da revoked), veriliş ve varsa iptal anı, PDF ve doğrulama adresleri ile paylaşım metni (share). İptal edilmiş sertifikada pdfUrl gelmez. Sayfalama yok. Yetki: girişli her kişi, yalnız kendi sertifikaları.",
+                "operationId": "listMyCertificates",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/certificate.MineCertificate"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi sertifikalarımı listele",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/certificates/verify/{serial}": {
+            "get": {
+                "description": "Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "operationId": "verifyCertificate",
+                "parameters": [
+                    {
+                        "description": "Sertifikanın seri numarası",
+                        "in": "path",
+                        "name": "serial",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.PublicCertificate"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri numarası bilinmiyor"
+                    },
+                    "429": {
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                    }
+                },
+                "security": [],
+                "summary": "Sertifikayı doğrula",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/certificates/verify/{serial}/pdf": {
+            "get": {
+                "description": "Sertifikanın PDF'i; verildiğinde çizilip saklanan dosya, her istekte yeniden çizilmez. Kulüp sitesinin /sertifika/{serial}.pdf adresi bunu okuyup aktarır; pdfUrl sitenin adresini gösterse de bu rota daha önce gönderilmiş bağlantılar için cevap vermeyi sürdürür. İptal edilmiş sertifika 404. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "operationId": "getCertificatePDF",
+                "parameters": [
+                    {
+                        "description": "Sertifikanın seri numarası",
+                        "in": "path",
+                        "name": "serial",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/pdf": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "PDF sertifika"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifikanın dosyası ayrı depoda ama depo yapılandırılmamış"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri numarası bilinmiyor ya da sertifika iptal edilmiş"
+                    },
+                    "429": {
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                    }
+                },
+                "security": [],
+                "summary": "Sertifikanın PDF'ini al",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/certificates/verify/{serial}/qr": {
+            "get": {
+                "description": "Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR, PNG. size piksel cinsinden kenar uzunluğudur: 64–1024 dışı ya da sayı olmayan değer varsayılan 256'ya döner. İptal edilmiş sertifikanın QR'ı da gelir (doğrulama sayfası iptali gösterir). Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "operationId": "getCertificateQR",
+                "parameters": [
+                    {
+                        "description": "Sertifikanın seri numarası",
+                        "in": "path",
+                        "name": "serial",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kenar uzunluğu, piksel (64–1024)",
+                        "in": "query",
+                        "name": "size",
+                        "schema": {
+                            "default": 256,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "image/png": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "PNG görsel"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri numarası bilinmiyor"
+                    },
+                    "429": {
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                    }
+                },
+                "security": [],
+                "summary": "Sertifikanın doğrulama QR'ını al",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/certificates/{serial}/mail/resend": {
+            "post": {
+                "description": "Tek sertifikanın postasını yeniden kuyruğa yazar, son postası ne olursa olsun; 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. İptal edilmiş sertifika kodsuz 409. Sertifika postası kuyruğu kapalıysa 400. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.",
+                "operationId": "resendCertificateMail",
+                "parameters": [
+                    {
+                        "description": "Sertifikanın seri numarası",
+                        "in": "path",
+                        "name": "serial",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.MailResend"
+                                }
+                            }
+                        },
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifika postası kuyruğu kapalı"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin sertifikasını veremez"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri numarası bilinmiyor ya da etkinliği yok veya kişi göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifika iptal edilmiş"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sertifika postasını yeniden gönder",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/certificates/{serial}/reissue": {
+            "post": {
+                "description": "Sertifikanın biletini, etkinliğin bugünkü şablonuyla yeni sertifika için kuyruğa yazar (reason reissue); 202 ile toplu iş. İşçi yeni sertifikayı yeni seri numarasıyla yazar, etkin eskisinin yerine geçer; posta yeniden gider. Yetki: sertifikayı verebilen ve, sertifika etkinse, iptal de edebilen: certificate:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue (etkin sertifikada certificate:revoke da) taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Bağlı yayımlanmış şablon yoksa 404.",
+                "operationId": "reissueCertificate",
+                "parameters": [
+                    {
+                        "description": "Sertifikanın seri numarası",
+                        "in": "path",
+                        "name": "serial",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.Batch"
+                                }
+                            }
+                        },
+                        "description": "Accepted"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifikayı yeniden veremez"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri numarası bilinmiyor, etkinliği yok ya da kişi göremiyor (taslak) veya bağlı yayımlanmış şablon yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sertifikayı yeniden ver",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/certificates/{serial}/revoke": {
+            "post": {
+                "description": "Sertifikayı iptal eder; gövde yok. Doğrulama iptali gösterir (status revoked), PDF 404 olur. Zaten iptal edilmiş sertifika da 204 alır. Yetki: certificate:manage (ya da ADMIN, YK grubu), sertifikanın etkinliğinin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:revoke taşıyan üyesi; etkinlik okunamıyorsa sertifikanın verildiği Owner team'e göre. Privileged okuyucu (DK, global:read) yazamaz.",
+                "operationId": "revokeCertificate",
+                "parameters": [
+                    {
+                        "description": "Sertifikanın seri numarası",
+                        "in": "path",
+                        "name": "serial",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "İptal edildi"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifikayı iptal edemez"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri numarası bilinmiyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sertifikayı iptal et",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
         "/client-roles": {
             "get": {
                 "description": "Keycloak'taki client'ların rolleri (Keycloak'ın kendi client'ları hariç), client ve rol adına göre sıralı. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur.",
@@ -17352,6 +18510,894 @@
                 "summary": "Katılımcı listesini önizle",
                 "tags": [
                     "Başvurular ve biletler"
+                ]
+            }
+        },
+        "/events/{eventId}/certificates": {
+            "get": {
+                "description": "Etkinliğin bütün sertifikaları, iptal edilmişler dahil: alanın adı ve e-postası, bilet, şablon sürümü ve kaynağı, toplu iş, veriliş ve varsa iptal anı; varsa son postasının durumu (mail). Sayfalama yok. Yetki: certificate:manage (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue ya da certificate:revoke taşıyan üyesi. Taslağı göremeyen kişiye taslak etkinlik 404.",
+                "operationId": "listEventCertificates",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/certificate.Certificate"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin sertifikalarını okuyamaz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok ya da kişi göremiyor (taslak)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinliğin sertifikalarını listele",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/events/{eventId}/certificates/attendance": {
+            "get": {
+                "description": "Sertifika çalışma alanının yoklama listesi: sayılan canlı oturum sayısı (countedTotal), kuralın istediği en az yoklama (effectiveMin), kural (rule), oturumsuz etkinlik (sessionless; attended 1 mekâna giriştir), zorunlu oturumlar (required) ve her bilet için ad, bilet türü, sayılan yoklama, eksik zorunlu oturumlar, durum (status: issued > queued > failed > revoked > eligible > below öncelikle) ve varsa sertifikası (etkin olanın son postasıyla). Ada göre sıralı, sayfalama yok; e-posta gelmez. Yetki: sertifika listesini okuyabilen (certificate:manage ya da ADMIN, YK grubu, Privileged okuyucu DK ya da global:read, düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi, Owner team'in ya da üyeleriyle Ortak düzenleyen ekibin certificate:issue ya da certificate:revoke taşıyan üyesi) ya da etkinliğin şablonlarını okuyabilen (düzenleyici ekipte certificate:template:manage ya da certificate:binding:manage taşıyan üye). Taslağı göremeyen kişiye taslak etkinlik 404.",
+                "operationId": "getEventCertificateAttendance",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.AttendanceList"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin sertifika çalışma alanını okuyamaz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok ya da kişi göremiyor (taslak)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinliğin yoklama listesini al",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/events/{eventId}/certificates/finalize": {
+            "post": {
+                "description": "Etkinliğin yoklamasını elle kapatır ve kurala uyan biletlerin sertifikalarını tek toplu işte (reason finalization) kuyruğa yazar; 202 ile toplu iş. Sertifikayı verme işçisi çizer, posta sonra gider. Etkinlik bittiğinde, tarihsizse ya da son canlı oturumu bittiyse açılır (kendiliğinden kapanışı beklemeden); daha erken kodsuz 409. Yoklama bir kez kapanır: elle ya da kendiliğinden kapandıysa kodsuz 409. Sertifika kuralı none ise 400. Taslak etkinlik 409 event_not_published, iptal edilmiş etkinlik 409 event_cancelled. Etkinliğe, ekibine ya da kulübe bağlı yayımlanmış şablon yoksa 404. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.",
+                "operationId": "finalizeEventCertificates",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.Batch"
+                                }
+                            }
+                        },
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId geçersiz ya da etkinliğin sertifika kuralı none"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin sertifikasını veremez"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yoklama henüz kapanamaz ya da kapandı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yoklamayı kapat ve sertifikaları kuyruğa yaz",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/events/{eventId}/certificates/issue": {
+            "post": {
+                "description": "Bir biletin sertifikasını elle kuyruğa yazar: 202 ile toplu iş (reason manual); sertifikayı verme işçisi çizer, posta sonra gider. Kuralın eşiğinin altındaki bilet gerekçe (justification) ister (yoksa 400 justification_required), eşiği geçen bilet isteğe bağlı taşır; gerekçe en çok 500 karakter (justification_too_long). Gerekçe, isteyen ve anı elle verilişin denetim kaydıdır. Bilet başka etkinliğin ise 400; iptal edilmiş ya da bekleme listesindeki bilet 404; etkin sertifikası olan bilet kodsuz 409. Taslak etkinlik 409 event_not_published, iptal edilmiş etkinlik 409 event_cancelled. Etkinliğe, ekibine ya da kulübe bağlı yayımlanmış şablon yoksa 404. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.",
+                "operationId": "issueCertificate",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CertificateIssueRequest",
+                                "description": "Bilet ve gerekirse gerekçe"
+                            }
+                        }
+                    },
+                    "description": "Bilet ve gerekirse gerekçe",
+                    "required": true
+                },
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.Batch"
+                                }
+                            }
+                        },
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId, gövde ya da ticketId geçersiz, bilet başka etkinliğin, gerekçe eksik (justification_required) ya da uzun (justification_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin sertifikasını veremez"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da etkin bilet yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Biletin etkin sertifikası var (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sertifikayı elle ver",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/events/{eventId}/certificates/mail/resend": {
+            "post": {
+                "description": "Etkinliğin sertifika postalarını yeniden kuyruğa yazar: scope failed son postası başarısız olan etkin sertifikaları, all adresi olan her etkin sertifikayı alır; başka scope 400. 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. all bir etkinlik için 10 dakikada bir çalışır: arada ikincisi 429 resend_too_soon; failed beklemesizdir. Sertifika postası kuyruğu kapalıysa 400. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Taslağı göremeyen kişiye taslak etkinlik 404.",
+                "operationId": "resendEventCertificateMails",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CertificateMailResendRequest",
+                                "description": "Hangi postalar"
+                            }
+                        }
+                    },
+                    "description": "Hangi postalar",
+                    "required": true
+                },
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.MailResend"
+                                }
+                            }
+                        },
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId, gövde ya da scope geçersiz veya sertifika postası kuyruğu kapalı"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin sertifikasını veremez"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok ya da kişi göremiyor (taslak)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "scope all 10 dakika dolmadan yeniden istendi (resend_too_soon)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinliğin sertifika postalarını yeniden gönder",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/events/{eventId}/certificates/preview": {
+            "post": {
+                "description": "Etkinliğin kullandığı şablonun yayımlanmış son sürümünü örnek verilerle (Örnek Katılımcı, etkinliğin adı ve tarihleri, bugünün tarihi, seri ÖRNEK-2026) PDF olarak çizer; gövde okunmaz, hiçbir şey saklanmaz. Şablon ya da varlığı çizilemiyorsa 400 ve nedenin kodu (docs/certificate-template-errors.md: layout_…, background_pdf_…, asset_storage_unavailable, render_failed …). Çizici ya da pdf-tools yoksa veya cevap vermiyorsa 503 (renderer_unavailable, pdf_tools_unavailable). Bağlı yayımlanmış şablon yoksa 404. Yetki: sertifika çalışma alanını okuyabilen (certificate:manage ya da ADMIN, YK grubu, Privileged okuyucu DK ya da global:read, düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi, düzenleyici ekipte certificate:issue, certificate:revoke, certificate:template:manage ya da certificate:binding:manage taşıyan üye) ya da etkinliği düzenleyebilen. Taslağı göremeyen kişiye taslak etkinlik 404.",
+                "operationId": "previewEventCertificate",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/pdf": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Örnek PDF sertifika"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId geçersiz ya da şablon çizilemiyor (code nedeni söyler)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin şablonlarını okuyamaz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çizici ya da pdf-tools yok veya cevap vermiyor (renderer_unavailable, pdf_tools_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinliğin sertifikasını önizle",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/events/{eventId}/certificates/recompute": {
+            "post": {
+                "description": "POST /events/{eventId}/certificates/finalize ile aynı iş, eski adıyla: etkinliğin yoklamasını kapatır ve kurala uyan biletlerin sertifikalarını tek toplu işte (reason finalization) kuyruğa yazar; 202 ile toplu iş. Etkinlik bittiğinde, tarihsizse ya da son canlı oturumu bittiyse açılır; daha erken kodsuz 409. Yoklama bir kez kapanır: ikincisi kodsuz 409. Kural none ise 400. Taslak etkinlik 409 event_not_published, iptal edilmiş etkinlik 409 event_cancelled. Bağlı yayımlanmış şablon yoksa 404. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.",
+                "operationId": "recomputeEventCertificates",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.Batch"
+                                }
+                            }
+                        },
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId geçersiz ya da etkinliğin sertifika kuralı none"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin sertifikasını veremez"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yoklama henüz kapanamaz ya da kapandı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yoklamayı kapat (eski ad)",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/events/{eventId}/certificates/rescan": {
+            "post": {
+                "description": "Yoklama kapandıktan sonra kurala yeni uyan ve hiç sertifikası olmamış biletleri tek toplu işte (reason rescan) kuyruğa yazar: etkin ya da iptal edilmiş sertifikası olan (iptal bilinçlidir) ve işi kuyrukta ya da sürmekte olan bilet alınmaz. Kimse yoksa 200 ile queued 0 ve toplu iş yok; varsa 202 ile sayı ve toplu iş. Yoklama kapanmadıysa kodsuz 409. Taslak etkinlik 409 event_not_published, iptal edilmiş etkinlik 409 event_cancelled. Bağlı yayımlanmış şablon yoksa 404. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.",
+                "operationId": "rescanEventCertificates",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.RescanResult"
+                                }
+                            }
+                        },
+                        "description": "Kuyruğa yazılacak kimse yok (queued 0)"
+                    },
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.RescanResult"
+                                }
+                            }
+                        },
+                        "description": "Toplu iş açıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin sertifikasını veremez"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yoklama kapanmadı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Uygunları yeniden tara",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/events/{eventId}/certificates/summary": {
+            "get": {
+                "description": "Sertifika çalışma alanının özeti: kurala uyan (eligibleCount), verilmiş, iptal edilmiş, kuyrukta ve başarısız iş sayıları; sayılan canlı oturum sayısı (countedTotal), kuralın istediği en az yoklama (effectiveMin), eşiğin altındakiler (belowCount), oturumsuz etkinlik (sessionless); yoklama kapandıysa anı ve kim kapattığı (finalizedSource: manual ya da auto), kendiliğinden kapanacaksa anı (autoFinalizeAt); son postası bekleyen ve başarısız sertifika sayıları; etkinliğin kullandığı şablon (resolution: kaynak event, ownerTeam ya da clubDefault). Şablonu okuyamayan kişiye şablonun yalnız adı, ekibi ve sürümü gelir (taslak düzen ve sürümün düzeni gelmez). Etkinliğe, ekibine ya da kulübe bağlı yayımlanmış şablon yoksa 404. Yetki: sertifika listesini okuyabilen (certificate:manage ya da ADMIN, YK grubu, Privileged okuyucu DK ya da global:read, düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi, Owner team'in ya da üyeleriyle Ortak düzenleyen ekibin certificate:issue ya da certificate:revoke taşıyan üyesi) ya da etkinliğin şablonlarını okuyabilen (düzenleyici ekipte certificate:template:manage ya da certificate:binding:manage taşıyan üye). Taslağı göremeyen kişiye taslak etkinlik 404.",
+                "operationId": "getEventCertificateSummary",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.EventSummary"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin sertifika çalışma alanını okuyamaz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinliğin sertifika özetini al",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
+        "/events/{eventId}/certificates/template": {
+            "get": {
+                "description": "Etkinliğin sertifikalarının kullandığı şablon ve yayımlanmış son sürümü; sıra etkinliğe bağlı şablon (source event), Owner team'e bağlı (ownerTeam), kulübün varsayılanı (clubDefault). Şablonu okuyamayan kişiye şablonun yalnız kimliği, adı, ekibi, etkinliği, kaynak türü ve sürümün kimliği, numarası, sağlaması ve anı gelir (düzen gelmez). Bağlı yayımlanmış şablon yoksa 404. Yetki: sertifika çalışma alanını okuyabilen (certificate:manage ya da ADMIN, YK grubu, Privileged okuyucu DK ya da global:read, düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi, düzenleyici ekipte certificate:issue, certificate:revoke, certificate:template:manage ya da certificate:binding:manage taşıyan üye) ya da etkinliği düzenleyebilen. Taslağı göremeyen kişiye taslak etkinlik 404.",
+                "operationId": "getEventCertificateTemplate",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.ResolvedTemplate"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin şablonlarını okuyamaz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinliğin kullandığı şablonu al",
+                "tags": [
+                    "Sertifikalar"
                 ]
             }
         },
@@ -23438,6 +25484,51 @@
                     {
                         "name": "Uygulama izni (yalnız servis hesabı)"
                     }
+                ]
+            }
+        },
+        "/go/c/{serial}": {
+            "get": {
+                "description": "Sertifika bağlantısı (verifyUrl, https://skyl.app/c/{serial}; kısa bağlantı alanı /v1/go'ya aktarır): kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "operationId": "openCertificatePage",
+                "parameters": [
+                    {
+                        "description": "Sertifikanın seri numarası",
+                        "in": "path",
+                        "name": "serial",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "302": {
+                        "content": {
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Sertifika sayfasına yönlendirme (gövde düz metin: Found)",
+                        "headers": {
+                            "Location": {
+                                "description": "Sitenin sertifika sayfası: {origin}/{serial}",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                    }
+                },
+                "security": [],
+                "summary": "Sertifika sayfasına yönlendir",
+                "tags": [
+                    "Sertifikalar"
                 ]
             }
         },
@@ -30839,6 +32930,53 @@
                 "summary": "OpenAPI belgesi",
                 "tags": [
                     "Durum"
+                ]
+            }
+        },
+        "/public/certificates/{serial}": {
+            "get": {
+                "description": "Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "operationId": "getPublicCertificate",
+                "parameters": [
+                    {
+                        "description": "Sertifikanın seri numarası",
+                        "in": "path",
+                        "name": "serial",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.PublicCertificate"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri numarası bilinmiyor"
+                    },
+                    "429": {
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                    }
+                },
+                "security": [],
+                "summary": "Sertifikanın herkese açık doğrulamasını al",
+                "tags": [
+                    "Sertifikalar"
                 ]
             }
         },

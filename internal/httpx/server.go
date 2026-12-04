@@ -480,8 +480,8 @@ func New(deps Deps) *fiber.App {
 		// person holding the certificate link (perClientLimit).
 		publicCertificateLimit := perClientLimit(trustedProxies)
 		app.Get("/v1/go/c/:serial", publicCertificateLimit, certs.PublicPage)
-		app.Get("/c/:serial", publicCertificateLimit, certs.PublicPage)
-		app.Get("/v1/public/certificates/:serial", publicCertificateLimit, certs.Verify)
+		app.Get("/c/:serial", publicCertificateLimit, certs.ShortPublicPage)
+		app.Get("/v1/public/certificates/:serial", publicCertificateLimit, certs.PublicVerify)
 		app.Get("/v1/certificates/verify/:serial/pdf", publicCertificateLimit, certs.Download)
 		app.Get("/v1/certificates/verify/:serial/qr", publicCertificateLimit, certs.QR)
 		app.Get("/v1/certificates/verify/:serial", publicCertificateLimit, certs.Verify)
