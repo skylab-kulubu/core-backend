@@ -11,6 +11,13 @@ const swagFixture = `{
   "servers": [{"url": "/"}],
   "paths": {
     "/health": {"get": {"operationId": "getHealth", "security": [{"": []}], "responses": {"204": {"description": "ok"}}}},
+    "/users/me": {"put": {"operationId": "replaceMe", "security": [{"keycloak": []}],
+      "requestBody": {"required": true, "content": {"application/json": {"schema": {"oneOf": [{"type": "object"}, {"$ref": "#/components/schemas/Body", "description": "d", "summary": "body"}]}}}},
+      "responses": {"200": {"description": "pdf", "content": {"application/pdf": {"schema": {"type": "file"}}}},
+        "404": {"description": "no", "content": {"application/pdf": {"schema": {"$ref": "#/components/schemas/Problem"}}, "image/png": {"schema": {"$ref": "#/components/schemas/Problem"}}}}}}},
+    "/uploads": {"post": {"operationId": "upload", "security": [{"keycloak": []}],
+      "requestBody": {"content": {"application/json": {"schema": {"oneOf": [{"type": "object"}, {"$ref": "#/components/schemas/Form", "summary": "body"}]}}, "multipart/form-data": {"schema": {"type": "object"}}}},
+      "responses": {"204": {"description": "ok"}}}},
     "/members/resolve": {"post": {"operationId": "resolveMembers", "security": [{"keycloakApp": ["members:read"]}],
       "responses": {"200": {"description": "ok"}, "x-badges": [{"name": "Uygulama izni (yalnız servis hesabı)"}],
         "403": {"description": "no", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}}}}
@@ -79,5 +86,30 @@ func TestDocumentNamesTheDeploymentsRealm(t *testing.T) {
 	}
 	if string(Document("")) != string(document) {
 		t.Error("an empty issuer changed the document")
+	}
+}
+
+func TestBuildWritesBodiesTheWayOpenAPI31Does(t *testing.T) {
+	doc := built(t)
+	put := op(doc, "/users/me", "put")
+	if body, _ := json.Marshal(put["requestBody"].(map[string]any)["content"]); string(body) != `{"application/json":{"schema":{"$ref":"#/components/schemas/Body","description":"d"}}}` {
+		t.Errorf("JSON body = %s", body)
+	}
+	if file, _ := json.Marshal(put["responses"].(map[string]any)["200"].(map[string]any)["content"]); string(file) != `{"application/pdf":{"schema":{"format":"binary","type":"string"}}}` {
+		t.Errorf("file body = %s", file)
+	}
+	if problem, _ := json.Marshal(put["responses"].(map[string]any)["404"].(map[string]any)["content"]); string(problem) != `{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}}` {
+		t.Errorf("problem body of a file route = %s", problem)
+	}
+	if form, _ := json.Marshal(op(doc, "/uploads", "post")["requestBody"].(map[string]any)["content"]); string(form) != `{"multipart/form-data":{"schema":{"$ref":"#/components/schemas/Form"}}}` {
+		t.Errorf("form body = %s", form)
+	}
+}
+
+func TestBuildRefusesAFormParameter(t *testing.T) {
+	fixture := strings.Replace(swagFixture, `"multipart/form-data": {"schema": {"type": "object"}}`,
+		`"application/x-www-form-urlencoded": {"schema": {"oneOf": [{"title": "image", "type": "file"}]}}`, 1)
+	if _, err := Build([]byte(fixture)); err == nil || !strings.Contains(err.Error(), "POST /uploads") {
+		t.Errorf("err = %v", err)
 	}
 }

@@ -120,9 +120,12 @@ var methods = []string{"get", "put", "post", "delete", "options", "head", "patch
 // servers; x- extensions on the operation (swag v2 rc5 writes them under
 // responses); `security: []` for a public route (an empty @Security, which
 // swag writes as a nameless scheme); a Problem body as application/problem+json,
-// as handlers.ErrorHandler sends it; a scopes map on every OAuth flow
-// (required; swag leaves it out when empty) and scope descriptions without
-// swag fmt's alignment. The output is indented JSON with sorted keys.
+// as handlers.ErrorHandler sends it; request bodies and file bodies the way
+// OpenAPI 3.1 writes them (requestBody, binaryBody); a scopes map on every
+// OAuth flow (required; swag leaves it out when empty) and scope
+// descriptions without swag fmt's alignment. The output is indented JSON
+// with sorted keys. A form parameter (@Param … formData) is refused: swag
+// rc5 writes it as no valid schema, so a form body is a struct.
 func Build(swag []byte) ([]byte, error) {
 	var doc map[string]any
 	if err := json.Unmarshal(swag, &doc); err != nil {
@@ -130,7 +133,7 @@ func Build(swag []byte) ([]byte, error) {
 	}
 	doc["servers"] = []any{map[string]any{"url": Server}}
 	paths, _ := doc["paths"].(map[string]any)
-	for _, item := range paths {
+	for path, item := range paths {
 		m, _ := item.(map[string]any)
 		for _, method := range methods {
 			op, ok := m[method].(map[string]any)
@@ -145,6 +148,10 @@ func Build(swag []byte) ([]byte, error) {
 					continue
 				}
 				problemContent(value)
+				binaryBody(value)
+			}
+			if err := requestBody(op); err != nil {
+				return nil, fmt.Errorf("%s %s: %w", strings.ToUpper(method), path, err)
 			}
 			publicSecurity(op)
 		}
@@ -197,17 +204,85 @@ func publicSecurity(op map[string]any) {
 }
 
 // problemContent moves a response whose body is the Problem schema to
-// application/problem+json.
+// application/problem+json, whatever the operation's @Produce named:
+// handlers.ErrorHandler and problem() always send that type.
 func problemContent(response any) {
 	content, _ := response.(map[string]any)["content"].(map[string]any)
-	media, ok := content["application/json"].(map[string]any)
-	if !ok || len(content) != 1 {
+	if len(content) == 0 {
 		return
 	}
-	schema, _ := media["schema"].(map[string]any)
-	if schema["$ref"] != "#/components/schemas/Problem" {
-		return
+	var media any
+	for _, m := range content {
+		schema, _ := m.(map[string]any)["schema"].(map[string]any)
+		if schema["$ref"] != "#/components/schemas/Problem" {
+			return
+		}
+		media = m
 	}
-	delete(content, "application/json")
+	for name := range content {
+		delete(content, name)
+	}
 	content["application/problem+json"] = media
+}
+
+// requestBody writes a @Param … body the way OpenAPI 3.1 does. swag rc5
+// writes a struct body as oneOf a bare object and the struct (with a
+// "summary" no schema has); the bare object goes. With @Accept
+// multipart/form-data it leaves the multipart body a bare object and puts
+// the struct under application/json; the struct moves to the multipart body.
+func requestBody(op map[string]any) error {
+	body, ok := op["requestBody"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	content, _ := body["content"].(map[string]any)
+	if _, ok := content["application/x-www-form-urlencoded"]; ok {
+		return fmt.Errorf("a formData parameter: write the form as a struct (@Param body body T) with @Accept multipart/form-data")
+	}
+	for _, m := range content {
+		media, _ := m.(map[string]any)
+		schema, _ := media["schema"].(map[string]any)
+		if alternatives, ok := schema["oneOf"].([]any); ok {
+			var kept []any
+			for _, a := range alternatives {
+				if bareObject(a) {
+					continue
+				}
+				kept = append(kept, a)
+			}
+			if len(kept) == 1 {
+				schema = kept[0].(map[string]any)
+			} else {
+				schema["oneOf"] = kept
+			}
+		}
+		delete(schema, "summary")
+		media["schema"] = schema
+	}
+	multipart, _ := content["multipart/form-data"].(map[string]any)
+	if multipart != nil && bareObject(multipart["schema"]) {
+		if json, ok := content["application/json"].(map[string]any); ok {
+			multipart["schema"] = json["schema"]
+			delete(content, "application/json")
+		}
+	}
+	return nil
+}
+
+func bareObject(schema any) bool {
+	m, _ := schema.(map[string]any)
+	return len(m) == 1 && m["type"] == "object"
+}
+
+// binaryBody writes swag's {file} (type "file", which OpenAPI 3.1 has no
+// longer) as a binary string.
+func binaryBody(response any) {
+	content, _ := response.(map[string]any)["content"].(map[string]any)
+	for _, m := range content {
+		media, _ := m.(map[string]any)
+		schema, _ := media["schema"].(map[string]any)
+		if schema["type"] == "file" {
+			media["schema"] = map[string]any{"type": "string", "format": "binary"}
+		}
+	}
 }
