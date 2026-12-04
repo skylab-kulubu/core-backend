@@ -108,8 +108,8 @@ func TestPostgresSearchNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, err := tx.Query(ctx, `EXPLAIN SELECT id FROM users WHERE account_state = 'active' AND (
-		(core_name_fold(first_name) ~>=~ 'kiv' AND core_name_fold(first_name) ~<~ 'kiv'||chr(1114111))
-		OR (core_name_fold(last_name) ~>=~ 'kiv' AND core_name_fold(last_name) ~<~ 'kiv'||chr(1114111)))`)
+		(core_name_fold(first_name) ~>=~ 'kiv' AND core_name_fold(first_name) ~<~ ('kiv'||chr(1114111)))
+		OR (core_name_fold(last_name) ~>=~ 'kiv' AND core_name_fold(last_name) ~<~ ('kiv'||chr(1114111))))`)
 	if err != nil {
 		t.Fatal(err)
 	}
