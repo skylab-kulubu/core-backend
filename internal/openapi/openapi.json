@@ -89,6 +89,8 @@
                         "scopes": {
                             "audience:read": "Seçilen alıcıların çözümü, kişinin ekipleri",
                             "communication-preferences:read": "Takip uygunluğu",
+                            "consent:audience:read": "İzinli alıcı listesi ve yenileme isteği (SkyNotify)",
+                            "consent:record": "İletişim izni kaydı, geri çekme ve sorgu (ürünler)",
                             "members:read": "Üye çözümü, YK listesi",
                             "users:read": "Kişinin ekipleri (Forms)"
                         },
