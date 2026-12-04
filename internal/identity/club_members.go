@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/Nerzal/gocloak/v13"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -44,6 +46,11 @@ var (
 	// could not answer, or a ClubMembers that is not configured. No error
 	// names a person.
 	ErrClubMembersUnavailable = errors.New("identity: club members unavailable")
+	// ErrClubMembersUnreachable is an ErrClubMembersUnavailable that got no
+	// answer from Keycloak: a read timed out or was cancelled, its
+	// connection failed, or Keycloak (or the proxy before it) answered 5xx.
+	// Every other person's read would fail the same way.
+	ErrClubMembersUnreachable = fmt.Errorf("%w: keycloak unreachable", ErrClubMembersUnavailable)
 )
 
 // ClubMemberDirectory is what ClubMembers reads from Keycloak.
@@ -116,6 +123,38 @@ var (
 
 func unavailable(what string, err error) error {
 	return fmt.Errorf("%w: %s: %v", ErrClubMembersUnavailable, what, err)
+}
+
+// keycloakUnavailable is a failed Keycloak read of what, told by cause (err's
+// own text is not carried: it can quote the admin URL, and so the subject),
+// ErrClubMembersUnreachable when err is no answer from Keycloak.
+func keycloakUnavailable(what string, cause, err error) error {
+	if keycloakUnreachable(err) {
+		return fmt.Errorf("%w: %s: %v", ErrClubMembersUnreachable, what, cause)
+	}
+	return unavailable(what, cause)
+}
+
+// keycloakUnreachable reports whether err is no answer from Keycloak: the
+// read's context ended, the request failed before a response (gocloak gives
+// that code 0), or the answer was 5xx.
+func keycloakUnreachable(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	var api *gocloak.APIError
+	if errors.As(err, &api) && api != nil {
+		return api.Code == 0 || api.Code >= 500
+	}
+	var value gocloak.APIError
+	if errors.As(err, &value) {
+		return value.Code == 0 || value.Code >= 500
+	}
+	return false
 }
 
 // isClubMember reports whether path is the members' tree or under it.
@@ -209,7 +248,7 @@ func erasing(a user.Account) bool {
 func (c *ClubMembers) read(ctx context.Context, sub uuid.UUID) (ClubMemberStatus, error) {
 	status := ClubMemberStatus{Sub: sub}
 	if ctx.Err() != nil {
-		return status, unavailable("person", ctx.Err())
+		return status, keycloakUnavailable("person", ctx.Err(), ctx.Err())
 	}
 	// A Keycloak error about one person can quote the admin URL, and so
 	// the subject: neither read's error text is carried, only that it
@@ -219,7 +258,7 @@ func (c *ClubMembers) read(ctx context.Context, sub uuid.UUID) (ClubMemberStatus
 	case errors.Is(err, ErrNotFound):
 		return status, nil
 	case err != nil:
-		return status, unavailable("person", errKeycloakUserRead)
+		return status, keycloakUnavailable("person", errKeycloakUserRead, err)
 	case person.ServiceAccount:
 		return status, nil
 	}
@@ -229,7 +268,7 @@ func (c *ClubMembers) read(ctx context.Context, sub uuid.UUID) (ClubMemberStatus
 		// Deleted between the two reads.
 		return status, nil
 	case err != nil:
-		return status, unavailable("groups", errKeycloakGroupsRead)
+		return status, keycloakUnavailable("groups", errKeycloakGroupsRead, err)
 	}
 	status.Found, status.Enabled = true, person.Enabled
 	for _, g := range groups {

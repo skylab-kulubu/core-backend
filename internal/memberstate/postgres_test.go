@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +28,11 @@ type fakeDir struct {
 	fail    error
 	// failFor fails every question that names it.
 	failFor uuid.UUID
+	// failOne fails every question that names one person only.
+	failOne error
+	// hang keeps every question until its context ends (a Keycloak that
+	// never answers), then fails it as identity.ClubMembers does.
+	hang bool
 	// during runs inside Resolve (a mark that comes while a person is read).
 	during func()
 	asked  [][]uuid.UUID
@@ -38,14 +44,23 @@ func (f *fakeDir) set(sub uuid.UUID, found, erasing, member, yk bool) {
 	f.answers[sub] = identity.ClubMemberStatus{Sub: sub, Found: found, Erasing: erasing, Member: member, YK: yk}
 }
 
-func (f *fakeDir) Resolve(_ context.Context, subs []uuid.UUID) ([]identity.ClubMemberStatus, error) {
+func (f *fakeDir) Resolve(ctx context.Context, subs []uuid.UUID) ([]identity.ClubMemberStatus, error) {
 	f.mu.Lock()
 	during := f.during
 	f.during = nil
 	f.asked = append(f.asked, append([]uuid.UUID(nil), subs...))
+	if f.hang {
+		f.mu.Unlock()
+		<-ctx.Done()
+		return nil, fmt.Errorf("%w: person: %v", identity.ErrClubMembersUnreachable, ctx.Err())
+	}
 	if f.fail != nil {
 		f.mu.Unlock()
 		return nil, f.fail
+	}
+	if f.failOne != nil && len(subs) == 1 {
+		f.mu.Unlock()
+		return nil, f.failOne
 	}
 	for _, sub := range subs {
 		if f.failFor != uuid.Nil && sub == f.failFor {
@@ -459,6 +474,71 @@ func TestRecorder(t *testing.T) {
 		if !strings.Contains(metrics, want) {
 			t.Errorf("metrics lack %s:\n%s", want, metrics)
 		}
+	}
+}
+
+// A Keycloak that does not answer keeps no mark past its lease: at its
+// first failure everyone not answered yet is put off (not asked one by one,
+// 30 seconds each), and a question that hangs ends before the lease does.
+func TestReadMarksKeycloakUnreachable(t *testing.T) {
+	pool := migrated(t)
+	ctx := context.Background()
+	dir := &fakeDir{answers: map[uuid.UUID]identity.ClubMemberStatus{}}
+	const lease = 2 * time.Second
+	r := memberstate.NewRecorder(pool, dir, memberstate.Options{Lease: lease})
+	if ran, err := r.Reconcile(ctx, false); err != nil || !ran {
+		t.Fatalf("first pass: %v %v", ran, err)
+	}
+	people := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
+	unreachable := fmt.Errorf("%w: person: keycloak user read failed", identity.ErrClubMembersUnreachable)
+	for name, c := range map[string]struct {
+		set   func()
+		asked int
+	}{
+		// The batch's question gets no answer: nobody is asked alone.
+		"batch": {func() { dir.fail, dir.failFor, dir.failOne, dir.hang = unreachable, uuid.Nil, nil, false }, 1},
+		// The batch fails for one person, the first question alone gets
+		// no answer: the rest are not asked.
+		"alone": {func() { dir.fail, dir.failFor, dir.failOne, dir.hang = nil, people[0], unreachable, false }, 2},
+		// Keycloak keeps the question: it ends before the lease does.
+		"hang": {func() { dir.fail, dir.failFor, dir.failOne, dir.hang = nil, uuid.Nil, nil, true }, 1},
+	} {
+		// Whatever the order, the next case starts clean.
+		if _, err := pool.Exec(ctx, `DELETE FROM member_state_checks`); err != nil {
+			t.Fatal(err)
+		}
+		dir.mu.Lock()
+		c.set()
+		dir.asked = nil
+		dir.mu.Unlock()
+		if err := r.MarkIn(ctx, pool, people...); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		n, err := r.ReadMarks(ctx)
+		took := time.Since(start)
+		if n != len(people) || !errors.Is(err, identity.ErrClubMembersUnreachable) {
+			t.Fatalf("%s: %d %v", name, n, err)
+		}
+		if took >= lease {
+			t.Fatalf("%s: the read took %v, past the lease", name, took)
+		}
+		dir.mu.Lock()
+		asked := len(dir.asked)
+		dir.mu.Unlock()
+		if asked != c.asked {
+			t.Fatalf("%s: %d questions, want %d", name, asked, c.asked)
+		}
+		if got := count(t, pool, `SELECT count(*) FROM member_state_checks
+			WHERE attempts = 1 AND lease IS NULL AND leased_until IS NULL AND due_at > clock_timestamp()`); got != len(people) {
+			t.Fatalf("%s: %d marks put off, want %d", name, got, len(people))
+		}
+		if got := outbox(t, pool); len(got) != 0 {
+			t.Fatalf("%s: published %+v", name, got)
+		}
+	}
+	if metrics := r.Prometheus(); !strings.Contains(metrics, "skylab_member_state_read_failures_total 9\n") {
+		t.Fatalf("metrics:\n%s", metrics)
 	}
 }
 
