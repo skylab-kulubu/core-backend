@@ -45,6 +45,9 @@ const (
 	NewsPublications         = "news_publications"
 	NewsNotices              = "news_notices"
 	MediaCDNPurges           = "media_cdn_purges"
+	// UserWelcomes is the Welcome mail (docs/user-sync.md): its outbox is
+	// the users table's unmarked rows, its relay the user sync.
+	UserWelcomes = "users"
 )
 
 // Outbox is one outbox and the reasons its worker can give up for.
@@ -76,6 +79,7 @@ var (
 		// A notice Notify does not take is tried for a day.
 		{NewsNotices, []Reason{Expired}},
 		{MediaCDNPurges, expiredOrRefused},
+		{UserWelcomes, expiredOrRefused},
 	}
 )
 
