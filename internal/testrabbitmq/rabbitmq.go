@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -31,9 +32,14 @@ const Vhost = "skylab"
 type Broker struct {
 	Container string
 	Host      string
-	Port      int
-	admin     string
-	password  string
+	// Port is the plain AMQP listener, TLSPort the one over TLS: its
+	// certificate, for ServerName and 127.0.0.1, chains to the CA in
+	// CAFile.
+	Port     int
+	TLSPort  int
+	CAFile   string
+	admin    string
+	password string
 }
 
 // Start launches the broker and registers its removal with t. Tests are
@@ -54,31 +60,52 @@ func Start(t testing.TB) *Broker {
 	}
 	// The image declares /var/lib/rabbitmq a VOLUME; a tmpfs there keeps
 	// the test from leaving an anonymous volume behind and the queues'
-	// logs in memory.
-	run := exec.Command("docker", "run", "-d", "--rm", "--name", b.Container,
+	// logs in memory. The TLS listener's files are copied in before the
+	// broker starts (no bind mount: the test's temporary directory need
+	// not be shared with Docker).
+	files := t.TempDir()
+	writeTLS(t, files)
+	b.CAFile = filepath.Join(files, "tls", "ca.crt")
+	create := exec.Command("docker", "create", "--rm", "--name", b.Container,
 		"--memory", "512m",
 		"--tmpfs", "/var/lib/rabbitmq",
 		"-e", "RABBITMQ_DEFAULT_USER="+b.admin,
 		"-e", "RABBITMQ_DEFAULT_PASS="+b.password,
 		"-e", "RABBITMQ_DEFAULT_VHOST="+Vhost,
 		"-p", "127.0.0.1::5672",
+		"-p", "127.0.0.1::5671",
 		image)
-	if out, err := run.CombinedOutput(); err != nil {
-		t.Skipf("docker run rabbitmq: %v %s", err, out)
+	if out, err := create.CombinedOutput(); err != nil {
+		t.Skipf("docker create rabbitmq: %v %s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", "-v", b.Container).Run() })
+	for _, cp := range [][2]string{
+		{filepath.Join(files, "tls"), b.Container + ":/etc/rabbitmq/tls"},
+		{filepath.Join(files, "90-tls.conf"), b.Container + ":/etc/rabbitmq/conf.d/90-tls.conf"},
+	} {
+		if out, err := exec.Command("docker", "cp", cp[0], cp[1]).CombinedOutput(); err != nil {
+			t.Fatalf("docker cp %s: %v %s", cp[1], err, out)
+		}
+	}
+	if out, err := exec.Command("docker", "start", b.Container).CombinedOutput(); err != nil {
+		t.Fatalf("docker start rabbitmq: %v %s", err, out)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	for b.Port == 0 {
+	for b.Port == 0 || b.TLSPort == 0 {
 		if ctx.Err() != nil {
-			t.Fatal("rabbitmq port was not published before timeout")
+			t.Fatal("rabbitmq ports were not published before timeout")
 		}
 		out, err := exec.Command("docker", "port", b.Container, "5672/tcp").CombinedOutput()
 		if err == nil {
 			b.Host, b.Port = published(out)
 		}
-		if b.Port == 0 {
+		out, err = exec.Command("docker", "port", b.Container, "5671/tcp").CombinedOutput()
+		if err == nil {
+			_, b.TLSPort = published(out)
+		}
+		if b.Port == 0 || b.TLSPort == 0 {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}

@@ -30,7 +30,9 @@ connected.
 | --- | --- | --- |
 | `EVENTS_ENABLED` | `false` | `true` turns the consumer on. Any other value stops core. |
 | `RABBITMQ_HOST` | none | The broker's host name on the environment's events network. Required when on. |
-| `RABBITMQ_PORT` | `5672` | AMQP without TLS (ADR-0071: no TLS on the internal network yet). |
+| `RABBITMQ_PORT` | `5672`, `5671` with TLS | The broker's AMQP port. |
+| `RABBITMQ_TLS` | `false` | `true`: AMQP over TLS (below, "TLS"). Any other value stops core. |
+| `RABBITMQ_CA_CERT_FILE` | none | With TLS, the PEM file of the CA certificates trusted for the broker (in a deployment the platform's internal root CA, a Dokploy File Mount at `/etc/skylab/rabbitmq/ca.crt`). Unset: the system's roots. |
 | `RABBITMQ_VHOST` | `skylab` | The vhost ops sets up. |
 | `RABBITMQ_USERNAME` | none | Core's user, `core_a` or `core_b` (the rotation alternates them). Required when on. |
 | `RABBITMQ_PASSWORD` | none | Its password. Required when on. |
@@ -43,8 +45,10 @@ had proposed no new variable): production runs `EVENTS_ENABLED=true` for
 must not open Forms' events by itself. Ops turns it on, same image, once
 Forms publishes (hub ticket B8).
 
-In a deployment the five `RABBITMQ_*` are OpenBao references (`kv/<env>/core/RABBITMQ_*`,
-ADR-0049). The password is sent as SASL PLAIN on the connection, never put in a
+In a deployment `RABBITMQ_HOST`, `RABBITMQ_VHOST`, `RABBITMQ_USERNAME` and
+`RABBITMQ_PASSWORD` are OpenBao references (`kv/<env>/core/RABBITMQ_*`,
+ADR-0049); `RABBITMQ_TLS`, `RABBITMQ_PORT` and `RABBITMQ_CA_CERT_FILE` are
+plain lines (hub `ops/wizards/rabbitmq-tls-wizard.sh` writes them). The password is sent as SASL PLAIN on the connection, never put in a
 URL, and never written to a log line, an error or a metric (an error that
 quoted it would show `[redacted]`). A setting core cannot read stops startup
 with the variable's name, never its value.
@@ -102,6 +106,32 @@ stopped: their transactions roll back, their deliveries were not acked, and
 the broker delivers them again. A shutdown does the same: core stops the
 consumer after the HTTP drain and before the database pool closes
 ([health-and-shutdown.md](health-and-shutdown.md)).
+
+## TLS
+
+ADR-0071's 2026-12-04 addendum: connections to the broker are AMQP over TLS
+(CloudEvents' "protocol level security"). The broker listens on 5671 with a
+certificate from the platform's internal CA (OpenBao PKI, 30 days, renewed
+by ops without a restart) whose name is the broker's host name on the events
+network, the value of `RABBITMQ_HOST`. With `RABBITMQ_TLS=true`:
+
+- every connection, the consumer's and the publishing one (all go through
+  `dialAs`), is `amqps`, TLS 1.2 at least (the broker offers 1.3 and 1.2);
+- core verifies the broker's certificate chain against
+  `RABBITMQ_CA_CERT_FILE` (else the system's roots) and its name against
+  `RABBITMQ_HOST`; nothing skips the check. A broker that fails either is
+  refused like one that is down: the log says why (`events_connect_failed`),
+  `skylab_events_connect_failures_total` grows, and core dials again with the
+  growing wait;
+- the CA file is read at startup, and a file that cannot be read or holds no
+  certificate stops core with the variable's name; it is read again at every
+  dial, so a CA file replaced in place is taken without a restart;
+- the TLS handshake shares the dial's 10-second bound;
+- no client certificate: core's identity on the broker is its user and
+  password, sent inside TLS (the addendum says why).
+
+Off (the default) core speaks plain AMQP, as it did before; the broker keeps
+its plain listener only until the last publisher (Forms) moves to TLS.
 
 ## A delivery
 
