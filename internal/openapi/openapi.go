@@ -71,8 +71,6 @@ package openapi
 //	@tag.name			Oturumlar
 //	@tag.description	Etkinlik günlerinin oturumları, oturumda yoklama ve kapı QR'ı.
 
-<<<<<<< HEAD
-=======
 //	@tag.name			Etkinlikler
 //	@tag.description	Etkinlikler: oluşturma, yayın, iptal, kopya, görsel/dosya/video, düzenleyenler, sertifika kuralı, geri bildirim, bilet görseli, katılımcı dışa aktarımı, e-posta listesi ve herkese açık takvim.
 
@@ -106,7 +104,6 @@ package openapi
 //	@tag.name			Harita bölgeleri
 //	@tag.description	Kulübün etkinlik haritasındaki bölgeler.
 
->>>>>>> docs/api-belge-08-a
 import (
 	"bytes"
 	"encoding/json"
