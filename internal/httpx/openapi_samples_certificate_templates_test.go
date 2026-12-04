@@ -218,8 +218,9 @@ func TestOpenAPISampleCertificateTemplatesAssetsAndFonts(t *testing.T) {
 	member := groupToken(t, e.keys, memberSub, "/UYELER/ARGE/GAMELAB")
 	asset := "/v1/certificate-assets/" + uuid.NewString()
 
+	// No asset storage is set up here: 503 asset_storage_unavailable.
 	certTemplatesSampleStatus(t, fiber.MethodGet, "/certificate-assets/{id}/info",
-		certTemplatesSampleCall(t, app, yk, fiber.MethodGet, asset+"/info", ""), fiber.StatusBadRequest)
+		certTemplatesSampleCall(t, app, yk, fiber.MethodGet, asset+"/info", ""), fiber.StatusServiceUnavailable)
 	certTemplatesSampleStatus(t, fiber.MethodGet, "/certificate-assets/{id}/preview",
 		certTemplatesSampleCall(t, app, yk, fiber.MethodGet, asset+"/preview?max=8", ""), fiber.StatusBadRequest)
 	certTemplatesSampleStatus(t, fiber.MethodGet, "/certificate-assets/{id}/text",

@@ -32,6 +32,7 @@ const fontCacheControl = "private, max-age=86400"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Ekibin ya da hiçbir yazı tipini kullanma yetkisi yok; template'deki şablonu yazma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"template'deki şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
+//	@Failure		503	{object}	openapi.Problem	"Yazı tipi deposu kurulu değil (certificate_fonts_unavailable); şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/certificate-fonts [get]
 func (h *CertificateHandler) ListFonts(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -67,12 +68,12 @@ func (h *CertificateHandler) ListFonts(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			body	body	certificate.FontInput	true	"Yüklenen dosyanın Media id'si ve ekip"
 //	@Success		201	{object}	certificate.Font
-//	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz ya da mediaId yok; dosya okunamıyor (font_unreadable), çok büyük (font_too_large), desteklenmiyor (font_unsupported) ya da gömülmesine izin vermiyor (font_embedding_restricted); depo kurulu değil (asset_storage_unavailable); pdf-tools başka bir nedenle reddetti (render_failed)"
+//	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz ya da mediaId yok; dosya okunamıyor (font_unreadable), çok büyük (font_too_large), desteklenmiyor (font_unsupported) ya da gömülmesine izin vermiyor (font_embedding_restricted); pdf-tools başka bir nedenle reddetti (render_failed)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Ekibin yazı tiplerini yönetme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Media yok, certificate_font değil ya da kişinin değil"
 //	@Failure		409	{object}	openapi.Problem	"Ekibin aynı yüzü var (font_exists: fontId)"
-//	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable); yazı tipi deposu kurulu değil (certificate_fonts_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
 //	@Router			/certificate-fonts [post]
 func (h *CertificateHandler) CreateFont(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -101,9 +102,10 @@ func (h *CertificateHandler) CreateFont(c fiber.Ctx) error {
 //	@Produce		font/woff2
 //	@Param			id	path	string	true	"Yazı tipi"	format(uuid)
 //	@Success		200	{file}	binary	"WOFF2 yazı tipi"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil; dosya WOFF2 değil (asset_type_unsupported), boş (asset_empty) ya da çok büyük (asset_too_large); depo kurulu değil (asset_storage_unavailable)"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil; dosya WOFF2 değil (asset_type_unsupported), boş (asset_empty) ya da çok büyük (asset_too_large)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		404	{object}	openapi.Problem	"Yazı tipi ya da dosyası yok veya kişi kullanamıyor"
+//	@Failure		503	{object}	openapi.Problem	"Yazı tipi deposu kurulu değil (certificate_fonts_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
 //	@Router			/certificate-fonts/{id}/file [get]
 func (h *CertificateHandler) FontFile(c fiber.Ctx) error {
 	p, id, err := certificateTemplateCaller(c)
@@ -135,6 +137,7 @@ func (h *CertificateHandler) FontFile(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Yazı tipini kullanabiliyor ama yönetemiyor"
 //	@Failure		404	{object}	openapi.Problem	"Yazı tipi yok ya da kişi kullanamıyor"
+//	@Failure		503	{object}	openapi.Problem	"Yazı tipi deposu kurulu değil (certificate_fonts_unavailable)"
 //	@Router			/certificate-fonts/{id} [delete]
 func (h *CertificateHandler) ArchiveFont(c fiber.Ctx) error {
 	p, id, err := certificateTemplateCaller(c)

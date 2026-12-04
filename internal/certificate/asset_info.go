@@ -148,7 +148,7 @@ func (s *service) AssetPreview(ctx context.Context, p authz.Principal, id uuid.U
 func (s *service) allowedAsset(ctx context.Context, p authz.Principal, id uuid.UUID) (Asset, error) {
 	origins, ok := s.assets.(assetOrigins)
 	if !ok {
-		return Asset{}, invalid(CodeAssetStorageUnavailable)
+		return Asset{}, notSetUp(CodeAssetStorageUnavailable)
 	}
 	origin, err := origins.AssetOrigin(ctx, id)
 	if err != nil {

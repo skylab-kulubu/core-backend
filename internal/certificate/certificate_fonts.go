@@ -143,7 +143,7 @@ func (s *service) mayUseFonts(p authz.Principal, team string) bool {
 
 func (s *service) ListFonts(ctx context.Context, p authz.Principal, team string, templateID *uuid.UUID) ([]Font, error) {
 	if s.fonts == nil {
-		return nil, ErrInvalid
+		return nil, notSetUp(CodeFontsUnavailable)
 	}
 	if templateID != nil {
 		return s.templateFonts(ctx, p, *templateID)
@@ -170,7 +170,7 @@ func (s *service) ListFonts(ctx context.Context, p authz.Principal, team string,
 // then the fonts its draft uses that are none of those (DraftOnly).
 func (s *service) templateFonts(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Font, error) {
 	if s.templates == nil {
-		return nil, ErrInvalid
+		return nil, notSetUp(CodeTemplatesUnavailable)
 	}
 	item, err := s.templates.GetTemplate(ctx, id)
 	if err != nil {
@@ -208,7 +208,10 @@ func (s *service) templateFonts(ctx context.Context, p authz.Principal, id uuid.
 }
 
 func (s *service) CreateFont(ctx context.Context, p authz.Principal, in FontInput) (Font, error) {
-	if s.fonts == nil || in.MediaID == uuid.Nil {
+	if s.fonts == nil {
+		return Font{}, notSetUp(CodeFontsUnavailable)
+	}
+	if in.MediaID == uuid.Nil {
 		return Font{}, ErrInvalid
 	}
 	team := normalizeTeam(in.OwnerTeam)
@@ -220,7 +223,7 @@ func (s *service) CreateFont(ctx context.Context, p authz.Principal, in FontInpu
 		return Font{}, pdfToolsUnavailable(nil)
 	}
 	if s.uploads == nil {
-		return Font{}, invalid(CodeAssetStorageUnavailable)
+		return Font{}, notSetUp(CodeAssetStorageUnavailable)
 	}
 	raw, err := s.uploadedFont(ctx, p, in.MediaID)
 	if err != nil {
@@ -278,7 +281,7 @@ func (s *service) CreateFont(ctx context.Context, p authz.Principal, in FontInpu
 func (s *service) uploadedFont(ctx context.Context, p authz.Principal, id uuid.UUID) ([]byte, error) {
 	origins, ok := s.assets.(assetOrigins)
 	if !ok {
-		return nil, invalid(CodeAssetStorageUnavailable)
+		return nil, notSetUp(CodeAssetStorageUnavailable)
 	}
 	origin, err := origins.AssetOrigin(ctx, id)
 	if err != nil {
@@ -345,7 +348,7 @@ type FontFile struct {
 
 func (s *service) FontFile(ctx context.Context, p authz.Principal, id uuid.UUID) (FontFile, error) {
 	if s.fonts == nil {
-		return FontFile{}, ErrInvalid
+		return FontFile{}, notSetUp(CodeFontsUnavailable)
 	}
 	font, err := s.fonts.GetFont(ctx, id)
 	if err != nil {
@@ -393,7 +396,7 @@ func (s *service) readsTemplateUsing(ctx context.Context, p authz.Principal, med
 
 func (s *service) ArchiveFont(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 	if s.fonts == nil {
-		return ErrInvalid
+		return notSetUp(CodeFontsUnavailable)
 	}
 	font, err := s.fonts.GetFont(ctx, id)
 	if err != nil {
@@ -416,7 +419,7 @@ func (s *service) ArchiveFont(ctx context.Context, p authz.Principal, id uuid.UU
 // 10 MiB.
 func readFontFile(ctx context.Context, assets AssetReader, id uuid.UUID) ([]byte, error) {
 	if assets == nil {
-		return nil, invalid(CodeAssetStorageUnavailable)
+		return nil, notSetUp(CodeAssetStorageUnavailable)
 	}
 	asset, err := assets.ReadAsset(ctx, id)
 	if errors.Is(err, media.ErrNotFound) {

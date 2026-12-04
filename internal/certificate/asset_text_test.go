@@ -336,6 +336,8 @@ func TestConvertAssetTextRefusals(t *testing.T) {
 		code        string
 		err         error
 		unavailable bool
+		// unavailableCode is a 503 (UnavailableError) with this code.
+		unavailableCode string
 	}{
 		"nothing chosen":        {req: conversionRequest(), code: certificate.CodeBackgroundTextSelectionEmpty},
 		"not convertible":       {req: conversionRequest("3", "7"), code: certificate.CodeBackgroundTextSelectionEmpty},
@@ -350,7 +352,7 @@ func TestConvertAssetTextRefusals(t *testing.T) {
 			return r
 		}(), code: certificate.CodeLayoutElementCount},
 		"no pdf-tools": {noTools: true, req: conversionRequest("3"), unavailable: true},
-		"no storage":   {noUploads: true, req: conversionRequest("3"), code: certificate.CodeAssetStorageUnavailable},
+		"no storage":   {noUploads: true, req: conversionRequest("3"), unavailableCode: certificate.CodeAssetStorageUnavailable},
 		"someone else": {someoneElse: true, req: conversionRequest("3"), err: certificate.ErrNotFound},
 		"bad kind": {req: func() certificate.TextConversionRequest {
 			r := conversionRequest("3")
@@ -386,6 +388,11 @@ func TestConvertAssetTextRefusals(t *testing.T) {
 			switch {
 			case tc.code != "":
 				refusedWith(t, err, tc.code)
+			case tc.unavailableCode != "":
+				var unavailable *certificate.UnavailableError
+				if !errors.As(err, &unavailable) || unavailable.Code != tc.unavailableCode || errors.Is(err, certificate.ErrInvalid) {
+					t.Fatalf("got %v, want %s", err, tc.unavailableCode)
+				}
 			case tc.unavailable:
 				var unavailable *certificate.UnavailableError
 				if !errors.As(err, &unavailable) || unavailable.Code != certificate.CodePDFToolsUnavailable {

@@ -14284,7 +14284,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil; varlık boş (asset_empty), PDF ya da resim değil (asset_type_unsupported), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted), resmin boyutu okunamıyor (background_size_unknown); varlık deposu kurulu değil (asset_storage_unavailable); pdf-tools başka bir nedenle reddetti (render_failed)"
+                        "description": "id uuid değil; varlık boş (asset_empty), PDF ya da resim değil (asset_type_unsupported), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted), resmin boyutu okunamıyor (background_size_unknown); pdf-tools başka bir nedenle reddetti (render_failed)"
                     },
                     "401": {
                         "content": {
@@ -14314,7 +14314,7 @@
                                 }
                             }
                         },
-                        "description": "pdf-tools cevap vermiyor (pdf_tools_unavailable)"
+                        "description": "pdf-tools cevap vermiyor (pdf_tools_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
                     }
                 },
                 "security": [
@@ -14399,7 +14399,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil ya da max sayı değil veya 16–4000 dışında; varlık boş (asset_empty), PDF ya da resim değil (asset_type_unsupported), PDF okunamıyor ya da çok büyük (background_pdf_unreadable, background_pdf_too_large); varlık deposu kurulu değil (asset_storage_unavailable); pdf-tools başka bir nedenle reddetti (render_failed)"
+                        "description": "id uuid değil ya da max sayı değil veya 16–4000 dışında; varlık boş (asset_empty), PDF ya da resim değil (asset_type_unsupported), PDF okunamıyor ya da çok büyük (background_pdf_unreadable, background_pdf_too_large); pdf-tools başka bir nedenle reddetti (render_failed)"
                     },
                     "401": {
                         "content": {
@@ -14429,7 +14429,7 @@
                                 }
                             }
                         },
-                        "description": "pdf-tools cevap vermiyor (pdf_tools_unavailable)"
+                        "description": "pdf-tools cevap vermiyor (pdf_tools_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
                     }
                 },
                 "security": [
@@ -14487,7 +14487,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da template uuid değil; varlık PDF değil (asset_type_unsupported), boş (asset_empty), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); varlık deposu kurulu değil (asset_storage_unavailable); pdf-tools başka bir nedenle reddetti (render_failed)"
+                        "description": "id ya da template uuid değil; varlık PDF değil (asset_type_unsupported), boş (asset_empty), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); pdf-tools başka bir nedenle reddetti (render_failed)"
                     },
                     "401": {
                         "content": {
@@ -14527,7 +14527,7 @@
                                 }
                             }
                         },
-                        "description": "pdf-tools cevap vermiyor (pdf_tools_unavailable)"
+                        "description": "pdf-tools cevap vermiyor (pdf_tools_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
                     }
                 },
                 "security": [
@@ -14588,7 +14588,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil ya da gövde geçersiz; parça seçilmedi, dönüştürülemiyor ya da hepsi sayfa dışında (background_text_selection_empty); page boyutu (layout_size_invalid) ya da placement (layout_background_placement_invalid) geçersiz; öğeler 100'ü aşıyor (layout_element_count); PDF tek sayfa değil (background_pdf_pages), metni yok (background_pdf_no_text), okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); varlık PDF değil (asset_type_unsupported), boş (asset_empty); depo kurulu değil (asset_storage_unavailable); pdf-tools metni silemedi (background_text_strip_failed) ya da başka bir nedenle reddetti (render_failed)"
+                        "description": "id uuid değil ya da gövde geçersiz; parça seçilmedi, dönüştürülemiyor ya da hepsi sayfa dışında (background_text_selection_empty); page boyutu (layout_size_invalid) ya da placement (layout_background_placement_invalid) geçersiz; öğeler 100'ü aşıyor (layout_element_count); PDF tek sayfa değil (background_pdf_pages), metni yok (background_pdf_no_text), okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); varlık PDF değil (asset_type_unsupported), boş (asset_empty); pdf-tools metni silemedi (background_text_strip_failed) ya da başka bir nedenle reddetti (render_failed)"
                     },
                     "401": {
                         "content": {
@@ -14638,7 +14638,7 @@
                                 }
                             }
                         },
-                        "description": "pdf-tools cevap vermiyor (pdf_tools_unavailable)"
+                        "description": "pdf-tools cevap vermiyor (pdf_tools_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
                     }
                 },
                 "security": [
@@ -14718,6 +14718,16 @@
                             }
                         },
                         "description": "Parti yok ya da etkinliğini kişi göremiyor"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifika kuyruğu kurulu değil (certificate_queue_unavailable)"
                     }
                 },
                 "security": [
@@ -14896,6 +14906,16 @@
                             }
                         },
                         "description": "template'deki şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yazı tipi deposu kurulu değil (certificate_fonts_unavailable); şablon deposu kurulu değil (certificate_templates_unavailable)"
                     }
                 },
                 "security": [
@@ -14942,7 +14962,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde geçersiz ya da mediaId yok; dosya okunamıyor (font_unreadable), çok büyük (font_too_large), desteklenmiyor (font_unsupported) ya da gömülmesine izin vermiyor (font_embedding_restricted); depo kurulu değil (asset_storage_unavailable); pdf-tools başka bir nedenle reddetti (render_failed)"
+                        "description": "Gövde geçersiz ya da mediaId yok; dosya okunamıyor (font_unreadable), çok büyük (font_too_large), desteklenmiyor (font_unsupported) ya da gömülmesine izin vermiyor (font_embedding_restricted); pdf-tools başka bir nedenle reddetti (render_failed)"
                     },
                     "401": {
                         "content": {
@@ -14992,7 +15012,7 @@
                                 }
                             }
                         },
-                        "description": "pdf-tools cevap vermiyor (pdf_tools_unavailable)"
+                        "description": "pdf-tools cevap vermiyor (pdf_tools_unavailable); yazı tipi deposu kurulu değil (certificate_fonts_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
                     }
                 },
                 "security": [
@@ -15065,6 +15085,16 @@
                             }
                         },
                         "description": "Yazı tipi yok ya da kişi kullanamıyor"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yazı tipi deposu kurulu değil (certificate_fonts_unavailable)"
                     }
                 },
                 "security": [
@@ -15114,7 +15144,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil; dosya WOFF2 değil (asset_type_unsupported), boş (asset_empty) ya da çok büyük (asset_too_large); depo kurulu değil (asset_storage_unavailable)"
+                        "description": "id uuid değil; dosya WOFF2 değil (asset_type_unsupported), boş (asset_empty) ya da çok büyük (asset_too_large)"
                     },
                     "401": {
                         "content": {
@@ -15135,6 +15165,16 @@
                             }
                         },
                         "description": "Yazı tipi ya da dosyası yok veya kişi kullanamıyor"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yazı tipi deposu kurulu değil (certificate_fonts_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
                     }
                 },
                 "security": [
@@ -15174,7 +15214,7 @@
                                 }
                             }
                         },
-                        "description": "Şablon deposu kurulu değil ya da kayıtlı bir etkinlik bağlamasının anahtarı uuid değil"
+                        "description": "Kayıtlı bir etkinlik bağlamasının anahtarı uuid değil"
                     },
                     "401": {
                         "content": {
@@ -15185,6 +15225,16 @@
                             }
                         },
                         "description": "Token yok ya da geçersiz"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable)"
                     }
                 },
                 "security": [
@@ -15262,6 +15312,16 @@
                             }
                         },
                         "description": "Şablon yok ya da yayımlanmış sürümü yok; etkinlik yok ya da kişi göremiyor"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable)"
                     }
                 },
                 "security": [
@@ -15346,6 +15406,16 @@
                             }
                         },
                         "description": "Kapsamın bağlaması yok; etkinlik yok ya da kişi göremiyor"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable)"
                     }
                 },
                 "security": [
@@ -15427,6 +15497,16 @@
                             }
                         },
                         "description": "eventId'deki etkinlik yok ya da kişi göremiyor"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable)"
                     }
                 },
                 "security": [
@@ -15504,6 +15584,16 @@
                             }
                         },
                         "description": "Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable)"
                     }
                 },
                 "security": [
@@ -15583,6 +15673,16 @@
                             }
                         },
                         "description": "Şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable)"
                     }
                 },
                 "security": [
@@ -15682,6 +15782,16 @@
                             }
                         },
                         "description": "Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable)"
                     }
                 },
                 "security": [
@@ -15831,7 +15941,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil; düzen geçersiz (layout_… kodları); varlık boş, çok büyük ya da okunamıyor (asset_empty, asset_too_large, asset_storage_unavailable, background_pdf_unreadable, background_pdf_too_large, background_pdf_pages, background_pdf_encrypted); PDF çizilemedi (render_failed)"
+                        "description": "id uuid değil; düzen geçersiz (layout_… kodları); varlık boş, çok büyük ya da okunamıyor (asset_empty, asset_too_large, background_pdf_unreadable, background_pdf_too_large, background_pdf_pages, background_pdf_encrypted); PDF çizilemedi (render_failed)"
                     },
                     "401": {
                         "content": {
@@ -15871,7 +15981,7 @@
                                 }
                             }
                         },
-                        "description": "PDF çizici ya da pdf-tools cevap vermiyor (renderer_unavailable, pdf_tools_unavailable)"
+                        "description": "PDF çizici ya da pdf-tools cevap vermiyor (renderer_unavailable, pdf_tools_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
                     }
                 },
                 "security": [
@@ -16006,16 +16116,6 @@
                         },
                         "description": "PDF sertifika"
                     },
-                    "400": {
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        },
-                        "description": "Sertifikanın dosyası ayrı depoda ama depo yapılandırılmamış"
-                    },
                     "404": {
                         "content": {
                             "application/problem+json": {
@@ -16035,6 +16135,16 @@
                             }
                         },
                         "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifika dosyalarının deposu kurulu değil (certificate_storage_unavailable)"
                     }
                 },
                 "security": [],
@@ -16110,7 +16220,7 @@
         },
         "/certificates/{serial}/mail/resend": {
             "post": {
-                "description": "Tek sertifikanın postasını yeniden kuyruğa yazar, son postası ne olursa olsun; 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. İptal edilmiş sertifika kodsuz 409. Sertifika postası kuyruğu kapalıysa 400. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.",
+                "description": "Tek sertifikanın postasını yeniden kuyruğa yazar, son postası ne olursa olsun; 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. İptal edilmiş sertifika kodsuz 409. Sertifika postası kuyruğu kapalıysa 503 certificate_mail_unavailable. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.",
                 "operationId": "resendCertificateMail",
                 "parameters": [
                     {
@@ -16133,16 +16243,6 @@
                             }
                         },
                         "description": "Accepted"
-                    },
-                    "400": {
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        },
-                        "description": "Sertifika postası kuyruğu kapalı"
                     },
                     "401": {
                         "content": {
@@ -16183,6 +16283,16 @@
                             }
                         },
                         "description": "Sertifika iptal edilmiş"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifika postası kuyruğu kapalı (certificate_mail_unavailable)"
                     }
                 },
                 "security": [
@@ -21698,6 +21808,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da kişi göremiyor (taslak)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifika kuyruğu kurulu değil (certificate_queue_unavailable)"
                     }
                 },
                 "security": [
@@ -21777,6 +21897,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da kişi göremiyor (taslak)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable)"
                     }
                 },
                 "security": [
@@ -21886,6 +22016,16 @@
                             }
                         },
                         "description": "Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable)"
                     }
                 },
                 "security": [
@@ -22136,6 +22276,16 @@
                             }
                         },
                         "description": "Yoklama henüz kapanamaz ya da kapandı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifika kuyruğu kurulu değil (certificate_queue_unavailable); şablon deposu kurulu değil (certificate_templates_unavailable)"
                     }
                 },
                 "security": [
@@ -22252,7 +22402,7 @@
         },
         "/events/{eventId}/certificates/mail/resend": {
             "post": {
-                "description": "Etkinliğin sertifika postalarını yeniden kuyruğa yazar: scope failed son postası başarısız olan etkin sertifikaları, all adresi olan her etkin sertifikayı alır; başka scope 400. 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. all bir etkinlik için 10 dakikada bir çalışır: arada ikincisi 429 resend_too_soon; failed beklemesizdir. Sertifika postası kuyruğu kapalıysa 400. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Taslağı göremeyen kişiye taslak etkinlik 404.",
+                "description": "Etkinliğin sertifika postalarını yeniden kuyruğa yazar: scope failed son postası başarısız olan etkin sertifikaları, all adresi olan her etkin sertifikayı alır; başka scope 400. 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. all bir etkinlik için 10 dakikada bir çalışır: arada ikincisi 429 resend_too_soon; failed beklemesizdir. Sertifika postası kuyruğu kapalıysa 503 certificate_mail_unavailable. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Taslağı göremeyen kişiye taslak etkinlik 404.",
                 "operationId": "resendEventCertificateMails",
                 "parameters": [
                     {
@@ -22297,7 +22447,7 @@
                                 }
                             }
                         },
-                        "description": "eventId, gövde ya da scope geçersiz veya sertifika postası kuyruğu kapalı"
+                        "description": "eventId, gövde ya da scope geçersiz"
                     },
                     "401": {
                         "content": {
@@ -22338,6 +22488,16 @@
                             }
                         },
                         "description": "scope all 10 dakika dolmadan yeniden istendi (resend_too_soon)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifika postası kuyruğu kapalı (certificate_mail_unavailable)"
                     }
                 },
                 "security": [
@@ -22353,7 +22513,7 @@
         },
         "/events/{eventId}/certificates/preview": {
             "post": {
-                "description": "Etkinliğin kullandığı şablonun yayımlanmış son sürümünü örnek verilerle (Örnek Katılımcı, etkinliğin adı ve tarihleri, bugünün tarihi, seri ÖRNEK-2026) PDF olarak çizer; gövde okunmaz, hiçbir şey saklanmaz. Şablon ya da varlığı çizilemiyorsa 400 ve nedenin kodu (docs/certificate-template-errors.md: layout_…, background_pdf_…, asset_storage_unavailable, render_failed …). Çizici ya da pdf-tools yoksa veya cevap vermiyorsa 503 (renderer_unavailable, pdf_tools_unavailable). Bağlı yayımlanmış şablon yoksa 404. Yetki: sertifika çalışma alanını okuyabilen (certificate:manage ya da ADMIN, YK grubu, Privileged okuyucu DK ya da global:read, düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi, düzenleyici ekipte certificate:issue, certificate:revoke, certificate:template:manage ya da certificate:binding:manage taşıyan üye) ya da etkinliği düzenleyebilen. Taslağı göremeyen kişiye taslak etkinlik 404.",
+                "description": "Etkinliğin kullandığı şablonun yayımlanmış son sürümünü örnek verilerle (Örnek Katılımcı, etkinliğin adı ve tarihleri, bugünün tarihi, seri ÖRNEK-2026) PDF olarak çizer; gövde okunmaz, hiçbir şey saklanmaz. Şablon ya da varlığı çizilemiyorsa 400 ve nedenin kodu (docs/certificate-template-errors.md: layout_…, background_pdf_…, render_failed …). Çizici ya da pdf-tools yoksa veya cevap vermiyorsa 503 (renderer_unavailable, pdf_tools_unavailable). Bağlı yayımlanmış şablon yoksa 404. Yetki: sertifika çalışma alanını okuyabilen (certificate:manage ya da ADMIN, YK grubu, Privileged okuyucu DK ya da global:read, düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi, düzenleyici ekipte certificate:issue, certificate:revoke, certificate:template:manage ya da certificate:binding:manage taşıyan üye) ya da etkinliği düzenleyebilen. Taslağı göremeyen kişiye taslak etkinlik 404.",
                 "operationId": "previewEventCertificate",
                 "parameters": [
                     {
@@ -22517,6 +22677,16 @@
                             }
                         },
                         "description": "Yoklama henüz kapanamaz ya da kapandı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifika kuyruğu kurulu değil (certificate_queue_unavailable); şablon deposu kurulu değil (certificate_templates_unavailable)"
                     }
                 },
                 "security": [
@@ -22616,6 +22786,16 @@
                             }
                         },
                         "description": "Yoklama kapanmadı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifika kuyruğu kurulu değil (certificate_queue_unavailable); şablon deposu kurulu değil (certificate_templates_unavailable)"
                     }
                 },
                 "security": [
