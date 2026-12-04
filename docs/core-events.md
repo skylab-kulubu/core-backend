@@ -49,8 +49,12 @@ a Member and as YK (`core.member.left`, `core.yk.left`).
 - `core.account.disabled` goes only while the person keeps a row: turned
   off as they leave every tree, they get only `core.member.left` /
   `core.yk.left`. `core.account.enabled` goes whenever the account of a
-  person recorded off is on again, even as they leave: a consumer's block
-  is never left behind.
+  person recorded off is on again, even as they leave. A person whose row
+  goes while the account is off (they leave every tree turned off) gets no
+  `core.account.enabled` when it is turned on later: core no longer records
+  them. A consumer that blocks asks core again when they come back
+  (`core.member.joined`, `core.yk.joined`), so its block is not left
+  behind.
 - An erasure takes the place of both: core turns the account off itself
   (ADR-0051), and `core.account.erasure_started` says more. While the
   erasure runs, and when it is done, neither is published.
