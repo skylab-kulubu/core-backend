@@ -22,14 +22,17 @@ const (
 	// broker. Unset, the system's roots.
 	CACertFileEnv = "RABBITMQ_CA_CERT_FILE"
 	// DefaultTLSPort is AMQP's over TLS, the port when TLS is on and
-	// RABBITMQ_PORT is not set.
+	// RABBITMQ_PORT is not set. With TLS on, RABBITMQ_PORT may not be
+	// DefaultPort, plain AMQP's.
 	DefaultTLSPort = 5671
 )
 
 // tlsFromEnv reads TLSEnv and CACertFileEnv into config. On, the CA file is
 // read now, so a file that cannot be used stops startup with the variable's
 // name; it is read again at every dial, so a CA file replaced in place is
-// taken without a restart.
+// taken without a restart. On, a port left at plain AMQP's stops startup too:
+// a TLS handshake there could never succeed, and core would only keep
+// retrying.
 func tlsFromEnv(getenv func(string) string, config *Config) error {
 	switch raw := strings.TrimSpace(getenv(TLSEnv)); raw {
 	case "", "false":
@@ -41,6 +44,8 @@ func tlsFromEnv(getenv func(string) string, config *Config) error {
 	}
 	if strings.TrimSpace(getenv(PortEnv)) == "" {
 		config.Port = DefaultTLSPort
+	} else if config.Port == DefaultPort {
+		return fmt.Errorf("%s=%d is plain AMQP's port; with %s=true leave it unset (%d) or set the broker's TLS port", PortEnv, DefaultPort, TLSEnv, DefaultTLSPort)
 	}
 	config.CACertFile = strings.TrimSpace(getenv(CACertFileEnv))
 	if config.CACertFile == "" {

@@ -30,7 +30,7 @@ connected.
 | --- | --- | --- |
 | `EVENTS_ENABLED` | `false` | `true` turns the consumer on. Any other value stops core. |
 | `RABBITMQ_HOST` | none | The broker's host name on the environment's events network. Required when on. |
-| `RABBITMQ_PORT` | `5672`, `5671` with TLS | The broker's AMQP port. |
+| `RABBITMQ_PORT` | `5672`, `5671` with TLS | The broker's AMQP port. With TLS, `5672` (plain AMQP's) stops core: leave it unset. |
 | `RABBITMQ_TLS` | `false` | `true`: AMQP over TLS (below, "TLS"). Any other value stops core. |
 | `RABBITMQ_CA_CERT_FILE` | none | With TLS, the PEM file of the CA certificates trusted for the broker (in a deployment the platform's internal root CA, a Dokploy File Mount at `/etc/skylab/rabbitmq/ca.crt`). Unset: the system's roots. |
 | `RABBITMQ_VHOST` | `skylab` | The vhost ops sets up. |
@@ -126,6 +126,11 @@ network, the value of `RABBITMQ_HOST`. With `RABBITMQ_TLS=true`:
 - the CA file is read at startup, and a file that cannot be read or holds no
   certificate stops core with the variable's name; it is read again at every
   dial, so a CA file replaced in place is taken without a restart;
+- `RABBITMQ_PORT=5672` with TLS stops core at startup (a TLS handshake on the
+  plain listener never succeeds); unset, the port is 5671;
+- the CA file may hold the root alone: the broker presents its certificate
+  with the intermediate CA, and the certificate names the broker by its host
+  name, not an address;
 - the TLS handshake shares the dial's 10-second bound;
 - no client certificate: core's identity on the broker is its user and
   password, sent inside TLS (the addendum says why).

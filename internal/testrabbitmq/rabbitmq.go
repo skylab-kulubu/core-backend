@@ -33,7 +33,8 @@ type Broker struct {
 	Container string
 	Host      string
 	// Port is the plain AMQP listener, TLSPort the one over TLS: its
-	// certificate, for ServerName and 127.0.0.1, chains to the CA in
+	// certificate names ServerName alone and chains, through an
+	// intermediate CA the broker presents with it, to the root CA in
 	// CAFile.
 	Port     int
 	TLSPort  int

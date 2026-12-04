@@ -181,6 +181,7 @@ func TestConfigRefusesTLSItCannotUse(t *testing.T) {
 	base := map[string]string{EnabledEnv: "true", HostEnv: "rabbitmq", UsernameEnv: "core_a", PasswordEnv: "the-password", TLSEnv: "true"}
 	for name, change := range map[string]map[string]string{
 		"flag":       {TLSEnv: "on"},
+		"plain port": {PortEnv: "5672"},
 		"no CA file": {CACertFileEnv: filepath.Join(dir, "missing.pem")},
 		"not PEM":    {CACertFileEnv: notPEM},
 		"directory":  {CACertFileEnv: dir},

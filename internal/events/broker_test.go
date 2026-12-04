@@ -270,10 +270,14 @@ func TestBroker(t *testing.T) {
 
 	// TLS (ADR-0071's 2026-12-04 addendum): the consumer and its publishing
 	// connection both go over TLS, verify the broker's chain against the CA
-	// file and its name against the host, and the broker sees them so.
+	// file and its name against the host, and the broker sees them so. As in
+	// production the CA file holds the root alone, the broker presents its
+	// certificate with the intermediate CA, and the certificate names the
+	// broker by a DNS name only (the host here is that name, not the
+	// address).
 	t.Run("over TLS", func(t *testing.T) {
 		secure := config
-		secure.Port, secure.TLS, secure.CACertFile = broker.TLSPort, true, broker.CAFile
+		secure.Host, secure.Port, secure.TLS, secure.CACertFile = testrabbitmq.ServerName, broker.TLSPort, true, broker.CAFile
 		queue := declare(t, broker, "core.tls")
 		var calls atomic.Int64
 		c := start(t, secure, pool, queue, func(ctx context.Context, tx pgx.Tx, e events.Event) error {
@@ -305,13 +309,15 @@ func TestBroker(t *testing.T) {
 	t.Run("over TLS a broker that cannot show the trusted chain and the name is refused", func(t *testing.T) {
 		queue := declare(t, broker, "core.tlsrefused")
 		for name, change := range map[string]func(*events.Config){
-			"another CA":       func(c *events.Config) { c.CACertFile = testrabbitmq.UntrustedCAFile(t) },
-			"another name":     func(c *events.Config) { c.Host = "localhost" },
+			"another CA": func(c *events.Config) { c.CACertFile = testrabbitmq.UntrustedCAFile(t) },
+			// The address the listener is on: the certificate names no IP
+			// address.
+			"another name":     func(c *events.Config) { c.Host = broker.Host },
 			"the system roots": func(c *events.Config) { c.CACertFile = "" },
 		} {
 			t.Run(name, func(t *testing.T) {
 				secure := config
-				secure.Port, secure.TLS, secure.CACertFile = broker.TLSPort, true, broker.CAFile
+				secure.Host, secure.Port, secure.TLS, secure.CACertFile = testrabbitmq.ServerName, broker.TLSPort, true, broker.CAFile
 				change(&secure)
 				var logs lockedLog
 				c := events.NewConsumer(secure, events.NewPostgres(pool), events.Options{
