@@ -115,7 +115,7 @@ func (h *MediaHandler) IssueReadLink(c fiber.Ctx) error {
 //	@Failure		409		{object}	openapi.Problem	"Virüs taraması sürüyor (media_scanning, retryAfterSeconds)"
 //	@Failure		410		{object}	openapi.Problem	"Tarama dosyayı reddetti, dosya silindi (media_rejected, scanResult)"
 //	@Failure		422		{object}	openapi.Problem	"Özel Medya kapalı (private_media_disabled)"
-//	@Failure		429		{string}	string			"İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"Özel Medya deposuna ulaşılamıyor, sonra yeniden deneyin (private_media_unavailable)"
 //	@Router			/media/{id}/content [get]
 func (h *MediaHandler) Content(c fiber.Ctx) error {
