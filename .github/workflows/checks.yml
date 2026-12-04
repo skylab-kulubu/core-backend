@@ -447,11 +447,44 @@ jobs:
           path: test-timings.tsv
           key: test-timings-${{ github.run_id }}-${{ github.run_attempt }}
 
+  # The OpenAPI document (ADR-0102): make docs rebuilds
+  # internal/openapi/openapi.json and nothing may change; the document follows
+  # SKY LAB's contract (operationId, security, Application permission badge,
+  # relative servers); a breaking change against the base branch is a warning
+  # and a PR comment, never red. The rules are e-skylab's, pinned to a commit.
+  # Route coverage is internal/httpx's TestEveryRouteIsDocumentedOrPending.
+  openapi:
+    needs: scope
+    if: needs.scope.outputs.lint == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache: false
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+      - uses: skylab-kulubu/e-skylab/.github/actions/openapi-gate@3f556d29d730646e5f48892920becd577068b6c6
+        with:
+          document: internal/openapi/openapi.json
+          generate: make docs
+
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [scope, lint, test, pdf-tools]
+    needs: [scope, lint, test, pdf-tools, openapi]
     steps:
       - name: Every selected job passed
         env:
