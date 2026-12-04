@@ -624,7 +624,8 @@ func TestClubMembersSearchRefusesAndFails(t *testing.T) {
 
 // The club's trees for core's member events (docs/core-events.md): everyone
 // in /UYELER's tree is a Member, everyone in a YK root's tree YK, each once
-// with both flags; a person core is erasing is Erasing; a person core has
+// with both flags and the account's (Keycloak's enabled off: Disabled); a
+// person core is erasing is Erasing; a person core has
 // erased, a service account and the deleted-user placeholder are left out,
 // as is a Group merely named YK and everyone outside the trees.
 func TestClubMembersTree(t *testing.T) {
@@ -633,6 +634,7 @@ func TestClubMembersTree(t *testing.T) {
 	users := user.NewMemoryStore()
 	people := map[string]uuid.UUID{
 		"member":     putClubPerson(t, m, ids, clubPerson{groups: []string{"/UYELER/ARGE/WEBLAB"}}),
+		"off":        putClubPerson(t, m, ids, clubPerson{groups: []string{"/UYELER/ARGE/WEBLAB", "/YK/BASKAN"}, disabled: true}),
 		"ykMember":   putClubPerson(t, m, ids, clubPerson{groups: []string{"/UYELER/YK/LIDERLER", "/UYELER"}}),
 		"ykTop":      putClubPerson(t, m, ids, clubPerson{groups: []string{"/YK/BASKAN"}}),
 		"fakeYK":     putClubPerson(t, m, ids, clubPerson{groups: []string{"/UYELER/ARGE/WEBLAB/YK", "/YKX"}}),
@@ -667,9 +669,13 @@ func TestClubMembersTree(t *testing.T) {
 			t.Fatalf("not in subject order at %d", i)
 		}
 		rendered[byName[row.Sub]] = fmt.Sprintf("member=%t yk=%t erasing=%t", row.Member, row.YK, row.Erasing)
+		if row.Disabled {
+			rendered[byName[row.Sub]] += " off"
+		}
 	}
 	want := map[string]string{
 		"member":   "member=true yk=false erasing=false",
+		"off":      "member=true yk=true erasing=false off",
 		"ykMember": "member=true yk=true erasing=false",
 		"ykTop":    "member=false yk=true erasing=false",
 		"fakeYK":   "member=true yk=false erasing=false",

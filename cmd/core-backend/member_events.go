@@ -101,3 +101,27 @@ func (w *memberWatch) DeleteGroup(ctx context.Context, groupID string) error {
 	}
 	return err
 }
+
+// accountWatch sits under the accounts' writes (identity.UserAccounts) and
+// marks the person whose account core turns off or on (the console's
+// enable and disable, core.account.disabled and core.account.enabled) as
+// memberWatch does a membership write: durably before, at once after.
+// Keycloak's admin USER event marks them too; this one does not wait for
+// it, and a lost one does not lose the change.
+type accountWatch struct {
+	identity.AccountDirectory
+	watch *memberWatch
+}
+
+func (w *accountWatch) SetEnabled(ctx context.Context, id uuid.UUID, enabled bool) error {
+	return w.watch.write(ctx, id, func() error { return w.AccountDirectory.SetEnabled(ctx, id, enabled) })
+}
+
+// accountDirectory is the accounts' directory: dir, with accountWatch over
+// it while core's events are on (core not nil).
+func accountDirectory(dir identity.AccountDirectory, core *coreEventParts, logf func(string, ...any)) identity.AccountDirectory {
+	if core == nil {
+		return dir
+	}
+	return &accountWatch{AccountDirectory: dir, watch: &memberWatch{marks: core.recorder, logf: logf}}
+}

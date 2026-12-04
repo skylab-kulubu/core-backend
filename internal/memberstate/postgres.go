@@ -147,8 +147,8 @@ func (s *Store) record(ctx context.Context, c check, a Answer, at time.Time) ([]
 	}
 	var stored *State
 	var st State
-	err = tx.QueryRow(ctx, `SELECT member, yk, erasing, version FROM member_states WHERE sub = $1 FOR UPDATE`, c.sub).
-		Scan(&st.Member, &st.YK, &st.Erasing, &st.Version)
+	err = tx.QueryRow(ctx, `SELECT member, yk, erasing, disabled, version FROM member_states WHERE sub = $1 FOR UPDATE`, c.sub).
+		Scan(&st.Member, &st.YK, &st.Erasing, &st.Disabled, &st.Version)
 	switch {
 	case err == nil:
 		stored = &st
@@ -157,7 +157,8 @@ func (s *Store) record(ctx context.Context, c check, a Answer, at time.Time) ([]
 	}
 	next, types := Next(stored, a)
 	changed := (stored == nil) != (next == nil) ||
-		(stored != nil && next != nil && (stored.Member != next.Member || stored.YK != next.YK || stored.Erasing != next.Erasing))
+		(stored != nil && next != nil && (stored.Member != next.Member || stored.YK != next.YK || stored.Erasing != next.Erasing ||
+			stored.Disabled != next.Disabled))
 	if changed {
 		var version int64
 		if err := tx.QueryRow(ctx, `SELECT nextval('member_state_version')`).Scan(&version); err != nil {
@@ -167,11 +168,11 @@ func (s *Store) record(ctx context.Context, c check, a Answer, at time.Time) ([]
 			if _, err := tx.Exec(ctx, `DELETE FROM member_states WHERE sub = $1`, c.sub); err != nil {
 				return nil, err
 			}
-		} else if _, err := tx.Exec(ctx, `INSERT INTO member_states (sub, member, yk, erasing, version, changed_at)
-			VALUES ($1, $2, $3, $4, $5, $6)
+		} else if _, err := tx.Exec(ctx, `INSERT INTO member_states (sub, member, yk, erasing, disabled, version, changed_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			ON CONFLICT (sub) DO UPDATE SET member = EXCLUDED.member, yk = EXCLUDED.yk, erasing = EXCLUDED.erasing,
-				version = EXCLUDED.version, changed_at = EXCLUDED.changed_at`,
-			c.sub, next.Member, next.YK, next.Erasing, version, at); err != nil {
+				disabled = EXCLUDED.disabled, version = EXCLUDED.version, changed_at = EXCLUDED.changed_at`,
+			c.sub, next.Member, next.YK, next.Erasing, next.Disabled, version, at); err != nil {
 			return nil, err
 		}
 		if len(types) > 0 {
@@ -253,13 +254,13 @@ func (s *Store) baseline(ctx context.Context, tree []TreeMember, at time.Time) (
 	}
 	n := 0
 	for _, p := range tree {
-		state := State{Member: p.Member, YK: p.YK, Erasing: p.Erasing}
+		state := State{Member: p.Member, YK: p.YK, Erasing: p.Erasing, Disabled: p.Disabled}
 		if !state.any() {
 			continue
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO member_states (sub, member, yk, erasing, version, changed_at)
-			VALUES ($1, $2, $3, $4, nextval('member_state_version'), $5)
-			ON CONFLICT (sub) DO NOTHING`, p.Sub, state.Member, state.YK, state.Erasing, at); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO member_states (sub, member, yk, erasing, disabled, version, changed_at)
+			VALUES ($1, $2, $3, $4, $5, nextval('member_state_version'), $6)
+			ON CONFLICT (sub) DO NOTHING`, p.Sub, state.Member, state.YK, state.Erasing, state.Disabled, at); err != nil {
 			return 0, err
 		}
 		n++
@@ -272,7 +273,7 @@ func (s *Store) baseline(ctx context.Context, tree []TreeMember, at time.Time) (
 
 // recorded is everyone with a row.
 func (s *Store) recorded(ctx context.Context) (map[uuid.UUID]State, error) {
-	rows, err := s.pool.Query(ctx, `SELECT sub, member, yk, erasing, version FROM member_states`)
+	rows, err := s.pool.Query(ctx, `SELECT sub, member, yk, erasing, disabled, version FROM member_states`)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +282,7 @@ func (s *Store) recorded(ctx context.Context) (map[uuid.UUID]State, error) {
 	for rows.Next() {
 		var sub uuid.UUID
 		var st State
-		if err := rows.Scan(&sub, &st.Member, &st.YK, &st.Erasing, &st.Version); err != nil {
+		if err := rows.Scan(&sub, &st.Member, &st.YK, &st.Erasing, &st.Disabled, &st.Version); err != nil {
 			return nil, err
 		}
 		out[sub] = st

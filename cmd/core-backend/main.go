@@ -1509,7 +1509,7 @@ func main() {
 		teamMembership, managementTermsNotifier(terms), groupRolesNotice, log.Printf)
 	worker("keycloak console audit", consoleAuditStopped)
 	userAccounts := identity.NewUserAccounts(identity.UserAccountOptions{
-		Accounts: accountDir, People: dir, Users: users, Authz: az,
+		Accounts: accountDirectory(accountDir, coreEvents, log.Printf), People: dir, Users: users, Authz: az,
 		PrivilegedRoots: privilegedRoots, Audit: teamAudit, YTUProvider: ytuIdentityProvider,
 		Logf: log.Printf,
 	})

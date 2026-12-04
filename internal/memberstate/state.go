@@ -1,7 +1,8 @@
 // Package memberstate is core's record of each person's relations with the
 // club, as core answers them (POST /v1/members/resolve: Member, YK, being
-// erased), and the source of core's member events on core.events
-// (ADR-0071's 2026-12-04 addendum, docs/core-events.md).
+// erased), whether their account is turned off in Keycloak, and the source
+// of core's member and account events on core.events (ADR-0071's
+// 2026-12-04 addenda, docs/core-events.md).
 //
 // Keycloak holds the Groups; whoever changed them, core reads the person
 // again and records what changed. A change and its events are written in
@@ -19,26 +20,32 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/coreevents"
 )
 
-// State is what core recorded of a person: the relations, and the
+// State is what core recorded of a person: the relations, whether their
+// account is turned off (Keycloak's enabled flag false), and the
 // member_state_version value of their last change.
 type State struct {
-	Member  bool
-	YK      bool
-	Erasing bool
-	Version int64
+	Member   bool
+	YK       bool
+	Erasing  bool
+	Disabled bool
+	Version  int64
 }
 
-// any is whether the person has a relation worth a row.
+// any is whether the person has a relation worth a row. A turned off
+// account alone is not one: core tracks the account of a person it records.
 func (s State) any() bool { return s.Member || s.YK || s.Erasing }
 
 // Answer is what core says of a person now (identity.ClubMemberStatus):
 // Found false, the account is gone (or never was a person's); Erasing,
-// core is erasing them (Member and YK are not read then).
+// core is erasing them (Member and YK are not read then); Disabled, their
+// account is turned off in Keycloak (identity's Enabled false; read only
+// for a person found and not being erased).
 type Answer struct {
-	Found   bool
-	Erasing bool
-	Member  bool
-	YK      bool
+	Found    bool
+	Erasing  bool
+	Member   bool
+	YK       bool
+	Disabled bool
 }
 
 // Next is what to record after answer a, given what was recorded (stored,
@@ -54,7 +61,13 @@ type Answer struct {
 //     while the erasure runs no member or YK event is published, and when
 //     it is done (not found) none either.
 //   - Otherwise each relation that changed makes its event; a person with
-//     none has no row.
+//     none has no row. The account's flag makes core.account.disabled when
+//     it turns off for a person who keeps a row (a person without a row
+//     counts as on: one first recorded with the account off gets it), and
+//     core.account.enabled when it turns on for a person recorded off,
+//     whether or not they keep a row (a consumer's block is never left
+//     behind). Being erased takes the place of both: an erasure turns the
+//     account off itself (ADR-0051), and erasure_started says more.
 func Next(stored *State, a Answer) (*State, []string) {
 	var was State
 	if stored != nil {
@@ -73,10 +86,10 @@ func Next(stored *State, a Answer) (*State, []string) {
 		if was.Erasing {
 			return stored, nil
 		}
-		next := State{Member: was.Member, YK: was.YK, Erasing: true}
+		next := State{Member: was.Member, YK: was.YK, Erasing: true, Disabled: was.Disabled}
 		return &next, []string{coreevents.TypeErasureStarted}
 	}
-	next := State{Member: a.Member, YK: a.YK}
+	next := State{Member: a.Member, YK: a.YK, Disabled: a.Disabled}
 	var types []string
 	switch {
 	case !was.Member && next.Member:
@@ -90,8 +103,14 @@ func Next(stored *State, a Answer) (*State, []string) {
 	case was.YK && !next.YK:
 		types = append(types, coreevents.TypeYKLeft)
 	}
+	if was.Disabled && !next.Disabled {
+		types = append(types, coreevents.TypeAccountEnabled)
+	}
 	if !next.any() {
 		return nil, types
+	}
+	if !was.Disabled && next.Disabled {
+		types = append(types, coreevents.TypeAccountDisabled)
 	}
 	if stored != nil && !was.Erasing && len(types) == 0 {
 		return stored, nil
@@ -121,10 +140,11 @@ type Data struct {
 // TreeMember is one person in the club's trees, as the hourly pass reads
 // them (identity.ClubTreeMember).
 type TreeMember struct {
-	Sub     uuid.UUID
-	Member  bool
-	YK      bool
-	Erasing bool
+	Sub      uuid.UUID
+	Member   bool
+	YK       bool
+	Erasing  bool
+	Disabled bool
 }
 
 // Stale is who the hourly pass marks to read again: everyone the trees and
@@ -132,7 +152,8 @@ type TreeMember struct {
 //
 //   - In the trees and being erased: unless recorded as being erased.
 //   - In the trees otherwise: recorded as being erased (it never stops),
-//     not recorded with a relation, or recorded with other relations.
+//     not recorded with a relation, or recorded with other relations or
+//     with the account's flag the other way.
 //   - Recorded and not in the trees (left every tree, erased, deleted):
 //     always; a person still being erased is cheap to read (core's rows,
 //     no Keycloak) and leaves the record once the erasure is done.
@@ -151,7 +172,7 @@ func Stale(tree []TreeMember, recorded map[uuid.UUID]State) []uuid.UUID {
 			if p.Member || p.YK {
 				out = append(out, p.Sub)
 			}
-		case st.Erasing || st.Member != p.Member || st.YK != p.YK:
+		case st.Erasing || st.Member != p.Member || st.YK != p.YK || st.Disabled != p.Disabled:
 			out = append(out, p.Sub)
 		}
 	}

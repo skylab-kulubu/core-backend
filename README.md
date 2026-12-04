@@ -314,7 +314,7 @@ under [`contracts/`](contracts), and a test runs every producer example through 
 | `core.keycloak` | Keycloak's RabbitMQ provider | core wakes the user sync for the Users and Groups that changed |
 | `core.forms` | Forms | core writes the Tickets form answers earn, marks feedback invites answered (own switch `EVENTS_FORMS_ENABLED`) |
 | `core.retry` → `core.<queue>.retry.{10s,1m,10m,1h}` | core | delayed retry of a delivery that failed for a passing reason; then `core.<queue>.dlq` |
-| `core.events` (exchange) | core | core publishes `core.member.joined/left`, `core.yk.joined/left` and `core.account.erasure_started` from a transactional outbox with publisher confirms, plus an hourly pass; first consumer SkyMail (own switch `EVENTS_PUBLISH_ENABLED`) |
+| `core.events` (exchange) | core | core publishes `core.member.joined/left`, `core.yk.joined/left`, `core.account.erasure_started` and `core.account.disabled/enabled` from a transactional outbox with publisher confirms, plus an hourly pass; first consumer SkyMail (own switch `EVENTS_PUBLISH_ENABLED`) |
 
 Off unless `EVENTS_ENABLED=true`. Core declares nothing on the broker (ops sets up the topology), connects in the
 background and never fails readiness because of it. Details: [docs/integration-events.md](docs/integration-events.md)
