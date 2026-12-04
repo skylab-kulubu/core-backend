@@ -2055,7 +2055,9 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			  AND convalidated AND pg_get_constraintdef(oid) LIKE '%raffle.forfeit%'
 		  )`,
 	// SkyNotify's names (ADR 0091): the step CHECK takes erase_skynotify and
-	// not erase_skymail. The file renames the rows in the same transaction.
+	// not erase_skymail (until 20261205140000 gives that name to the new
+	// SkyMail, ADR-0100: a fresh schema checks this right after this file).
+	// The file renames the rows in the same transaction.
 	// After a rollback (db/tasima/skynotify-geri.sql) the CHECK names
 	// erase_skymail again, so the newer image runs the file once more. Rows
 	// are not looked at: an older replica still running for a moment may
@@ -2602,6 +2604,14 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema = 'public' AND table_name = 'news_publications' AND column_name = 'overwritten'
 		  )`,
+	// SkyMail's erasure step (ADR-0100): the step CHECK takes erase_skymail
+	// beside erase_skynotify.
+	20261205140000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.account_deletion_steps')
+		  AND conname = 'account_deletion_steps_step_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''erase_skymail''%'
+		  AND pg_get_constraintdef(oid) LIKE '%''erase_skynotify''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

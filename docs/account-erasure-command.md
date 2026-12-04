@@ -1,10 +1,10 @@
 # Account erasure command
 
-This is the canonical contract of the **Erasure command**: core's instruction to one service to erase one person's data for one deletion request (ADR-0051). SkyNotify, CMS and Forms implement it and link here. The CMS is inscribed (ADR-0056); it implements a reduced form of the contract, set out in [§9](#9-cms-inscribed). Forms keeps no receipt either and leaves its short-lived share links to expire ([§10](#10-forms)). Core's side (saga order, where the addresses come from, registry, configuration, retries, watchdog, completion proof) is in [`account-lifecycle.md`](account-lifecycle.md#service-erasure-steps).
+This is the canonical contract of the **Erasure command**: core's instruction to one service to erase one person's data for one deletion request (ADR-0051). SkyNotify, CMS, Forms and SkyMail implement it and link here. The CMS is inscribed (ADR-0056); it implements a reduced form of the contract, set out in [§9](#9-cms-inscribed). Forms keeps no receipt either and leaves its short-lived share links to expire ([§10](#10-forms)). SkyMail, the club's shared mailbox (ADR-0100), checks the block with core instead of the account-access Redis ([§11](#11-skymail)). Core's side (saga order, where the addresses come from, registry, configuration, retries, watchdog, completion proof) is in [`account-lifecycle.md`](account-lifecycle.md#service-erasure-steps).
 
 ## 1. Endpoint
 
-`PUT {SERVICE_INTERNAL_URL}/v1/account-erasures/{request_id}` (SkyNotify)
+`PUT {SERVICE_INTERNAL_URL}/v1/account-erasures/{request_id}` (SkyNotify, SkyMail)
 `PUT {SERVICE_INTERNAL_URL}/internal/v1/account-erasures/{request_id}` (CMS, Forms)
 
 - **Path:** at the service root, independent of its public API prefix. SkyNotify's is a public `/v1` route guarded by an application permission (ADR 0101): core's `core-erasure` service account with the erase role, a person's token refused; its old `/internal` path is gone. The CMS and Forms keep theirs under `/internal` (core's registry, `internal/erasure/config.go`, `CommandPath`).
@@ -79,11 +79,12 @@ Core takes the token from a separate Keycloak client, `core-erasure`.
 | SkyNotify | `skynotify` | `skynotify:account:erase` | The token is checked with `userinfo`; no `aud`/`azp` check | Local JWKS verification (signature, `iss`, `exp`), then a service account (`client_id` = `azp`), `azp`, `aud` and the role |
 | CMS (inscribed) | `skycms` | `cms:account:erase` | JwtBearer, `Auth__Audience=skycms`, tenant from `azp`, roles from the flat `roles` claim | The role is read from `resource_access.skycms.roles` (not from `roles` or the tenant), plus an `azp` check; the route is not tenant-scoped (§9) |
 | Forms | `forms` | `skyforms:account:erase` | JwtBearer, `aud` ∋ `forms`, `skyforms:*` roles | `azp` and the role |
+| SkyMail | `skymail` | `skymail:account:erase` | Userinfo, `aud` ∋ `skymail`, `azp` = `skymail` (its BFF) | Local JWKS verification (signature, `iss`, `exp`), then a service account (`client_id` = `azp`), `azp` = `core-erasure`, `aud` and the role, before the `/v1` group's person check |
 
-Rules shared by all three services:
+Rules shared by the services:
 
 1. `azp` must be exactly `core-erasure`.
-2. The subject must be blocked (SkyNotify and Forms; not the CMS, §9): the service reads the marker of `subject_id` in the account-access Redis (`SHA-256(issuer + NUL + subject)`, the existing reader ACL `get`/`mget`). No marker: `409 subject_not_blocked`. Redis unreachable: `503`. A compromised caller therefore cannot have the data of someone who never asked for deletion erased.
+2. The subject must be blocked (SkyNotify and Forms; SkyMail asks core instead, §11; not the CMS, §9): the service reads the marker of `subject_id` in the account-access Redis (`SHA-256(issuer + NUL + subject)`, the existing reader ACL `get`/`mget`). No marker: `409 subject_not_blocked`. Redis unreachable: `503`. A compromised caller therefore cannot have the data of someone who never asked for deletion erased.
 3. The existing check on the caller's own marker does not change. The `core-erasure` service account is not blocked.
 
 ## 6. Timeouts
@@ -140,3 +141,13 @@ Forms follows this contract in full, with these exceptions (Fatih's reviews of f
 - **503 codes:** besides the shared contract's, Forms answers `503 subject_block_unverifiable` when it cannot read the block (its gate is off: `Retry-After: 300`; the marker cannot be read: `Retry-After: 30`) and `503 erasure_store_unavailable` when the work failed and rolled back (`Retry-After: 30`). Core treats every `503` as a transient failure (§4); the codes are for the operator only.
 
 **Forms obligation (forms-backend#23): queued form-response reports.** The Erasure command also deletes the person's form-response reports that Forms' outbox still holds for `POST /v1/forms/{formId}/responses` ([form-response-tickets.md](form-response-tickets.md)) and counts them as `notifications_cleared`. For a guest report it only removes a verified address (above). Why: `erase_forms` (step 8) runs before `anonymize_core` (step 9), which clears core's guest data of the person's addresses ([account-lifecycle.md](account-lifecycle.md)). A report still queued after step 8 could arrive after step 9 and write the guest Ticket again, with the name and e-mail the person typed; core cannot tell it from a new answer. After step 8, no report that still arrives carries a verified address.
+
+## 11. SkyMail
+
+SkyMail (skymail-backend; ADR-0100 and its 2026-12-03 addendum) follows this contract in full, with these differences:
+
+- **Block check:** SkyMail reads no account-access Redis; every person's request already goes through Keycloak's userinfo, which refuses a disabled, logged-out person's token. Before it erases anything it asks core with its own service account (`POST /v1/members/resolve`, `members:read`; [club-members.md](club-members.md)): `erasing: true` (a deletion request is open) or `found: false` (core erased the person already, as in a replay after a restore) lets it go on; `found: true, erasing: false` is `409 subject_not_blocked`; core unreachable is `503 subject_block_unverifiable` (`Retry-After: 30`, `300` without its `CORE_URL`). The check uses a second identity: a stolen `core-erasure` secret alone cannot have a live person's mail state erased.
+- **Work:** no message is deleted (the club's archive, ADR-0100 decision 9). The person's drafts go from `info@` through Graph first, outside the transaction (`202` with `Retry-After: 30` while some are left, about seven seconds a call); the rest in one transaction with the receipt: their club addresses are released (the Club e-mail wanted off their account, the command does not wait for Keycloak), their view of the mail, its state, their signature, assignments and reassignments go, mail no one else sees passes to the team as unowned, and every column naming them as an actor names the shared placeholder. `emails` is accepted and not used: SkyMail keeps nothing by those addresses.
+- **Counts:** `addresses_released`, `addresses_cancelled`, `addresses_anonymized`, `address_periods_cleared`, `access_rows_deleted`, `messages_given_to_team`, `assignments_deleted`, `reassignments_deleted`, `signatures_deleted`, `drafts_deleted_from_mailbox`, `drafts_forgotten`, `sends_cleared`, `actor_columns_replaced`, `audit_lines_changed`.
+- **503 codes:** besides the shared ones, `mailbox_unavailable` (Graph did not take a draft's deletion) and `token_keys_unavailable` (the realm's keys could not be read).
+- **Ordering:** `ACCOUNT_ERASURE_SKYMAIL_URL` and the registry entry reach production only once SkyMail answers this route there and `core-erasure` has the `account-erase-skymail` scope; SkyMail does not open to people before that.

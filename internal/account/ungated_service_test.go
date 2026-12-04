@@ -38,7 +38,7 @@ func TestErasureSagaWaitsForTheTokenWindowBeforeCallingAnUngatedService(t *testi
 	if got := f.services[user.DeletionStepEraseCMS].callCount(); got != 0 {
 		t.Fatalf("cms called %d times inside the token window", got)
 	}
-	want := []user.DeletionStep{user.DeletionStepDisableIdentity, user.DeletionStepLogoutSessions, user.DeletionStepEraseContactConsents, user.DeletionStepEraseSkyPassWallet, user.DeletionStepEraseCommunicationPreferences, user.DeletionStepEraseAppPreferences, user.DeletionStepEraseSkyNotify, user.DeletionStepEraseForms}
+	want := []user.DeletionStep{user.DeletionStepDisableIdentity, user.DeletionStepLogoutSessions, user.DeletionStepEraseContactConsents, user.DeletionStepEraseSkyPassWallet, user.DeletionStepEraseCommunicationPreferences, user.DeletionStepEraseAppPreferences, user.DeletionStepEraseSkyNotify, user.DeletionStepEraseForms, user.DeletionStepEraseSkyMail}
 	if got := f.checkpoints(); !slices.Equal(got, want) {
 		t.Fatalf("checkpoints = %v, want %v", got, want)
 	}
@@ -64,7 +64,7 @@ func TestErasureSagaWaitsForTheTokenWindowBeforeCallingAnUngatedService(t *testi
 	if cms := f.records()[user.DeletionStepEraseCMS]; !cms.CompletedAt.Equal(start.Add(6 * time.Minute)) {
 		t.Fatalf("cms proof = %+v", cms)
 	}
-	for event, want := range map[string]int{"erase_skynotify": 1, "erase_cms": 1, "erase_forms": 1, "disable_identity": 1, "logout_sessions": 1} {
+	for event, want := range map[string]int{"erase_skynotify": 1, "erase_cms": 1, "erase_forms": 1, "erase_skymail": 1, "disable_identity": 1, "logout_sessions": 1} {
 		if got := f.events.count(event); got != want {
 			t.Fatalf("%s ran %d times, want %d: %v", event, got, want, f.events.list())
 		}

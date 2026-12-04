@@ -544,8 +544,8 @@ func TestClientUnexpectedStatusIsAnOrdinaryRetry(t *testing.T) {
 	}
 }
 
-// Each service has its own command path: SkyNotify's is a public /v1 route
-// (ADR 0101), the CMS's and Forms' stay /internal.
+// Each service has its own command path: SkyNotify's and SkyMail's are
+// public /v1 routes (ADR 0101), the CMS's and Forms' stay /internal.
 func TestClientSendsEachServiceItsCommandPath(t *testing.T) {
 	t.Parallel()
 
@@ -553,6 +553,7 @@ func TestClientSendsEachServiceItsCommandPath(t *testing.T) {
 		"skynotify": "/v1/account-erasures/",
 		"cms":       "/internal/v1/account-erasures/",
 		"forms":     "/internal/v1/account-erasures/",
+		"skymail":   "/v1/account-erasures/",
 	} {
 		service := newFakeService(t, completed(`{"rows_erased":1}`))
 		registered, ok := erasure.ServiceNamed(name)
