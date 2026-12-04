@@ -98,33 +98,40 @@ func TestPostgresSearchNames(t *testing.T) {
 		t.Fatalf("limit 1: %q %v", names(got), err)
 	}
 
-	// The plan reads the folded name indexes, whatever the prefix.
+	// Each folded name index serves its range (an Index Cond, not a scan
+	// filtered afterwards), with the prefix a parameter as the search sends
+	// it.
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := tx.Query(ctx, `EXPLAIN SELECT id FROM users WHERE account_state = 'active' AND (
-		(core_name_fold(first_name) ~>=~ 'kiv' AND core_name_fold(first_name) ~<~ ('kiv'||chr(1114111)))
-		OR (core_name_fold(last_name) ~>=~ 'kiv' AND core_name_fold(last_name) ~<~ ('kiv'||chr(1114111))))`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var plan strings.Builder
-	for rows.Next() {
-		var line string
-		if err := rows.Scan(&line); err != nil {
+	for _, stmt := range []string{`SET LOCAL enable_seqscan = off`, `SET LOCAL plan_cache_mode = force_generic_plan`} {
+		if _, err := tx.Exec(ctx, stmt); err != nil {
 			t.Fatal(err)
 		}
-		plan.WriteString(line + "\n")
 	}
-	rows.Close()
-	for _, index := range []string{"users_first_name_fold_idx", "users_last_name_fold_idx"} {
-		if !strings.Contains(plan.String(), index) {
-			t.Fatalf("the plan does not read %s:\n%s", index, plan.String())
+	for column, index := range map[string]string{"first_name": "users_first_name_fold_idx", "last_name": "users_last_name_fold_idx"} {
+		name := "explain_" + column
+		if _, err := tx.Exec(ctx, `PREPARE `+name+`(text, text) AS SELECT id FROM users WHERE account_state = 'active'
+			AND core_name_fold(`+column+`) ~>=~ $1 AND core_name_fold(`+column+`) ~<~ $2`); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := tx.Query(ctx, `EXPLAIN EXECUTE `+name+`('kiv', 'kiv' || chr(1114111))`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan strings.Builder
+		for rows.Next() {
+			var line string
+			if err := rows.Scan(&line); err != nil {
+				t.Fatal(err)
+			}
+			plan.WriteString(line + "\n")
+		}
+		rows.Close()
+		if !strings.Contains(plan.String(), index) || !strings.Contains(plan.String(), "Index Cond") {
+			t.Fatalf("%s: the range is not read through %s:\n%s", column, index, plan.String())
 		}
 	}
 }
