@@ -28,8 +28,7 @@ Everything that reads Forms rides `EVENTS_FORMS_ENABLED` ([form-pulls.md](form-p
 
 ## Where an answer goes
 
-The HTTP report (`POST /v1/forms/{formId}/responses`), a `core.forms` event
-and a pull take the same way (`Respondents.Route`), after the person is
+A `core.forms` event and a pull take the same way (`Respondents.Route`), after the person is
 resolved (`ResolveRespondents`: a signed-in person, Forms' named guest, or a
 guest built from the Event's form mapping, [form-mappings.md](form-mappings.md)).
 "Open Events" are the current Events listing the form that are neither

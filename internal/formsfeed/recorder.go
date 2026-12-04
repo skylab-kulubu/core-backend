@@ -51,7 +51,7 @@ type Reader interface {
 }
 
 // RecordFunc is the Ticket rule (ticket.Service.RecordFormResponse with the
-// forms service's authority): the one the HTTP report runs too.
+// forms service's authority).
 type RecordFunc func(ctx context.Context, r ticket.FormResponse) (ticket.FormResponseResult, error)
 
 // FormStateFunc takes a form's state (feedback.PostgresStore.ReportFormState):

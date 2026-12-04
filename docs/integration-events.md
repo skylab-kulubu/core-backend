@@ -406,8 +406,8 @@ spans or collector): the trace id only joins log lines.
 
 `EVENTS_ENABLED=false` and a redeploy: core closes its connection and stops
 consuming; the events wait in the queues. `EVENTS_FORMS_ENABLED=false` and a
-redeploy stops `core.forms` alone; its events wait, and the HTTP report keeps
-writing Tickets while it is there. `forms_record_versions`' down drops it;
+redeploy stops `core.forms` alone; its events wait (the deprecated HTTP
+report writes no Ticket: answers wait for the events or the daily pull). `forms_record_versions`' down drops it;
 the code before reads no version. The table stays and is cleaned up as
 before; the migration's down drops it, and the code before this change does
 not read it.

@@ -1267,13 +1267,13 @@ func main() {
 	}
 	formsEvents := formsEventsRecorder(os.Getenv, formsClient, formsRecorder)
 	// The form mappings (docs/form-mappings.md) build the guest of an
-	// answer that names nobody, by every way in (the HTTP report, the
-	// events, the pulls), with EVENTS_FORMS_ENABLED=true only: off, such an
-	// answer is no_respondent as before.
+	// answer that names nobody, by every way in (the events, the pulls),
+	// with EVENTS_FORMS_ENABLED=true only: off, such an answer is
+	// no_respondent as before.
 	formMappingStore := formsfeed.NewPostgresMappings(pool)
 	var mappedGuests *formsfeed.MappedGuests
 	if formsEvents != nil {
-		mappedGuests = &formsfeed.MappedGuests{Store: formMappingStore, Events: events, Forms: formsClient}
+		mappedGuests = &formsfeed.MappedGuests{Store: formMappingStore, Events: events}
 		formsRecorder.Mapped = mappedGuests
 	}
 	formPulls := formsfeed.NewPostgresPulls(pool)
@@ -1305,7 +1305,6 @@ func main() {
 	}
 	if formsEvents != nil {
 		formsRecorder.Respondents = formRespondents
-		mappedGuests.Respondents = formRespondents
 		// Gatherings run only with the switch on: off, a job left in
 		// form_pulls must not hold the list's "collecting" nor a send-all
 		// job.
@@ -1533,7 +1532,6 @@ func main() {
 		FormMappings:           formMappings,
 		FormRespondents:        formRespondents,
 		Raffles:                raffles,
-		FormResponseMapper:     formResponseMapper(mappedGuests),
 		Certificates:           certSvc,
 		SkyPass:                skypass.NewServiceWithWallet(users, az, skypass.NewSigner(passKey, skypass.DefaultTTL), wallet),
 		SkyPassWalletMetrics:   wallet,
