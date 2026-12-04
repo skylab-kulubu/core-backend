@@ -59,7 +59,7 @@ func (s *replayService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"access_token":"replay-token","expires_in":300}`))
 		return
 	}
-	requestID, ok := strings.CutPrefix(r.URL.Path, "/internal/v1/account-erasures/")
+	requestID, ok := strings.CutPrefix(r.URL.Path, "/v1/account-erasures/")
 	if r.Method != http.MethodPut || !ok || r.Header.Get("Authorization") != "Bearer replay-token" {
 		http.NotFound(w, r)
 		return
@@ -257,7 +257,7 @@ func TestPostgresReplayFromBackupSendsTheSnapshotsAddressesToTheRestoredService(
 	if strings.Join(bodies, "\n") != strings.Join(wantBodies, "\n") {
 		t.Fatalf("sent bodies:\n%s\nwant:\n%s", strings.Join(bodies, "\n"), strings.Join(wantBodies, "\n"))
 	}
-	if paths[0] != "/internal/v1/account-erasures/"+people["ada"].request.String() {
+	if paths[0] != "/v1/account-erasures/"+people["ada"].request.String() {
 		t.Fatalf("path = %s", paths[0])
 	}
 	for _, line := range []string{

@@ -487,24 +487,6 @@ func TestNamedProxiesAreTrustedForWhatTheyResolveTo(t *testing.T) {
 	}
 }
 
-// Guest apply's internal hop is any private address, whether or not it is
-// a proxy; a proxy is internal too.
-func TestInternalIsThePrivateNetwork(t *testing.T) {
-	t.Parallel()
-	ranges, err := clientip.ParseRanges("0.0.0.0/32,dokploy-traefik")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for addr, want := range map[string]bool{
-		"10.0.1.7": true, "172.18.0.3": true, "127.0.0.1": true, "fd00::1": true, "0.0.0.0": true,
-		"203.0.113.9": false, "2001:db8::1": false,
-	} {
-		if got := ranges.Internal(netip.MustParseAddr(addr)); got != want {
-			t.Fatalf("Internal(%s) = %v, want %v", addr, got, want)
-		}
-	}
-}
-
 // app.Test dials from 0.0.0.0: a name that resolves there is the proxy.
 func TestFromCtxBelievesANamedProxyAndCountsIgnoredHeaders(t *testing.T) {
 	t.Parallel()

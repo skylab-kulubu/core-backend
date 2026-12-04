@@ -292,8 +292,8 @@ func safeCode(code string) string {
 }
 
 // AddressHolders reads the accounts that hold address: as their Primary
-// e-mail (GET /users?email=…&exact=true) or their School or Personal e-mail
-// attribute (GET /users?q=<attribute>:…), all with view-users.
+// e-mail (GET /users?email=…&exact=true) or their School, Personal or Club
+// e-mail attribute (GET /users?q=<attribute>:…), all with view-users.
 func (k *Keycloak) AddressHolders(ctx context.Context, address string) ([]uuid.UUID, error) {
 	if address == "" || strings.ContainsAny(address, " \t\r\n:") {
 		return nil, nil
@@ -322,7 +322,7 @@ func (k *Keycloak) AddressHolders(ctx context.Context, address string) ([]uuid.U
 	add(rows, func(row accountRepresentation) bool {
 		return strings.EqualFold(strings.TrimSpace(str(row.Email)), address)
 	})
-	for _, attribute := range []string{schoolEmailAttribute, personalEmailAttribute} {
+	for _, attribute := range []string{schoolEmailAttribute, personalEmailAttribute, clubEmailAttribute} {
 		query := pageQuery(0, maxPersonalEmailHolders, false)
 		query.Set("q", attribute+":"+address)
 		rows, err := k.adminUsersPage(ctx, "address holder search", query)

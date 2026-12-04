@@ -15,7 +15,7 @@ import (
 // runProxy forwards PROXY_ROUTES ("listen=upstream,listen=upstream", e.g.
 // ":9001=http://skynotify:3000") unchanged. POST /harness/hold?seconds=N on :9091 makes every
 // proxy hold the answers to paths under PROXY_HOLD_PREFIXES (default: the erase route) N
-// seconds after the upstream answered: core can be killed while a service has already
+// seconds after the upstream answered (SkyNotify's /v1 path, the CMS's and Forms' /internal one): core can be killed while a service has already
 // committed, and Account Center's call to core's intake can time out after core accepted.
 func runProxy() {
 	var hold atomic.Int64
@@ -23,7 +23,7 @@ func runProxy() {
 	only.Store("")
 	prefixes := strings.Split(os.Getenv("PROXY_HOLD_PREFIXES"), ",")
 	if os.Getenv("PROXY_HOLD_PREFIXES") == "" {
-		prefixes = []string{"/internal/v1/account-erasures/"}
+		prefixes = []string{"/v1/account-erasures/", "/internal/v1/account-erasures/"}
 	}
 	held := func(path string) bool {
 		if selected := only.Load().(string); selected != "" {

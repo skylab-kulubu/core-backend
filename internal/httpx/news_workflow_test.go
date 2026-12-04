@@ -14,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/clamd"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 )
@@ -42,6 +43,11 @@ func (o *newsOutbox) Enqueue(ctx context.Context, tx pgx.Tx, job news.Publicatio
 		if !ok && job.Op == news.PublishUpsert {
 			return fmt.Errorf("a job for a version that may not go out: %+v", job)
 		}
+	}
+	// core's own outbox too: the database checks the job (ticket 10's
+	// guard) and the publisher takes it.
+	if err := (news.PostgresOutbox{}).Enqueue(ctx, tx, job); err != nil {
+		return err
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -631,9 +637,16 @@ func (e *newsEnv) serviceIn(mode news.Mode, notifier news.Notifier) *news.Servic
 	}
 	policy := authz.DefaultPolicy()
 	policy.TeamDelegation = true
-	svc, err := news.NewService(news.Options{Mode: mode, Store: news.NewPostgresStore(e.pool),
+	store := news.NewPostgresStore(e.pool)
+	logf := e.t.Logf
+	if e.logf != nil {
+		logf = e.logf
+	}
+	svc, err := news.NewService(news.Options{Mode: mode, Store: store,
 		Dir: newsDirectory{e.delegation, &e.down}, Authz: authz.NewAuthorizer(policy), Events: event.NewPostgresStore(e.pool),
-		Seasons: season.NewPostgresStore(e.pool), Surfaces: surfaces, Outbox: &e.outbox, Notifier: notifier, Logf: e.t.Logf, Now: e.now})
+		Seasons: season.NewPostgresStore(e.pool), Surfaces: surfaces, Outbox: &e.outbox, Notifier: notifier, Logf: logf, Now: e.now,
+		Media:     news.MediaLookup{Media: e.mediaStore, Linked: store, Addresses: media.Addresses{Base: newsCDN}},
+		Inscribed: e.inscribed})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -1014,6 +1027,20 @@ func TestNewsWorkflowMedia(t *testing.T) {
 	}
 	if d := draftOf(t, got); len(d["attachments"].([]any)) != 0 || d["title"] != "Ekli" {
 		t.Errorf("the draft back %v", d)
+	}
+	// The file left out is told (ticket 10, from 09's review): a warning on
+	// the answer and an audit row naming it.
+	if w, _ := newsDoc(t, got)["warnings"].([]any); len(w) != 1 || w[0].(map[string]any)["code"] != news.WarnMediaLeftOut ||
+		w[0].(map[string]any)["count"] != float64(1) {
+		t.Errorf("warnings %v", newsDoc(t, got)["warnings"])
+	}
+	if !strings.Contains(strings.Join(e.kinds(id), ","), news.EventMediaLeftOut) {
+		t.Errorf("no media_left_out row: %v", e.kinds(id))
+	}
+	var leftOut string
+	if err := e.pool.QueryRow(ctx, `SELECT note FROM news_events WHERE news_id = $1 AND kind = 'media_left_out'`, id).Scan(&leftOut); err != nil ||
+		!strings.Contains(leftOut, infected.body["id"].(string)) {
+		t.Errorf("the row's note %q %v", leftOut, err)
 	}
 	e.mustAction("leader", id, "submit", "")
 	wantStatus(t, "a draft naming a rejected file", e.actionIfMatch("leader", draftOnly, "submit", "").rawResponse, 422, news.CodeMediaRejected)

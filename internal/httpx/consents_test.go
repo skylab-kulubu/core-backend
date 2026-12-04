@@ -103,6 +103,13 @@ func (e consentEnv) serviceToken(t *testing.T, client string, roles ...string) s
 	})
 }
 
+// operator is a YK member's token: an operator of every Event, the only
+// caller Guest apply answers since the internal hop is off (2026-12-03).
+func (e consentEnv) operator(t *testing.T) string {
+	t.Helper()
+	return groupToken(t, e.keys, ykSub, "/UYELER/YK")
+}
+
 func (e consentEnv) count(t *testing.T, where string) int {
 	t.Helper()
 	var n int
@@ -154,7 +161,7 @@ func tokenIn(t *testing.T, link string) string {
 func TestGuestApplyConsentIsUntickedByDefaultAndConfirmedByLink(t *testing.T) {
 	env := newConsentEnv(t, true)
 	apply := func(body string) jsonResponse {
-		return sendJSON(t, env.app, "", fiber.MethodPost, "/v1/events/"+env.eventID+"/applications/guest", body)
+		return sendJSON(t, env.app, env.operator(t), fiber.MethodPost, "/v1/events/"+env.eventID+"/applications/guest", body)
 	}
 
 	// No consents field: nothing recorded.
@@ -181,7 +188,8 @@ func TestGuestApplyConsentIsUntickedByDefaultAndConfirmedByLink(t *testing.T) {
 	}
 
 	got := apply(`{"firstName":"Ada","lastName":"L","email":"Ada@Example.com","consents":["event_invitations"]}`)
-	if got.status != fiber.StatusCreated || got.body["status"] != "applied" || len(got.body) != 1 {
+	// The operator's answer: the Ticket, its address as stored.
+	if got.status != fiber.StatusCreated || got.body["guestEmail"] != "ada@example.com" || got.body["ticketType"] != "GUEST" {
 		t.Fatalf("apply with consent %d %v", got.status, got.body)
 	}
 	if env.count(t, `email = 'ada@example.com' AND source = 'guest_apply' AND confirmed_at IS NULL AND event_id IS NOT NULL`) != 1 ||
@@ -399,7 +407,7 @@ func TestConsentsOffAnswer503AndGuestApplyStillWorks(t *testing.T) {
 	if page := env.form(t, fiber.MethodGet, consent.WithdrawPath+"?token=x", ""); page.status != fiber.StatusServiceUnavailable {
 		t.Fatalf("page while off %d", page.status)
 	}
-	got := sendJSON(t, env.app, "", fiber.MethodPost, "/v1/events/"+env.eventID+"/applications/guest",
+	got := sendJSON(t, env.app, env.operator(t), fiber.MethodPost, "/v1/events/"+env.eventID+"/applications/guest",
 		`{"firstName":"A","lastName":"B","email":"a@example.com","consents":["event_invitations"]}`)
 	if got.status != fiber.StatusCreated || env.count(t, `true`) != 0 {
 		t.Fatalf("guest apply while off %d %v", got.status, got.body)

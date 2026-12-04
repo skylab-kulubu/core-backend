@@ -69,6 +69,7 @@ func TestKeycloakUserAddressesReadsThePrimaryAndBothAddressAttributesReadOnly(t 
 		"attributes": map[string][]string{
 			"schoolEmail":   {"ada.lovelace@std.yildiz.edu.tr"},
 			"personalEmail": {"ada@example.com"},
+			"clubEmail":     {"ada.lovelace@yildizskylab.com"},
 			"skyNumber":     {"SKY-0000042"},
 			"phone":         {"+90 555 000 00 00"},
 		},
@@ -80,7 +81,8 @@ func TestKeycloakUserAddressesReadsThePrimaryAndBothAddressAttributesReadOnly(t 
 		t.Fatal(err)
 	}
 	// Raw values: trimming, lower-casing and dropping repeats is the
-	// caller's job, together with core's own row.
+	// caller's job, together with core's own row. The Club e-mail is the
+	// club's box, not the person's (ADR-0100): erasure does not carry it.
 	want := []string{"Ada.Lovelace@std.yildiz.edu.tr", "ada.lovelace@std.yildiz.edu.tr", "ada@example.com"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("addresses = %v, want %v", got, want)

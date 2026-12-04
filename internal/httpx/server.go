@@ -218,7 +218,7 @@ type Deps struct {
 	// ManagedTeams answers the capabilities route's managedTeams: the Teams
 	// the caller is a Leader of, read from Keycloak
 	// (docs/team-delegation.md). Nil answers an empty list. It also answers
-	// GET /internal/v1/users/{sub}/teams; nil, that route is 503.
+	// GET /v1/users/{sub}/teams; nil, that route is 503.
 	ManagedTeams *identity.TeamDelegation
 
 	// AttendanceMail answers the capabilities route's features: whether a
@@ -266,8 +266,14 @@ type Deps struct {
 	// Recipients answers SkyNotify's service account, for the recipients a
 	// sender chose, which are a person and whether the mail may go to each
 	// (docs/news-audience.md, "Recipients"). Nil or off answers POST
-	// /internal/v1/audiences/recipients:resolve 503.
+	// /v1/audiences/recipients/resolve 503.
 	Recipients *commpref.Recipients
+
+	// ClubMembers answers SkyMail's service account: who of the people it
+	// names is a Member, in YK and enabled, and who is in YK
+	// (docs/club-members.md). Nil answers POST /v1/members/resolve and GET
+	// /v1/members/yk 503.
+	ClubMembers *identity.ClubMembers
 
 	// TrackingWithdrawalMetrics are the tracking withdrawals' counters and
 	// backlog (docs/communication-preferences.md, "Tracking"), served on
@@ -388,7 +394,9 @@ func New(deps Deps) *fiber.App {
 		deps.TeamDelegationMetrics != nil || deps.TrackingWithdrawalMetrics != nil || deps.UserSync != nil || deps.Readiness != nil ||
 		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
 		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.News != nil && deps.News.Enabled() {
-		app.Get("/v1/metrics", func(c fiber.Ctx) error {
+		// Internal only: the edge answers it 404, and so does core to a request
+		// that came through it (middlewares.InternalOnly).
+		app.Get("/v1/metrics", middlewares.InternalOnly(), func(c fiber.Ctx) error {
 			c.Set(fiber.HeaderCacheControl, "no-store")
 			c.Set(fiber.HeaderContentType, "text/plain; version=0.0.4; charset=utf-8")
 			text := deps.AccountAccessMetrics.Prometheus()
@@ -532,7 +540,7 @@ func New(deps Deps) *fiber.App {
 	// like an internal route. A valid token meets the same account access
 	// gate and Group overage step as on every other route.
 	parseToken := authn.WithServiceProducts(deps.ParseToken, deps.ServiceClients)
-	guestApply := handlers.NewGuestApply(trustedProxies, deps.GuestApplyMetrics, handlers.DefaultGuestApplyLimits(), log.Default())
+	guestApply := handlers.NewGuestApply(deps.GuestApplyMetrics, handlers.DefaultGuestApplyLimits(), log.Default())
 	guestApplyRoute := []any{
 		middlewares.OptionalBearer(parseToken),
 		middlewares.AccountAccessGate(deps.AccountAccessGate, deps.AccountAccessMetrics),
@@ -567,28 +575,41 @@ func New(deps Deps) *fiber.App {
 	// the permission (docs/media-lifecycle.md). The budget follows the
 	// opener's address, like the public certificate routes.
 	app.Get("/v1/media/:id/content", perClientLimit(trustedProxies), mediaH.Content)
-	// The internal routes answer the public edge 404 before any token is
-	// read (ADR-0016); the token checks behind stay the boundary.
-	app.Use(middlewares.InternalRoutePrefix, middlewares.InternalRouteGuard())
 	app.Use(middlewares.Bearer(parseToken))
 	app.Use(middlewares.AccountAccessGate(deps.AccountAccessGate, deps.AccountAccessMetrics))
+	// The routes another service calls with an application permission: a
+	// service account's token with one of core's client roles; a person's
+	// token is refused whatever it carries. They are public /v1 routes like
+	// the rest (the callers still reach core over the Docker network,
+	// ADR-0016), each with a budget per service client. Before the Group
+	// overage step and JIT: a service account has neither.
+	//
 	// SkyNotify's service account with communication-preferences:read: whom a
-	// send may track (docs/communication-preferences.md, "Tracking"). Before
-	// the Group overage step and JIT: a service account has neither.
-	app.Post(handlers.TrackingResolvePath, handlers.NewTrackingResolveHandler(deps.Audience).Resolve)
+	// send may track (docs/communication-preferences.md, "Tracking").
+	app.Post(handlers.TrackingResolvePath, handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "tracking_resolve_rate_limited"),
+		handlers.NewTrackingResolveHandler(deps.Audience).Resolve)
 	// SkyNotify's service account with audience:read: which recipients a
 	// sender chose are a person, and whether the mail may go to each (ADR
-	// 0072 karar 3). Here for the same reason.
-	app.Post(handlers.RecipientsResolvePath, handlers.NewRecipientsResolveHandler(deps.Recipients).Resolve)
+	// 0072 karar 3).
+	app.Post(handlers.RecipientsResolvePath, handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "recipients_resolve_rate_limited"),
+		handlers.NewRecipientsResolveHandler(deps.Recipients).Resolve)
 	// SkyNotify's service account with audience:read (Team mail, ADR-0067
 	// addendum of 2026-11-08) and Forms' with users:read (owner team,
 	// ADR-0075 addendum of 2026-11-08): which Teams a person is in and
-	// leads, read with TEAM_DELEGATION on or off. Here for the same reason.
+	// leads, read with TEAM_DELEGATION on or off.
 	var personTeams handlers.PersonTeamsSource
 	if deps.ManagedTeams != nil {
 		personTeams = deps.ManagedTeams
 	}
-	app.Get(handlers.PersonTeamsPath, handlers.NewPersonTeamsHandler(personTeams).Get)
+	app.Get(handlers.PersonTeamsPath, handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "person_teams_rate_limited"),
+		handlers.NewPersonTeamsHandler(personTeams).Get)
+	// SkyMail's service account with members:read: who is a Member, in YK
+	// and enabled, and who is in YK (docs/club-members.md); one budget per
+	// client for both routes.
+	clubMembers := handlers.NewClubMembersHandler(deps.ClubMembers)
+	clubMembersLimit := handlers.LimitClubMembers(0)
+	app.Post(handlers.ClubMembersResolvePath, clubMembersLimit, clubMembers.Resolve)
+	app.Get(handlers.ClubMembersYKPath, clubMembersLimit, clubMembers.YK)
 	app.Get("/", handlers.ShortLinkBareRoot)
 	app.Get("/v1/go", handlers.ShortLinkRoot)
 	app.Get("/v1/go/:alias", urls.Redirect)
@@ -680,6 +701,9 @@ func New(deps Deps) *fiber.App {
 		nh := handlers.NewNewsHandler(deps.News)
 		app.Post("/v1/news", nh.Create)
 		app.Get("/v1/news", nh.List)
+		// The publisher's consistency check (ticket 10), ahead of /:id.
+		app.Get("/v1/news/consistency-check", nh.LastConsistencyCheck)
+		app.Post("/v1/news/consistency-check", nh.ConsistencyCheck)
 		app.Get("/v1/news/:id", nh.Get)
 		app.Patch("/v1/news/:id/draft", nh.PatchDraft)
 		app.Post("/v1/news/:id/trash", nh.Trash)

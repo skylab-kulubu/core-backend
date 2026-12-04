@@ -48,10 +48,11 @@ const (
 		  AND n.archived_at IS NULL AND n.trashed_at IS NULL
 		  AND NOT (n.id = ANY($2::uuid[]))
 		ORDER BY v.approved_publish_at NULLS FIRST, n.id`
-	// A published News past its end.
+	// A published News past its end; never an imported one (Imported: a
+	// past duyuru stays, its end told by expiresAt).
 	pickExpired = `JOIN news_versions v ON v.id = n.live_version_id
 		WHERE v.expires_at <= $1 AND n.expired_at IS NULL AND n.unpublished_at IS NULL AND n.archived_at IS NULL
-		  AND n.trashed_at IS NULL
+		  AND n.trashed_at IS NULL AND n.source <> 'import'
 		  AND NOT (n.id = ANY($2::uuid[]))
 		ORDER BY v.expires_at, n.id`
 	// A published News whose featuring ended.
@@ -243,10 +244,12 @@ func (s *Service) RunScheduler(ctx context.Context) <-chan struct{} {
 		defer ticker.Stop()
 		for {
 			report, err := s.Pass(ctx)
-			switch {
-			case err != nil && ctx.Err() == nil:
+			if err != nil && ctx.Err() == nil {
 				s.logf("news scheduler: %v", err)
-			case report.any():
+			}
+			// What the pass did, a failed one too: the failure's line
+			// alone would hide what went out beside it.
+			if report.any() {
 				s.logf("news scheduler: %s", report)
 			}
 			select {
@@ -264,10 +267,51 @@ type metrics struct {
 	mu          sync.Mutex
 	transitions map[string]int64
 	notices     map[[2]string]int64
+	// publications: the publisher's jobs by outcome since the start;
+	// queue: the outbox as the last pass read it; consistency: the last
+	// check's differences by kind, when it ended and whether it failed.
+	publications map[string]int64
+	queue        *QueueStats
+	differences  map[string]int
+	checkedAt    *time.Time
+	checkFailed  bool
 }
 
 func newMetrics() *metrics {
-	return &metrics{transitions: map[string]int64{}, notices: map[[2]string]int64{}}
+	return &metrics{transitions: map[string]int64{}, notices: map[[2]string]int64{}, publications: map[string]int64{}}
+}
+
+// publisherAdd counts a publisher pass.
+func (m *metrics) publisherAdd(r PublisherReport) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for outcome, n := range map[string]int{"written": r.Written, "archived": r.Archived, "unchanged": r.Unchanged,
+		"skipped": r.Skipped, "superseded": r.Superseded, "retried": r.Retried, "stopped": r.Stopped, "drift": r.Drifts,
+		"recreated": r.Recreated, "missing": r.Missing} {
+		if n > 0 {
+			m.publications[outcome] += int64(n)
+		}
+	}
+}
+
+func (m *metrics) setQueue(q QueueStats) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.queue = &q
+}
+
+func (m *metrics) setConsistency(r ConsistencyReport) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.differences = map[string]int{}
+	for _, d := range r.Differences {
+		m.differences[d.Kind]++
+	}
+	at := r.StartedAt
+	if r.FinishedAt != nil {
+		at = *r.FinishedAt
+	}
+	m.checkedAt, m.checkFailed = &at, r.Error != ""
 }
 
 func (m *metrics) add(kind string) { m.addN(kind, 1) }
@@ -316,6 +360,47 @@ func (s *Service) Prometheus() string {
 	sort.Slice(keys, func(i, j int) bool { return keys[i][0]+keys[i][1] < keys[j][0]+keys[j][1] })
 	for _, k := range keys {
 		fmt.Fprintf(&b, "skylab_news_notices_total{kind=%q,outcome=%q} %d\n", k[0], k[1], m.notices[k])
+	}
+	if !s.PublisherOn() {
+		return b.String()
+	}
+	b.WriteString("# TYPE skylab_news_publications_total counter\n")
+	outcomes := make([]string, 0, len(m.publications))
+	for k := range m.publications {
+		outcomes = append(outcomes, k)
+	}
+	sort.Strings(outcomes)
+	for _, k := range outcomes {
+		fmt.Fprintf(&b, "skylab_news_publications_total{outcome=%q} %d\n", k, m.publications[k])
+	}
+	if q := m.queue; q != nil {
+		b.WriteString("# TYPE skylab_news_publications_pending gauge\n")
+		fmt.Fprintf(&b, "skylab_news_publications_pending %d\n", q.Pending)
+		b.WriteString("# TYPE skylab_news_publications_failing gauge\n")
+		fmt.Fprintf(&b, "skylab_news_publications_failing %d\n", q.Failing)
+		b.WriteString("# TYPE skylab_news_publications_stopped gauge\n")
+		fmt.Fprintf(&b, "skylab_news_publications_stopped %d\n", q.Stopped)
+		b.WriteString("# TYPE skylab_news_publications_oldest_pending_seconds gauge\n")
+		fmt.Fprintf(&b, "skylab_news_publications_oldest_pending_seconds %d\n", int64(q.Oldest.Seconds()))
+	}
+	if m.checkedAt != nil {
+		b.WriteString("# TYPE skylab_news_consistency_differences gauge\n")
+		kinds := make([]string, 0, len(m.differences))
+		for k := range m.differences {
+			kinds = append(kinds, k)
+		}
+		sort.Strings(kinds)
+		for _, k := range kinds {
+			fmt.Fprintf(&b, "skylab_news_consistency_differences{kind=%q} %d\n", k, m.differences[k])
+		}
+		b.WriteString("# TYPE skylab_news_consistency_checked_timestamp_seconds gauge\n")
+		fmt.Fprintf(&b, "skylab_news_consistency_checked_timestamp_seconds %d\n", m.checkedAt.Unix())
+		failed := 0
+		if m.checkFailed {
+			failed = 1
+		}
+		b.WriteString("# TYPE skylab_news_consistency_failed gauge\n")
+		fmt.Fprintf(&b, "skylab_news_consistency_failed %d\n", failed)
 	}
 	return b.String()
 }

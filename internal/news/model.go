@@ -77,6 +77,26 @@ const (
 	EventArchived        = "archived"
 	EventUnarchived      = "unarchived"
 	EventVersionRestored = "version_restored"
+	// EventMediaLeftOut: a version came back as the draft without Media
+	// gone since it was written (archived, purged, rejected by the
+	// malware scan): the note names them.
+	EventMediaLeftOut = "media_left_out"
+	// The publisher's rows (ticket 10; sync holds inscribed's version, the
+	// outcome, the digest): EventSynced, inscribed has the live version;
+	// EventSyncArchived, its record was taken off. The alarms:
+	// EventSyncDrift, someone else had written the record and core wrote
+	// its own over it; EventSyncRecreated, the record was gone and core
+	// wrote it again; EventSyncMissing, it was gone when core took it off;
+	// EventSyncStopped, the job stopped (credentials, an address moved).
+	EventSynced        = "synced"
+	EventSyncArchived  = "sync_archived"
+	EventSyncDrift     = "sync_drift"
+	EventSyncRecreated = "sync_recreated"
+	EventSyncMissing   = "sync_missing"
+	EventSyncStopped   = "sync_stopped"
+	// EventReapplied: YK re-applied core's state over inscribed's (the
+	// consistency check).
+	EventReapplied = "reapplied"
 )
 
 // The bases of a change: what the actor's right rested on (news_events).
@@ -197,6 +217,10 @@ const (
 	CodeRestrictNotAllowed = "news_restrict_not_allowed"
 	CodeArchiveNotAllowed  = "news_archive_not_allowed"
 	CodeDecisionNotAllowed = "news_decision_not_allowed"
+	// The publisher's (docs/news-workflow.md "Consistency").
+	CodeNotManager           = "news_not_manager"
+	CodePublisherOff         = "news_publisher_off"
+	CodeInscribedUnavailable = "news_inscribed_unavailable"
 )
 
 // Cover is a version's cover image: a Media of the purpose news_image
@@ -350,12 +374,17 @@ type Version struct {
 	Workflow
 }
 
-// InscribedState is the record's side in inscribed (ticket 10).
+// InscribedState is the record's side in inscribed (ticket 10): its slug
+// there, its version and state as the publisher last wrote them, the
+// digest of the data written, and since when its publication fails (the
+// panel's "Yayın bekliyor").
 type InscribedState struct {
 	PublishedSlug *string    `json:"publishedSlug,omitempty"`
 	Version       *int64     `json:"version,omitempty"`
 	State         string     `json:"state"`
 	SyncedAt      *time.Time `json:"syncedAt,omitempty"`
+	Digest        *string    `json:"-"`
+	FailingSince  *time.Time `json:"failingSince,omitempty"`
 }
 
 // The states of InscribedState.State.
@@ -418,6 +447,10 @@ type Warning struct {
 // of this version's own news_image Media, or without an alternative text).
 const WarnBodyImagesRemoved = "news_body_images_removed"
 
+// WarnMediaLeftOut: a version came back as the draft without Media gone
+// since it was written (count): a transition's answer.
+const WarnMediaLeftOut = "news_media_left_out"
+
 // The Media warnings of a write (ticket 11): none refuses a draft.
 const (
 	// WarnAltMissing: gallery photos (count) without an alternative text.
@@ -450,5 +483,8 @@ type Event struct {
 	EmailDecision   *string    `json:"emailDecision,omitempty"`
 	SelfApproved    bool       `json:"selfApproved"`
 	Note            *string    `json:"note,omitempty"`
-	CorrelationID   string     `json:"-"`
+	// Sync is the publisher's result (ids, versions, codes): its rows
+	// only.
+	Sync          map[string]any `json:"sync,omitempty"`
+	CorrelationID string         `json:"-"`
 }

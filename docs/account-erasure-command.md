@@ -4,11 +4,12 @@ This is the canonical contract of the **Erasure command**: core's instruction to
 
 ## 1. Endpoint
 
-`PUT {SERVICE_INTERNAL_URL}/internal/v1/account-erasures/{request_id}`
+`PUT {SERVICE_INTERNAL_URL}/v1/account-erasures/{request_id}` (SkyNotify)
+`PUT {SERVICE_INTERNAL_URL}/internal/v1/account-erasures/{request_id}` (CMS, Forms)
 
-- **Path:** the same in every service, at the service root, independent of its public API prefix.
+- **Path:** at the service root, independent of its public API prefix. SkyNotify's is a public `/v1` route guarded by an application permission (ADR 0101): core's `core-erasure` service account with the erase role, a person's token refused; its old `/internal` path is gone. The CMS and Forms keep theirs under `/internal` (core's registry, `internal/erasure/config.go`, `CommandPath`).
 - **Network:** the call comes over the internal Docker DNS (ADR-0016). There is one server, so the traffic is plain HTTP on the internal network.
-- **Public ingress:** a request that arrives through Traefik gets `404`. The service chooses how to tell: the `X-Forwarded-*` headers Traefik adds, or not routing the path in Dokploy. Core's calls carry none of `X-Forwarded-*`, `Forwarded` or `X-Real-Ip`.
+- **Public ingress (CMS, Forms):** a request that arrives through Traefik gets `404`. The service chooses how to tell: the `X-Forwarded-*` headers Traefik adds, or not routing the path in Dokploy. Core's calls carry none of `X-Forwarded-*`, `Forwarded` or `X-Real-Ip`.
 - **Network location is not authorization:** the ingress guard is an optional second layer. Any container on `dokploy-network` reaches the endpoint without passing Traefik, so the absence of proxy headers proves nothing. The token checks of §5 and, where §5 requires it, the blocked-subject check are mandatory on every request.
 - **Acceptance test:** a `PUT` with no proxy header and no token gets `401`. Example: SkyNotify's `account_erasure_routes_test.go:274` (`TestErasureRouteRefusesWhoeverIsNotCoreErasure`, subtest "no token is 401").
 - **Why PUT:** the caller chooses the identifier and the operation is idempotent. Repeating the same `PUT` also serves as the status query; there is no separate `GET`.
@@ -75,7 +76,7 @@ Core takes the token from a separate Keycloak client, `core-erasure`.
 
 | Service | Resource client (`aud` must contain it) | Role (`resource_access.<client>.roles`) | Current check | Added on the erase endpoint |
 |---|---|---|---|---|
-| SkyNotify | `skynotify` | `skynotify:account:erase` | The token is checked with `userinfo`; no `aud`/`azp` check | Local JWKS verification (signature, `iss`, `exp`), then `azp`, `aud` and the role |
+| SkyNotify | `skynotify` | `skynotify:account:erase` | The token is checked with `userinfo`; no `aud`/`azp` check | Local JWKS verification (signature, `iss`, `exp`), then a service account (`client_id` = `azp`), `azp`, `aud` and the role |
 | CMS (inscribed) | `skycms` | `cms:account:erase` | JwtBearer, `Auth__Audience=skycms`, tenant from `azp`, roles from the flat `roles` claim | The role is read from `resource_access.skycms.roles` (not from `roles` or the tenant), plus an `azp` check; the route is not tenant-scoped (§9) |
 | Forms | `forms` | `skyforms:account:erase` | JwtBearer, `aud` ∋ `forms`, `skyforms:*` roles | `azp` and the role |
 

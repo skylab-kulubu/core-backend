@@ -19,7 +19,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
 )
 
-func personTeamsPath(sub string) string { return "/internal/v1/users/" + sub + "/teams" }
+func personTeamsPath(sub string) string { return "/v1/users/" + sub + "/teams" }
 
 // serviceToken is a client-credentials token of client holding core's roles.
 func (e *delegationEnv) serviceToken(t *testing.T, client string, roles ...string) string {
@@ -145,9 +145,11 @@ func TestPersonTeamsAuthorization(t *testing.T) {
 	}
 }
 
-// Through the public edge (a forwarding header) the route is a bare 404
-// before its token is read.
-func TestPersonTeamsIsNotOnTheEdge(t *testing.T) {
+// The route is a public /v1 route (ADR 0101): through the edge (a forwarding
+// header) a request without a token is 401, not a hidden 404, and SkyNotify's
+// service account gets its answer as from inside. The old /internal path is
+// gone.
+func TestPersonTeamsThroughTheEdge(t *testing.T) {
 	env := newDelegationEnv(t, delegationSetup{})
 	path := personTeamsPath(env.people["webLeader"].String())
 	for _, header := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded", "X-Real-Ip"} {
@@ -163,10 +165,18 @@ func TestPersonTeamsIsNotOnTheEdge(t *testing.T) {
 			}
 			raw, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			if resp.StatusCode != fiber.StatusNotFound || strings.Contains(string(raw), "WEBLAB") {
+			want := fiber.StatusOK
+			if token == "" {
+				want = fiber.StatusUnauthorized
+			}
+			if resp.StatusCode != want || (token == "" && strings.Contains(string(raw), "WEBLAB")) {
 				t.Fatalf("%s token=%v: %d %s", header, token != "", resp.StatusCode, raw)
 			}
 		}
+	}
+	old := "/internal/v1/users/" + env.people["webLeader"].String() + "/teams"
+	if got := audienceCall(t, env.app, env.serviceToken(t, "skynotify", commpref.AudienceRole), fiber.MethodGet, old, ""); got.status != fiber.StatusNotFound {
+		t.Fatalf("old path: %d %s", got.status, got.raw)
 	}
 }
 

@@ -27,7 +27,7 @@ import (
 // mail and deletes their openings and clicks; their old mail's links still
 // redirect. One way, core → SkyNotify, through the outbox Apply writes:
 //
-//	PUT {WithdrawalURLEnv}/internal/v1/tracking-withdrawals/{sub}
+//	PUT {WithdrawalURLEnv}/v1/tracking-withdrawals/{sub}
 //	Authorization: Bearer <core's service account token>
 //
 // with no body. SkyNotify wants azp core, aud ∋ skynotify and SkyNotify's client
@@ -156,7 +156,7 @@ func (c *SkyNotifyWithdrawals) Withdraw(ctx context.Context, subject uuid.UUID) 
 		return WithdrawalResult{Outcome: WithdrawalRetry, Reason: "token unavailable"}
 	}
 	// The subject is a lower-case hyphenated UUID, as SkyNotify stores it.
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.BaseURL+"/internal/v1/tracking-withdrawals/"+subject.String(), http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.BaseURL+"/v1/tracking-withdrawals/"+subject.String(), http.NoBody)
 	if err != nil {
 		return WithdrawalResult{Outcome: WithdrawalRejected, Reason: "request could not be built"}
 	}

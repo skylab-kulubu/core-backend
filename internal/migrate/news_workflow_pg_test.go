@@ -157,9 +157,11 @@ func TestNewsWorkflowMigration(t *testing.T) {
 		if _, err := tx.Exec(ctx, `UPDATE news_versions SET state = 'superseded' WHERE id = $1`, v1); err != nil {
 			return err
 		}
+		// Its time is the narrowed one's (20261205120000).
 		if _, err := tx.Exec(ctx, `INSERT INTO news_versions (id, news_id, number, state, approval, restricted_from_version_id,
-			published_at, approved_surfaces, title, event_id, season_id, created_at, updated_at)
-			VALUES ($1, $2, 3, 'live', 'restricted', $3, now(), '{ana-site}', 'Başlık', $4, $5, now(), now())`,
+			published_at, approved_surfaces, approved_publish_at, title, event_id, season_id, created_at, updated_at)
+			VALUES ($1, $2, 3, 'live', 'restricted', $3, now(), '{ana-site}', (SELECT published_at FROM news_versions WHERE id = $3),
+			'Başlık', $4, $5, now(), now())`,
 			v2, news, v1, ev, season); err != nil {
 			return err
 		}
@@ -203,10 +205,12 @@ func TestNewsWorkflowMigration(t *testing.T) {
 	}
 }
 
-// undoNewsWorkflow rolls back the workflow's migration so that the News
+// undoNewsWorkflow rolls back the workflow's migration (and the
+// publisher's and the narrowing check's after it) so that the News
 // foundation's down can run; applying again brings it back.
 func undoNewsWorkflow(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
+	undoNewsPublisher(t, pool)
 	if _, err := pool.Exec(context.Background(), readDown(t, newsWorkflowDown)); err != nil {
 		t.Fatalf("news workflow down: %v", err)
 	}

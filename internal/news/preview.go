@@ -2,6 +2,7 @@ package news
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/season"
 )
 
 // ClubAuthor is the byline of the club's own News (spec §4.1).
@@ -39,6 +41,7 @@ type Projection struct {
 	RelatedTeams  []string          `json:"relatedTeams"`
 	EventID       *uuid.UUID        `json:"eventId"`
 	SeasonID      *uuid.UUID        `json:"seasonId"`
+	SeasonName    string            `json:"seasonName,omitempty"`
 	FormURL       *string           `json:"formUrl"`
 	Surfaces      []ProjectedTarget `json:"surfaces"`
 	CanonicalURL  string            `json:"canonicalUrl"`
@@ -89,11 +92,16 @@ func (s *Service) Preview(ctx context.Context, p authz.Principal, id uuid.UUID, 
 	if v == nil {
 		return Projection{}, ErrNotFound
 	}
-	// An approved version shows YK's terms (its surfaces, its time, its
-	// featuring), not what it asked for.
-	shown := *v
-	shown.Content = v.Terms()
-	v = &shown
+	return s.project(ctx, c, n, *v)
+}
+
+// project is v as its readers would get it: with YK's terms (its surfaces,
+// its time, its featuring) in place of what it asked for, the owner and
+// related Teams by code and name as Keycloak names them now, the Season by
+// name, the slug (the News's fixed one, else the one its title would get
+// now) and the canonical address. The publisher writes it (record).
+func (s *Service) project(ctx context.Context, c *caller, n News, v Version) (Projection, error) {
+	v.Content = v.Terms()
 	var owner *identity.WorkspaceGroup
 	if n.OwnerTeamID != nil {
 		g, found, err := c.team(ctx, *n.OwnerTeamID)
@@ -120,6 +128,15 @@ func (s *Service) Preview(ctx context.Context, p authz.Principal, id uuid.UUID, 
 			out.RelatedTeams = append(out.RelatedTeams, g.Code)
 		}
 	}
+	if v.SeasonID != nil {
+		switch found, err := s.seasons.Get(ctx, *v.SeasonID); {
+		case err == nil:
+			out.SeasonName = found.Name
+		case !errors.Is(err, season.ErrNotFound):
+			return Projection{}, err
+		}
+	}
+	var err error
 	if n.Slug != nil {
 		out.Slug, out.SlugFixed = *n.Slug, true
 	} else if out.Slug, err = s.candidateSlug(ctx, v.Title); err != nil {

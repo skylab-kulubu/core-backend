@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -221,6 +222,7 @@ const (
 	AccountServiceAccount   = "service_account"
 	AccountNotActive        = "account_not_active"
 	AccountSchoolDomain     = "school_domain"
+	AccountClubDomain       = "club_domain"
 	AccountEmailInvalid     = "email_invalid"
 	AccountEmailTaken       = "email_taken"
 	AccountEmailUnverified  = "email_not_verified"
@@ -700,7 +702,9 @@ func (s *UserAccounts) SetTemporaryPassword(ctx context.Context, p authz.Princip
 }
 
 // SendPasswordMail mails the person a link to choose a new password
-// (Keycloak's execute-actions mail, UPDATE_PASSWORD).
+// (Keycloak's execute-actions mail, UPDATE_PASSWORD). Keycloak sends it to
+// the Primary e-mail alone; one on the club's domain is the shared info@ box,
+// where no account mail goes (ADR-0100 item 6), so the mail is refused.
 func (s *UserAccounts) SendPasswordMail(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 	u, err := s.target(ctx, p, id, teamaudit.ActionUserPasswordMail)
 	if err != nil {
@@ -709,13 +713,17 @@ func (s *UserAccounts) SendPasswordMail(ctx context.Context, p authz.Principal, 
 	if u.Email == "" {
 		return accountError(409, AccountNoEmail)
 	}
+	if IsClubDomain(u.Email) {
+		return accountError(422, AccountClubDomain)
+	}
 	return s.write(ctx, id, teamaudit.ActionUserPasswordMail, nil,
 		&teamaudit.State{RequiredActions: []string{"UPDATE_PASSWORD"}}, func() error {
 			return s.o.Accounts.SendActionsMail(ctx, id, []string{"UPDATE_PASSWORD"})
 		})
 }
 
-// SendVerificationMail mails the Primary e-mail a link that proves it.
+// SendVerificationMail mails the Primary e-mail a link that proves it; an
+// address on the club's domain is never proven, so none goes there.
 func (s *UserAccounts) SendVerificationMail(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 	u, err := s.target(ctx, p, id, teamaudit.ActionUserEmailMail)
 	if err != nil {
@@ -723,6 +731,9 @@ func (s *UserAccounts) SendVerificationMail(ctx context.Context, p authz.Princip
 	}
 	if u.Email == "" {
 		return accountError(409, AccountNoEmail)
+	}
+	if IsClubDomain(u.Email) {
+		return accountError(422, AccountClubDomain)
 	}
 	return s.write(ctx, id, teamaudit.ActionUserEmailMail, nil, nil, func() error {
 		return s.o.Accounts.SendVerificationMail(ctx, id)
@@ -750,14 +761,33 @@ const maxAddressLength = 254
 // (yildiz.edu.tr, std.yildiz.edu.tr or a subdomain): never a Personal
 // e-mail (ADR-0063).
 func IsSchoolDomain(address string) bool {
-	at := strings.LastIndexByte(address, '@')
-	if at < 0 {
-		return false
-	}
-	domain := strings.ToLower(address[at+1:])
+	domain := addressDomain(address)
 	return domain == "yildiz.edu.tr" || strings.HasSuffix(domain, ".yildiz.edu.tr")
 }
 
+// IsClubDomain reports whether the address is on the club's domain
+// (yildizskylab.com or a subdomain), where the Club e-mail, an alias of the
+// shared info@ box, lives: never a Personal or Primary e-mail (ADR-0100,
+// 2026-12-03 addendum; ADR-0083 decision 7).
+func IsClubDomain(address string) bool {
+	domain := addressDomain(address)
+	return domain == "yildizskylab.com" || strings.HasSuffix(domain, ".yildizskylab.com")
+}
+
+// addressDomain is the address's domain, lower-cased and without the
+// trailing dot of a fully qualified name (Keycloak may hold one in the
+// Primary e-mail).
+func addressDomain(address string) string {
+	at := strings.LastIndexByte(address, '@')
+	if at < 0 {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(address[at+1:])), ".")
+}
+
+// validAddress takes an ASCII domain alone (punycode for an IDN): IDNA maps
+// a fullwidth letter or a zero-width space onto the club's or a school's
+// domain, which the domain checks above would not see.
 func validAddress(address string) bool {
 	if address == "" || len(address) > maxAddressLength || strings.ContainsAny(address, " \t\r\n:,;<>\"") {
 		return false
@@ -767,14 +797,23 @@ func validAddress(address string) bool {
 		return false
 	}
 	at := strings.LastIndexByte(address, '@')
-	return at > 0 && strings.Contains(address[at+1:], ".")
+	if at <= 0 {
+		return false
+	}
+	domain := address[at+1:]
+	for i := 0; i < len(domain); i++ {
+		if domain[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return strings.Contains(domain, ".")
 }
 
 // ChangeEmail gives the person a new Personal e-mail (ADR-0044): proven when
 // the caller vouches for it, otherwise not, and the Primary e-mail too
-// when asked. An address on a school domain or held by another account is
-// refused. The School e-mail comes from the YTÜ link alone and is never
-// written here.
+// when asked. An address on a school domain or the club's domain, or held by
+// another account, is refused. The School e-mail comes from the YTÜ link
+// alone and is never written here.
 func (s *UserAccounts) ChangeEmail(ctx context.Context, p authz.Principal, id uuid.UUID, in EmailChange) error {
 	u, err := s.target(ctx, p, id, teamaudit.ActionUserEmailChange)
 	if err != nil {
@@ -786,6 +825,8 @@ func (s *UserAccounts) ChangeEmail(ctx context.Context, p authz.Principal, id uu
 		return accountError(422, AccountEmailInvalid)
 	case IsSchoolDomain(address):
 		return accountError(422, AccountSchoolDomain)
+	case IsClubDomain(address):
+		return accountError(422, AccountClubDomain)
 	}
 	holders, err := s.o.Accounts.AddressHolders(ctx, address)
 	if err != nil {
@@ -822,7 +863,8 @@ func (s *UserAccounts) ChangeEmail(ctx context.Context, p authz.Principal, id uu
 // gets its proof stamp too; or the Personal e-mail (kind "personal"),
 // which gets its stamp, and Keycloak's flag when it is the primary. That
 // also stamps a Personal primary that a verification link proved, which
-// leaves Keycloak's flag set and no stamp.
+// leaves Keycloak's flag set and no stamp. An address on the club's domain
+// is not proven here.
 func (s *UserAccounts) VerifyEmail(ctx context.Context, p authz.Principal, id uuid.UUID, kind string) error {
 	u, err := s.target(ctx, p, id, teamaudit.ActionUserEmailVerify)
 	if err != nil {
@@ -839,6 +881,9 @@ func (s *UserAccounts) VerifyEmail(ctx context.Context, p authz.Principal, id uu
 	if kind == PrimaryPersonal {
 		if email.Personal == "" {
 			return accountError(409, AccountNoAddress)
+		}
+		if IsClubDomain(email.Personal) {
+			return accountError(422, AccountClubDomain)
 		}
 		if email.PersonalVerified && (email.PrimaryKind != PrimaryPersonal || u.EmailVerified) {
 			return nil
@@ -857,6 +902,9 @@ func (s *UserAccounts) VerifyEmail(ctx context.Context, p authz.Principal, id uu
 	}
 	if u.Email == "" {
 		return accountError(409, AccountNoEmail)
+	}
+	if IsClubDomain(u.Email) {
+		return accountError(422, AccountClubDomain)
 	}
 	change.EmailVerified = flag(true)
 	switch {
@@ -891,7 +939,7 @@ func (s *UserAccounts) VerifyEmail(ctx context.Context, p authz.Principal, id uu
 
 // SetPrimary makes the School or the Personal e-mail the Primary e-mail.
 // The School e-mail is proven by the YTÜ link; a Personal e-mail must be
-// proven first.
+// proven first, and one on the club's domain never becomes the primary.
 func (s *UserAccounts) SetPrimary(ctx context.Context, p authz.Principal, id uuid.UUID, kind string) error {
 	u, err := s.target(ctx, p, id, teamaudit.ActionUserEmailPrimary)
 	if err != nil {
@@ -910,6 +958,9 @@ func (s *UserAccounts) SetPrimary(ctx context.Context, p authz.Principal, id uui
 	}
 	if address == "" {
 		return accountError(409, AccountNoAddress)
+	}
+	if IsClubDomain(address) {
+		return accountError(422, AccountClubDomain)
 	}
 	if email.PrimaryKind == kind && u.EmailVerified {
 		return nil

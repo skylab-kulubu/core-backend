@@ -115,7 +115,8 @@ only Keycloak holds. A withdraw link therefore ends all of them:
 - the link of a grant given for an address ends every grant given for that
   address and the own grant of every account holding it (core's `email` or
   `school_email`, or Keycloak's Personal e-mail,
-  `GET /users?q=personalEmail:…`). A grant for another address of that
+  `GET /users?q=personalEmail:…`; never the Club e-mail, the club's
+  `info@` box, ADR-0100). A grant for another address of that
   account mails another mailbox and is left to its own link. An ended
   address grant keeps only its HMAC, so its link then reaches accounts by
   core's row alone.

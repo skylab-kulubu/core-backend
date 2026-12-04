@@ -51,6 +51,11 @@ const (
 	schoolEmailAttribute             = "schoolEmail"
 	personalEmailAttribute           = "personalEmail"
 	personalEmailVerifiedAtAttribute = "personalEmailVerifiedAt"
+	// clubEmailAttribute is the Club e-mail (ADR-0100): SkyMail alone
+	// writes it. It counts in the person card's ownership search
+	// (AddressHolders) and nowhere else: not in the recipient directory,
+	// the contact consent holder search or account erasure's addresses.
+	clubEmailAttribute = "clubEmail"
 )
 
 // adminUsersPage reads one page of GET /admin/realms/<realm>/users with

@@ -14,15 +14,14 @@ import (
 )
 
 // TrackingResolvePath is where SkyNotify asks whom a send may track (hub
-// ticket 16, skynotify-backend README "core sözleşmesi"). The colon is
-// literal; Fiber reads an unescaped one as a parameter.
-const TrackingResolvePath = "/internal/v1/communication-preferences/tracking\\:resolve"
+// ticket 16, skynotify-backend README "core sözleşmesi").
+const TrackingResolvePath = "/v1/communication-preferences/tracking/resolve"
 
 // TrackingResolveHandler serves POST
-// /internal/v1/communication-preferences/tracking:resolve. Only a service
-// account holding commpref.TrackingResolveRole (SkyNotify's) may call it; the
-// route is internal (middlewares.InternalRouteGuard) and needs no
-// COMMUNICATION_PREFERENCE_KEY.
+// /v1/communication-preferences/tracking/resolve. Only a service account
+// holding commpref.TrackingResolveRole (SkyNotify's) may call it, an
+// application permission: a person's token is refused whatever it carries.
+// It needs no COMMUNICATION_PREFERENCE_KEY.
 type TrackingResolveHandler struct {
 	svc *commpref.Audience
 }
@@ -59,7 +58,7 @@ type trackingResolveResult struct {
 	Reason  *string `json:"reason"`
 }
 
-// Resolve is POST /internal/v1/communication-preferences/tracking:resolve
+// Resolve is POST /v1/communication-preferences/tracking/resolve
 // {"subs": [≤1000 lower-case UUIDs, each once]} → {"results": [{"sub",
 // "allowed", "reason": "inactive"|"tracking_off"|null}]}, every sub asked
 // exactly once, in the order asked. Since B9 an objection and not being a

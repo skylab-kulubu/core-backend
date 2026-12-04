@@ -48,7 +48,9 @@ func (s *erasureService) callCount() int {
 
 func answerCompleted(counts map[string]int64) func(http.ResponseWriter, *http.Request) {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id := strings.TrimPrefix(r.URL.Path, "/internal/v1/account-erasures/")
+		// SkyNotify's command path is /v1/account-erasures/{id}, the CMS's
+		// and Forms' /internal/v1/account-erasures/{id}.
+		id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 		body, _ := json.Marshal(map[string]any{"request_id": id, "status": "completed", "completed_at": "2026-09-25T12:00:00Z", "counts": counts})
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(body)

@@ -65,9 +65,10 @@ erasure_token() { # erasure_token SCOPE_SERVICE: core-erasure's client-credentia
 }
 
 replay_command() { # replay_command SERVICE BASE_URL REQUEST SUBJECT
-  local token
+  local token path=/internal/v1/account-erasures
+  [[ $1 == skynotify ]] && path=/v1/account-erasures # SkyNotify's is public /v1 (ADR 0101)
   token=$(erasure_token "$1")
-  http PUT "$2/internal/v1/account-erasures/$3" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+  http PUT "$2$path/$3" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
     --data "$(jq -cn --arg r "$3" --arg s "$4" '{request_id: $r, subject_id: $s, emails: []}')"
 }
 
