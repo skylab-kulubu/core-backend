@@ -1175,7 +1175,8 @@ const consentWithdrawLimit = 600
 
 // perClientLimitOf is perClientLimit with max requests a minute, in a budget
 // of its own. A request skip picks (nil for none) passes without spending
-// it: a route whose other requests have no budget.
+// it: a route whose other requests have no budget. A spent budget is a 429
+// problem (rate_limited, Retry-After), as every other budget answers.
 func perClientLimitOf(trustedProxies clientip.Ranges, max int, skip func(fiber.Ctx) bool) fiber.Handler {
 	return limiter.New(limiter.Config{
 		Max:        max,
@@ -1183,7 +1184,8 @@ func perClientLimitOf(trustedProxies clientip.Ranges, max int, skip func(fiber.C
 		KeyGenerator: func(c fiber.Ctx) string {
 			return clientip.FromCtx(c, trustedProxies)
 		},
-		Next: skip,
+		Next:         skip,
+		LimitReached: handlers.ClientAddressLimitReached(max),
 	})
 }
 

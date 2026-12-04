@@ -358,7 +358,7 @@ func withoutCurrentDrafts(events []event.Event) []event.Event {
 //	@Failure		400				{object}	openapi.Problem	"lifecycle ya da drafts geçersiz; team, managed, period, season, before ya da limit geçersiz ya da birbiriyle gönderilemez (event_list_filter_invalid)"
 //	@Failure		401				{object}	openapi.Problem	"Gönderilen token geçersiz; managed=true ya da arşiv token'sız istendi"
 //	@Failure		403				{object}	openapi.Problem	"Arşivde ownerTeam'in etkinliklerini silme yetkisi yok"
-//	@Failure		429				"period=past: istemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		429	{object}	openapi.Problem	"period=past: istemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Router			/events [get]
 func (h *EventHandler) List(c fiber.Ctx) error {
 	visibility, err := lifecycleVisibility(c)

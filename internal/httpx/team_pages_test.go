@@ -2,6 +2,7 @@ package httpx_test
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -23,11 +24,20 @@ func TestPublicTeamRoutesShareAPerClientBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp.Body.Close()
 		if resp.StatusCode == fiber.StatusTooManyRequests {
+			// A spent budget is a problem (RFC 9457) with Retry-After, as
+			// the document says, not the limiter's plain text.
+			if got := resp.Header.Get(fiber.HeaderContentType); got != "application/problem+json" || resp.Header.Get(fiber.HeaderRetryAfter) == "" {
+				t.Fatalf("429: Content-Type %q, Retry-After %q", got, resp.Header.Get(fiber.HeaderRetryAfter))
+			}
+			body := string(documentedResponse(t, fiber.MethodGet, "/teams", resp))
+			if !strings.Contains(body, `"code":"rate_limited"`) || !strings.Contains(body, `"maxRequests":120`) {
+				t.Fatalf("429 body: %s", body)
+			}
 			limited = n
 			break
 		}
+		resp.Body.Close()
 		if resp.StatusCode != fiber.StatusOK {
 			t.Fatalf("%s: %d", paths[n%len(paths)], resp.StatusCode)
 		}
