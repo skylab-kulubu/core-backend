@@ -39,8 +39,8 @@ const (
 )
 
 const (
-	// DefaultPort is AMQP's, without TLS (ADR-0071: no TLS on the
-	// environment's internal network in the first version).
+	// DefaultPort is AMQP's without TLS; with TLS (tls.go) the default is
+	// DefaultTLSPort.
 	DefaultPort = 5672
 	// DefaultVhost is the one vhost ops sets up.
 	DefaultVhost = "skylab"
@@ -56,6 +56,10 @@ type Config struct {
 	Vhost    string
 	Username string
 	Password string
+	// TLS turns on AMQP over TLS (TLSEnv); CACertFile is the PEM file of
+	// the CAs trusted for the broker, empty for the system's roots.
+	TLS        bool
+	CACertFile string
 }
 
 // ConfigFromEnv reads the variables. Off, nothing else is read. On, the host,
@@ -105,6 +109,9 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if config.Password == "" {
 		return Config{}, fmt.Errorf("%s is required when %s=true", PasswordEnv, EnabledEnv)
 	}
+	if err := tlsFromEnv(getenv, &config); err != nil {
+		return Config{}, err
+	}
 	return config, nil
 }
 
@@ -123,7 +130,7 @@ func (c Config) String() string {
 	if c.Publish {
 		publish = "core's events on " + "core.events"
 	}
-	return fmt.Sprintf("on, %s vhost %q as %q; %s", c.addr(), c.Vhost, c.Username, publish)
+	return fmt.Sprintf("on, %s%s vhost %q as %q; %s", c.addr(), c.transport(), c.Vhost, c.Username, publish)
 }
 
 // GoString keeps %#v from printing the password.
