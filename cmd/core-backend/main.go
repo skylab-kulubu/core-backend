@@ -1248,7 +1248,23 @@ func main() {
 	// core.keycloak's events (docs/integration-events.md): they wake the
 	// user sync, and with Keycloak they remove a person deleted outside the
 	// erasure saga and wake the deleted teams cleanup.
+	// The broker's settings, the consumer's and the publisher's
+	// (docs/integration-events.md, docs/core-events.md). A setting core
+	// cannot read stops startup, naming the variable and never its value.
+	eventsConfig := brokerConfig(os.Getenv)
+	// SkyMail's club membership question (docs/club-members.md), which
+	// core's member events read too.
+	clubMembers := clubMembersFor(keycloakConfigured, dir, users, privilegedRoots)
+	// core's own events (docs/core-events.md), EVENTS_PUBLISH_ENABLED=true:
+	// nil when off.
+	// core's one publishing connection (nil when the broker is off): the
+	// consumer's delayed retries and core's own events, a channel each.
+	publishing := publishingFor(eventsConfig)
+	coreEvents := newCoreEvents(eventsConfig, publishing, pool, clubMembers, log.Printf)
 	keycloakEventHandling := &keycloakHandling{realm: keycloakRoutingRealm(realm), logf: log.Printf}
+	if coreEvents != nil {
+		keycloakEventHandling.members = coreEvents.recorder
+	}
 	if userSync != nil {
 		keycloakEventHandling.wakeUserSync = userSync.Wake
 	}
@@ -1319,7 +1335,7 @@ func main() {
 	worker("respondent ticket jobs", (&formsfeed.TicketJobs{
 		Queue: formRespondents.Jobs, Respondents: formRespondents, Logf: log.Printf,
 	}).Run(workers))
-	eventsMetrics, eventsStopped := startEvents(workers, pool, os.Getenv, keycloakEventHandling, formsEvents)
+	eventsMetrics, eventsStopped := startEvents(workers, pool, eventsConfig, publishing, keycloakEventHandling, formsEvents, coreEvents)
 	// The pulls share core.forms' switch (EVENTS_FORMS_ENABLED, the one
 	// switch of Forms' integration), whether or not the broker is on.
 	var formPuller *formsfeed.Puller
@@ -1362,7 +1378,7 @@ func main() {
 	// NEWS_WORKFLOW is on, a Team renamed or moved gives the published
 	// News a publisher job (ADR-0065; docs/news-workflow.md "Publisher").
 	newsTeams := &newsTeamWatch{}
-	auditedDir := identityDirectory(dir, teamAudit, newsMode, newsTeams, log.Printf)
+	auditedDir := identityDirectory(dir, teamAudit, newsMode, newsTeams, coreEvents, log.Printf)
 	// Team delegation's reads (docs/team-delegation.md) go to the directory
 	// itself: the Group by id with its parent, the caller's Groups, role
 	// mappings. Off, its decisions refuse every Leader.
@@ -1583,7 +1599,7 @@ func main() {
 		AppPreferences:            appPreferences,
 		Audience:                  newsAudience,
 		Recipients:                recipients,
-		ClubMembers:               clubMembersFor(keycloakConfigured, dir, users, privilegedRoots),
+		ClubMembers:               clubMembers,
 		TrackingWithdrawalMetrics: communicationPreferenceMetrics{communicationPreferences},
 		OutboxMetrics:             outboxGauges,
 		Readiness:                 readiness,
@@ -1938,13 +1954,17 @@ func newsPublisher(getenv func(string) string, mode news.Mode) (news.Inscribed, 
 // identityDirectory is the identity service's directory: dir beneath the
 // Team audit record (identity.AuditedDirectory, which the service relies
 // on to write its leader and delete rows), with watch between them while
-// NEWS_WORKFLOW is on; off, nothing is put between them.
+// NEWS_WORKFLOW is on, and the member events' watch (memberWatch) while
+// core's events are on (core not nil); off, nothing is put between them.
 func identityDirectory(dir identity.Directory, audit teamaudit.Writer, mode news.Mode, watch *newsTeamWatch,
-	logf func(string, ...any)) identity.Directory {
+	core *coreEventParts, logf func(string, ...any)) identity.Directory {
 	inner := dir
 	if mode == news.ModeOn {
 		watch.Directory = dir
 		inner = watch
+	}
+	if core != nil {
+		inner = &memberWatch{Directory: inner, marks: core.recorder, logf: logf}
 	}
 	return identity.AuditedDirectory(inner, audit, logf)
 }
