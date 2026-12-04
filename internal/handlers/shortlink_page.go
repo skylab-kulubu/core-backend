@@ -185,6 +185,18 @@ func shortLinkMissPage(c fiber.Ctx, gone bool) error {
 
 // ShortLinkRoot is /v1/go with no alias (and /v1/go/): the club site, for a
 // person and a program alike. skyl.app/ itself arrives as / (ShortLinkBareRoot).
+//
+//	@Summary		Kulüp sitesine git
+//	@Description	Takma adsız /go (ve /go/): kulüp sitesine (https://yildizskylab.com) 302 ile yönlendirir, tarayıcıya da programa da. Token gerekmez; gönderilen token okunmaz ama geçersizse 401.
+//	@ID				openShortLinkRoot
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Security
+//	@Produce		plain
+//	@Success		302	{string}	string			"Kulüp sitesine yönlendirme; gövde durum metni (Found)"
+//	@Header			302	{string}	Location		"https://yildizskylab.com"
+//	@Failure		401	{object}	openapi.Problem	"Gönderilen token geçersiz"
+//	@Router			/go [get]
 func ShortLinkRoot(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	c.Set(fiber.HeaderLocation, shortLinkHome)

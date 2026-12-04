@@ -3,7 +3,7 @@
 // served at GET /v1/openapi.json, where the API reference at the root of
 // api.yildizskylab.com reads it. CI rebuilds it and fails on a difference
 // (e-skylab's openapi-gate); internal/httpx's route coverage test keeps every
-// route in it, hidden on purpose, or on the shrinking pending list.
+// route in it or hidden on purpose.
 package openapi
 
 // swag's general annotations (make docs names this file). Each block is its
@@ -121,6 +121,18 @@ package openapi
 //	@tag.name			Medya
 //	@tag.description	Medya yükleme ve kütüphane, büyük dosyalar için doğrudan (parçalı) yükleme, okuma bağlantısı; ürünlerin servis hesabıyla adres sorgusu ve ek.
 
+//	@tag.name			Sertifikalar
+//	@tag.description	Etkinlik sertifikaları: uygunluk, düzenleme, yeniden düzenleme, iptal, e-posta; kişinin kendi sertifikaları ve herkese açık doğrulama.
+
+//	@tag.name			Sertifika şablonları
+//	@tag.description	Sertifika şablonları, bağlamaları, yazı tipleri, görsel varlıkları ve düzenleme partileri.
+
+//	@tag.name			Kısa bağlantılar
+//	@tag.description	Kısa bağlantılar (skyl.app): oluşturma, form bağlantıları, istatistik, yönlendirme ve QR.
+
+//	@tag.name			Duyuru alıcıları
+//	@tag.description	SkyNotify'ın duyuru alıcılarını çözdüğü servisler arası uçlar (Uygulama izni).
+
 import (
 	"bytes"
 	"encoding/json"
@@ -170,7 +182,8 @@ var methods = []string{"get", "put", "post", "delete", "options", "head", "patch
 // servers; x- extensions on the operation (swag v2 rc5 writes them under
 // responses); `security: []` for a public route (an empty @Security, which
 // swag writes as a nameless scheme); a Problem body as application/problem+json,
-// as handlers.ErrorHandler sends it; request bodies and file bodies the way
+// as handlers.ErrorHandler sends it; an operation's @x-servers as its
+// path's servers (a route outside /v1, such as /c/{serial}); request bodies and file bodies the way
 // OpenAPI 3.1 writes them (requestBody, binaryBody); a scopes map on every
 // OAuth flow (required; swag leaves it out when empty) and scope
 // descriptions without swag fmt's alignment. The output is indented JSON
@@ -204,6 +217,12 @@ func Build(swag []byte) ([]byte, error) {
 				return nil, fmt.Errorf("%s %s: %w", strings.ToUpper(method), path, err)
 			}
 			publicSecurity(op)
+			if servers, ok := op["x-servers"]; ok {
+				// A route outside /v1 (@x-servers [{"url":"/"}]): the
+				// path's own servers replace the document's.
+				m["servers"] = servers
+				delete(op, "x-servers")
+			}
 		}
 	}
 	components, _ := doc["components"].(map[string]any)

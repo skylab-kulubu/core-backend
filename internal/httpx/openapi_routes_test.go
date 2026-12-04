@@ -1,11 +1,9 @@
 package httpx_test
 
 import (
-	"bufio"
 	"encoding/json"
 	"io"
 	"net/http/httptest"
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -33,19 +31,13 @@ import (
 )
 
 // hiddenFromOpenAPI are the routes the API reference leaves out on purpose
-// (ADR-0102): Prometheus' metrics, internal only.
+// (ADR-0102): Prometheus' metrics, internal only; and skyl.app's bare root,
+// which only the short-link host reaches (api.yildizskylab.com/ is the API
+// reference itself).
 var hiddenFromOpenAPI = map[string]bool{
 	"GET /v1/metrics": true,
+	"GET /":           true,
 }
-
-// openAPIPendingFile lists the routes not documented yet, one "METHOD /path"
-// a line. Tickets 07–10 document them and delete their lines; a line is never
-// added (openAPIPendingCeiling).
-const openAPIPendingFile = "testdata/openapi-pending.txt"
-
-// openAPIPendingCeiling is the most lines openAPIPendingFile may hold. Lower
-// it with every line documented; it reaches 0 with the last part (ticket 10).
-const openAPIPendingCeiling = 66
 
 // unusedRaffles is never called: the app is only read for its routes.
 type unusedRaffles struct{ handlers.Raffles }
@@ -162,53 +154,17 @@ func documentedOperations(t *testing.T, document []byte) map[string]bool {
 	return ops
 }
 
-func readPending(t *testing.T) []string {
-	t.Helper()
-	f, err := os.Open(openAPIPendingFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	var lines []string
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		if line := strings.TrimSpace(scanner.Text()); line != "" && !strings.HasPrefix(line, "#") {
-			lines = append(lines, line)
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		t.Fatal(err)
-	}
-	return lines
-}
-
-// Every route is in the OpenAPI document, hidden on purpose, or pending; the
-// pending list only shrinks; every documented operation is a route; nothing
-// is both documented and pending (ADR-0102).
-func TestEveryRouteIsDocumentedOrPending(t *testing.T) {
+// Every route is in the OpenAPI document or hidden on purpose, and every
+// documented operation is a route (ADR-0102). The pending list of the
+// documentation's parts (api-belge 06–10) is gone: a new route is
+// documented in the change that adds it.
+func TestEveryRouteIsDocumented(t *testing.T) {
 	served := servedOperations(openAPIApp(t))
 	documented := documentedOperations(t, openapi.Document(""))
-	pendingLines := readPending(t)
-	// The ceiling is the list's length: a new line is refused, and a line
-	// documented lowers the ceiling in the same change, so it never rises
-	// back.
-	switch n := len(pendingLines); {
-	case n > openAPIPendingCeiling:
-		t.Errorf("%s holds %d routes, more than the ceiling %d: document a new route instead of listing it", openAPIPendingFile, n, openAPIPendingCeiling)
-	case n < openAPIPendingCeiling:
-		t.Errorf("%s holds %d routes: lower openAPIPendingCeiling to %d", openAPIPendingFile, n, n)
-	}
-	pending := map[string]bool{}
-	for _, op := range pendingLines {
-		if pending[op] {
-			t.Errorf("%s twice in %s", op, openAPIPendingFile)
-		}
-		pending[op] = true
-	}
 
 	var problems []string
 	for op := range served {
-		if !documented[op] && !hiddenFromOpenAPI[op] && !pending[op] {
+		if !documented[op] && !hiddenFromOpenAPI[op] {
 			problems = append(problems, "not documented (annotate it, make docs): "+op)
 		}
 	}
@@ -218,14 +174,6 @@ func TestEveryRouteIsDocumentedOrPending(t *testing.T) {
 		}
 		if hiddenFromOpenAPI[op] {
 			problems = append(problems, "hidden but documented: "+op)
-		}
-		if pending[op] {
-			problems = append(problems, "documented, delete it from "+openAPIPendingFile+": "+op)
-		}
-	}
-	for op := range pending {
-		if !served[op] {
-			problems = append(problems, "pending but not served: "+op)
 		}
 	}
 	for op := range hiddenFromOpenAPI {
@@ -255,6 +203,20 @@ func TestPublicOperationsAreTheRoutesAheadOfBearer(t *testing.T) {
 	if err := json.Unmarshal(openapi.Document(""), &doc); err != nil {
 		t.Fatal(err)
 	}
+	// A path with servers of its own ({"url": "/"}) is outside /v1.
+	base := func(item map[string]json.RawMessage) string {
+		raw, ok := item["servers"]
+		if !ok {
+			return openapi.Server
+		}
+		var servers []struct {
+			URL string `json:"url"`
+		}
+		if err := json.Unmarshal(raw, &servers); err != nil || len(servers) != 1 {
+			t.Fatalf("servers = %s", raw)
+		}
+		return strings.TrimSuffix(servers[0].URL, "/")
+	}
 	ahead := map[string]bool{}
 	for _, route := range routesAheadOfBearer {
 		ahead[route] = true
@@ -271,7 +233,7 @@ func TestPublicOperationsAreTheRoutesAheadOfBearer(t *testing.T) {
 			if err := json.Unmarshal(raw, &op); err != nil {
 				t.Fatal(err)
 			}
-			route := strings.ToUpper(method) + " " + openapi.Server + documentParam.ReplaceAllString(path, ":$1")
+			route := strings.ToUpper(method) + " " + base(item) + documentParam.ReplaceAllString(path, ":$1")
 			public := op.Security != nil && len(*op.Security) == 0
 			switch {
 			case public && !ahead[route]:
