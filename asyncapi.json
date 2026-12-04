@@ -940,7 +940,6 @@
             "type": "integer"
           }
         },
-        "$id": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1",
         "required": [
           "type"
         ]
@@ -1028,7 +1027,6 @@
             "type": "integer"
           }
         },
-        "$id": "tag:yildizskylab.com,2026:schema:keycloak.admin-event:1",
         "required": [
           "resourceType",
           "operationType"
@@ -1087,7 +1085,6 @@
         }
       },
       "FormsResponseCreatedData": {
-        "$id": "tag:yildizskylab.com,2026:schema:forms.response.created:1",
         "type": "object",
         "additionalProperties": true,
         "required": [
@@ -1213,7 +1210,6 @@
         }
       },
       "FormsResponseStatusChangedData": {
-        "$id": "tag:yildizskylab.com,2026:schema:forms.response.status_changed:1",
         "type": "object",
         "additionalProperties": true,
         "required": [
@@ -1319,7 +1315,6 @@
         }
       },
       "FormsFormUpdatedData": {
-        "$id": "tag:yildizskylab.com,2026:schema:forms.form.updated:1",
         "type": "object",
         "additionalProperties": true,
         "required": [

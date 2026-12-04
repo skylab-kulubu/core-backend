@@ -432,15 +432,19 @@ their schemas and the CloudEvents rule (each event's `dataschema` is the
 `cmd/core-backend`'s test reads every example through core's own decoders.
 
 The consumer-driven side: core's receive schemas are its contract.
-`contracts/` holds copies of the producers' documents, each pinned to a
-commit in `contracts/producers.json`; `lint` checks every copy is byte for
-byte the upstream file at its ref (`scripts/asyncapi/upstream.cjs`), and
+`contracts/` holds copies of the producers' documents, each pinned by its
+repository, path and SHA-256 in `contracts/producers.json`; `lint` checks
+every copy against its digest offline (`scripts/asyncapi/upstream.cjs`), and
 `TestProducerExamplesAreReadByCore` reads every producer example through
 the decoder of the queue it lands on. e-skylab's `tools/asyncapi/contracts.cjs`
-checks the producers' examples against core's receive schemas on every
-e-skylab pull request and nightly, and fails the nightly run when a
-producer's main has moved past the pinned ref: then the copy and the ref are
-updated here.
+checks the producers' examples against core's receive schemas (and core's
+examples against the producers' send schemas, so a producer narrowing an
+enum is caught) on every e-skylab pull request and nightly, and fails the
+nightly run when a producer's main file no longer has the pinned digest:
+then the copy and the digest are updated here. A producer's own pull request
+runs the same check against core's receive schemas with its candidate
+document (e-skylab's `event-contract` action). Core's receive schemas carry
+no `$id`: that is the producer's schema's.
 
 The rule (CloudEvents 1.0, its MUSTs and SHOULDs): `type` reverse-DNS under
 `com.yildizskylab.` (the routing key is the type without that prefix, so the
