@@ -169,7 +169,9 @@ something out of what was sent: `news_body_images_removed` (`field: body`,
 - `eventId`: a published (or cancelled) Event, not a draft, not archived
   (`422 news_event_not_published`); `seasonId`: a Season that is not
   archived (`422 news_season_invalid`); `relatedTeamIds`, `ownerTeamId`:
-  Teams (`422 news_team_invalid`). Checked when they change.
+  Teams (`422 news_team_invalid`). Checked when they change. A Team's id
+  is its Keycloak Group id: `id` in `GET /v1/teams` (the listed Teams) and
+  in `GET /v1/users/me/managed-groups` (the Teams the caller leads).
 - `surfaces`: keys of the register; a Team's author adds only the Team's own
   sites and those open to everyone, `news:manage` any
   (`422 news_surface_not_allowed`). One that is already there (YK added it)
