@@ -13,6 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 )
 
 // The certificate mail's states (docs/certificate-mail.md).
@@ -263,6 +264,7 @@ func (s *service) deliverMail(ctx context.Context, sender CertificateMailer, m M
 		return MailFailed, "no_recipient", now
 	case now.After(m.FirstTriedAt.Add(MailKeyLimit)):
 		// SkyNotify may have forgotten the key: a try could mail twice.
+		outbox.GaveUp(outbox.CertificateMails, outbox.Expired, 1)
 		return MailFailed, "expired", now
 	}
 	attachments := s.mailAttachments(ctx, sender, m)
@@ -292,11 +294,13 @@ func (s *service) deliverMail(ctx context.Context, sender CertificateMailer, m M
 			code = "skynotify_" + strconv.Itoa(refused.Status)
 		}
 		if refused.Permanent() {
+			outbox.GaveUp(outbox.CertificateMails, outbox.Refused, 1)
 			return MailFailed, code, now
 		}
 	}
 	next := now.Add(mailBackoff(m.Attempts))
 	if next.After(m.FirstTriedAt.Add(MailRetryWindow)) {
+		outbox.GaveUp(outbox.CertificateMails, outbox.Expired, 1)
 		return MailFailed, code, now
 	}
 	return MailQueued, code, next

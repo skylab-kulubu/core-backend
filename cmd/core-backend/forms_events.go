@@ -11,7 +11,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/erasure"
 	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
-	"github.com/skylab-kulubu/core-backend/internal/handlers"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
@@ -39,10 +38,9 @@ func formsEventsEnabled(getenv func(string) string) (bool, error) {
 
 // formsEventPrincipal is the forms service's authority for the Ticket rule
 // on its events. Only Forms' RabbitMQ user may publish on forms.events
-// (ADR-0071 §4.1), as only Forms' service account may send the HTTP report:
-// an event is the same report by another way, and both take the same rule
-// (ticket.Service.RecordFormResponse). When the HTTP report and ticket:forms
-// go (hub ticket R16), this stays the rule's only caller of that kind.
+// (ADR-0071 §4.1). It is the rule's only caller of that kind: the old HTTP
+// report answers 204 and writes nothing, and when it and ticket:forms go
+// (hub ticket R16) this principal stays.
 var formsEventPrincipal = authz.Principal{
 	ID: "forms-events", Product: authz.ProductForms, Roles: []string{"ticket:forms"}, ServiceAccount: true, Client: "forms",
 }
@@ -149,13 +147,4 @@ func (j joinedMetrics) Prometheus() string {
 		out += m.Prometheus()
 	}
 	return out
-}
-
-// formResponseMapper is the forms report's way through the form mappings,
-// or nil (an interface holding a nil pointer would not be nil).
-func formResponseMapper(m *formsfeed.MappedGuests) handlers.FormResponseMapper {
-	if m == nil {
-		return nil
-	}
-	return m
 }

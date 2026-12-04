@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -169,7 +170,8 @@ func newNewsImportFixture(t *testing.T) *newsImportFixture {
 		"news": []any{
 			// Not in the posts' order: the import puts them in it.
 			row(1, "haber", "2026-06-03T15:00:40Z", nil, []any{"WEBLAB"}, image(k(1), "01", "jpg", alt),
-				[]any{image(k(1), "02", "png", nil), image(k(1), "03", "jpg", map[string]any{"personFocus": true})}),
+				[]any{image(k(1), "02", "png", map[string]any{"alt": "Sahnede bir ödül töreni"}),
+					image(k(1), "03", "jpg", map[string]any{"personFocus": true})}),
 			// A duyuru whose end passed long ago, and one with no end.
 			row(2, "duyuru", "2025-12-22T15:29:15Z", "2025-12-29T20:59:00Z", []any{"WEBLAB", "SKYDAYS"}, image(k(2), "01", "jpg", alt), []any{}),
 			row(3, "duyuru", "2026-03-20T18:19:46Z", nil, []any{}, image(k(3), "01", "png", alt), []any{}),
@@ -320,6 +322,21 @@ func TestInstagramNewsImportCommand(t *testing.T) {
 		}
 	}
 
+	// The gallery photo keeps its alternative text.
+	for _, slug := range f.inscribed.order {
+		var data map[string]any
+		if err := json.Unmarshal(f.inscribed.items[slug].Data, &data); err != nil {
+			t.Fatal(err)
+		}
+		if data["coreId"] != f.ids[0].String() {
+			continue
+		}
+		gallery, _ := data["gallery"].([]any)
+		if len(gallery) != 1 || gallery[0].(map[string]any)["alt"] != "Sahnede bir ödül töreni" {
+			t.Errorf("gallery %v", data["gallery"])
+		}
+	}
+
 	// inscribed got them the oldest first, with the post's date and a
 	// duyuru's end as the post said it.
 	want := []struct {
@@ -411,6 +428,69 @@ func TestInstagramNewsImportCommand(t *testing.T) {
 	// The images once each: the cut-off run's cover was not uploaded twice.
 	if n := f.count(t, `SELECT count(*) FROM media WHERE uploaded_by = $1 AND purpose = 'news_image'`, f.yk); n != 4 {
 		t.Fatalf("news_image rows %d, want 4", n)
+	}
+
+	// A News YK unpublished since is left as it is: never waited for in
+	// inscribed, named as left out.
+	svc := f.deps.News.(*news.Service)
+	p, err := f.deps.Principal(ctx, f.yk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Unpublish(ctx, p, f.ids[2], nil, news.OffInput{}); err != nil {
+		t.Fatal(err)
+	}
+	off := f.run(t, 0, yk, "-apply")
+	if line(t, off, "news_unpublished") != "1" || line(t, off, "news_done") != "3" || line(t, off, "news_published") != "0" ||
+		!strings.Contains(off, "news_left_out_row "+f.ids[2].String()+": unpublished") {
+		t.Fatalf("after unpublishing:\n%s", off)
+	}
+}
+
+// passFails is the News service whose publisher pass always fails after it
+// ran: another News's job failing, as the pass's joined error says.
+type passFails struct{ instagramNewsService }
+
+func (p passFails) PublishPass(ctx context.Context) (news.PublisherReport, error) {
+	r, _ := p.instagramNewsService.PublishPass(ctx)
+	return r, errors.New("job of another News: inscribed: 500 server")
+}
+
+// A row core refuses stops the plan before anything is written (exit 2:
+// the same run would be refused again). Another News's failing job does
+// not stop the import.
+func TestInstagramNewsImportRefusedAndUnrelatedFailures(t *testing.T) {
+	f := newNewsImportFixture(t)
+	yk := f.yk.String()
+	plan, err := os.ReadFile(f.plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p map[string]any
+	if err := json.Unmarshal(plan, &p); err != nil {
+		t.Fatal(err)
+	}
+	p["news"].([]any)[0].(map[string]any)["surfaces"] = []any{"olmayan-yuzey"}
+	edited, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.plan, edited, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(edited)
+	original := f.sha
+	f.sha = hex.EncodeToString(sum[:])
+	if out := f.run(t, 2, yk); !strings.Contains(out, "news_surface_not_allowed") {
+		t.Fatalf("refused row:\n%s", out)
+	}
+	if err := os.WriteFile(f.plan, plan, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.sha = original
+	f.deps.News = passFails{f.deps.News}
+	if out := f.run(t, 0, yk, "-apply"); line(t, out, "news_published") != "4" {
+		t.Fatalf("apply with another News's job failing:\n%s", out)
 	}
 }
 

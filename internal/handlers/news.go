@@ -63,7 +63,10 @@ func newsCaller(c fiber.Ctx) (authz.Principal, context.Context, error) {
 	if err != nil {
 		return p, nil, fiber.ErrUnauthorized
 	}
-	return p, news.WithCorrelationID(c.Context(), requestid.FromContext(c)), nil
+	// The source of what the caller writes, by their token's client
+	// (news.SourceOfClient): audit only.
+	ctx := news.WithClient(c.Context(), p.Client)
+	return p, news.WithCorrelationID(ctx, requestid.FromContext(c)), nil
 }
 
 // newsID reads the path's id: 400 invalid_id otherwise.

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 )
 
 // The notices (spec §7.5): what the workflow tells people, through Notify
@@ -255,6 +256,7 @@ func (s *Service) deliverNotices(ctx context.Context, report *SchedulerReport) e
 				s.logf("news: notice %s to %s given up after a day: %v", batch.Template, batch.Audience, err)
 				s.metrics.notice(lead.Kind, NoticeFailed)
 				report.NoticesFailed++
+				outbox.GaveUp(outbox.NewsNotices, outbox.Expired, 1)
 				if err := s.store.finishNotices(ctx, ids, lease, now, NoticeFailed); err != nil {
 					return err
 				}

@@ -145,9 +145,11 @@ type ImportState struct {
 	Found, Imported bool
 	// Archived or Trashed: left as it is.
 	Archived, Trashed bool
-	// Live: a live version in core. Waiting: a draft, or a version
-	// waiting for YK (a run cut off).
-	Live, Waiting bool
+	// Live: on the readers' surfaces in core (published). Off: it was
+	// live and is off them now (unpublished, or ended before the import
+	// kept imported News on): left as it is, never waited for. Waiting:
+	// never live, a draft or a version waiting for YK (a run cut off).
+	Live, Off, Waiting bool
 	// InscribedLive: the publisher wrote it to inscribed (its record is
 	// live there).
 	InscribedLive bool
@@ -169,8 +171,10 @@ func (s *Service) ImportState(ctx context.Context, id uuid.UUID) (ImportState, e
 		return ImportState{}, err
 	}
 	st := ImportState{Found: true, Imported: Imported(n), Archived: n.ArchivedAt != nil, Trashed: n.TrashedAt != nil,
-		Live: n.LiveVersionID != nil, InscribedLive: n.Inscribed.State == InscribedLive}
-	st.Waiting = !st.Live && (n.DraftVersionID != nil || n.PendingVersionID != nil)
+		Live: published(n), InscribedLive: n.Inscribed.State == InscribedLive}
+	open := !st.Archived && !st.Trashed
+	st.Off = open && n.LiveVersionID != nil && !st.Live
+	st.Waiting = open && n.LiveVersionID == nil && (n.DraftVersionID != nil || n.PendingVersionID != nil)
 	var lastError *string
 	err = s.store.pool.QueryRow(ctx, `SELECT state, attempts, last_error FROM news_publications WHERE news_id = $1
 		ORDER BY seq DESC LIMIT 1`, id).Scan(&st.JobState, &st.JobAttempts, &lastError)

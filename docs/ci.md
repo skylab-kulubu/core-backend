@@ -20,7 +20,7 @@ Two workflows: **Checks** (`.github/workflows/checks.yml`) tests, **GHCR**
   the Dockerfiles, `deploy/`) select every package. The packages whose tests read files above
   their directory (`internal/account` and `internal/retention` read `docs/`
   and every migration) run on any change.
-- **`lint`**: `gofmt`, `go vet`, the two binaries the Dockerfiles build.
+- **`lint`**: `gofmt`, `go vet`, the event contract (`asyncapi.json` against the AsyncAPI parser, its examples against their schemas and the CloudEvents rule: `scripts/asyncapi`, pinned in its lockfile), the two binaries the Dockerfiles build.
   Not run when only Markdown or `pdf-tools/` changed.
 - **`pdf-tools`**: the PDF service (`pdf-tools/README.md`). Builds its test
   and service images, runs its pytest in the test image under the service's

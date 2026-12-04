@@ -314,9 +314,11 @@ func waitInscribed(ctx context.Context, deps instagramNewsDeps, id uuid.UUID) er
 	deadline := deps.Now().Add(deps.Wait)
 	for {
 		// The publisher of this process takes the due jobs as every core's
-		// does (the server's may take it first: the state below tells).
-		if _, err := deps.News.PublishPass(ctx); err != nil && ctx.Err() == nil {
-			return fmt.Errorf("news %s: publisher: %w", id, err)
+		// does (the server's may take it first: the state below tells). A
+		// pass's error may be another News's job: this News's own job
+		// state below decides, never the pass's.
+		if _, err := deps.News.PublishPass(ctx); err != nil && ctx.Err() != nil {
+			return ctx.Err()
 		}
 		st, err := deps.News.ImportState(ctx, id)
 		if err != nil {
@@ -356,6 +358,10 @@ func printInstagramNewsReport(out io.Writer, plan instagramimport.NewsPlan, r in
 	fmt.Fprintf(out, "news_waiting_inscribed: %d\n", r.Waiting)
 	fmt.Fprintf(out, "news_done: %d\n", r.Done)
 	fmt.Fprintf(out, "news_archived: %d\n", r.Archived)
+	fmt.Fprintf(out, "news_unpublished: %d\n", r.Unpublished)
+	for _, why := range r.LeftOut {
+		fmt.Fprintf(out, "  news_left_out_row %s\n", why)
+	}
 	fmt.Fprintf(out, "news_published: %d\n", r.Published)
 	fmt.Fprintf(out, "news_out_of_order: %d\n", r.OutOfOrder)
 	fmt.Fprintf(out, "images: %d\n", r.Images)

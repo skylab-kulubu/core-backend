@@ -19,6 +19,9 @@ const (
 	OutcomeDuplicate    = "duplicate"
 	OutcomeUnrelated    = "unrelated"
 	OutcomeDeadLettered = "dead_lettered"
+	// OutcomeDelayed: handed to a wait queue for a delayed retry; it comes
+	// back as a new delivery.
+	OutcomeDelayed = "delayed"
 )
 
 // Reasons a delivery went to the DLQ, the label of skylab_events_dlq_total.
@@ -27,11 +30,15 @@ const (
 	ReasonPermanent        = "permanent"
 	ReasonRetriesExhausted = "retries_exhausted"
 	ReasonHandlerPanic     = "handler_panic"
+	// ReasonRetryUnavailable: a transient failure whose copy no wait queue
+	// took (missing, full, the permission not granted, the broker not
+	// answering): to the DLQ rather than lost.
+	ReasonRetryUnavailable = "retry_unavailable"
 )
 
 var (
-	outcomes = []string{OutcomeProcessed, OutcomeDuplicate, OutcomeUnrelated, OutcomeDeadLettered}
-	reasons  = []string{ReasonInvalidEnvelope, ReasonPermanent, ReasonRetriesExhausted, ReasonHandlerPanic}
+	outcomes = []string{OutcomeProcessed, OutcomeDuplicate, OutcomeUnrelated, OutcomeDelayed, OutcomeDeadLettered}
+	reasons  = []string{ReasonInvalidEnvelope, ReasonPermanent, ReasonRetriesExhausted, ReasonRetryUnavailable, ReasonHandlerPanic}
 )
 
 // panicError is a handler's panic, recovered.
@@ -49,18 +56,20 @@ func (e panicError) logText() string {
 	return fmt.Sprintf("handler panicked with a %T", e.value)
 }
 
-// deliver decodes and handles one delivery and settles it: ack, or nack
-// without requeue to the queue's dead-letter exchange. Nothing requeues at
-// once (a quorum queue does not count an explicit requeue against its
-// delivery limit, so it would loop). When ctx ends first the delivery is
-// left unsettled: the closing channel returns it to the queue.
+// deliver decodes and handles one delivery and settles it: ack, nack
+// without requeue to the queue's dead-letter exchange, or, for a transient
+// failure the in-process retries did not get past, ack once its copy is in
+// the next wait queue (a delayed retry, retry.go). Nothing requeues at once
+// (a quorum queue does not count an explicit requeue against its delivery
+// limit, so it would loop). When ctx ends first the delivery is left
+// unsettled: the closing channel returns it to the queue.
 func (c *Consumer) deliver(ctx context.Context, s *subscription, d amqp.Delivery) {
 	if d.Redelivered {
 		c.metrics.redelivered(s.Queue)
 	}
 	event, err := s.Decode(Message{
 		Body: d.Body, ContentType: d.ContentType, MessageID: d.MessageId,
-		Type: d.Type, AppID: d.AppId, Headers: d.Headers, RoutingKey: d.RoutingKey,
+		Type: d.Type, AppID: d.AppId, Headers: d.Headers, RoutingKey: routingKeyOf(d),
 	})
 	if err != nil {
 		c.logf(`{"event":"events_dead_lettered","level":"warn","queue":%q,"reason":%q,"error":%q}`, s.Queue, ReasonInvalidEnvelope, c.errorText(err))
@@ -72,6 +81,10 @@ func (c *Consumer) deliver(ctx context.Context, s *subscription, d amqp.Delivery
 		return
 	}
 	event.Queue, event.Redelivered = s.Queue, d.Redelivered
+	if event.Legacy {
+		c.metrics.legacy(s.Queue)
+		c.logf(`{"event":"events_legacy_envelope","queue":%q,"type":%q,"id":%q}`, s.Queue, event.Type, event.ID)
+	}
 
 	for attempt := 0; ; attempt++ {
 		duplicate, err := c.attempt(ctx, s, event)
@@ -105,11 +118,14 @@ func (c *Consumer) deliver(ctx context.Context, s *subscription, d amqp.Delivery
 		case IsPermanent(err):
 			reason = ReasonPermanent
 		case attempt >= len(c.retryDelays):
-			reason = ReasonRetriesExhausted
+			var settled bool
+			if reason, settled = c.retryLater(ctx, s, d, event, err); settled {
+				return
+			}
 		}
 		if reason != "" {
-			c.logf(`{"event":"events_dead_lettered","level":"warn","queue":%q,"type":%q,"id":%q,"reason":%q,"attempts":%d,"error":%q%s}`,
-				s.Queue, event.Type, event.ID, reason, attempt+1, c.errorText(err), traceField(event))
+			c.logf(`{"event":"events_dead_lettered","level":"warn","queue":%q,"type":%q,"id":%q,"reason":%q,"attempts":%d,"delayed_retries":%d,"error":%q%s}`,
+				s.Queue, event.Type, event.ID, reason, attempt+1, retriesOf(d), c.errorText(err), traceField(event))
 			if err := d.Nack(false, false); err != nil {
 				c.ackFailed(s, err)
 				return
@@ -124,6 +140,39 @@ func (c *Consumer) deliver(ctx context.Context, s *subscription, d amqp.Delivery
 			return
 		}
 	}
+}
+
+// retryLater takes a transient failure whose in-process retries are spent:
+// its copy goes to the next wait queue and, once the broker confirms it, d is
+// acked (settled true). Otherwise the reason it goes to the DLQ instead: the
+// delayed retries spent, or no wait queue took the copy. settled is true
+// with no reason when ctx ended during the publish: d is left unsettled, the
+// closing channel returns it, and a copy that went is a duplicate later.
+func (c *Consumer) retryLater(ctx context.Context, s *subscription, d amqp.Delivery, event Event, cause error) (reason string, settled bool) {
+	retries := retriesOf(d)
+	if retries >= len(c.retryWaits) {
+		return ReasonRetriesExhausted, false
+	}
+	wait := c.retryWaits[retries]
+	waitQueue := WaitQueue(s.Queue, wait)
+	if err := c.retry.publish(ctx, waitQueue, retryCopy(d, retries+1)); err != nil {
+		if ctx.Err() != nil {
+			return "", true
+		}
+		c.logf(`{"event":"events_retry_unavailable","level":"warn","queue":%q,"type":%q,"id":%q,"wait_queue":%q,"error":%q%s}`,
+			s.Queue, event.Type, event.ID, waitQueue, c.redact(err), traceField(event))
+		return ReasonRetryUnavailable, false
+	}
+	if err := d.Ack(false); err != nil {
+		// The copy waits; the broker delivers d again and whichever
+		// comes second is a duplicate.
+		c.ackFailed(s, err)
+		return "", true
+	}
+	c.metrics.delayed(s.Queue, WaitName(wait))
+	c.logf(`{"event":"events_retry_delayed","level":"warn","queue":%q,"type":%q,"id":%q,"delayed_retry":%d,"of":%d,"wait":%q,"error":%q%s}`,
+		s.Queue, event.Type, event.ID, retries+1, len(c.retryWaits), WaitName(wait), c.errorText(cause), traceField(event))
+	return "", true
 }
 
 // traceField is a log line's trace_id member, empty when the event has no

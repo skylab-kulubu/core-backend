@@ -25,6 +25,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/feedback"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -228,6 +229,7 @@ func (s *Service) deliver(ctx context.Context, claimed feedback.Mail, report *Re
 	out := outcome{group: []feedback.Mail{claimed}}
 	if s.now().Sub(claimed.CreatedAt) > GiveUpAfter {
 		report.Expired++
+		outbox.GaveUp(outbox.FeedbackMails, outbox.Expired, 1)
 		return out, nil
 	}
 	to, ok, err := s.recipientOf(ctx, claimed.TicketID)
@@ -350,6 +352,7 @@ func (s *Service) deliver(ctx context.Context, claimed feedback.Mail, report *Re
 		return out, errors.New("feedback mail: template not configured")
 	case errors.As(err, &refused) && refused.Permanent():
 		report.Rejected++
+		outbox.GaveUp(outbox.FeedbackMails, outbox.Refused, 1)
 		return out, nil
 	case err != nil:
 		return out, err
