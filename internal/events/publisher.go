@@ -10,10 +10,10 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-// The publishing side of core's broker connection (ADR-0071's 2026-12-04
-// addendum, docs/core-events.md): core's own events go out on core.events
-// from its outbox (internal/coreevents), one at a time, each confirmed by the
-// broker before its outbox row goes.
+// The publisher of core's own events (ADR-0071's 2026-12-04 addendum,
+// docs/core-events.md): they go out on core.events from the outbox
+// (internal/coreevents), one at a time, each confirmed by the broker before
+// its outbox row goes, on a channel of core's publishing connection.
 
 // Publishing is one message to publish: the outbox row's id (the
 // CloudEvents id and the AMQP message-id), its type (the routing key and the
@@ -64,17 +64,17 @@ const (
 	returnBuffer = 16
 )
 
-// Publisher keeps its own connection to the broker (RabbitMQ's alarms
-// guidance: a connection either publishes or consumes) and one channel in
-// confirm mode, and reconnects with the consumer's growing wait. Publish is
-// safe to call from several goroutines; the messages go one at a time.
+// Publisher keeps one channel in confirm mode on core's publishing
+// connection (PublishConnection, shared with the delayed retries' copies),
+// and opens it again, with the consumer's growing wait, when the channel or
+// the connection is lost. Publish is safe to call from several goroutines;
+// the messages go one at a time.
 type Publisher struct {
-	config     Config
+	conn       *PublishConnection
 	exchange   string
 	minBackoff time.Duration
 	maxBackoff time.Duration
 	logf       func(string, ...any)
-	dial       func(Config) (*amqp.Connection, error)
 
 	mu      sync.Mutex // one publish at a time
 	stateMu sync.Mutex
@@ -90,12 +90,12 @@ type PublisherOptions struct {
 	Logf                   func(format string, args ...any)
 }
 
-// NewPublisher publishes on exchange with config's broker and user.
-func NewPublisher(config Config, exchange string, options PublisherOptions) *Publisher {
+// NewPublisher publishes on exchange through conn.
+func NewPublisher(conn *PublishConnection, exchange string, options PublisherOptions) *Publisher {
 	p := &Publisher{
-		config: config, exchange: exchange,
+		conn: conn, exchange: exchange,
 		minBackoff: options.MinBackoff, maxBackoff: options.MaxBackoff,
-		logf: options.Logf, dial: dialPublisher,
+		logf: options.Logf,
 	}
 	if p.minBackoff <= 0 {
 		p.minBackoff = minBackoff
@@ -109,22 +109,10 @@ func NewPublisher(config Config, exchange string, options PublisherOptions) *Pub
 	return p
 }
 
-// dialPublisher is dial with the publishing connection's own name.
-func dialPublisher(config Config) (*amqp.Connection, error) {
-	properties := amqp.NewConnectionProperties()
-	properties.SetClientConnectionName("core-backend-publisher")
-	return amqp.DialConfig("amqp://"+config.addr()+"/", amqp.Config{
-		SASL:       []amqp.Authentication{&amqp.PlainAuth{Username: config.Username, Password: config.Password}},
-		Vhost:      config.Vhost,
-		Heartbeat:  heartbeat,
-		Properties: properties,
-		Dial:       amqp.DefaultDial(dialTimeout),
-	})
-}
-
-// Run connects, opens the confirm channel and keeps them until ctx ends,
-// reconnecting with a growing wait. It never blocks the caller; the channel
-// closes once the connection is closed.
+// Run opens the confirm channel and keeps it until ctx ends, opening it
+// again (and the connection, when it was lost) with a growing wait. It never
+// blocks the caller; the channel it returns closes once Run has stopped (the
+// connection is its owner's to close).
 func (p *Publisher) Run(ctx context.Context) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
@@ -137,7 +125,7 @@ func (p *Publisher) Run(ctx context.Context) <-chan struct{} {
 			}
 			if err != nil {
 				p.metrics.connectFailed()
-				p.logf(`{"event":"events_publisher_connect_failed","level":"warn","broker":%q,"error":%q}`, p.config.addr(), p.redact(err))
+				p.logf(`{"event":"events_publisher_connect_failed","level":"warn","broker":%q,"error":%q}`, p.conn.config.addr(), p.redact(err))
 				sleep(ctx, wait.next())
 				continue
 			}
@@ -149,67 +137,32 @@ func (p *Publisher) Run(ctx context.Context) <-chan struct{} {
 	return done
 }
 
-// session dials, opens the channel and serves until the connection or the
-// channel closes (lost) or ctx ends. err is a session that never opened.
+// session opens the confirm channel and serves until the channel (or its
+// connection) closes (lost) or ctx ends. err is a session that never opened.
 func (p *Publisher) session(ctx context.Context) (lost error, err error) {
-	conn, err := p.connect(ctx)
+	ch, err := p.conn.Channel()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = conn.Close() }()
-	ch, err := conn.Channel()
-	if err != nil {
-		return nil, err
-	}
+	defer func() { _ = ch.Close() }()
 	if err := ch.Confirm(false); err != nil {
 		return nil, err
 	}
 	returns := ch.NotifyReturn(make(chan amqp.Return, returnBuffer))
-	connClosed := conn.NotifyClose(make(chan *amqp.Error, 1))
 	chClosed := ch.NotifyClose(make(chan *amqp.Error, 1))
 	p.setChannel(ch, returns)
-	p.logf(`{"event":"events_publisher_connected","broker":%q,"vhost":%q,"exchange":%q}`, p.config.addr(), p.config.Vhost, p.exchange)
+	p.logf(`{"event":"events_publisher_connected","broker":%q,"vhost":%q,"exchange":%q}`, p.conn.config.addr(), p.conn.config.Vhost, p.exchange)
 	defer p.setChannel(nil, nil)
-	lost = errors.New("connection closed")
+	lost = errors.New("channel closed")
 	select {
 	case <-ctx.Done():
 		return nil, nil
-	case amqpErr, ok := <-connClosed:
-		if ok && amqpErr != nil {
-			lost = amqpErr
-		}
 	case amqpErr, ok := <-chClosed:
-		lost = errors.New("channel closed")
 		if ok && amqpErr != nil {
 			lost = amqpErr
 		}
 	}
 	return lost, nil
-}
-
-// connect dials without holding up a shutdown, as the consumer does: when
-// ctx ends first, the connection that may still come is closed.
-func (p *Publisher) connect(ctx context.Context) (*amqp.Connection, error) {
-	type result struct {
-		conn *amqp.Connection
-		err  error
-	}
-	got := make(chan result, 1)
-	go func() {
-		conn, err := p.dial(p.config)
-		got <- result{conn, err}
-	}()
-	select {
-	case r := <-got:
-		return r.conn, r.err
-	case <-ctx.Done():
-		go func() {
-			if r := <-got; r.conn != nil {
-				_ = r.conn.Close()
-			}
-		}()
-		return nil, ctx.Err()
-	}
 }
 
 func (p *Publisher) setChannel(ch *amqp.Channel, returns chan amqp.Return) {
@@ -295,7 +248,7 @@ func (p *Publisher) redact(err error) string {
 	if err == nil {
 		return ""
 	}
-	return (&Consumer{config: p.config}).redact(err)
+	return (&Consumer{config: p.conn.config}).redact(err)
 }
 
 // Prometheus is the publisher's connection state and failed connects.

@@ -32,9 +32,10 @@ const (
 )
 
 // DefaultRetryDelays are the waits before the in-process retries of a
-// transient failure (ADR-0071 §3.2: 1 s, 5 s, 30 s); after the last the
-// delivery goes to the DLQ.
-var DefaultRetryDelays = []time.Duration{time.Second, 5 * time.Second, 30 * time.Second}
+// transient failure: two quick ones for a blip. After the last the delivery
+// goes to its wait queue for a delayed retry (DefaultRetryWaits, retry.go),
+// and to the DLQ once those are spent too.
+var DefaultRetryDelays = []time.Duration{time.Second, 5 * time.Second}
 
 // Subscription is one queue core reads and what it does with each event.
 type Subscription struct {
@@ -54,6 +55,15 @@ type Options struct {
 	Concurrency int
 	// RetryDelays replaces DefaultRetryDelays; tests shorten them.
 	RetryDelays []time.Duration
+	// RetryWaits replaces DefaultRetryWaits: the wait queues core hands a
+	// delivery to, in order. Each must be set up by ops
+	// (WaitQueue(queue, wait)). An empty, non-nil list turns the delayed
+	// retries off: the in-process ones spent, a delivery goes to the DLQ.
+	RetryWaits []time.Duration
+	// Publishing is the publishing connection the delayed retries' copies
+	// go on, shared with core's own events; nil: the consumer makes one of
+	// its own and closes it when it stops.
+	Publishing *PublishConnection
 	// MinBackoff and MaxBackoff replace the reconnection bounds.
 	MinBackoff, MaxBackoff time.Duration
 	// Logf writes the log lines; nil logs nothing.
@@ -68,9 +78,13 @@ type Consumer struct {
 	prefetch    int
 	concurrency int
 	retryDelays []time.Duration
-	minBackoff  time.Duration
-	maxBackoff  time.Duration
-	logf        func(string, ...any)
+	retryWaits  []time.Duration
+	// retry publishes a delivery's copy to its wait queue; tests replace
+	// it.
+	retry      retryPublisher
+	minBackoff time.Duration
+	maxBackoff time.Duration
+	logf       func(string, ...any)
 	// dial opens the connection; tests point it elsewhere.
 	dial func(Config) (*amqp.Connection, error)
 
@@ -90,11 +104,10 @@ func NewConsumer(config Config, store Store, options Options) *Consumer {
 	c := &Consumer{
 		config: config, store: store,
 		prefetch: options.Prefetch, concurrency: options.Concurrency,
-		retryDelays: options.RetryDelays,
-		minBackoff:  options.MinBackoff, maxBackoff: options.MaxBackoff,
-		logf:    options.Logf,
-		dial:    dial,
-		metrics: newMetrics(),
+		retryDelays: options.RetryDelays, retryWaits: options.RetryWaits,
+		minBackoff: options.MinBackoff, maxBackoff: options.MaxBackoff,
+		logf: options.Logf,
+		dial: dial,
 	}
 	if c.prefetch <= 0 {
 		c.prefetch = DefaultPrefetch
@@ -104,6 +117,19 @@ func NewConsumer(config Config, store Store, options Options) *Consumer {
 	}
 	if c.retryDelays == nil {
 		c.retryDelays = DefaultRetryDelays
+	}
+	if c.retryWaits == nil {
+		c.retryWaits = DefaultRetryWaits
+	}
+	waits := make([]string, len(c.retryWaits))
+	for i, w := range c.retryWaits {
+		waits[i] = WaitName(w)
+	}
+	c.metrics = newMetrics(waits)
+	if options.Publishing != nil {
+		c.retry = &brokerRetry{conn: options.Publishing}
+	} else {
+		c.retry = &brokerRetry{conn: NewPublishConnection(config), owned: true}
 	}
 	if c.minBackoff <= 0 {
 		c.minBackoff = minBackoff
@@ -147,11 +173,14 @@ func (c *Consumer) Subscribe(s Subscription) error {
 	return nil
 }
 
-// dial connects with the user's credentials passed as SASL PLAIN, never in a
-// URL, so no error or log line can carry the password.
-func dial(config Config) (*amqp.Connection, error) {
+// dial is the consumer's connection, "core-backend" in the management UI.
+func dial(config Config) (*amqp.Connection, error) { return dialAs(config, "core-backend") }
+
+// dialAs connects with the user's credentials passed as SASL PLAIN, never in
+// a URL, so no error or log line can carry the password.
+func dialAs(config Config, name string) (*amqp.Connection, error) {
 	properties := amqp.NewConnectionProperties()
-	properties.SetClientConnectionName("core-backend")
+	properties.SetClientConnectionName(name)
 	return amqp.DialConfig("amqp://"+config.addr()+"/", amqp.Config{
 		SASL:       []amqp.Authentication{&amqp.PlainAuth{Username: config.Username, Password: config.Password}},
 		Vhost:      config.Vhost,
@@ -175,6 +204,8 @@ func (c *Consumer) Run(ctx context.Context) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		// Every handler has returned by then: nothing publishes a copy.
+		defer c.retry.close()
 		wait := backoff{min: c.minBackoff, max: c.maxBackoff}
 		for ctx.Err() == nil {
 			conn, err := c.connect(ctx)
@@ -318,9 +349,11 @@ func (c *Consumer) consumeChannel(ctx context.Context, conn *amqp.Connection, s 
 			if !ok {
 				return true, errors.New("deliveries ended")
 			}
-			// Both slots may be busy for a while (a handler retrying
-			// for 36 seconds): a channel that closes in between stops
-			// them now, and d, unsettled, goes back with the rest.
+			// Both slots may be busy for a while (a handler in its
+			// in-process retries, six seconds, then the publish of
+			// its copy to a wait queue): a channel that closes in
+			// between stops them now, and d, unsettled, goes back with
+			// the rest.
 			select {
 			case slots <- struct{}{}:
 			case <-ctx.Done():

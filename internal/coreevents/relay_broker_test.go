@@ -125,7 +125,9 @@ func TestRelayBroker(t *testing.T) {
 	}
 	config := events.Config{Enabled: true, Publish: true, Host: broker.Host, Port: broker.Port, Vhost: testrabbitmq.Vhost,
 		Username: coreUser, Password: corePassword}
-	publisher := events.NewPublisher(config, coreevents.Exchange, events.PublisherOptions{
+	publishing := events.NewPublishConnection(config)
+	defer publishing.Close()
+	publisher := events.NewPublisher(publishing, coreevents.Exchange, events.PublisherOptions{
 		MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond, Logf: t.Logf,
 	})
 	stopped := publisher.Run(ctx)
@@ -188,14 +190,23 @@ func TestRelayBroker(t *testing.T) {
 	})
 
 	t.Run("core's user writes core.events only", func(t *testing.T) {
-		other := events.NewPublisher(config, "forms.events", events.PublisherOptions{MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond})
+		// Another job's channel on the same connection.
+		other := events.NewPublisher(publishing, "forms.events", events.PublisherOptions{MinBackoff: 50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond})
 		otherCtx, otherCancel := context.WithCancel(ctx)
 		otherStopped := other.Run(otherCtx)
 		defer func() { otherCancel(); <-otherStopped }()
 		waitConnected(t, other, true)
+		// Two jobs, one publishing connection.
+		if n := strings.Count(broker.Ctl(t, "list_connections", "-p", testrabbitmq.Vhost, "client_properties"), "core-backend-publisher"); n != 1 {
+			t.Fatalf("%d publishing connections, want 1", n)
+		}
 		err := other.Publish(ctx, events.Publishing{ID: "x", Type: "forms.response.created", Body: []byte(`{}`), Time: at})
 		if err == nil {
 			t.Fatal("core's user published on forms.events")
+		}
+		// The refusal closed that job's channel only.
+		if !publisher.Connected() {
+			t.Fatal("a refused channel took the shared connection down")
 		}
 	})
 

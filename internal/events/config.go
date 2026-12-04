@@ -3,10 +3,12 @@
 // ops sets up on RabbitMQ, hands each event to the handler registered for
 // its queue, and records the event's source and id in the same database
 // transaction as the handler's writes, so a repeat delivery has no second
-// effect; and the publisher of core's own events on core.events
-// (docs/core-events.md), on a connection of its own, with publisher
-// confirms. It never declares an exchange or a queue: core's RabbitMQ user
-// may only read its own queues and write to core.events.
+// effect; and the publishing side, one connection of its own
+// (PublishConnection) with a channel per job: a delivery's copy for a
+// delayed retry to RetryExchange (retry.go) and core's own events on
+// core.events (docs/core-events.md), both with publisher confirms. It never
+// declares an exchange or a queue: core's RabbitMQ user may only read its
+// own queues and write to RetryExchange and core.events.
 package events
 
 import (

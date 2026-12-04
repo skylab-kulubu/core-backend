@@ -106,10 +106,12 @@ known yet) and an erasure request marks nobody.
 The relay (`coreevents.Relay`, one per replica) takes the due outbox rows,
 20 at a time, with `FOR UPDATE SKIP LOCKED`, publishes them one by one and,
 in the same transaction, deletes each one the broker confirmed. The
-publisher (`events.Publisher`) keeps a connection of its own
-(`core-backend-publisher` in the management UI; RabbitMQ advises a
-connection either publishes or consumes) with one channel in confirm mode,
-and reconnects as the consumer does.
+publisher (`events.Publisher`) keeps one channel in confirm mode on core's
+one publishing connection (`events.PublishConnection`,
+`core-backend-publisher` in the management UI; RabbitMQ advises a
+connection either publishes or consumes), which the consumer's delayed
+retries share, a channel each; it opens the channel again, and the
+connection when it was lost, as the consumer reconnects.
 
 - A row goes only on `basic.ack` for a message the broker did not return.
 - Every message is `mandatory`. A type nobody binds goes to `unrouted`

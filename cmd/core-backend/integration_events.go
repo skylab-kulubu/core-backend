@@ -27,7 +27,8 @@ import (
 // the publisher's connection, the outbox's relay and the record of people's
 // relations. It returns what /v1/metrics shows and a channel that closes
 // once all have stopped. config is events.ConfigFromEnv's.
-func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, keycloak *keycloakHandling, forms *formsfeed.Recorder, core *coreEventParts) (interface{ Prometheus() string }, <-chan struct{}) {
+func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, publishing *events.PublishConnection,
+	keycloak *keycloakHandling, forms *formsfeed.Recorder, core *coreEventParts) (interface{ Prometheus() string }, <-chan struct{}) {
 	store := events.NewPostgres(pool)
 	cleanup := events.NewRetention(store, log.Printf)
 	cleanupStopped := cleanup.Run(ctx)
@@ -35,7 +36,7 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, 
 	var consumer *events.Consumer
 	consumerStopped := (<-chan struct{})(closedChannel())
 	if config.Enabled {
-		consumer = events.NewConsumer(config, store, events.Options{Logf: log.Printf})
+		consumer = events.NewConsumer(config, store, events.Options{Logf: log.Printf, Publishing: publishing})
 		if keycloak.logf == nil {
 			keycloak.logf = log.Printf
 		}
@@ -56,9 +57,9 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, 
 		log.Printf("integration events: %s=true reads no %s while %s=false; the pulls from Forms run (docs/form-pulls.md)", formsEventsEnv, formsfeed.Queue, events.EnabledEnv)
 	}
 	log.Printf("integration events: %s", config)
-	publishing := []<-chan struct{}{}
+	publishers := []<-chan struct{}{}
 	if core != nil {
-		publishing = append(publishing, core.publisher.Run(ctx), core.relay.Run(ctx), core.recorder.Run(ctx))
+		publishers = append(publishers, core.publisher.Run(ctx), core.relay.Run(ctx), core.recorder.Run(ctx))
 		log.Printf("integration events: core's member events on %s (%s=true): outbox relay, hourly pass", coreevents.Exchange, events.PublishEnv)
 	}
 	done := make(chan struct{})
@@ -66,9 +67,11 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, 
 		<-consumerStopped
 		<-cleanupStopped
 		<-versionsStopped
-		for _, stopped := range publishing {
+		for _, stopped := range publishers {
 			<-stopped
 		}
+		// Everything that publishes has stopped.
+		publishing.Close()
 		close(done)
 	}()
 	metrics := eventsMetrics{consumer: consumer, cleanup: cleanup, core: core}
@@ -76,6 +79,15 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, 
 		metrics.keycloak = keycloak
 	}
 	return metrics, done
+}
+
+// publishingFor is core's one publishing connection when the broker is on
+// (it dials when a publisher first needs it); nil when off.
+func publishingFor(config events.Config) *events.PublishConnection {
+	if !config.Enabled {
+		return nil
+	}
+	return events.NewPublishConnection(config)
 }
 
 // brokerConfig is events.ConfigFromEnv; a setting core cannot read stops

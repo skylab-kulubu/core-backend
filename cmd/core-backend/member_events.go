@@ -25,17 +25,18 @@ type coreEventParts struct {
 }
 
 // newCoreEvents builds the publishing side when config turns it on; nil
-// when off. On, it needs Keycloak: the recorder reads the people it
+// when off. It publishes on publishing, core's one publishing connection,
+// which the consumer's delayed retries share. On, it needs Keycloak: the recorder reads the people it
 // publishes about (identity.ClubMembers), and without Keycloak it would read
 // everyone as gone; core does not start.
-func newCoreEvents(config events.Config, pool *pgxpool.Pool, members *identity.ClubMembers, logf func(string, ...any)) *coreEventParts {
+func newCoreEvents(config events.Config, publishing *events.PublishConnection, pool *pgxpool.Pool, members *identity.ClubMembers, logf func(string, ...any)) *coreEventParts {
 	if !config.Publish {
 		return nil
 	}
 	if !members.Enabled() {
 		log.Fatalf("%s=true needs Keycloak (KEYCLOAK_URL): core reads the people it publishes about", events.PublishEnv)
 	}
-	publisher := events.NewPublisher(config, coreevents.Exchange, events.PublisherOptions{Logf: logf})
+	publisher := events.NewPublisher(publishing, coreevents.Exchange, events.PublisherOptions{Logf: logf})
 	relay := coreevents.NewRelay(pool, publisher, coreevents.RelayOptions{Logf: logf})
 	recorder := memberstate.NewRecorder(pool, members, memberstate.Options{Relay: relay, Logf: logf})
 	return &coreEventParts{publisher: publisher, relay: relay, recorder: recorder}

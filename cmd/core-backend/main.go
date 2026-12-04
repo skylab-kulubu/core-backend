@@ -1251,7 +1251,10 @@ func main() {
 	clubMembers := clubMembersFor(keycloakConfigured, dir, users, privilegedRoots)
 	// core's own events (docs/core-events.md), EVENTS_PUBLISH_ENABLED=true:
 	// nil when off.
-	coreEvents := newCoreEvents(eventsConfig, pool, clubMembers, log.Printf)
+	// core's one publishing connection (nil when the broker is off): the
+	// consumer's delayed retries and core's own events, a channel each.
+	publishing := publishingFor(eventsConfig)
+	coreEvents := newCoreEvents(eventsConfig, publishing, pool, clubMembers, log.Printf)
 	keycloakEventHandling := &keycloakHandling{realm: keycloakRoutingRealm(realm), logf: log.Printf}
 	if coreEvents != nil {
 		keycloakEventHandling.members = coreEvents.recorder
@@ -1327,7 +1330,7 @@ func main() {
 	worker("respondent ticket jobs", (&formsfeed.TicketJobs{
 		Queue: formRespondents.Jobs, Respondents: formRespondents, Logf: log.Printf,
 	}).Run(workers))
-	eventsMetrics, eventsStopped := startEvents(workers, pool, eventsConfig, keycloakEventHandling, formsEvents, coreEvents)
+	eventsMetrics, eventsStopped := startEvents(workers, pool, eventsConfig, publishing, keycloakEventHandling, formsEvents, coreEvents)
 	// The pulls share core.forms' switch (EVENTS_FORMS_ENABLED, the one
 	// switch of Forms' integration), whether or not the broker is on.
 	var formPuller *formsfeed.Puller
