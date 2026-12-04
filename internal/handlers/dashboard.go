@@ -19,6 +19,16 @@ func NewDashboardHandler(svc dashboard.Service) *DashboardHandler {
 // the Events the caller may read the applications of, and the Members
 // section for a caller who may read people (docs/dashboard-summary.md).
 // It names people, so no cache keeps it.
+//
+//	@Summary		Panel özetini al
+//	@Description	Yönetim panelinin ana sayfası tek istekte: etkinlik sayıları, son 30 günün başvuruları (İstanbul saatiyle), süren, gelecek ve son 30 günde biten etkinlikler, panel ana sayfası (home). Girişli her kişi çağırabilir; kapsam kişinin başvurularını okuyabildiği etkinliklerdir: ticket:manage ya da ADMIN, YK, DK grubu, global:read hepsini; düzenleyici ekiplerin Liderleri, düzenleyebilen üyeleri, sertifika veren üyeleri ve Ortak düzenleyici kişiler kendi etkinliklerini görür. Üyeler bölümü (members) yalnız kişileri okuyabilene (users:read, users:manage ya da ADMIN, YK, DK grubu, global:read) gelir, başkasına null; dizin okunamazsa membersUnavailable true. Kişi adı taşır, önbelleğe alınmaz.
+//	@ID				getDashboardSummary
+//	@Tags			Genel bakış
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{object}	dashboard.Summary
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Router			/dashboard/summary [get]
 func (h *DashboardHandler) Summary(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -39,6 +49,16 @@ func (h *DashboardHandler) Summary(c fiber.Ctx) error {
 // covers with its applications, past and undated ones too, for the panel's
 // Event list (docs/dashboard-summary.md, "Event stats"). It is the caller's
 // view, so no cache keeps it.
+//
+//	@Summary		Etkinlik istatistiklerini al
+//	@Description	Özetin kapsadığı her etkinlik başvurularıyla, geçmiş ve tarihsiz olanlar dahil (panelin etkinlik listesi). Girişli her kişi çağırabilir; kapsam kişinin başvurularını okuyabildiği etkinliklerdir: ticket:manage ya da ADMIN, YK, DK grubu, global:read hepsini; düzenleyici ekiplerin Liderleri, düzenleyebilen üyeleri, sertifika veren üyeleri ve Ortak düzenleyici kişiler kendi etkinliklerini görür. Kişinin görünümüdür, önbelleğe alınmaz.
+//	@ID				getDashboardEventStats
+//	@Tags			Genel bakış
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{object}	dashboard.EventStatsAnswer
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Router			/dashboard/event-stats [get]
 func (h *DashboardHandler) EventStats(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {

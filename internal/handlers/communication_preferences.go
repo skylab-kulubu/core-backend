@@ -60,6 +60,18 @@ func communicationPreferencePerson(c fiber.Ctx) (authn.Identity, error) {
 }
 
 // Mine is GET /v1/users/me/communication-preferences: the Account center's screen.
+//
+//	@Summary		Kendi duyuru tercihlerini getir
+//	@Description	Hesap Merkezi'nin "İletişim tercihleri" ekranı: her kanalın ana anahtarı, kulüp geneli ve kişinin ekipleri (alt ekipler dahil) için duyuru ve haber anahtarları, takip ettiği öteki ekipler ve takip edilebilecek herkese açık ekipler. Her anahtar kanal başına verilir (bugün yalnız email). Ekip adları Keycloak'tan okunur; okunamazsa 503 (communication_preference_teams_unavailable, Retry-After). Servis hesabı 403 alır.
+//	@ID				getOwnCommunicationPreferences
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{object}	commpref.Screen
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabının token'ı (communication_preference_person_only)"
+//	@Failure		503	{object}	openapi.Problem	"Duyuru tercihleri kapalı (communication_preferences_unavailable) ya da ekipler okunamıyor (communication_preference_teams_unavailable)"
+//	@Router			/users/me/communication-preferences [get]
 func (h *CommunicationPreferenceHandler) Mine(c fiber.Ctx) error {
 	if !h.svc.Enabled() {
 		return communicationPreferenceError(c, commpref.ErrDisabled)
@@ -91,6 +103,31 @@ type communicationPreferenceBody struct {
 	Tracking *communicationTrackingItem    `json:"tracking"`
 }
 
+// communicationPreferenceChange is one item of PUT
+// /v1/users/me/communication-preferences' body, for the document.
+type communicationPreferenceChange struct {
+	// Category is all (the master switch), club:<kind> or
+	// team:<groupId>:<kind>; kind is duyuru or haber.
+	Category string `json:"category" example:"club:duyuru"`
+	Channel  string `json:"channel" enums:"email"`
+	// Enabled is true or false; null forgets the choice.
+	Enabled *bool `json:"enabled"`
+} //	@name	CommunicationPreferenceChange
+
+// communicationTrackingChange is the old tracking switch of PUT
+// /v1/users/me/communication-preferences' body, for the document.
+type communicationTrackingChange struct {
+	// Enabled is true or false: checked, then ignored.
+	Enabled bool `json:"enabled"`
+} //	@name	CommunicationTrackingChange
+
+// communicationPreferenceUpdate is PUT
+// /v1/users/me/communication-preferences' body, for the document.
+type communicationPreferenceUpdate struct {
+	Items    []communicationPreferenceChange `json:"items"`
+	Tracking *communicationTrackingChange    `json:"tracking"`
+} //	@name	CommunicationPreferenceUpdate
+
 // Update is PUT /v1/users/me/communication-preferences: {"items":
 // [{"category", "channel", "enabled": true|false|null}], "tracking":
 // {"enabled": true|false}}, null forgetting the choice, either part
@@ -98,6 +135,21 @@ type communicationPreferenceBody struct {
 // switch: since B9 (every mail is tracked) it is still checked, true or
 // false, and then ignored, for one release, so an older Account center gets
 // 200. It answers the new screen.
+//
+//	@Summary		Kendi duyuru tercihlerini değiştir
+//	@Description	Girişli kişinin anahtarlarını değiştirir ve yeni ekranı döner. items: kategori (all, club:<tür>, team:<grupId>:<tür>; tür duyuru ya da haber), kanal (email) ve enabled true, false ya da null (seçimi unut: anahtar üstteki ekipten ya da varsayılandan alır). En çok 200 değişiklik. tracking eski açılma ve tıklama takibi anahtarı: true ya da false olmalı, sonra yok sayılır (eski Hesap Merkezi için). İkisinden biri olmalı; bilinmeyen alan 400. Ekibi takip etmek (kişinin içinde olmadığı ekip) yalnız Üyelere açık. Silinmekte ya da silinmiş hesap 403. Servis hesabı 403 alır.
+//	@ID				updateOwnCommunicationPreferences
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		communicationPreferenceUpdate	true	"Değişiklikler ve eski takip anahtarı"
+//	@Success		200		{object}	commpref.Screen
+//	@Failure		400		{object}	openapi.Problem	"Gövde, kategori, kanal ya da değer geçersiz (communication_preference_invalid), ekip bilinmiyor (communication_preference_team_unknown)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabının token'ı (communication_preference_person_only), ekip takibi yalnız Üyelere (communication_preference_follow_members_only), hesap silinmekte ya da silinmiş (communication_preference_subject_inactive)"
+//	@Failure		503		{object}	openapi.Problem	"Duyuru tercihleri kapalı (communication_preferences_unavailable) ya da ekipler okunamıyor (communication_preference_teams_unavailable)"
+//	@Router			/users/me/communication-preferences [put]
 func (h *CommunicationPreferenceHandler) Update(c fiber.Ctx) error {
 	if !h.svc.Enabled() {
 		return communicationPreferenceError(c, commpref.ErrDisabled)
@@ -170,9 +222,37 @@ func unsubscribeTokenFrom(c fiber.Ctx) string {
 // The reaches of the page's buttons.
 const unsubscribeReachField = "kapsam"
 
+// unsubscribeForm is POST /v1/communication-preferences/unsubscribe's form
+// body, for the document.
+type unsubscribeForm struct {
+	// T is the link's token, when the address does not carry it (the
+	// page's buttons).
+	T string `json:"t"`
+	// Kapsam is the page's button: categories (the link's categories,
+	// also when empty), sources (every kind of the link's sources) or all
+	// (the channel's master switch).
+	Kapsam string `json:"kapsam" enums:"categories,sources,all"`
+	// ListUnsubscribe is One-Click for a mail client's one-click
+	// unsubscribe (RFC 8058): the link's categories.
+	ListUnsubscribe string `json:"List-Unsubscribe" enums:"One-Click"`
+} //	@name	UnsubscribeForm
+
 // UnsubscribePage is GET /v1/communication-preferences/unsubscribe: it names the
 // categories the link is for and asks before it acts, so a mail scanner
 // that opens the link turns nothing off. No cookie, no redirect.
+//
+//	@Summary		Abonelikten çıkış sayfasını aç
+//	@Description	Her duyuru ve haber e-postasındaki abonelikten çıkış bağlantısı: bağlantının hangi postalar için olduğunu söyler ve üç düğmeyle sorar (yalnız bunlar, bu kaynaktan her şey, tümü); açmak bir şey kapatmaz. Çerez ve yönlendirme yok. Giriş yok: bağlantıdaki imzalı token (t) izindir. İstemci adresi başına dakikada 120 istek.
+//	@ID				showUnsubscribePage
+//	@Tags			Duyuru tercihleri
+//	@Security
+//	@Produce		html,plain
+//	@Param			t	query		string	true	"Bağlantının imzalı token'ı"
+//	@Success		200	{string}	string	"HTML sayfa"
+//	@Failure		400	{string}	string	"Bağlantı geçersiz (HTML sayfa)"
+//	@Failure		429	{string}	string	"İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		503	{string}	string	"Duyuru tercihleri kapalı (HTML sayfa)"
+//	@Router			/communication-preferences/unsubscribe [get]
 func (h *CommunicationPreferenceHandler) UnsubscribePage(c fiber.Ctx) error {
 	if !h.svc.Enabled() {
 		return unsubscribeErrorPage(c, commpref.ErrDisabled)
@@ -231,6 +311,21 @@ func containsString(list []string, s string) bool {
 // List-Unsubscribe=One-Click, form-encoded or multipart, the token in the
 // address), which turns off exactly the link's categories. It can be
 // repeated: a second POST answers as the first.
+//
+//	@Summary		Bağlantıyla abonelikten çık
+//	@Description	Abonelikten çıkış sayfasının bir düğmesi (kapsam: categories, sources ya da all) ya da e-posta istemcisinin tek tıkla çıkışı (RFC 8058: gövde List-Unsubscribe=One-Click, token adreste; yalnız bağlantının kategorileri kapanır). Yalnız kapatma seçimleri yazar; hesap postaları (giriş kodu, bilet, sertifika) etkilenmez. Tekrarlanabilir. Silinmekte ya da silinmiş hesabın bağlantısı da başarılı sayılır (ona zaten posta gitmez). Giriş yok: imzalı token (t) izindir; adreste ya da formda. Tek tık yanıtı düz metindir (ok, invalid link, unavailable), yönlendirme yok; düğmenin yanıtı HTML sayfa. İstemci adresi başına dakikada 600 istek.
+//	@ID				unsubscribeByLink
+//	@Tags			Duyuru tercihleri
+//	@Security
+//	@Accept			multipart/form-data
+//	@Produce		html,plain
+//	@Param			t		query		string			false	"Bağlantının imzalı token'ı (tek tıkta adreste)"
+//	@Param			body	body		unsubscribeForm	false	"Sayfa düğmesi: t ve kapsam; tek tık: List-Unsubscribe=One-Click. application/x-www-form-urlencoded da okunur"
+//	@Success		200		{string}	string			"HTML sayfa ya da tek tıkta ok"
+//	@Failure		400		{string}	string			"Bağlantı ya da kapsam geçersiz (HTML sayfa ya da invalid link)"
+//	@Failure		429		{string}	string			"İstemci adresi başına dakikada 600 istek aşıldı (düz metin)"
+//	@Failure		503		{string}	string			"Duyuru tercihleri kapalı (HTML sayfa ya da unavailable)"
+//	@Router			/communication-preferences/unsubscribe [post]
 func (h *CommunicationPreferenceHandler) Unsubscribe(c fiber.Ctx) error {
 	oneClick := c.FormValue("List-Unsubscribe") == "One-Click"
 	reach := commpref.ReachCategories

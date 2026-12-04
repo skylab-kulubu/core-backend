@@ -45,7 +45,7 @@ const openAPIPendingFile = "testdata/openapi-pending.txt"
 
 // openAPIPendingCeiling is the most lines openAPIPendingFile may hold. Lower
 // it with every line documented; it reaches 0 with the last part (ticket 10).
-const openAPIPendingCeiling = 400
+const openAPIPendingCeiling = 304
 
 // unusedRaffles is never called: the app is only read for its routes.
 type unusedRaffles struct{ handlers.Raffles }
