@@ -18,8 +18,9 @@ import (
 )
 
 // The core user of the broker tests, with ADR-0071's permissions: no
-// configure, write on the retry exchange alone (the delayed retries' copies),
-// read of core's own queues only.
+// configure, write on the retry exchange (the delayed retries' copies) and
+// core.events (core's own events, ops' users.json) alone, read of core's own
+// queues only (any core. queue: the tests' queues have names of their own).
 const (
 	coreUser     = "core_test"
 	corePassword = "core-test-password"
@@ -36,7 +37,7 @@ var testWaits = []time.Duration{200 * time.Millisecond, 400 * time.Millisecond}
 // subtest; each has queues of its own.
 func TestBroker(t *testing.T) {
 	broker := testrabbitmq.Start(t)
-	broker.AddUser(t, coreUser, corePassword, "^$", `^core\.retry$`, `^core\.[a-z]+$`)
+	broker.AddUser(t, coreUser, corePassword, "^$", `^core\.(events|retry)$`, `^core\.[a-z]+$`)
 	pool := migrated(t)
 	admin := broker.Admin(t)
 	if err := admin.ExchangeDeclare("test.events", "topic", true, false, false, false, nil); err != nil {
@@ -495,17 +496,38 @@ func TestBroker(t *testing.T) {
 // A memory alarm blocks the connection that publishes the copies: the
 // first copy gives up within the publish's bound, the next fails at once,
 // both deliveries go to the DLQ (retry_unavailable) without holding the
-// handlers, and a shutdown during the alarm ends. Run last: the alarm is
-// the whole node's.
+// handlers, and a shutdown during the alarm ends. Core's own events share
+// the connection, as in core: refused at once while it is blocked, one
+// connection all along, and they go once the alarm is over. Run last: the
+// alarm is the whole node's.
 func testAlarm(t *testing.T, broker *testrabbitmq.Broker, config events.Config, pool *pgxpool.Pool) {
 	queue := declare(t, broker, "core.alarm")
+	admin := broker.Admin(t)
+	if err := admin.ExchangeDeclare("core.events", "topic", true, false, false, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.QueueDeclare("core.alarm-events", true, false, false, false, amqp.Table{"x-queue-type": "quorum"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.QueueBind("core.alarm-events", "core.member.joined", "core.events", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	publishing := events.NewPublishConnection(config)
+	defer publishing.Close()
+	own := events.NewPublisher(publishing, "core.events")
+	defer own.Close()
+	ownEvent := events.Publishing{ID: "own-1", RoutingKey: "core.member.joined", Type: "com.yildizskylab.core.member.joined", Body: []byte(`{}`), Time: time.Now()}
+	publishers := func() int {
+		return strings.Count(broker.Ctl(t, "list_connections", "-p", testrabbitmq.Vhost, "client_properties"), "core-backend-publisher")
+	}
 	inside := make(chan struct{}, 2)
 	release := make(chan struct{})
 	c := events.NewConsumer(config, events.NewPostgres(pool), events.Options{
 		RetryDelays: []time.Duration{10 * time.Millisecond},
 		RetryWaits:  testWaits,
 		MinBackoff:  50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond,
-		Logf: t.Logf,
+		Publishing: publishing,
+		Logf:       t.Logf,
 	})
 	if err := c.Subscribe(events.Subscription{Queue: queue, Handle: func(ctx context.Context, _ pgx.Tx, _ events.Event) error {
 		select {
@@ -547,6 +569,21 @@ func testAlarm(t *testing.T, broker *testrabbitmq.Broker, config events.Config, 
 	if took := time.Since(started); took > 15*time.Second {
 		t.Fatalf("the copies took %s to give up", took)
 	}
+	// Core's own event on the same, blocked connection: refused at once,
+	// and no second connection opens for it.
+	started = time.Now()
+	if err := own.Publish(context.Background(), ownEvent); events.PublishFailure(err) != "blocked" {
+		t.Fatalf("core's own event during the alarm: %v", err)
+	}
+	if took := time.Since(started); took > 2*time.Second {
+		t.Fatalf("core's own event took %s on the blocked connection", took)
+	}
+	if !strings.Contains(publishing.Prometheus(), "skylab_events_publishing_blocked 1") {
+		t.Fatalf("not shown blocked:\n%s", publishing.Prometheus())
+	}
+	if n := publishers(); n != 1 {
+		t.Fatalf("%d publishing connections during the alarm, want 1", n)
+	}
 	cancel()
 	select {
 	case <-done:
@@ -562,6 +599,25 @@ func testAlarm(t *testing.T, broker *testrabbitmq.Broker, config events.Config, 
 	}
 	if !got["alarm-1"] || !got["alarm-2"] {
 		t.Fatalf("DLQ holds %v", got)
+	}
+	// The alarm over, core's own event goes on the same connection (the
+	// consumer that stopped did not close it: it is its owner's).
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		err := own.Publish(context.Background(), ownEvent)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("core's own event after the alarm: %v", err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if d := get(t, broker, "core.alarm-events"); d.MessageId != "own-1" {
+		t.Fatalf("after the alarm: %q", d.MessageId)
+	}
+	if n := publishers(); n != 1 {
+		t.Fatalf("%d publishing connections after the alarm, want 1", n)
 	}
 }
 

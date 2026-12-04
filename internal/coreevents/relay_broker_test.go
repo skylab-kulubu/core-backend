@@ -126,7 +126,8 @@ func outboxRow(t *testing.T, pool *pgxpool.Pool, id string) (attempts int, lastE
 // broker drops its connection.
 func TestRelayBroker(t *testing.T) {
 	broker := testrabbitmq.Start(t)
-	broker.AddUser(t, coreUser, corePassword, "^$", `^core\.events$`, `^core\.[a-z]+$`)
+	// Ops' users.json: core's permissions as they are on the broker.
+	broker.AddUser(t, coreUser, corePassword, "^$", `^core\.(events|retry)$`, `^core\.(forms|keycloak)$`)
 	broker.Ctl(t, "set_topic_permissions", "-p", testrabbitmq.Vhost, coreUser, coreevents.Exchange, `^core\.`, "^$")
 	admin := broker.Admin(t)
 	for _, x := range []struct{ name, kind string }{{coreevents.Exchange, "topic"}, {"unrouted", "fanout"}, {"forms.events", "topic"}} {

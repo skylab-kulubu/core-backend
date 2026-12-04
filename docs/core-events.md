@@ -106,8 +106,13 @@ answers, under a token of the lease: a reader whose lease ran out and went
 to another replica records nothing of it. A read that fails (Keycloak,
 core's rows) is asked again one person at a time, so only who cannot be
 answered waits; a mark that waits is put off 5 s doubling to 5 minutes,
-never given up. A Keycloak event wakes the reader once its transaction has
-committed (`events.AfterCommit`).
+never given up. A Keycloak that gives no answer (a timeout, a failed
+connection, 5xx: `identity.ErrClubMembersUnreachable`) puts off at its
+first failure every mark not answered yet, instead of asking the rest one
+by one, and every question ends at three quarters of the lease (a context
+deadline), so a Keycloak that hangs never keeps the marks past their lease.
+A Keycloak event wakes the reader once its transaction has committed
+(`events.AfterCommit`: not on a rollback, a duplicate or a redelivery).
 
 **The hourly pass** (`ReconcileInterval`; one replica at a time, a session
 advisory lock) walks `/UYELER`'s tree and the YK roots' trees
@@ -164,9 +169,10 @@ delayed retries' alarm protections ([integration-events.md](integration-events.m
   after the ack) is published again with the same id: consumers drop
   repeats by `(source, id)`.
 
-Core's RabbitMQ user (ops, `users.json`): write `^core\.events$`, topic
-write `^core\.` on `core.events`, read `^core\.[a-z]+$`, no configure.
-Core declares nothing.
+Core's RabbitMQ user (ops, `users.json`): write `^core\.(events|retry)$`,
+topic write `^core\.` on `core.events`, read `^core\.(forms|keycloak)$`, no
+configure ([integration-events.md](integration-events.md)). Core declares
+nothing.
 
 ## Tables
 
@@ -177,7 +183,7 @@ Migration `20261206140000`, expand only. Ids and flags, no personal data.
 | `core_event_outbox` | `id`, `type`, `body` (the CloudEvents JSON), `created_at`, `attempts`, `next_attempt_at`, `last_error` (a failure's label) | until the broker confirms |
 | `member_states` | `sub`, `member`, `yk`, `erasing`, `version`, `changed_at` | while the person is a Member or YK or being erased |
 | `member_state_checks` | `sub`, `generation`, `created_at` (the first mark), `requested_at`, `due_at`, `lease` (the reader's token), `leased_until`, `attempts` | until read |
-| `member_state_runs` | `baseline_at`, `reconciled_at` (one row) | |
+| `member_state_runs` | `baseline_at`, `reconciled_at`, `enabled` (one row; core writes `enabled` from `EVENTS_PUBLISH_ENABLED` at startup, and the erasure trigger marks only while it is true) | |
 
 The sequence `member_state_version` gives the versions. The trigger
 `member_state_mark_erasure` marks an erasure request's person.
@@ -209,22 +215,30 @@ Log lines (JSON, ids only): `core_event_published` (type, id),
 ## Turning it on
 
 1. Ops: `core.events` (topic, durable), core's write permission, SkyMail's
-   user, `skymail.core` with its DLQ and bindings (topology and users
-   files, the set-up wizard).
+   user, `skymail.core` with its DLQ and bindings, and `core.keycloak`'s
+   binding for `GROUP_MEMBERSHIP` (topology and users files, the set-up
+   wizard; that binding stays empty, and harmless, until step 5).
 2. Core with this change, `EVENTS_PUBLISH_ENABLED=false` (nothing happens).
 3. SkyMail's consumer, so that `skymail.core` has one before the first
    event (no `unrouted`, no queue without a consumer).
 4. `EVENTS_PUBLISH_ENABLED=true` and a redeploy: the first pass records
    everyone, then changes are published.
-5. `core.keycloak`'s binding for `GROUP_MEMBERSHIP`, then Keycloak's
-   provider.
+5. Keycloak's provider that publishes `GROUP_MEMBERSHIP` (its binding is
+   there since step 1).
 
 ## Tests
 
 `internal/memberstate`: what each answer records and publishes (`Next`),
 whom the pass marks (`Stale`), and against PostgreSQL the first pass, the
 marks before and after a write, the erasure request's trigger, a mark made
-during a read, a failed read and pass, and the outbox rows' envelopes.
+during a read, a failed read and pass, a Keycloak that does not answer or
+hangs (every mark put off within the lease, nobody asked alone after the
+first such failure), and the outbox rows' envelopes.
+`internal/events`: `AfterCommit` runs after a committed attempt only (not
+after a rollback, a failed commit, a permanent error, a panic, an
+unrelated event or a redelivery), and in the memory alarm core's own
+events, sharing the delayed retries' connection, are refused at once, open
+no second connection and go once the alarm is over.
 `internal/coreevents`: the envelope (read back by core's own decoder) and,
 against PostgreSQL and a real RabbitMQ 4.2 with ops' topology, a bound
 type reaching its queue with the contract's properties, an unbound type
@@ -234,7 +248,8 @@ off), core's user refused outside `core.events` on the shared connection
 memory alarm (`set_vm_memory_high_watermark`): the first event gives up
 within the bound, the next at once, both rows stay, the relay stops at
 once, and both go once the alarm is over.
-`internal/identity`: the trees' walk. `cmd/core-backend`: which Keycloak
+`internal/identity`: the trees' walk, and which failures are no answer
+from Keycloak. `cmd/core-backend`: which Keycloak
 events mark whom, and `memberWatch`.
 
 ## Against the standard

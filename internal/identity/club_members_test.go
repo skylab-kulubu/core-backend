@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Nerzal/gocloak/v13"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
@@ -251,6 +252,60 @@ func TestClubMembersResolveFailsWhole(t *testing.T) {
 	}
 	if _, err := off.Resolve(context.Background(), []uuid.UUID{person}); !errors.Is(err, identity.ErrClubMembersUnavailable) {
 		t.Fatalf("nil: %v", err)
+	}
+}
+
+// personErr is a directory whose reads of a person fail with err.
+type personErr struct {
+	*identity.Memory
+	err error
+}
+
+func (p personErr) GetUser(context.Context, uuid.UUID) (identity.Person, error) {
+	return identity.Person{}, p.err
+}
+
+// hangingPerson is a directory whose reads of a person wait until their
+// context ends (a Keycloak that keeps the connection and never answers).
+type hangingPerson struct{ *identity.Memory }
+
+func (hangingPerson) GetUser(ctx context.Context, _ uuid.UUID) (identity.Person, error) {
+	<-ctx.Done()
+	return identity.Person{}, &gocloak.APIError{Code: 0, Message: "could not get user: " + ctx.Err().Error()}
+}
+
+// A read Keycloak gave no answer to (a timeout, a failed connection, 5xx)
+// is ErrClubMembersUnreachable: every other person's would fail the same
+// way. An answer about the person (403, 400) is not.
+func TestClubMembersResolveUnreachable(t *testing.T) {
+	t.Parallel()
+	m, ids := clubRealm(t)
+	person := putClubPerson(t, m, ids, clubPerson{first: "A", last: "B", groups: []string{"/UYELER"}})
+	for name, c := range map[string]struct {
+		dir         identity.ClubMemberDirectory
+		unreachable bool
+	}{
+		"connection": {personErr{m, &gocloak.APIError{Code: 0, Message: "dial tcp: connection refused"}}, true},
+		"503":        {personErr{m, &gocloak.APIError{Code: 503, Message: "503 Service Unavailable"}}, true},
+		"timeout":    {personErr{m, fmt.Errorf("get user: %w", context.DeadlineExceeded)}, true},
+		"403":        {personErr{m, &gocloak.APIError{Code: 403, Message: "403 Forbidden"}}, false},
+		"other":      {groupsDown{m}, false},
+	} {
+		members := identity.NewClubMembers(c.dir, user.NewMemoryStore(), authz.DefaultPrivilegedRoots())
+		_, err := members.Resolve(context.Background(), []uuid.UUID{person})
+		if !errors.Is(err, identity.ErrClubMembersUnavailable) || errors.Is(err, identity.ErrClubMembersUnreachable) != c.unreachable {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err != nil && strings.Contains(err.Error(), person.String()) {
+			t.Errorf("%s: the error names the person: %v", name, err)
+		}
+	}
+	// A Keycloak that never answers ends with the question's context.
+	members := identity.NewClubMembers(hangingPerson{m}, user.NewMemoryStore(), authz.DefaultPrivilegedRoots())
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := members.Resolve(ctx, []uuid.UUID{person, uuid.New()}); !errors.Is(err, identity.ErrClubMembersUnreachable) {
+		t.Fatalf("hanging: %v", err)
 	}
 }
 

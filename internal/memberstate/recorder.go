@@ -40,7 +40,9 @@ const (
 	// checkBatch is how many marks one read takes (the most one Resolve
 	// answers).
 	checkBatch = identity.MaxClubMemberSubs
-	// checkLease is how long a reader holds its marks.
+	// checkLease is how long a reader holds its marks. Its reads of
+	// Keycloak end at three quarters of it, leaving the rest to record what
+	// they answered or put the marks off.
 	checkLease = 2 * time.Minute
 	// lockName names the session advisory lock of the hourly pass.
 	lockName = "core-backend member states"
@@ -59,6 +61,7 @@ type Recorder struct {
 	wake     chan struct{}
 	pass     chan struct{}
 	interval time.Duration
+	lease    time.Duration
 
 	mu       sync.Mutex
 	changes  map[string]int64
@@ -76,13 +79,15 @@ type Options struct {
 	Now func() time.Time
 	// Interval replaces ReconcileInterval; tests shorten it.
 	Interval time.Duration
+	// Lease replaces the marks' lease (2 minutes); tests shorten it.
+	Lease time.Duration
 }
 
 // NewRecorder records in pool what dir says.
 func NewRecorder(pool *pgxpool.Pool, dir Directory, options Options) *Recorder {
 	r := &Recorder{
 		store: NewStore(pool), pool: pool, dir: dir, relay: options.Relay, logf: options.Logf, now: options.Now,
-		wake: make(chan struct{}, 1), pass: make(chan struct{}, 1), interval: options.Interval,
+		wake: make(chan struct{}, 1), pass: make(chan struct{}, 1), interval: options.Interval, lease: options.Lease,
 		changes: map[string]int64{}, runs: map[string]int64{},
 	}
 	if r.logf == nil {
@@ -93,6 +98,9 @@ func NewRecorder(pool *pgxpool.Pool, dir Directory, options Options) *Recorder {
 	}
 	if r.interval <= 0 {
 		r.interval = ReconcileInterval
+	}
+	if r.lease <= 0 {
+		r.lease = checkLease
 	}
 	return r
 }
@@ -238,33 +246,59 @@ func (r *Recorder) waitPass(ctx context.Context, tick <-chan time.Time, deferred
 // Before the first pass recorded everyone, it reads none (a person without
 // a row is not known yet). One person core cannot answer for, or whose
 // change cannot be recorded, is put off alone: when the batch's question
-// fails, each person is asked on their own. It returns how many marks it
-// took.
+// fails, each person is asked on their own. A Keycloak that does not answer
+// (identity.ErrClubMembersUnreachable) puts off everyone not answered yet at
+// its first failure, and every question ends at three quarters of the lease:
+// a Keycloak that hangs never keeps the marks past their lease. It returns
+// how many marks it took.
 func (r *Recorder) ReadMarks(ctx context.Context) (int, error) {
 	base, err := r.store.baselined(ctx)
 	if err != nil || base.IsZero() {
 		return 0, err
 	}
-	checks, err := r.store.lease(ctx, checkBatch, checkLease)
+	// Taken before the lease is: never later than the database's own end.
+	leaseEnd := time.Now().Add(r.lease)
+	checks, err := r.store.lease(ctx, checkBatch, r.lease)
 	if err != nil || len(checks) == 0 {
 		return 0, err
 	}
+	readCtx, cancel := context.WithDeadline(ctx, leaseEnd.Add(-r.lease/4))
+	defer cancel()
+	unreachable := func(err error) bool {
+		return errors.Is(err, identity.ErrClubMembersUnreachable) || readCtx.Err() != nil
+	}
 	var firstErr error
-	answers, err := r.resolve(ctx, checks)
-	if err != nil {
+	failed := func(c check, err error) {
+		r.count(func() { r.failures++ })
+		r.putOff(ctx, c)
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	answers, err := r.resolve(readCtx, checks)
+	switch {
+	case err != nil && unreachable(err):
+		// Nobody would be answered: the batch waits whole.
+		answers = make([]*identity.ClubMemberStatus, len(checks))
+		for _, c := range checks {
+			failed(c, err)
+		}
+	case err != nil:
 		// Asked one by one: only who cannot be answered waits.
 		answers = make([]*identity.ClubMemberStatus, len(checks))
 		for i, c := range checks {
-			one, oneErr := r.resolve(ctx, checks[i:i+1])
-			if oneErr != nil {
-				r.count(func() { r.failures++ })
-				r.putOff(ctx, c)
-				if firstErr == nil {
-					firstErr = oneErr
-				}
+			one, oneErr := r.resolve(readCtx, checks[i:i+1])
+			if oneErr == nil {
+				answers[i] = one[0]
 				continue
 			}
-			answers[i] = one[0]
+			failed(c, oneErr)
+			if unreachable(oneErr) {
+				for _, rest := range checks[i+1:] {
+					failed(rest, oneErr)
+				}
+				break
+			}
 		}
 	}
 	at := r.now().UTC()
