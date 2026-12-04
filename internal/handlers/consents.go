@@ -115,16 +115,33 @@ type grantBody struct {
 	TextVersion   string `json:"textVersion"`
 	Email         string `json:"email"`
 	EmailVerified bool   `json:"emailVerified"`
-}
+} //	@name	ConsentRecordRequest
 
 type grantAnswer struct {
 	Status consent.Status `json:"status"`
-}
+} //	@name	ConsentGrantAnswer
 
 // Record is POST /v1/consents: a product's service account records the
 // consent a person gave in the product, for the address they typed. Its
 // emailVerified counts only for a client of CONTACT_CONSENT_VERIFIED_CLIENTS;
 // any other grant answers pending and waits for the person's confirmation.
+//
+//	@Summary		İletişim iznini kaydet
+//	@Description	Ürünün servis hesabı, kişinin üründe verdiği iletişim iznini yazdığı adres için kaydeder. Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa (forms, place, guessr) eşli olmalı. emailVerified yalnız CONTACT_CONSENT_VERIFIED_CLIENTS'taki bir istemciden gelirse sayılır, izin hemen active olur; başka her izin pending döner ve kişiye giden onay e-postasındaki bağlantıyı bekler. Aynı adres ve amaç için açık izin varsa yenisi yazılmaz ve 200 döner; yeni kayıt 201. textVersion boşsa amacın güncel metni. Kişinin token'ı rolü taşısa da 403 alır.
+//	@ID				recordConsent
+//	@Tags			İletişim izinleri
+//	@Security		keycloakApp[consent:record]
+//	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		grantBody		true	"Amaç (event_invitations ya da promotional), metin sürümü, adres"
+//	@Success		200		{object}	grantAnswer		"Açık izin zaten vardı"
+//	@Success		201		{object}	grantAnswer		"İzin kaydedildi"
+//	@Failure		400		{object}	openapi.Problem	"Gövde, amaç ya da adres geçersiz (consent_invalid), metin sürümü bilinmiyor (consent_text_unknown), amaç alınmıyor (purpose_not_enabled)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+//	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
+//	@Router			/consents [post]
 func (h *ConsentHandler) Record(c fiber.Ctx) error {
 	if !h.enabled() {
 		return consentError(c, consent.ErrDisabled)
@@ -158,10 +175,33 @@ func (h *ConsentHandler) Record(c fiber.Ctx) error {
 type addressBody struct {
 	Purpose string `json:"purpose"`
 	Email   string `json:"email"`
-}
+} //	@name	ConsentAddressRequest
+
+// consentAddressWithdrawal is POST /v1/consents/withdrawals' answer, for
+// the document.
+type consentAddressWithdrawal struct {
+	// Withdrawn is whether an open grant ended.
+	Withdrawn bool `json:"withdrawn"`
+} //	@name	ConsentAddressWithdrawal
 
 // WithdrawForAddress is POST /v1/consents/withdrawals: the person unticked
 // the box in the product. The address travels in the body, not the path.
+//
+//	@Summary		Adresin iletişim iznini geri çek
+//	@Description	Kişi üründe kutunun işaretini kaldırdı: ürünün servis hesabı, amacın bu adrese e-posta gönderen bütün açık izinlerini bitirir. Adres yolda değil gövdede. Tekrarlanabilir; bitecek izin yoksa withdrawn false. Amaç e-posta amacı olmalı (event_invitations, promotional). Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa eşli olmalı. Kişinin token'ı rolü taşısa da 403 alır.
+//	@ID				withdrawConsentForAddress
+//	@Tags			İletişim izinleri
+//	@Security		keycloakApp[consent:record]
+//	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		addressBody					true	"Amaç ve adres"
+//	@Success		200		{object}	consentAddressWithdrawal
+//	@Failure		400		{object}	openapi.Problem	"Gövde, amaç ya da adres geçersiz (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+//	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
+//	@Router			/consents/withdrawals [post]
 func (h *ConsentHandler) WithdrawForAddress(c fiber.Ctx) error {
 	if !h.enabled() {
 		return consentError(c, consent.ErrDisabled)
@@ -187,10 +227,34 @@ func (h *ConsentHandler) WithdrawForAddress(c fiber.Ctx) error {
 type consentLookupBody struct {
 	Purpose string   `json:"purpose"`
 	Emails  []string `json:"emails"`
-}
+} //	@name	ConsentLookupRequest
+
+// consentLookupResult is POST /v1/consents/lookup's answer, for the
+// document.
+type consentLookupResult struct {
+	// States are the asked addresses with an open grant, normalized
+	// (lowercase): active or pending. An address with none is absent.
+	States map[string]consent.Status `json:"states"`
+} //	@name	ConsentLookupResult
 
 // Lookup is POST /v1/consents/lookup: the state of the addresses' open
 // grants for a purpose. An address with none open is absent.
+//
+//	@Summary		Adreslerin iletişim iznini sorgula
+//	@Description	Amaç için verilen adreslerin açık izinlerinin durumu: active ya da pending; açık izni olmayan adres yanıtta yok. Adresler küçük harfe çevrilmiş olarak döner. Bir istekte en çok 500 adres. Forms, reddedilen başvurulardan hangilerini saklayabileceğini; Place ve Guessr hangi oyuncuya yazabileceğini buradan okur. Amaç e-posta amacı olmalı. Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa eşli olmalı. Kişinin token'ı rolü taşısa da 403 alır.
+//	@ID				lookupConsents
+//	@Tags			İletişim izinleri
+//	@Security		keycloakApp[consent:record]
+//	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		consentLookupBody	true	"Amaç ve en çok 500 adres"
+//	@Success		200		{object}	consentLookupResult
+//	@Failure		400		{object}	openapi.Problem	"Gövde ya da amaç geçersiz, 500'den çok adres (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+//	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
+//	@Router			/consents/lookup [post]
 func (h *ConsentHandler) Lookup(c fiber.Ctx) error {
 	if !h.enabled() {
 		return consentError(c, consent.ErrDisabled)
@@ -213,8 +277,33 @@ func (h *ConsentHandler) Lookup(c fiber.Ctx) error {
 	return c.JSON(fiber.Map{"states": states})
 }
 
+// consentAudiencePage is GET /v1/consents/audience's answer, for the
+// document.
+type consentAudiencePage struct {
+	Items []consent.AudienceEntry `json:"items"`
+	// Next is the after of the next page, null on the last.
+	Next *string `json:"next" format:"uuid"`
+} //	@name	ConsentAudiencePage
+
 // Audience is GET /v1/consents/audience: SkyNotify's list of the addresses a
 // purpose's mail may go to.
+//
+//	@Summary		İzinli alıcıları listele
+//	@Description	SkyNotify'ın, amacın e-postasını gönderebileceği adresler: onaylı ve açık izinler, izin kimliği sırasıyla, sayfa sayfa. Her kayıt e-postanın altına ve List-Unsubscribe başlığına konacak geri çekme bağlantısını taşır; yenileme sorusu zamanı gelen izin için renewalDue true ve renewUrl (davet yerine yenileme sorusu gönderilir). Sonraki sayfa için next, after olarak verilir; son sayfada next null. Amaç e-posta amacı olmalı. Kişinin token'ı rolü taşısa da 403 alır.
+//	@ID				listConsentAudience
+//	@Tags			İletişim izinleri
+//	@Security		keycloakApp[consent:audience:read]
+//	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
+//	@Produce		json
+//	@Param			purpose	query		string	true	"Amaç: event_invitations ya da promotional"
+//	@Param			after	query		string	false	"Önceki sayfanın next değeri (bu izinden sonrası)"	format(uuid)
+//	@Param			limit	query		int		false	"Sayfa boyu, 1–1000"								minimum(1)	maximum(1000)	default(1000)
+//	@Success		200		{object}	consentAudiencePage
+//	@Failure		400		{object}	openapi.Problem	"Amaç, after ya da limit geçersiz (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:audience:read yok (consent_role_missing)"
+//	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
+//	@Router			/consents/audience [get]
 func (h *ConsentHandler) Audience(c fiber.Ctx) error {
 	if !h.enabled() {
 		return consentError(c, consent.ErrDisabled)
@@ -260,10 +349,33 @@ func (h *ConsentHandler) Audience(c fiber.Ctx) error {
 type renewalBody struct {
 	Purpose string      `json:"purpose"`
 	IDs     []uuid.UUID `json:"ids"`
-}
+} //	@name	ConsentRenewalRequest
+
+// consentRenewalAnswer is POST /v1/consents/renewal-requests' answer, for
+// the document.
+type consentRenewalAnswer struct {
+	// Requested is how many grants now hold a standing renewal question.
+	Requested int64 `json:"requested"`
+} //	@name	ConsentRenewalAnswer
 
 // RequestRenewal is POST /v1/consents/renewal-requests: SkyNotify sent the
 // renewal question to these grants.
+//
+//	@Summary		Yenileme sorusunun gönderildiğini bildir
+//	@Description	SkyNotify bu izinlere yenileme sorusunu gönderdi: yalnız amacın açık, onaylı, yenilemesi gelmiş ve bekleyen sorusu olmayan izinleri değişir; requested kaç izin değiştiğini söyler. Yanıtlanmayan soru bir süre sonra izni bitirir. Yenilenmeyen amaç (promotional) için hiçbir şey değişmez. ids 1–1000 izin kimliği (Audience'ın id'leri). Kişinin token'ı rolü taşısa da 403 alır.
+//	@ID				requestConsentRenewal
+//	@Tags			İletişim izinleri
+//	@Security		keycloakApp[consent:audience:read]
+//	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		renewalBody				true	"Amaç ve 1–1000 izin kimliği"
+//	@Success		200		{object}	consentRenewalAnswer
+//	@Failure		400		{object}	openapi.Problem	"Gövde ya da amaç geçersiz, kimlik yok ya da 1000'den çok (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:audience:read yok (consent_role_missing)"
+//	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
+//	@Router			/consents/renewal-requests [post]
 func (h *ConsentHandler) RequestRenewal(c fiber.Ctx) error {
 	if !h.enabled() {
 		return consentError(c, consent.ErrDisabled)
@@ -292,10 +404,26 @@ type ownGrantBody struct {
 	// Source is where the person ticked the box: self (unset) or signup,
 	// the first Account Center screen after the account was opened.
 	Source string `json:"source"`
-}
+} //	@name	OwnConsentRequest
 
 // GrantMine is POST /v1/users/me/consents: a signed-in person consents for
 // their own account (Account Center, Place or Guessr with their sign-in).
+//
+//	@Summary		Kendi iletişim iznini ver
+//	@Description	Girişli kişi kendi hesabı için izin verir (Hesap Merkezi, Place ya da Guessr kişinin girişiyle). Hesabın izni doğrulanmış sayılır, hemen active olur. Amaçlar: event_invitations, promotional, team_page_objection (ekip sayfalarında görünmeme itirazı). source boş ya da self; signup, hesap açıldıktan sonraki ilk Hesap Merkezi ekranı. Açık izin varsa yenisi yazılmaz ve 200 döner; yeni kayıt 201. Servis hesabı 403 alır.
+//	@ID				grantOwnConsent
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		ownGrantBody	true	"Amaç, metin sürümü (boşsa güncel metin), kaynak"
+//	@Success		200		{object}	grantAnswer		"Açık izin zaten vardı"
+//	@Success		201		{object}	grantAnswer		"İzin kaydedildi"
+//	@Failure		400		{object}	openapi.Problem	"Gövde, amaç ya da kaynak geçersiz (consent_invalid), metin sürümü bilinmiyor (consent_text_unknown), amaç alınmıyor (purpose_not_enabled)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabının token'ı (consent_person_only)"
+//	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
+//	@Router			/users/me/consents [post]
 func (h *ConsentHandler) GrantMine(c fiber.Ctx) error {
 	if !h.enabled() {
 		return consentError(c, consent.ErrDisabled)
@@ -330,7 +458,31 @@ func (h *ConsentHandler) GrantMine(c fiber.Ctx) error {
 	return c.Status(status).JSON(grantAnswer{Status: result.Status})
 }
 
+// ownConsents is GET /v1/users/me/consents' answer, for the document.
+type ownConsents struct {
+	Items []consent.Own `json:"items"`
+} //	@name	OwnConsents
+
+// ownConsentWithdrawal is DELETE /v1/users/me/consents/:purpose's answer,
+// for the document.
+type ownConsentWithdrawal struct {
+	// Withdrawn is how many open grants ended.
+	Withdrawn int64 `json:"withdrawn"`
+} //	@name	OwnConsentWithdrawal
+
 // Mine is GET /v1/users/me/consents.
+//
+//	@Summary		Kendi iletişim izinlerini listele
+//	@Description	Girişli kişinin izinleri, bitenler dahil, en yenisi önce: hesabının izinleri ve adreslerinden biri (Keycloak'taki kişisel e-posta dahil) için verilmiş izinler. Kişinin adresleri okunamazsa 503 (consent_addresses_unavailable, Retry-After). Servis hesabı 403 alır.
+//	@ID				listOwnConsents
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{object}	ownConsents
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabının token'ı (consent_person_only)"
+//	@Failure		503	{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable) ya da kişinin adresleri okunamıyor (consent_addresses_unavailable)"
+//	@Router			/users/me/consents [get]
 func (h *ConsentHandler) Mine(c fiber.Ctx) error {
 	if !h.enabled() {
 		return consentError(c, consent.ErrDisabled)
@@ -348,6 +500,20 @@ func (h *ConsentHandler) Mine(c fiber.Ctx) error {
 }
 
 // WithdrawMine is DELETE /v1/users/me/consents/:purpose.
+//
+//	@Summary		Kendi iletişim iznini geri çek
+//	@Description	Girişli kişinin amaçtaki bütün açık izinlerini bitirir: hesabının izni ve adreslerinden birine e-posta gönderen her izin, Keycloak'taki kişisel e-posta dahil. Adresler okunamazsa core'un ulaştıklarını hemen bitirir ve 503 (consent_addresses_unavailable, Retry-After) döner: kişi yeniden dener. Tekrarlanabilir. Servis hesabı 403 alır.
+//	@ID				withdrawOwnConsent
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			purpose	path		string	true	"Amaç: event_invitations, promotional ya da team_page_objection"
+//	@Success		200		{object}	ownConsentWithdrawal
+//	@Failure		400		{object}	openapi.Problem	"Amaç geçersiz (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabının token'ı (consent_person_only)"
+//	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable) ya da kişinin adresleri okunamıyor (consent_addresses_unavailable)"
+//	@Router			/users/me/consents/{purpose} [delete]
 func (h *ConsentHandler) WithdrawMine(c fiber.Ctx) error {
 	if !h.enabled() {
 		return consentError(c, consent.ErrDisabled)
@@ -492,9 +658,41 @@ func tokenFrom(c fiber.Ctx) string {
 	return strings.TrimSpace(c.FormValue("token"))
 }
 
+// consentWithdrawForm is POST /v1/consents/withdraw's form body, for the
+// document.
+type consentWithdrawForm struct {
+	// Token is the link's token, when the address does not carry it (the
+	// page's button).
+	Token string `json:"token"`
+	// ListUnsubscribe is One-Click for a mail client's one-click
+	// unsubscribe (RFC 8058).
+	ListUnsubscribe string `json:"List-Unsubscribe" enums:"One-Click"`
+} //	@name	ConsentWithdrawForm
+
+// consentConfirmForm is POST /v1/consents/confirm's form body, for the
+// document.
+type consentConfirmForm struct {
+	// Token is the link's token, when the address does not carry it (the
+	// page's button).
+	Token string `json:"token"`
+} //	@name	ConsentConfirmForm
+
 // WithdrawPage is GET /v1/consents/withdraw: it names the consent the link
 // is for and asks before it acts, so a mail scanner that opens the link
 // withdraws nothing.
+//
+//	@Summary		Geri çekme sayfasını aç
+//	@Description	E-postadaki geri çekme bağlantısı: bağlantının hangi izne ait olduğunu söyler ve düğmeyle sorar; açmak bir şey değiştirmez (e-posta tarayıcısı açsa da izin geri çekilmez). Giriş yok: bağlantıdaki imzalı token izindir. İzin artık kayıtlı değilse de 200 ("Onay zaten yok"). İstemci adresi başına dakikada 120 istek.
+//	@ID				showConsentWithdrawPage
+//	@Tags			İletişim izinleri
+//	@Security
+//	@Produce		html,plain
+//	@Param			token	query		string	true	"Bağlantının imzalı token'ı"
+//	@Success		200		{string}	string	"HTML sayfa"
+//	@Failure		400		{string}	string	"Bağlantı geçersiz (HTML sayfa)"
+//	@Failure		429		{string}	string	"İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		503		{string}	string	"İletişim izinleri kapalı (HTML sayfa)"
+//	@Router			/consents/withdraw [get]
 func (h *ConsentHandler) WithdrawPage(c fiber.Ctx) error {
 	token := strings.TrimSpace(c.Query("token"))
 	grant, err := h.svc.WithdrawLinkGrant(c.Context(), token)
@@ -522,6 +720,21 @@ func (h *ConsentHandler) WithdrawPage(c fiber.Ctx) error {
 // client's one-click unsubscribe (RFC 8058: the body is
 // List-Unsubscribe=One-Click, form-encoded or multipart, and the token is in
 // the address). It can be repeated: a second POST answers as the first.
+//
+//	@Summary		İletişim iznini bağlantıyla geri çek
+//	@Description	Geri çekme sayfasının düğmesi ya da e-posta istemcisinin tek tıkla abonelikten çıkışı (RFC 8058: gövde List-Unsubscribe=One-Click, token adreste). Bağlantının kişisinin amaçtaki bütün açık izinleri biter; bağlantı eski bir davetten gelse de çalışır. Tekrarlanabilir: ikinci istek ilki gibi yanıtlanır. Giriş yok: imzalı token izindir; adreste (token) ya da formda. Tek tık yanıtı düz metindir (ok, invalid link, unavailable), yönlendirme yok; sayfa düğmesinin yanıtı HTML sayfa. İstemci adresi başına dakikada 600 istek (e-posta sağlayıcılarının tek tık istekleri az sayıda adresten gelir).
+//	@ID				withdrawConsentByLink
+//	@Tags			İletişim izinleri
+//	@Security
+//	@Accept			multipart/form-data
+//	@Produce		html,plain
+//	@Param			token	query		string				false	"Bağlantının imzalı token'ı (tek tıkta adreste)"
+//	@Param			body	body		consentWithdrawForm	false	"Sayfa düğmesi: token; tek tık: List-Unsubscribe=One-Click. application/x-www-form-urlencoded da okunur"
+//	@Success		200		{string}	string				"HTML sayfa ya da tek tıkta ok"
+//	@Failure		400		{string}	string				"Bağlantı geçersiz (HTML sayfa ya da invalid link)"
+//	@Failure		429		{string}	string				"İstemci adresi başına dakikada 600 istek aşıldı (düz metin)"
+//	@Failure		503		{string}	string				"İletişim izinleri kapalı (HTML sayfa ya da unavailable)"
+//	@Router			/consents/withdraw [post]
 func (h *ConsentHandler) Withdraw(c fiber.Ctx) error {
 	oneClick := c.FormValue("List-Unsubscribe") == "One-Click"
 	via := consent.WithdrawByPage
@@ -562,6 +775,20 @@ func (h *ConsentHandler) Withdraw(c fiber.Ctx) error {
 // confirms: the purpose of the grant the link names and the text it was
 // given on, with the Açık Rıza Metni and the aydınlatma metni. Opening it
 // changes nothing.
+//
+//	@Summary		Onay sayfasını aç
+//	@Description	E-postadaki onay bağlantısı: kişinin neyi onayladığını (amaç ve kutunun yanındaki metin, Açık Rıza Metni ve KVKK Aydınlatma Metni bağlantılarıyla) gösterir ve düğmeyle sorar; açmak bir şey değiştirmez. Bekleyen izin için doğrulama, açık izin için yenileme ("Onayın sürsün mü?") sorar. Giriş yok: bağlantıdaki imzalı token izindir. İstemci adresi başına dakikada 120 istek.
+//	@ID				showConsentConfirmPage
+//	@Tags			İletişim izinleri
+//	@Security
+//	@Produce		html,plain
+//	@Param			token	query		string	true	"Bağlantının imzalı token'ı"
+//	@Success		200		{string}	string	"HTML sayfa"
+//	@Failure		400		{string}	string	"Bağlantı geçersiz (HTML sayfa)"
+//	@Failure		410		{string}	string	"Bağlantının süresi dolmuş ya da izin artık kayıtlı değil (HTML sayfa)"
+//	@Failure		429		{string}	string	"İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		503		{string}	string	"İletişim izinleri kapalı (HTML sayfa)"
+//	@Router			/consents/confirm [get]
 func (h *ConsentHandler) ConfirmPage(c fiber.Ctx) error {
 	token := strings.TrimSpace(c.Query("token"))
 	grant, err := h.svc.ConfirmLinkGrant(c.Context(), token)
@@ -608,6 +835,22 @@ const (
 )
 
 // Confirm is POST /v1/consents/confirm.
+//
+//	@Summary		İletişim iznini bağlantıyla onayla
+//	@Description	Onay sayfasının düğmesi: bekleyen izin active olur (kişi adresin kendisinin olduğunu gösterdi), açık izin yenilenir. Bitmiş iznin bağlantısı bir şey yapmaz: geri çekme, kişi yeniden izin verene kadar sürer. Giriş yok: imzalı token izindir; adreste (token) ya da formda. Yanıt HTML sayfa. İstemci adresi başına dakikada 120 istek.
+//	@ID				confirmConsentByLink
+//	@Tags			İletişim izinleri
+//	@Security
+//	@Accept			multipart/form-data
+//	@Produce		html,plain
+//	@Param			token	query		string				false	"Bağlantının imzalı token'ı"
+//	@Param			body	body		consentConfirmForm	false	"Sayfa düğmesi: token. application/x-www-form-urlencoded da okunur"
+//	@Success		200		{string}	string				"HTML sayfa"
+//	@Failure		400		{string}	string				"Bağlantı geçersiz (HTML sayfa)"
+//	@Failure		410		{string}	string				"Bağlantının süresi dolmuş ya da izin artık kayıtlı değil (HTML sayfa)"
+//	@Failure		429		{string}	string				"İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		503		{string}	string				"İletişim izinleri kapalı (HTML sayfa)"
+//	@Router			/consents/confirm [post]
 func (h *ConsentHandler) Confirm(c fiber.Ctx) error {
 	outcome, err := h.svc.Confirm(c.Context(), tokenFrom(c))
 	if err != nil {

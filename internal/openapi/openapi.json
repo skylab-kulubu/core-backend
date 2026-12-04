@@ -1,6 +1,138 @@
 {
     "components": {
         "schemas": {
+            "AccountDeletion": {
+                "properties": {
+                    "awaitingManualStep": {
+                        "description": "true while an operator carries out a service's step by hand\n(docs/account-self-delete.md): the person's retry cannot help.",
+                        "type": "boolean"
+                    },
+                    "completedAt": {
+                        "type": "string"
+                    },
+                    "partial": {
+                        "type": "boolean"
+                    },
+                    "platformBlocked": {
+                        "type": "boolean"
+                    },
+                    "receipt": {
+                        "type": "string"
+                    },
+                    "receiptExpiresAt": {
+                        "type": "string"
+                    },
+                    "requestedAt": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/account.SelfDeletionStatus"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "AppPreferenceItem": {
+                "properties": {
+                    "schemaVersion": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    },
+                    "value": {},
+                    "version": {
+                        "example": 3,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "AppPreferenceList": {
+                "properties": {
+                    "app": {
+                        "example": "forms",
+                        "type": "string"
+                    },
+                    "items": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/AppPreferenceItem"
+                        },
+                        "description": "Items are the person's keys in the app; none is {}.",
+                        "type": "object"
+                    }
+                },
+                "type": "object"
+            },
+            "AppPreferenceStored": {
+                "properties": {
+                    "app": {
+                        "example": "forms",
+                        "type": "string"
+                    },
+                    "key": {
+                        "example": "formlarim.details",
+                        "type": "string"
+                    },
+                    "schemaVersion": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    },
+                    "value": {},
+                    "version": {
+                        "example": 3,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "AppPreferenceSummaries": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/AppPreferenceSummary"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "AppPreferenceSummary": {
+                "properties": {
+                    "app": {
+                        "type": "string"
+                    },
+                    "keys": {
+                        "type": "integer"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "AppPreferenceWrite": {
+                "properties": {
+                    "schemaVersion": {
+                        "default": 1,
+                        "description": "SchemaVersion is the app's own version of the value's shape, 1–1000;\nleft out it is 1.",
+                        "maximum": 1000,
+                        "minimum": 1,
+                        "type": "integer"
+                    },
+                    "value": {
+                        "description": "Value is any JSON but null, at most 4096 bytes compact."
+                    }
+                },
+                "type": "object"
+            },
             "CapabilityFeatures": {
                 "description": "Features are what core sends now whatever an Event asks for\n(capabilityFeatures).",
                 "properties": {
@@ -10,6 +142,188 @@
                     "attendanceWelcomeMail": {
                         "description": "AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan\nqueues the door's \"hoş geldin\" and \"katılımın alındı\" mails now;\noff, an Event's attendanceWelcomeMail/attendanceRecordedMail is kept\nbut sends nothing.",
                         "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "CommunicationPreferenceChange": {
+                "properties": {
+                    "category": {
+                        "description": "Category is all (the master switch), club:<kind> or\nteam:<groupId>:<kind>; kind is duyuru or haber.",
+                        "example": "club:duyuru",
+                        "type": "string"
+                    },
+                    "channel": {
+                        "enum": [
+                            "email"
+                        ],
+                        "type": "string"
+                    },
+                    "enabled": {
+                        "description": "Enabled is true or false; null forgets the choice.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "CommunicationPreferenceUpdate": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/CommunicationPreferenceChange"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "tracking": {
+                        "$ref": "#/components/schemas/CommunicationTrackingChange"
+                    }
+                },
+                "type": "object"
+            },
+            "CommunicationTrackingChange": {
+                "properties": {
+                    "enabled": {
+                        "description": "Enabled is true or false: checked, then ignored.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "ConsentAddressRequest": {
+                "properties": {
+                    "email": {
+                        "type": "string"
+                    },
+                    "purpose": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ConsentAddressWithdrawal": {
+                "properties": {
+                    "withdrawn": {
+                        "description": "Withdrawn is whether an open grant ended.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "ConsentAudiencePage": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/consent.AudienceEntry"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "next": {
+                        "description": "Next is the after of the next page, null on the last.",
+                        "format": "uuid",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ConsentConfirmForm": {
+                "properties": {
+                    "token": {
+                        "description": "Token is the link's token, when the address does not carry it (the\npage's button).",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ConsentGrantAnswer": {
+                "properties": {
+                    "status": {
+                        "$ref": "#/components/schemas/consent.Status"
+                    }
+                },
+                "type": "object"
+            },
+            "ConsentLookupRequest": {
+                "properties": {
+                    "emails": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "purpose": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ConsentLookupResult": {
+                "properties": {
+                    "states": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/consent.Status"
+                        },
+                        "description": "States are the asked addresses with an open grant, normalized\n(lowercase): active or pending. An address with none is absent.",
+                        "type": "object"
+                    }
+                },
+                "type": "object"
+            },
+            "ConsentRecordRequest": {
+                "properties": {
+                    "email": {
+                        "type": "string"
+                    },
+                    "emailVerified": {
+                        "type": "boolean"
+                    },
+                    "purpose": {
+                        "type": "string"
+                    },
+                    "textVersion": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ConsentRenewalAnswer": {
+                "properties": {
+                    "requested": {
+                        "description": "Requested is how many grants now hold a standing renewal question.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "ConsentRenewalRequest": {
+                "properties": {
+                    "ids": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "purpose": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ConsentWithdrawForm": {
+                "properties": {
+                    "List-Unsubscribe": {
+                        "description": "ListUnsubscribe is One-Click for a mail client's one-click\nunsubscribe (RFC 8058).",
+                        "enum": [
+                            "One-Click"
+                        ],
+                        "type": "string"
+                    },
+                    "token": {
+                        "description": "Token is the link's token, when the address does not carry it (the\npage's button).",
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -410,6 +724,42 @@
                 },
                 "type": "object"
             },
+            "OwnConsentRequest": {
+                "properties": {
+                    "purpose": {
+                        "type": "string"
+                    },
+                    "source": {
+                        "description": "Source is where the person ticked the box: self (unset) or signup,\nthe first Account Center screen after the account was opened.",
+                        "type": "string"
+                    },
+                    "textVersion": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "OwnConsentWithdrawal": {
+                "properties": {
+                    "withdrawn": {
+                        "description": "Withdrawn is how many open grants ended.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "OwnConsents": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/consent.Own"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
             "PersonalEmailChange": {
                 "properties": {
                     "address": {
@@ -588,9 +938,81 @@
                 },
                 "type": "object"
             },
+            "SubjectRequestPatch": {
+                "properties": {
+                    "answerSummary": {
+                        "type": "string"
+                    },
+                    "answeredOn": {
+                        "format": "date",
+                        "type": "string"
+                    },
+                    "channel": {
+                        "$ref": "#/components/schemas/subjectrequest.Channel"
+                    },
+                    "receivedOn": {
+                        "format": "date",
+                        "type": "string"
+                    },
+                    "requestTypes": {
+                        "items": {
+                            "$ref": "#/components/schemas/subjectrequest.Type"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "requesterContact": {
+                        "example": "ayse@example.com",
+                        "type": "string"
+                    },
+                    "requesterName": {
+                        "example": "Ayşe Yılmaz",
+                        "type": "string"
+                    },
+                    "responder": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/subjectrequest.Status"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    },
+                    "userId": {
+                        "format": "uuid",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "TemporaryPasswordRequest": {
                 "properties": {
                     "password": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "UnsubscribeForm": {
+                "properties": {
+                    "List-Unsubscribe": {
+                        "description": "ListUnsubscribe is One-Click for a mail client's one-click\nunsubscribe (RFC 8058): the link's categories.",
+                        "enum": [
+                            "One-Click"
+                        ],
+                        "type": "string"
+                    },
+                    "kapsam": {
+                        "description": "Kapsam is the page's button: categories (the link's categories,\nalso when empty), sources (every kind of the link's sources) or all\n(the channel's master switch).",
+                        "enum": [
+                            "categories",
+                            "sources",
+                            "all"
+                        ],
+                        "type": "string"
+                    },
+                    "t": {
+                        "description": "T is the link's token, when the address does not carry it (the\npage's buttons).",
                         "type": "string"
                     }
                 },
@@ -657,6 +1079,23 @@
                 },
                 "type": "object"
             },
+            "account.SelfDeletionStatus": {
+                "enum": [
+                    "blocking",
+                    "pending",
+                    "processing",
+                    "completed",
+                    "manual_intervention"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "SelfDeletionBlocking",
+                    "SelfDeletionPending",
+                    "SelfDeletionProcessing",
+                    "SelfDeletionCompleted",
+                    "SelfDeletionManualIntervention"
+                ]
+            },
             "authz.Level": {
                 "enum": [
                     "LEADER",
@@ -701,6 +1140,324 @@
                     }
                 },
                 "type": "object"
+            },
+            "commpref.Cell": {
+                "properties": {
+                    "effective": {
+                        "description": "Effective is whether the message goes: enabled and the channel's\nmaster switch on.",
+                        "type": "boolean"
+                    },
+                    "enabled": {
+                        "description": "Enabled is the switch's value, the master switch not applied.",
+                        "type": "boolean"
+                    },
+                    "explicit": {
+                        "description": "Explicit is the person's own choice on this switch, null when none.",
+                        "type": "boolean"
+                    },
+                    "from": {
+                        "description": "From is the team the value comes from when it is not the switch's\nown: an explicit choice above it (Karar D5) or, for a default, the\nteam above the person is in (Y1).",
+                        "type": "string"
+                    },
+                    "origin": {
+                        "$ref": "#/components/schemas/commpref.Origin"
+                    }
+                },
+                "type": "object"
+            },
+            "commpref.Channel": {
+                "enum": [
+                    "email"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "ChannelEmail"
+                ]
+            },
+            "commpref.ChannelCells": {
+                "additionalProperties": {
+                    "$ref": "#/components/schemas/commpref.Cell"
+                },
+                "description": "Master is each channel's master switch (\"all\").",
+                "type": "object"
+            },
+            "commpref.KindCells": {
+                "description": "Club is club-wide mail.",
+                "properties": {
+                    "duyuru": {
+                        "$ref": "#/components/schemas/commpref.ChannelCells"
+                    },
+                    "haber": {
+                        "$ref": "#/components/schemas/commpref.ChannelCells"
+                    }
+                },
+                "type": "object"
+            },
+            "commpref.Origin": {
+                "enum": [
+                    "explicit",
+                    "inherited",
+                    "default"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "OriginExplicit",
+                    "OriginInherited",
+                    "OriginDefault"
+                ]
+            },
+            "commpref.Screen": {
+                "properties": {
+                    "channels": {
+                        "description": "Channels are the channels of every switch below, in order.",
+                        "items": {
+                            "$ref": "#/components/schemas/commpref.Channel"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "club": {
+                        "$ref": "#/components/schemas/commpref.KindCells"
+                    },
+                    "followable": {
+                        "description": "Followable are the publicly listed teams outside both lists.",
+                        "items": {
+                            "$ref": "#/components/schemas/commpref.TeamRef"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "following": {
+                        "description": "Following are the other teams the person made a choice on (Karar\nD7: following is off by default), as trees.",
+                        "items": {
+                            "$ref": "#/components/schemas/commpref.TeamRow"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "master": {
+                        "$ref": "#/components/schemas/commpref.ChannelCells"
+                    },
+                    "partial": {
+                        "description": "Partial marks the answer to a tracking-only PUT while Keycloak did\nnot answer: only tracking is read, the rest is empty; read the screen\nagain.",
+                        "type": "boolean"
+                    },
+                    "teams": {
+                        "description": "Teams are the person's teams, as trees from their top teams, every\nsub-team included.",
+                        "items": {
+                            "$ref": "#/components/schemas/commpref.TeamRow"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "tracking": {
+                        "$ref": "#/components/schemas/commpref.TrackingState"
+                    }
+                },
+                "type": "object"
+            },
+            "commpref.TeamRef": {
+                "properties": {
+                    "code": {
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "type": "string"
+                    },
+                    "groupId": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "commpref.TeamRow": {
+                "properties": {
+                    "children": {
+                        "items": {
+                            "$ref": "#/components/schemas/commpref.TeamRow"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "code": {
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "type": "string"
+                    },
+                    "groupId": {
+                        "type": "string"
+                    },
+                    "hidden": {
+                        "description": "Hidden marks a hidden team the person is not in but has a choice on:\nits code and path are left out and its name is HiddenTeamName. Its\nswitches are off; forgetting the choice (null) removes the row.",
+                        "type": "boolean"
+                    },
+                    "kinds": {
+                        "$ref": "#/components/schemas/commpref.KindCells"
+                    },
+                    "member": {
+                        "description": "Member is whether the person is in the team (or a team below it).",
+                        "type": "boolean"
+                    },
+                    "path": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "commpref.TrackingMode": {
+                "enum": [
+                    "opt_out",
+                    "opt_in"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "TrackingOptOut",
+                    "TrackingOptIn"
+                ]
+            },
+            "commpref.TrackingState": {
+                "description": "Tracking is whether the person is tracked (TrackingState): no\nchannel, no category of the lists above. Kept for one release after\nB9 for an older Account center.",
+                "properties": {
+                    "effective": {
+                        "description": "Effective is whether core lets SkyNotify track the person now; for the\nsigned-in person, the same as Enabled.",
+                        "type": "boolean"
+                    },
+                    "enabled": {
+                        "description": "Enabled is whether the mode tracks anyone.",
+                        "type": "boolean"
+                    },
+                    "mode": {
+                        "$ref": "#/components/schemas/commpref.TrackingMode"
+                    }
+                },
+                "type": "object"
+            },
+            "consent.AudienceEntry": {
+                "properties": {
+                    "confirmedAt": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "description": "ID is the grant: the cursor, and what a renewal request names.",
+                        "type": "string"
+                    },
+                    "renewUrl": {
+                        "type": "string"
+                    },
+                    "renewalDue": {
+                        "description": "RenewalDue: nothing showed for RenewalAfter that the person still\nwants these mails. SkyNotify sends the renewal question with RenewURL\ninstead of an invitation, then reports it (RequestRenewal). Always\nfalse for a purpose that does not renew (promotional).",
+                        "type": "boolean"
+                    },
+                    "renewalRequestedAt": {
+                        "description": "RenewalRequestedAt is when the standing renewal question was asked\n(RenewalQuestionSQL); absent when none stands, a question the person\nanswered by attending included.",
+                        "type": "string"
+                    },
+                    "subject": {
+                        "description": "Subject is \"account\" for a person's own grant (the address is their\naccount's, read now), \"address\" for a grant given for an address.",
+                        "type": "string"
+                    },
+                    "textVersion": {
+                        "description": "TextVersion is the text the grant was given on: event_invitations'\ndavet-v1 named the invitations alone, davet-v2 the announcements too.",
+                        "type": "string"
+                    },
+                    "withdrawUrl": {
+                        "description": "WithdrawURL goes in the mail's footer and in its List-Unsubscribe\nheader, with List-Unsubscribe-Post: List-Unsubscribe=One-Click.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "consent.Own": {
+                "properties": {
+                    "confirmedAt": {
+                        "type": "string"
+                    },
+                    "endedAt": {
+                        "type": "string"
+                    },
+                    "grantedAt": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "purpose": {
+                        "$ref": "#/components/schemas/consent.Purpose"
+                    },
+                    "source": {
+                        "$ref": "#/components/schemas/consent.Source"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/consent.Status"
+                    },
+                    "subject": {
+                        "type": "string"
+                    },
+                    "textVersion": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "consent.Purpose": {
+                "enum": [
+                    "event_invitations",
+                    "promotional",
+                    "recruitment_pool",
+                    "team_page",
+                    "team_page_objection"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "PurposeEventInvitations",
+                    "PurposePromotional",
+                    "PurposeRecruitmentPool",
+                    "PurposeTeamPage",
+                    "PurposeTeamPageObjection"
+                ]
+            },
+            "consent.Source": {
+                "enum": [
+                    "guest_apply",
+                    "forms",
+                    "place",
+                    "guessr",
+                    "self",
+                    "signup"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "SourceGuestApply",
+                    "SourceForms",
+                    "SourcePlace",
+                    "SourceGuessr",
+                    "SourceSelf",
+                    "SourceSignup"
+                ]
+            },
+            "consent.Status": {
+                "enum": [
+                    "pending",
+                    "active",
+                    "withdrawn",
+                    "expired",
+                    "superseded"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "StatusPending",
+                    "StatusActive",
+                    "StatusWithdrawn",
+                    "StatusExpired",
+                    "StatusSuperseded"
+                ]
             },
             "dashboard.Applications": {
                 "properties": {
@@ -2646,6 +3403,212 @@
                 },
                 "type": "object"
             },
+            "subjectrequest.Action": {
+                "enum": [
+                    "create",
+                    "update"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "ActionCreate",
+                    "ActionUpdate"
+                ]
+            },
+            "subjectrequest.Channel": {
+                "enum": [
+                    "email",
+                    "post",
+                    "in_person"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "ChannelEmail",
+                    "ChannelPost",
+                    "ChannelInPerson"
+                ]
+            },
+            "subjectrequest.Event": {
+                "properties": {
+                    "action": {
+                        "$ref": "#/components/schemas/subjectrequest.Action"
+                    },
+                    "actorId": {
+                        "type": "string"
+                    },
+                    "at": {
+                        "type": "string"
+                    },
+                    "fields": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/subjectrequest.Status"
+                    }
+                },
+                "type": "object"
+            },
+            "subjectrequest.Input": {
+                "properties": {
+                    "answerSummary": {
+                        "type": "string"
+                    },
+                    "answeredOn": {
+                        "type": "string"
+                    },
+                    "channel": {
+                        "$ref": "#/components/schemas/subjectrequest.Channel"
+                    },
+                    "receivedOn": {
+                        "type": "string"
+                    },
+                    "requestTypes": {
+                        "items": {
+                            "$ref": "#/components/schemas/subjectrequest.Type"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "requesterContact": {
+                        "type": "string"
+                    },
+                    "requesterName": {
+                        "type": "string"
+                    },
+                    "responder": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/subjectrequest.Status"
+                    },
+                    "userId": {
+                        "description": "UserID is the account's id as text: anything but one is user_invalid.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "subjectrequest.Request": {
+                "properties": {
+                    "answerSummary": {
+                        "type": "string"
+                    },
+                    "answeredOn": {
+                        "type": "string"
+                    },
+                    "channel": {
+                        "$ref": "#/components/schemas/subjectrequest.Channel"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "createdBy": {
+                        "type": "string"
+                    },
+                    "dueOn": {
+                        "type": "string"
+                    },
+                    "events": {
+                        "description": "Events is the trail, oldest first: only on a single request.",
+                        "items": {
+                            "$ref": "#/components/schemas/subjectrequest.Event"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "receivedOn": {
+                        "type": "string"
+                    },
+                    "requestTypes": {
+                        "items": {
+                            "$ref": "#/components/schemas/subjectrequest.Type"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "requesterContact": {
+                        "type": "string"
+                    },
+                    "requesterName": {
+                        "type": "string"
+                    },
+                    "responder": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/subjectrequest.Status"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    },
+                    "updatedBy": {
+                        "type": "string"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "subjectrequest.Status": {
+                "enum": [
+                    "received",
+                    "awaiting_verification",
+                    "answered",
+                    "rejected"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "StatusReceived",
+                    "StatusAwaitingVerification",
+                    "StatusAnswered",
+                    "StatusRejected"
+                ]
+            },
+            "subjectrequest.Type": {
+                "enum": [
+                    "learn",
+                    "info",
+                    "purpose",
+                    "recipients",
+                    "rectify",
+                    "erase",
+                    "notify_recipients",
+                    "object_automated",
+                    "compensation",
+                    "other"
+                ],
+                "type": "string",
+                "x-enum-comments": {
+                    "TypeCompensation": "(ğ) compensation of damage",
+                    "TypeErase": "(e) erasure or destruction (md. 7)",
+                    "TypeInfo": "(b) information on the processing",
+                    "TypeLearn": "(a) whether their data is processed",
+                    "TypeNotifyRecipients": "(f) telling the third parties of (d) and (e)",
+                    "TypeObjectAutomated": "(g) objection to an automated result",
+                    "TypePurpose": "(c) its purpose and whether it is kept to",
+                    "TypeRecipients": "(ç) the third parties it was transferred to",
+                    "TypeRectify": "(d) rectification"
+                },
+                "x-enum-varnames": [
+                    "TypeLearn",
+                    "TypeInfo",
+                    "TypePurpose",
+                    "TypeRecipients",
+                    "TypeRectify",
+                    "TypeErase",
+                    "TypeNotifyRecipients",
+                    "TypeObjectAutomated",
+                    "TypeCompensation",
+                    "TypeOther"
+                ]
+            },
             "ticket.CheckIn": {
                 "properties": {
                     "createdAt": {
@@ -2875,6 +3838,233 @@
     },
     "openapi": "3.1.0",
     "paths": {
+        "/account-deletion-requests/self": {
+            "post": {
+                "description": "Kişi Hesap Merkezi'nden kendi hesabını siler: hesap hemen bütün platformda kapanır, servislerdeki veriler sırayla silinir. Bu rota genel token adımından önce kayıtlıdır ve kimliği kendisi doğrular: Authorization'da Hesap Merkezi istemcisinin (account-center) Bearer access token'ı ve yeni kimlik kanıtı, ya X-Sky-Sudo (Hesap Merkezi'nin Sudo kipi token'ı, Keycloak'a sorulur) ya da X-Account-Reauth-Token (son 5 dakikada giriş yapılmış, yalnız account-center'a kesilmiş ID token); ikisi gelirse X-Sky-Sudo karar verir. Belge sayfasının (api-docs) token'ı kabul edilmez. Idempotency-Key zorunlu: 32 rastgele bayt, dolgusuz base64url (43 karakter); aynı anahtarın tekrarı aynı sonucu ve makbuzu döner. Kabul edilmiş bir anahtarın X-Sky-Sudo'lu tekrarı Sudo kanıtına bakılmadan saklı sonucu döner (silme, kanıtın bağlı olduğu oturumu kapatır). Gövde boş olmalı. Yanıttaki receipt yalnız burada verilir: durum ve yeniden deneme rotaları Authorization: DeletionReceipt <receipt> ile çağrılır. 202 silme sürüyor; 200 tamamlandı ya da elle müdahale bekliyor. Yanıt saklanmaz (no-store).",
+                "operationId": "deleteOwnAccount",
+                "parameters": [
+                    {
+                        "description": "Bearer <account-center access token>",
+                        "in": "header",
+                        "name": "Authorization",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sudo kipi token'ı (X-Account-Reauth-Token yerine)",
+                        "in": "header",
+                        "name": "X-Sky-Sudo",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Taze ID token (X-Sky-Sudo yoksa zorunlu)",
+                        "in": "header",
+                        "name": "X-Account-Reauth-Token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "32 bayt, dolgusuz base64url (43 karakter)",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccountDeletion"
+                                }
+                            }
+                        },
+                        "description": "Silme tamamlandı ya da elle müdahale bekliyor"
+                    },
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccountDeletion"
+                                }
+                            }
+                        },
+                        "description": "Silme sürüyor"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde boş değil (invalid_request) ya da Idempotency-Key geçersiz (invalid_idempotency_key)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bearer ya da yeni kimlik kanıtı geçersiz (invalid_end_user_token, WWW-Authenticate)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Anahtar başka bir istekle kullanılmış (idempotency_conflict)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Silme kapalı, şu an yapılamıyor ya da Keycloak Sudo kanıtını doğrulayamadı (account_deletion_unavailable, Retry-After)"
+                    }
+                },
+                "security": [],
+                "summary": "Kendi hesabını sil",
+                "tags": [
+                    "Hesap silme"
+                ]
+            }
+        },
+        "/account-deletion-requests/status": {
+            "get": {
+                "description": "Makbuzun (receipt) adlandırdığı silmenin durumu; makbuz tekrar verilmez. Bu rota genel token adımından önce kayıtlıdır: kimlik, silme isteğinin yanıtındaki makbuzdur (Authorization: DeletionReceipt <receipt>), hesap silindikten sonra da çalışır. Geçersiz, süresi dolmuş ya da bilinmeyen makbuz 404. Yanıt saklanmaz (no-store).",
+                "operationId": "getAccountDeletionStatus",
+                "parameters": [
+                    {
+                        "description": "DeletionReceipt <receipt>",
+                        "in": "header",
+                        "name": "Authorization",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccountDeletion"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Makbuz yok, geçersiz ya da süresi dolmuş (account_deletion_receipt_not_found)"
+                    }
+                },
+                "security": [],
+                "summary": "Hesap silmenin durumunu getir",
+                "tags": [
+                    "Hesap silme"
+                ]
+            }
+        },
+        "/account-deletion-requests/status/retry": {
+            "post": {
+                "description": "Makbuzun adlandırdığı silmenin kalan adımlarını yeniden dener; hesabın platformda kapanması henüz doğrulanmadıysa önce onu yapar. Bu rota genel token adımından önce kayıtlıdır: kimlik makbuzdur (Authorization: DeletionReceipt <receipt>). Gövde boş olmalı. 202 silme sürüyor; 200 tamamlandı ya da elle müdahale bekliyor (awaitingManualStep true ise yeniden denemek işe yaramaz). Yanıt saklanmaz (no-store).",
+                "operationId": "retryAccountDeletion",
+                "parameters": [
+                    {
+                        "description": "DeletionReceipt <receipt>",
+                        "in": "header",
+                        "name": "Authorization",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccountDeletion"
+                                }
+                            }
+                        },
+                        "description": "Silme tamamlandı ya da elle müdahale bekliyor"
+                    },
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccountDeletion"
+                                }
+                            }
+                        },
+                        "description": "Silme sürüyor"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde boş değil (invalid_request)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Makbuz yok, geçersiz ya da süresi dolmuş (account_deletion_receipt_not_found)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Silme kapalı ya da şu an yapılamıyor (account_deletion_unavailable, Retry-After)"
+                    }
+                },
+                "security": [],
+                "summary": "Hesap silmeyi yeniden dene",
+                "tags": [
+                    "Hesap silme"
+                ]
+            }
+        },
         "/apps": {
             "get": {
                 "description": "Uygulama kataloğundaki her uygulama: rolleri, önerilen rolleri, atama gerekip gerekmediği ve rollerinin doğrudan verildiği grup ve kişi sayısı (kodun yönettikleri dahil). Yanıt önbelleğe alınmaz. Yetki: groups:manage ya da Privileged okuyucu (global:read). Rota yalnız APP_ASSIGNMENTS açıkken var (kapalıyken 404). Yalnız kişiler çağırır; servis hesabı 403.",
@@ -3462,6 +4652,1023 @@
                 "summary": "Client rollerini listele",
                 "tags": [
                     "Kişiler"
+                ]
+            }
+        },
+        "/communication-preferences/unsubscribe": {
+            "get": {
+                "description": "Her duyuru ve haber e-postasındaki abonelikten çıkış bağlantısı: bağlantının hangi postalar için olduğunu söyler ve üç düğmeyle sorar (yalnız bunlar, bu kaynaktan her şey, tümü); açmak bir şey kapatmaz. Çerez ve yönlendirme yok. Giriş yok: bağlantıdaki imzalı token (t) izindir. İstemci adresi başına dakikada 120 istek.",
+                "operationId": "showUnsubscribePage",
+                "parameters": [
+                    {
+                        "description": "Bağlantının imzalı token'ı",
+                        "in": "query",
+                        "name": "t",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "HTML sayfa"
+                    },
+                    "400": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bağlantı geçersiz (HTML sayfa)"
+                    },
+                    "429": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                    },
+                    "503": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Duyuru tercihleri kapalı (HTML sayfa)"
+                    }
+                },
+                "security": [],
+                "summary": "Abonelikten çıkış sayfasını aç",
+                "tags": [
+                    "Duyuru tercihleri"
+                ]
+            },
+            "post": {
+                "description": "Abonelikten çıkış sayfasının bir düğmesi (kapsam: categories, sources ya da all) ya da e-posta istemcisinin tek tıkla çıkışı (RFC 8058: gövde List-Unsubscribe=One-Click, token adreste; yalnız bağlantının kategorileri kapanır). Yalnız kapatma seçimleri yazar; hesap postaları (giriş kodu, bilet, sertifika) etkilenmez. Tekrarlanabilir. Silinmekte ya da silinmiş hesabın bağlantısı da başarılı sayılır (ona zaten posta gitmez). Giriş yok: imzalı token (t) izindir; adreste ya da formda. Tek tık yanıtı düz metindir (ok, invalid link, unavailable), yönlendirme yok; düğmenin yanıtı HTML sayfa. İstemci adresi başına dakikada 600 istek.",
+                "operationId": "unsubscribeByLink",
+                "parameters": [
+                    {
+                        "description": "Bağlantının imzalı token'ı (tek tıkta adreste)",
+                        "in": "query",
+                        "name": "t",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UnsubscribeForm",
+                                "description": "Sayfa düğmesi: t ve kapsam; tek tık: List-Unsubscribe=One-Click. application/x-www-form-urlencoded da okunur"
+                            }
+                        }
+                    },
+                    "description": "Sayfa düğmesi: t ve kapsam; tek tık: List-Unsubscribe=One-Click. application/x-www-form-urlencoded da okunur"
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "HTML sayfa ya da tek tıkta ok"
+                    },
+                    "400": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bağlantı ya da kapsam geçersiz (HTML sayfa ya da invalid link)"
+                    },
+                    "429": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 600 istek aşıldı (düz metin)"
+                    },
+                    "503": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Duyuru tercihleri kapalı (HTML sayfa ya da unavailable)"
+                    }
+                },
+                "security": [],
+                "summary": "Bağlantıyla abonelikten çık",
+                "tags": [
+                    "Duyuru tercihleri"
+                ]
+            }
+        },
+        "/consents": {
+            "post": {
+                "description": "Ürünün servis hesabı, kişinin üründe verdiği iletişim iznini yazdığı adres için kaydeder. Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa (forms, place, guessr) eşli olmalı. emailVerified yalnız CONTACT_CONSENT_VERIFIED_CLIENTS'taki bir istemciden gelirse sayılır, izin hemen active olur; başka her izin pending döner ve kişiye giden onay e-postasındaki bağlantıyı bekler. Aynı adres ve amaç için açık izin varsa yenisi yazılmaz ve 200 döner; yeni kayıt 201. textVersion boşsa amacın güncel metni. Kişinin token'ı rolü taşısa da 403 alır.",
+                "operationId": "recordConsent",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ConsentRecordRequest",
+                                "description": "Amaç (event_invitations ya da promotional), metin sürümü, adres"
+                            }
+                        }
+                    },
+                    "description": "Amaç (event_invitations ya da promotional), metin sürümü, adres",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConsentGrantAnswer"
+                                }
+                            }
+                        },
+                        "description": "Açık izin zaten vardı"
+                    },
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConsentGrantAnswer"
+                                }
+                            }
+                        },
+                        "description": "İzin kaydedildi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde, amaç ya da adres geçersiz (consent_invalid), metin sürümü bilinmiyor (consent_text_unknown), amaç alınmıyor (purpose_not_enabled)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İletişim izinleri kapalı (consents_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloakApp": [
+                            "consent:record"
+                        ]
+                    }
+                ],
+                "summary": "İletişim iznini kaydet",
+                "tags": [
+                    "İletişim izinleri"
+                ],
+                "x-badges": [
+                    {
+                        "name": "Uygulama izni (yalnız servis hesabı)"
+                    }
+                ]
+            }
+        },
+        "/consents/audience": {
+            "get": {
+                "description": "SkyNotify'ın, amacın e-postasını gönderebileceği adresler: onaylı ve açık izinler, izin kimliği sırasıyla, sayfa sayfa. Her kayıt e-postanın altına ve List-Unsubscribe başlığına konacak geri çekme bağlantısını taşır; yenileme sorusu zamanı gelen izin için renewalDue true ve renewUrl (davet yerine yenileme sorusu gönderilir). Sonraki sayfa için next, after olarak verilir; son sayfada next null. Amaç e-posta amacı olmalı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "operationId": "listConsentAudience",
+                "parameters": [
+                    {
+                        "description": "Amaç: event_invitations ya da promotional",
+                        "in": "query",
+                        "name": "purpose",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Önceki sayfanın next değeri (bu izinden sonrası)",
+                        "in": "query",
+                        "name": "after",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sayfa boyu, 1–1000",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 1000,
+                            "maximum": 1000,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConsentAudiencePage"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Amaç, after ya da limit geçersiz (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı değil ya da consent:audience:read yok (consent_role_missing)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İletişim izinleri kapalı (consents_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloakApp": [
+                            "consent:audience:read"
+                        ]
+                    }
+                ],
+                "summary": "İzinli alıcıları listele",
+                "tags": [
+                    "İletişim izinleri"
+                ],
+                "x-badges": [
+                    {
+                        "name": "Uygulama izni (yalnız servis hesabı)"
+                    }
+                ]
+            }
+        },
+        "/consents/confirm": {
+            "get": {
+                "description": "E-postadaki onay bağlantısı: kişinin neyi onayladığını (amaç ve kutunun yanındaki metin, Açık Rıza Metni ve KVKK Aydınlatma Metni bağlantılarıyla) gösterir ve düğmeyle sorar; açmak bir şey değiştirmez. Bekleyen izin için doğrulama, açık izin için yenileme (\"Onayın sürsün mü?\") sorar. Giriş yok: bağlantıdaki imzalı token izindir. İstemci adresi başına dakikada 120 istek.",
+                "operationId": "showConsentConfirmPage",
+                "parameters": [
+                    {
+                        "description": "Bağlantının imzalı token'ı",
+                        "in": "query",
+                        "name": "token",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "HTML sayfa"
+                    },
+                    "400": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bağlantı geçersiz (HTML sayfa)"
+                    },
+                    "410": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bağlantının süresi dolmuş ya da izin artık kayıtlı değil (HTML sayfa)"
+                    },
+                    "429": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                    },
+                    "503": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "İletişim izinleri kapalı (HTML sayfa)"
+                    }
+                },
+                "security": [],
+                "summary": "Onay sayfasını aç",
+                "tags": [
+                    "İletişim izinleri"
+                ]
+            },
+            "post": {
+                "description": "Onay sayfasının düğmesi: bekleyen izin active olur (kişi adresin kendisinin olduğunu gösterdi), açık izin yenilenir. Bitmiş iznin bağlantısı bir şey yapmaz: geri çekme, kişi yeniden izin verene kadar sürer. Giriş yok: imzalı token izindir; adreste (token) ya da formda. Yanıt HTML sayfa. İstemci adresi başına dakikada 120 istek.",
+                "operationId": "confirmConsentByLink",
+                "parameters": [
+                    {
+                        "description": "Bağlantının imzalı token'ı",
+                        "in": "query",
+                        "name": "token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ConsentConfirmForm",
+                                "description": "Sayfa düğmesi: token. application/x-www-form-urlencoded da okunur"
+                            }
+                        }
+                    },
+                    "description": "Sayfa düğmesi: token. application/x-www-form-urlencoded da okunur"
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "HTML sayfa"
+                    },
+                    "400": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bağlantı geçersiz (HTML sayfa)"
+                    },
+                    "410": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bağlantının süresi dolmuş ya da izin artık kayıtlı değil (HTML sayfa)"
+                    },
+                    "429": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                    },
+                    "503": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "İletişim izinleri kapalı (HTML sayfa)"
+                    }
+                },
+                "security": [],
+                "summary": "İletişim iznini bağlantıyla onayla",
+                "tags": [
+                    "İletişim izinleri"
+                ]
+            }
+        },
+        "/consents/lookup": {
+            "post": {
+                "description": "Amaç için verilen adreslerin açık izinlerinin durumu: active ya da pending; açık izni olmayan adres yanıtta yok. Adresler küçük harfe çevrilmiş olarak döner. Bir istekte en çok 500 adres. Forms, reddedilen başvurulardan hangilerini saklayabileceğini; Place ve Guessr hangi oyuncuya yazabileceğini buradan okur. Amaç e-posta amacı olmalı. Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa eşli olmalı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "operationId": "lookupConsents",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ConsentLookupRequest",
+                                "description": "Amaç ve en çok 500 adres"
+                            }
+                        }
+                    },
+                    "description": "Amaç ve en çok 500 adres",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConsentLookupResult"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde ya da amaç geçersiz, 500'den çok adres (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İletişim izinleri kapalı (consents_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloakApp": [
+                            "consent:record"
+                        ]
+                    }
+                ],
+                "summary": "Adreslerin iletişim iznini sorgula",
+                "tags": [
+                    "İletişim izinleri"
+                ],
+                "x-badges": [
+                    {
+                        "name": "Uygulama izni (yalnız servis hesabı)"
+                    }
+                ]
+            }
+        },
+        "/consents/renewal-requests": {
+            "post": {
+                "description": "SkyNotify bu izinlere yenileme sorusunu gönderdi: yalnız amacın açık, onaylı, yenilemesi gelmiş ve bekleyen sorusu olmayan izinleri değişir; requested kaç izin değiştiğini söyler. Yanıtlanmayan soru bir süre sonra izni bitirir. Yenilenmeyen amaç (promotional) için hiçbir şey değişmez. ids 1–1000 izin kimliği (Audience'ın id'leri). Kişinin token'ı rolü taşısa da 403 alır.",
+                "operationId": "requestConsentRenewal",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ConsentRenewalRequest",
+                                "description": "Amaç ve 1–1000 izin kimliği"
+                            }
+                        }
+                    },
+                    "description": "Amaç ve 1–1000 izin kimliği",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConsentRenewalAnswer"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde ya da amaç geçersiz, kimlik yok ya da 1000'den çok (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı değil ya da consent:audience:read yok (consent_role_missing)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İletişim izinleri kapalı (consents_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloakApp": [
+                            "consent:audience:read"
+                        ]
+                    }
+                ],
+                "summary": "Yenileme sorusunun gönderildiğini bildir",
+                "tags": [
+                    "İletişim izinleri"
+                ],
+                "x-badges": [
+                    {
+                        "name": "Uygulama izni (yalnız servis hesabı)"
+                    }
+                ]
+            }
+        },
+        "/consents/withdraw": {
+            "get": {
+                "description": "E-postadaki geri çekme bağlantısı: bağlantının hangi izne ait olduğunu söyler ve düğmeyle sorar; açmak bir şey değiştirmez (e-posta tarayıcısı açsa da izin geri çekilmez). Giriş yok: bağlantıdaki imzalı token izindir. İzin artık kayıtlı değilse de 200 (\"Onay zaten yok\"). İstemci adresi başına dakikada 120 istek.",
+                "operationId": "showConsentWithdrawPage",
+                "parameters": [
+                    {
+                        "description": "Bağlantının imzalı token'ı",
+                        "in": "query",
+                        "name": "token",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "HTML sayfa"
+                    },
+                    "400": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bağlantı geçersiz (HTML sayfa)"
+                    },
+                    "429": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                    },
+                    "503": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "İletişim izinleri kapalı (HTML sayfa)"
+                    }
+                },
+                "security": [],
+                "summary": "Geri çekme sayfasını aç",
+                "tags": [
+                    "İletişim izinleri"
+                ]
+            },
+            "post": {
+                "description": "Geri çekme sayfasının düğmesi ya da e-posta istemcisinin tek tıkla abonelikten çıkışı (RFC 8058: gövde List-Unsubscribe=One-Click, token adreste). Bağlantının kişisinin amaçtaki bütün açık izinleri biter; bağlantı eski bir davetten gelse de çalışır. Tekrarlanabilir: ikinci istek ilki gibi yanıtlanır. Giriş yok: imzalı token izindir; adreste (token) ya da formda. Tek tık yanıtı düz metindir (ok, invalid link, unavailable), yönlendirme yok; sayfa düğmesinin yanıtı HTML sayfa. İstemci adresi başına dakikada 600 istek (e-posta sağlayıcılarının tek tık istekleri az sayıda adresten gelir).",
+                "operationId": "withdrawConsentByLink",
+                "parameters": [
+                    {
+                        "description": "Bağlantının imzalı token'ı (tek tıkta adreste)",
+                        "in": "query",
+                        "name": "token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ConsentWithdrawForm",
+                                "description": "Sayfa düğmesi: token; tek tık: List-Unsubscribe=One-Click. application/x-www-form-urlencoded da okunur"
+                            }
+                        }
+                    },
+                    "description": "Sayfa düğmesi: token; tek tık: List-Unsubscribe=One-Click. application/x-www-form-urlencoded da okunur"
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "HTML sayfa ya da tek tıkta ok"
+                    },
+                    "400": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Bağlantı geçersiz (HTML sayfa ya da invalid link)"
+                    },
+                    "429": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 600 istek aşıldı (düz metin)"
+                    },
+                    "503": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "İletişim izinleri kapalı (HTML sayfa ya da unavailable)"
+                    }
+                },
+                "security": [],
+                "summary": "İletişim iznini bağlantıyla geri çek",
+                "tags": [
+                    "İletişim izinleri"
+                ]
+            }
+        },
+        "/consents/withdrawals": {
+            "post": {
+                "description": "Kişi üründe kutunun işaretini kaldırdı: ürünün servis hesabı, amacın bu adrese e-posta gönderen bütün açık izinlerini bitirir. Adres yolda değil gövdede. Tekrarlanabilir; bitecek izin yoksa withdrawn false. Amaç e-posta amacı olmalı (event_invitations, promotional). Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa eşli olmalı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "operationId": "withdrawConsentForAddress",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ConsentAddressRequest",
+                                "description": "Amaç ve adres"
+                            }
+                        }
+                    },
+                    "description": "Amaç ve adres",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConsentAddressWithdrawal"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde, amaç ya da adres geçersiz (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İletişim izinleri kapalı (consents_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloakApp": [
+                            "consent:record"
+                        ]
+                    }
+                ],
+                "summary": "Adresin iletişim iznini geri çek",
+                "tags": [
+                    "İletişim izinleri"
+                ],
+                "x-badges": [
+                    {
+                        "name": "Uygulama izni (yalnız servis hesabı)"
+                    }
                 ]
             }
         },
@@ -6454,6 +8661,291 @@
                 ]
             }
         },
+        "/subject-requests": {
+            "get": {
+                "description": "KVKK md. 11 başvuru defteri, en çok 500 başvuru; iz kaydı (events) yalnız tek başvuruda. Yanıt saklanmaz (no-store). Yetki: kulüp yönetimi (ADMIN ya da YK grubu) ya da subject-request:manage rolü; okuma da yazma sayılır, DK ve global:read okuyucuları reddedilir. Servis hesabı reddedilir.",
+                "operationId": "listSubjectRequests",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/subjectrequest.Request"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yetki yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Veri sahibi başvurularını listele",
+                "tags": [
+                    "Veri sahibi başvuruları"
+                ]
+            },
+            "post": {
+                "description": "info@, posta ya da elden gelen başvuruyu deftere yazar; son gün (dueOn) geliş gününden 30 gün sonra. Boş status received, boş responder \"YK Başkanı\". Geliş günü bugünden ileri ya da bir yıldan eski olamaz; cevaplanmış ya da reddedilmiş başvuru cevap günü ister. Kimlik numarası ya da belge saklanmaz. Her değişiklik iz kaydı bırakır. Yanıt saklanmaz (no-store). Yetki: kulüp yönetimi (ADMIN ya da YK grubu) ya da subject-request:manage rolü; okuma da yazma sayılır, DK ve global:read okuyucuları reddedilir. Servis hesabı reddedilir.",
+                "operationId": "createSubjectRequest",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/subjectrequest.Input",
+                                "description": "Başvuru"
+                            }
+                        }
+                    },
+                    "description": "Başvuru",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/subjectrequest.Request"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da alan geçersiz (received_on_invalid, channel_invalid, requester_name_invalid, requester_contact_invalid, request_types_invalid, status_invalid, answered_on_required, answered_on_invalid, answer_summary_invalid, responder_invalid, user_invalid, user_unknown)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yetki yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Veri sahibi başvurusunu kaydet",
+                "tags": [
+                    "Veri sahibi başvuruları"
+                ]
+            }
+        },
+        "/subject-requests/{id}": {
+            "get": {
+                "description": "Tek başvuru ve iz kaydı (events: kim, ne zaman, hangi alanlar; değer yok), eskisi önce. Yanıt saklanmaz (no-store). Yetki: kulüp yönetimi (ADMIN ya da YK grubu) ya da subject-request:manage rolü; okuma da yazma sayılır, DK ve global:read okuyucuları reddedilir. Servis hesabı reddedilir.",
+                "operationId": "getSubjectRequest",
+                "parameters": [
+                    {
+                        "description": "Başvuru kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/subjectrequest.Request"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yetki yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başvuru yok ya da kimlik geçersiz"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Veri sahibi başvurusunu getir",
+                "tags": [
+                    "Veri sahibi başvuruları"
+                ]
+            },
+            "patch": {
+                "description": "Gönderilmeyen alan değerini korur; null hesabı ve cevap gününü temizler, özeti ve cevaplayanı boşaltır (cevaplayan yine \"YK Başkanı\" olur); receivedOn, channel, requesterName, requesterContact, requestTypes ve status null olamaz. Açık bir duruma dönen başvurunun cevap günü, yama yenisini göndermedikçe temizlenir. updatedAt verilirse son okunan sürüm olmalı: araya başka değişiklik girdiyse 409 (subject_request_changed). Değişen alan yoksa başvuru olduğu gibi döner. Yanıt saklanmaz (no-store). Yetki: kulüp yönetimi (ADMIN ya da YK grubu) ya da subject-request:manage rolü; okuma da yazma sayılır, DK ve global:read okuyucuları reddedilir. Servis hesabı reddedilir.",
+                "operationId": "updateSubjectRequest",
+                "parameters": [
+                    {
+                        "description": "Başvuru kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SubjectRequestPatch",
+                                "description": "Değişen alanlar"
+                            }
+                        }
+                    },
+                    "description": "Değişen alanlar",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/subjectrequest.Request"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da alan geçersiz (received_on_invalid, channel_invalid, requester_name_invalid, requester_contact_invalid, request_types_invalid, status_invalid, answered_on_required, answered_on_invalid, answer_summary_invalid, responder_invalid, user_invalid, user_unknown)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yetki yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başvuru yok ya da kimlik geçersiz"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başvuru son okunandan beri değişti (subject_request_changed)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Veri sahibi başvurusunu değiştir",
+                "tags": [
+                    "Veri sahibi başvuruları"
+                ]
+            }
+        },
         "/users": {
             "get": {
                 "description": "Keycloak'taki kişiler; silinmiş ya da silinmekte olanlar listede yok, ötekiler status active ile döner. q ad, soyad ve e-postada arar. role=skyforms:… verilirse yalnız o Forms rolünü taşıyanlar. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur. users:manage ve Privileged okuyucu kaydın tamamını, yalnız users:read taşıyan sınırlı kaydı (id, e-posta, ad, soyad, fotoğraf, status, displayName) görür. Okuma yetkisi olmayan üye ya da Forms koltuğu sahibi yalnız role=skyforms:access ile koltuk sahiplerini arar (açıksa): q en az 3 harf (daha kısası boş liste), en çok 10 kişi, e-posta q'nun kendisi değilse maskeli, kişi başına dakikada 30 arama (aşılınca 429 rate_limited).",
@@ -6910,6 +9402,433 @@
                 ]
             }
         },
+        "/users/me/app-preferences": {
+            "get": {
+                "description": "Hesap Merkezi'nin ekranı: kişinin tercih tuttuğu her uygulama için anahtar sayısı ve son değişiklik; değer yok. Yalnız token'ı Hesap Merkezi'nin ad alanına (account) eşli bir istemciye kesilmiş kişi okur (APP_PREFERENCE_CLIENTS); başka her istemci, belge sayfasının api-docs istemcisi dahil, 403 alır. Servis hesabı 403 alır.",
+                "operationId": "listAppPreferenceSummaries",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AppPreferenceSummaries"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabının token'ı (app_preference_person_only) ya da token'ın istemcisi Hesap Merkezi'nin değil (app_preference_wrong_client)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Uygulama tercihlerinin özetini getir",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
+        "/users/me/app-preferences/{app}": {
+            "delete": {
+                "description": "Kişinin uygulamadaki bütün anahtarlarını siler. Token'ın azp'si ya bu app'e ya da Hesap Merkezi'nin ad alanına (account) eşli olmalı (APP_PREFERENCE_CLIENTS); Hesap Merkezi her uygulamayı sıfırlayabilir. Belge sayfasının api-docs istemcisi bir uygulamaya eşlenmedikçe 403 alır. Kişi başına dakikada 60 yazmadan sayılır, aşılınca 429 (Retry-After, retryAfterSeconds). Servis hesabı 403 alır.",
+                "operationId": "resetAppPreferences",
+                "parameters": [
+                    {
+                        "description": "Uygulama adı (APP_PREFERENCE_CLIENTS'taki), ör. forms",
+                        "in": "path",
+                        "name": "app",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Sıfırlandı"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabının token'ı (app_preference_person_only) ya da token'ın istemcisi ne bu app'in ne Hesap Merkezi'nin (app_preference_wrong_client)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "App APP_PREFERENCE_CLIENTS'ta yok (app_preference_unknown_app)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi başına dakikada 60 yazma aşıldı (app_preference_rate_limited)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Uygulamadaki tercihlerini sıfırla",
+                "tags": [
+                    "Hesabım"
+                ]
+            },
+            "get": {
+                "description": "Girişli kişinin uygulamadaki bütün anahtarları; hiç yoksa items boş nesne (404 değil). Ad alanını token'ın azp'si (kesildiği istemci) seçer: azp, APP_PREFERENCE_CLIENTS'ta bu app'e eşli olmalı, değilse 403 (app_preference_wrong_client). Belge sayfasından denenince token api-docs istemcisinindir; api-docs APP_PREFERENCE_CLIENTS'ta bir uygulamaya eşlenmedikçe bilinen her app 403 alır. Servis hesabı 403 alır. Yanıt saklanmaz (private, no-store).",
+                "operationId": "getAppPreferences",
+                "parameters": [
+                    {
+                        "description": "Uygulama adı (APP_PREFERENCE_CLIENTS'taki), ör. forms",
+                        "in": "path",
+                        "name": "app",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AppPreferenceList"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabının token'ı (app_preference_person_only) ya da token'ın istemcisi bu app'in değil (app_preference_wrong_client)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "App APP_PREFERENCE_CLIENTS'ta yok (app_preference_unknown_app)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Uygulamadaki tercihlerini getir",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
+        "/users/me/app-preferences/{app}/{key}": {
+            "delete": {
+                "description": "Anahtarı siler: uygulamanın varsayılanı geri gelir. Olmayan anahtar da 204. Kişi başına dakikada 60 yazmadan sayılır, aşılınca 429 (Retry-After, retryAfterSeconds). Ad alanını token'ın azp'si seçer: azp, APP_PREFERENCE_CLIENTS'ta bu app'e eşli olmalı. Belge sayfasının api-docs istemcisi bir uygulamaya eşlenmedikçe 403 alır. Servis hesabı 403 alır.",
+                "operationId": "deleteAppPreference",
+                "parameters": [
+                    {
+                        "description": "Uygulama adı (APP_PREFERENCE_CLIENTS'taki), ör. forms",
+                        "in": "path",
+                        "name": "app",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Anahtar",
+                        "in": "path",
+                        "name": "key",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Silindi ya da yoktu"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabının token'ı (app_preference_person_only) ya da token'ın istemcisi bu app'in değil (app_preference_wrong_client)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "App APP_PREFERENCE_CLIENTS'ta yok (app_preference_unknown_app)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Anahtar geçersiz (app_preference_invalid_key)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi başına dakikada 60 yazma aşıldı (app_preference_rate_limited)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Uygulama tercihini sil",
+                "tags": [
+                    "Hesabım"
+                ]
+            },
+            "put": {
+                "description": "Anahtarı yazar ya da değiştirir; saklanan değeri anahtarıyla ve sürümünü ETag'de döner. If-Match verilirse saklı sürüm tutmalı (\"*\" anahtar var olmalı), tutmazsa 412. Sınırlar: gövde 8 KiB, değer 4096 bayt, uygulamada kişi başına 32 anahtar ve 32 KiB; kişi başına dakikada 60 yazma (yazma, silme ve sıfırlama birlikte), aşılınca 429 (Retry-After, retryAfterSeconds). Ad alanını token'ın azp'si seçer: azp, APP_PREFERENCE_CLIENTS'ta bu app'e eşli olmalı. Belge sayfasının api-docs istemcisi bir uygulamaya eşlenmedikçe 403 alır. Silinmekte ya da silinmiş hesap 403. Servis hesabı 403 alır.",
+                "operationId": "putAppPreference",
+                "parameters": [
+                    {
+                        "description": "Uygulama adı (APP_PREFERENCE_CLIENTS'taki), ör. forms",
+                        "in": "path",
+                        "name": "app",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Anahtar: küçük harf, rakam, nokta, alt çizgi, tire; en çok 64 karakter",
+                        "in": "path",
+                        "name": "key",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Beklenen sürüm (tırnaklı ya da tırnaksız) ya da *",
+                        "in": "header",
+                        "name": "If-Match",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AppPreferenceWrite",
+                                "description": "Değer ve şema sürümü"
+                            }
+                        }
+                    },
+                    "description": "Değer ve şema sürümü",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AppPreferenceStored"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Saklanan sürüm, tırnaklı",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı, bilinmeyen alan, değer null ya da şema sürümü 1–1000 dışında (app_preference_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabının token'ı (app_preference_person_only), token'ın istemcisi bu app'in değil (app_preference_wrong_client), hesap silinmekte ya da silinmiş (app_preference_subject_inactive)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "App APP_PREFERENCE_CLIENTS'ta yok (app_preference_unknown_app)"
+                    },
+                    "412": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "If-Match saklı sürümü tutmuyor (app_preference_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 8 KiB'tan büyük (app_preference_body_too_large)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Anahtar geçersiz (app_preference_invalid_key), değer 4096 bayttan büyük (app_preference_value_too_large), uygulama kotası aşıldı (app_preference_quota_exceeded)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi başına dakikada 60 yazma aşıldı (app_preference_rate_limited)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Uygulama tercihini yaz",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
         "/users/me/capabilities": {
             "get": {
                 "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.",
@@ -6942,6 +9861,362 @@
                     }
                 ],
                 "summary": "Yeteneklerimi getir",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
+        "/users/me/communication-preferences": {
+            "get": {
+                "description": "Hesap Merkezi'nin \"İletişim tercihleri\" ekranı: her kanalın ana anahtarı, kulüp geneli ve kişinin ekipleri (alt ekipler dahil) için duyuru ve haber anahtarları, takip ettiği öteki ekipler ve takip edilebilecek herkese açık ekipler. Her anahtar kanal başına verilir (bugün yalnız email). Ekip adları Keycloak'tan okunur; okunamazsa 503 (communication_preference_teams_unavailable, Retry-After). Servis hesabı 403 alır.",
+                "operationId": "getOwnCommunicationPreferences",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/commpref.Screen"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabının token'ı (communication_preference_person_only)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Duyuru tercihleri kapalı (communication_preferences_unavailable) ya da ekipler okunamıyor (communication_preference_teams_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi duyuru tercihlerini getir",
+                "tags": [
+                    "Hesabım"
+                ]
+            },
+            "put": {
+                "description": "Girişli kişinin anahtarlarını değiştirir ve yeni ekranı döner. items: kategori (all, club:<tür>, team:<grupId>:<tür>; tür duyuru ya da haber), kanal (email) ve enabled true, false ya da null (seçimi unut: anahtar üstteki ekipten ya da varsayılandan alır). En çok 200 değişiklik. tracking eski açılma ve tıklama takibi anahtarı: true ya da false olmalı, sonra yok sayılır (eski Hesap Merkezi için). İkisinden biri olmalı; bilinmeyen alan 400. Ekibi takip etmek (kişinin içinde olmadığı ekip) yalnız Üyelere açık. Silinmekte ya da silinmiş hesap 403. Servis hesabı 403 alır.",
+                "operationId": "updateOwnCommunicationPreferences",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CommunicationPreferenceUpdate",
+                                "description": "Değişiklikler ve eski takip anahtarı"
+                            }
+                        }
+                    },
+                    "description": "Değişiklikler ve eski takip anahtarı",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/commpref.Screen"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde, kategori, kanal ya da değer geçersiz (communication_preference_invalid), ekip bilinmiyor (communication_preference_team_unknown)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabının token'ı (communication_preference_person_only), ekip takibi yalnız Üyelere (communication_preference_follow_members_only), hesap silinmekte ya da silinmiş (communication_preference_subject_inactive)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Duyuru tercihleri kapalı (communication_preferences_unavailable) ya da ekipler okunamıyor (communication_preference_teams_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi duyuru tercihlerini değiştir",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
+        "/users/me/consents": {
+            "get": {
+                "description": "Girişli kişinin izinleri, bitenler dahil, en yenisi önce: hesabının izinleri ve adreslerinden biri (Keycloak'taki kişisel e-posta dahil) için verilmiş izinler. Kişinin adresleri okunamazsa 503 (consent_addresses_unavailable, Retry-After). Servis hesabı 403 alır.",
+                "operationId": "listOwnConsents",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/OwnConsents"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabının token'ı (consent_person_only)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İletişim izinleri kapalı (consents_unavailable) ya da kişinin adresleri okunamıyor (consent_addresses_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi iletişim izinlerini listele",
+                "tags": [
+                    "Hesabım"
+                ]
+            },
+            "post": {
+                "description": "Girişli kişi kendi hesabı için izin verir (Hesap Merkezi, Place ya da Guessr kişinin girişiyle). Hesabın izni doğrulanmış sayılır, hemen active olur. Amaçlar: event_invitations, promotional, team_page_objection (ekip sayfalarında görünmeme itirazı). source boş ya da self; signup, hesap açıldıktan sonraki ilk Hesap Merkezi ekranı. Açık izin varsa yenisi yazılmaz ve 200 döner; yeni kayıt 201. Servis hesabı 403 alır.",
+                "operationId": "grantOwnConsent",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OwnConsentRequest",
+                                "description": "Amaç, metin sürümü (boşsa güncel metin), kaynak"
+                            }
+                        }
+                    },
+                    "description": "Amaç, metin sürümü (boşsa güncel metin), kaynak",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConsentGrantAnswer"
+                                }
+                            }
+                        },
+                        "description": "Açık izin zaten vardı"
+                    },
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConsentGrantAnswer"
+                                }
+                            }
+                        },
+                        "description": "İzin kaydedildi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde, amaç ya da kaynak geçersiz (consent_invalid), metin sürümü bilinmiyor (consent_text_unknown), amaç alınmıyor (purpose_not_enabled)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabının token'ı (consent_person_only)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İletişim izinleri kapalı (consents_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi iletişim iznini ver",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
+        "/users/me/consents/{purpose}": {
+            "delete": {
+                "description": "Girişli kişinin amaçtaki bütün açık izinlerini bitirir: hesabının izni ve adreslerinden birine e-posta gönderen her izin, Keycloak'taki kişisel e-posta dahil. Adresler okunamazsa core'un ulaştıklarını hemen bitirir ve 503 (consent_addresses_unavailable, Retry-After) döner: kişi yeniden dener. Tekrarlanabilir. Servis hesabı 403 alır.",
+                "operationId": "withdrawOwnConsent",
+                "parameters": [
+                    {
+                        "description": "Amaç: event_invitations, promotional ya da team_page_objection",
+                        "in": "path",
+                        "name": "purpose",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/OwnConsentWithdrawal"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Amaç geçersiz (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabının token'ı (consent_person_only)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İletişim izinleri kapalı (consents_unavailable) ya da kişinin adresleri okunamıyor (consent_addresses_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi iletişim iznini geri çek",
                 "tags": [
                     "Hesabım"
                 ]
