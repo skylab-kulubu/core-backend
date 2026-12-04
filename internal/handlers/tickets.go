@@ -444,6 +444,7 @@ func (h *TicketHandler) CheckInMe(c fiber.Ctx) error {
 //	@ID				checkInGuest
 //	@Tags			Oturumlar
 //	@Security		keycloak
+//	@Security
 //	@Accept			json
 //	@Produce		json
 //	@Param			sessionId	path		string				true	"Oturum kimliği"	format(uuid)

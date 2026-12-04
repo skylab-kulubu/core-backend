@@ -265,6 +265,7 @@ func (h *ScheduleHandler) CurrentSession(c fiber.Ctx) error {
 //	@ID				getSession
 //	@Tags			Oturumlar
 //	@Security		keycloak
+//	@Security
 //	@Produce		json
 //	@Param			id	path		string	true	"Oturum kimliği"	format(uuid)
 //	@Success		200	{object}	event.Session
@@ -291,6 +292,7 @@ func (h *ScheduleHandler) GetSession(c fiber.Ctx) error {
 //	@ID				getSessionQR
 //	@Tags			Oturumlar
 //	@Security		keycloak
+//	@Security
 //	@Produce		image/png
 //	@Param			id		path		string	true	"Oturum kimliği"	format(uuid)
 //	@Param			size	query		int		false	"Kenar uzunluğu, piksel; 64–1024 dışı değer 256 sayılır"	default(256)
