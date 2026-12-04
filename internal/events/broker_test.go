@@ -268,6 +268,88 @@ func TestBroker(t *testing.T) {
 		waitFor(t, c, fmt.Sprintf(`skylab_events_consumed_total{queue=%q,outcome="processed"} 1`, queue))
 	})
 
+	// TLS (ADR-0071's 2026-12-04 addendum): the consumer and its publishing
+	// connection both go over TLS, verify the broker's chain against the CA
+	// file and its name against the host, and the broker sees them so. As in
+	// production the CA file holds the root alone, the broker presents its
+	// certificate with the intermediate CA, and the certificate names the
+	// broker by a DNS name only (the host here is that name, not the
+	// address).
+	t.Run("over TLS", func(t *testing.T) {
+		secure := config
+		secure.Host, secure.Port, secure.TLS, secure.CACertFile = testrabbitmq.ServerName, broker.TLSPort, true, broker.CAFile
+		queue := declare(t, broker, "core.tls")
+		var calls atomic.Int64
+		c := start(t, secure, pool, queue, func(ctx context.Context, tx pgx.Tx, e events.Event) error {
+			// The first visit fails its four in-process tries, so its copy
+			// goes to a wait queue on the publishing connection.
+			if calls.Add(1) <= 4 {
+				return errors.New("peer answered 503")
+			}
+			_, err := tx.Exec(ctx, `INSERT INTO event_effects (consumer, event_id) VALUES ($1, $2)`, e.Queue, e.ID)
+			return err
+		})
+		waitFor(t, c, "skylab_events_connected 1", fmt.Sprintf(`skylab_events_consuming{queue=%q} 1`, queue))
+		publish(t, broker, queue, "tls", cloudEvent("tls"))
+		waitFor(t, c,
+			fmt.Sprintf(`skylab_events_delayed_retries_total{queue=%q,wait="200ms"} 1`, queue),
+			fmt.Sprintf(`skylab_events_consumed_total{queue=%q,outcome="processed"} 1`, queue))
+		overTLS := 0
+		for _, line := range strings.Split(broker.Ctl(t, "list_connections", "--no-table-headers", "user", "ssl"), "\n") {
+			if strings.TrimSpace(line) == coreUser+"\ttrue" {
+				overTLS++
+			}
+		}
+		if overTLS < 2 {
+			t.Fatalf("the broker sees %d of core's connections over TLS, not the consumer's and the publisher's", overTLS)
+		}
+		emptyQueue(t, broker, queue)
+	})
+
+	t.Run("over TLS a broker that cannot show the trusted chain and the name is refused", func(t *testing.T) {
+		queue := declare(t, broker, "core.tlsrefused")
+		for name, change := range map[string]func(*events.Config){
+			"another CA": func(c *events.Config) { c.CACertFile = testrabbitmq.UntrustedCAFile(t) },
+			// The address the listener is on: the certificate names no IP
+			// address.
+			"another name":     func(c *events.Config) { c.Host = broker.Host },
+			"the system roots": func(c *events.Config) { c.CACertFile = "" },
+		} {
+			t.Run(name, func(t *testing.T) {
+				secure := config
+				secure.Host, secure.Port, secure.TLS, secure.CACertFile = testrabbitmq.ServerName, broker.TLSPort, true, broker.CAFile
+				change(&secure)
+				var logs lockedLog
+				c := events.NewConsumer(secure, events.NewPostgres(pool), events.Options{
+					MinBackoff: 50 * time.Millisecond, MaxBackoff: 100 * time.Millisecond, Logf: logs.Logf,
+				})
+				if err := c.Subscribe(events.Subscription{Queue: queue, Handle: func(context.Context, pgx.Tx, events.Event) error { return nil }}); err != nil {
+					t.Fatal(err)
+				}
+				run(t, c)
+				waitFailures(t, c, 2)
+				if text := c.Prometheus(); !strings.Contains(text, "skylab_events_connected 0\n") {
+					t.Fatalf("connected to a broker it could not verify:\n%s", text)
+				}
+				if text := logs.String(); !strings.Contains(text, "certificate") || strings.Contains(text, corePassword) {
+					t.Fatalf("the log does not say why, or says too much:\n%s", text)
+				}
+			})
+		}
+		// Plain AMQP to the TLS listener gets no further either.
+		plain := config
+		plain.Port = broker.TLSPort
+		c := events.NewConsumer(plain, events.NewPostgres(pool), events.Options{MinBackoff: 50 * time.Millisecond, MaxBackoff: 100 * time.Millisecond})
+		if err := c.Subscribe(events.Subscription{Queue: queue, Handle: func(context.Context, pgx.Tx, events.Event) error { return nil }}); err != nil {
+			t.Fatal(err)
+		}
+		run(t, c)
+		waitFailures(t, c, 2)
+		if text := c.Prometheus(); !strings.Contains(text, "skylab_events_connected 0\n") {
+			t.Fatalf("plain AMQP connected to the TLS listener:\n%s", text)
+		}
+	})
+
 	t.Run("a missing queue does not stop the others", func(t *testing.T) {
 		queue := declare(t, broker, "core.present")
 		c := events.NewConsumer(config, events.NewPostgres(pool), events.Options{
@@ -735,6 +817,25 @@ func emptyQueue(t *testing.T, broker *testrabbitmq.Broker, queue string) {
 	}
 	if q.Messages != 0 {
 		t.Fatalf("%s holds %d messages", queue, q.Messages)
+	}
+}
+
+// waitFailures waits until the consumer has failed to connect at least n
+// times.
+func waitFailures(t *testing.T, c *events.Consumer, n int) {
+	t.Helper()
+	deadline := time.Now().Add(45 * time.Second)
+	for {
+		for _, line := range strings.Split(c.Prometheus(), "\n") {
+			var got int
+			if _, err := fmt.Sscanf(line, "skylab_events_connect_failures_total %d", &got); err == nil && got >= n {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("fewer than %d failed connections:\n%s", n, c.Prometheus())
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
