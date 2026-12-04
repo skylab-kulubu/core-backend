@@ -1103,9 +1103,11 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/events/:eventId/competitions", comps.Create)
 		app.Get("/v1/competitions/:id", comps.Get)
 		app.Patch("/v1/competitions/:id", comps.Update)
-		for _, action := range []string{"open", "start", "close", "reopen", "cancel"} {
-			app.Post("/v1/competitions/:id/"+action, comps.Transition(action))
-		}
+		app.Post("/v1/competitions/:id/open", comps.OpenCompetition)
+		app.Post("/v1/competitions/:id/start", comps.StartCompetition)
+		app.Post("/v1/competitions/:id/close", comps.CloseCompetition)
+		app.Post("/v1/competitions/:id/reopen", comps.ReopenCompetition)
+		app.Post("/v1/competitions/:id/cancel", comps.CancelCompetition)
 		app.Post("/v1/competitions/:id/archive", comps.Archive)
 		app.Post("/v1/competitions/:id/restore", comps.Restore)
 		app.Get("/v1/competitions/:id/entrants", comps.Entrants)
