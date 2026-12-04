@@ -12,9 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
-	"github.com/skylab-kulubu/core-backend/internal/events"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/keycloakevents"
 	"github.com/skylab-kulubu/core-backend/internal/memberstate"
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
 // keycloakQueue is the queue of Keycloak's events for core (ADR-0071 §5).
@@ -83,9 +84,9 @@ type keycloakHandling struct {
 func keycloakEvents(k *keycloakHandling) events.Subscription {
 	return events.Subscription{
 		Queue:  keycloakQueue,
-		Decode: events.DecodeKeycloak,
+		Decode: keycloakevents.Decode,
 		Handle: func(ctx context.Context, tx pgx.Tx, e events.Event) error {
-			kc, err := events.KeycloakOf(e)
+			kc, err := keycloakevents.Of(e)
 			if err != nil {
 				return events.Permanent(err)
 			}
@@ -183,7 +184,7 @@ func (k *keycloakHandling) prometheus() string {
 
 // deletedPerson is the person a deletion event names: an admin's USER
 // DELETE by its resource path, a DELETE_ACCOUNT by its user id.
-func deletedPerson(kc events.KeycloakEvent) (uuid.UUID, bool) {
+func deletedPerson(kc keycloakevents.Event) (uuid.UUID, bool) {
 	var raw string
 	switch {
 	case kc.Admin && kc.ResourceType == "USER" && kc.OperationType == "DELETE":
@@ -206,7 +207,7 @@ func deletedPerson(kc events.KeycloakEvent) (uuid.UUID, bool) {
 // deletion from the account console), an admin's USER event by its
 // users/<id> path, and a GROUP_MEMBERSHIP event (a person added to or
 // removed from a Group) by its users/<id>/groups/<id> path.
-func memberEventPerson(kc events.KeycloakEvent) (uuid.UUID, bool) {
+func memberEventPerson(kc keycloakevents.Event) (uuid.UUID, bool) {
 	var raw string
 	switch {
 	case kc.Admin && kc.ResourceType == "USER":
@@ -259,7 +260,7 @@ func keycloakRoutingRealm(realm string) string {
 
 // wakesUserSync says whether a Keycloak event changes what the user sync
 // reads: an account, its e-mail or its names.
-func wakesUserSync(kc events.KeycloakEvent) bool {
+func wakesUserSync(kc keycloakevents.Event) bool {
 	if kc.Admin {
 		if kc.ResourceType != "USER" {
 			return false

@@ -590,6 +590,9 @@ type ClubTreeMember struct {
 	Member  bool
 	YK      bool
 	Erasing bool
+	// Disabled is Keycloak's enabled flag off, as the Group's member list
+	// gives it (no read of its own).
+	Disabled bool
 }
 
 // Tree is everyone in the /UYELER tree or a YK root's tree, read now from
@@ -649,7 +652,7 @@ func (c *ClubMembers) Tree(ctx context.Context) ([]ClubTreeMember, error) {
 				}
 				row := people[p.ID]
 				if row == nil {
-					row = &ClubTreeMember{Sub: p.ID}
+					row = &ClubTreeMember{Sub: p.ID, Disabled: !p.Enabled}
 					people[p.ID] = row
 				}
 				mark(row)
