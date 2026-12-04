@@ -138,7 +138,8 @@ func TestOpenAPISampleEvents(t *testing.T) {
 	} {
 		eventsSampleStatus(t, route.method, route.path, eventsSampleCall(t, app, yk, route.method, route.target, `[]`), fiber.StatusOK)
 	}
-	eventsSampleStatus(t, fiber.MethodPost, "/events/{id}/files", eventsSampleCall(t, app, member, fiber.MethodPost, ev+"/files", `[]`), fiber.StatusForbidden)
+	// The draft is no draft to a member who may not see it (ADR 0066).
+	eventsSampleStatus(t, fiber.MethodPost, "/events/{id}/files", eventsSampleCall(t, app, member, fiber.MethodPost, ev+"/files", `[]`), fiber.StatusNotFound)
 	video := ev + "/videos/" + uuid.NewString() + "/poster"
 	eventsSampleStatus(t, fiber.MethodPut, "/events/{id}/videos/{mediaId}/poster", eventsSampleCall(t, app, yk, fiber.MethodPut, video, `{}`), fiber.StatusBadRequest)
 	eventsSampleStatus(t, fiber.MethodDelete, "/events/{id}/videos/{mediaId}/poster", eventsSampleCall(t, app, yk, fiber.MethodDelete, video, ""), fiber.StatusNotFound)
@@ -183,7 +184,8 @@ func TestOpenAPISampleEvents(t *testing.T) {
 		eventsSampleCall(t, app, yk, fiber.MethodPost, "/v1/events/"+id+"/mail-list", ""), fiber.StatusServiceUnavailable)
 
 	// Delete and restore.
-	eventsSampleStatus(t, fiber.MethodDelete, "/events/{id}", eventsSampleCall(t, app, member, fiber.MethodDelete, ev, ""), fiber.StatusForbidden)
+	// A draft again: to a member who may not see it, it does not exist.
+	eventsSampleStatus(t, fiber.MethodDelete, "/events/{id}", eventsSampleCall(t, app, member, fiber.MethodDelete, ev, ""), fiber.StatusNotFound)
 	eventsSampleStatus(t, fiber.MethodDelete, "/events/{id}", eventsSampleCall(t, app, yk, fiber.MethodDelete, ev, ""), fiber.StatusNoContent)
 	eventsSampleStatus(t, fiber.MethodPost, "/events/{id}/restore", eventsSampleCall(t, app, yk, fiber.MethodPost, ev+"/restore", ""), fiber.StatusOK)
 }

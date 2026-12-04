@@ -10,6 +10,11 @@ until now it learnt that by asking core every night. It also stops a
 turned off account at its own door at once, instead of when the person's
 last access token runs out (Microsoft Entra's continuous access
 evaluation: a critical event from the source, the resource refuses).
+SkyNotify consumes `core.account.*` on its queue `skynotify.core`
+(skynotify-backend #180): `core.account.erasure_started` blocks the person
+on SkyNotify's `/v1` (its own record, `account_blocks`), in the
+transaction that records the event as consumed; the other `core.account`
+types are acked and counted until it acts on them.
 
 Code: `internal/coreevents` (the outbox, its relay, the envelope),
 skykit-go's `events.Publisher` (the broker side), `internal/memberstate`
@@ -239,7 +244,8 @@ Log lines (JSON, ids only): `core_event_published` (type, id),
 `type`, in a log line and as a metric label, is the CloudEvents type
 (`com.yildizskylab.core.member.joined`), never the routing key: one form
 with the consumers' log lines and metrics (core's `events_handled`,
-SkyMail's `skymail_core_events_total{type}`).
+SkyMail's `skymail_core_events_total{type}`, SkyNotify's
+`skynotify_core_events_total{type,result}`).
 
 `/v1/metrics` (internal):
 

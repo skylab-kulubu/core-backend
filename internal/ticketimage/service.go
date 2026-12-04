@@ -76,11 +76,15 @@ func (s *Service) now() time.Time {
 	return time.Now()
 }
 
-// editable is the Event p may edit.
+// editable is the Event p may edit: a draft p may not see is
+// event.ErrNotFound, as if it did not exist (ADR 0066).
 func (s *Service) editable(ctx context.Context, p authz.Principal, id uuid.UUID) (event.Event, error) {
 	ev, err := s.Events.Get(ctx, id)
 	if err != nil {
 		return event.Event{}, err
+	}
+	if !event.VisibleTo(s.Authz, &p, ev) {
+		return event.Event{}, event.ErrNotFound
 	}
 	if !s.Authz.Allow(p, event.AuthzResource(ev, authz.TypeEvent, s.now()), authz.Update) {
 		return event.Event{}, event.ErrForbidden
