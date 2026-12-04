@@ -232,19 +232,41 @@ func (h *ClubMembersHandler) YK(c fiber.Ctx) error {
 }
 
 type searchMemberRow struct {
-	Sub       string `json:"sub"`
-	FirstName string `json:"firstName"`
-	LastName  string `json:"lastName"`
-	YK        bool   `json:"yk"`
+	Sub       string `json:"sub" format:"uuid" example:"5f7c2a8e-0000-4000-8000-000000000001"`
+	FirstName string `json:"firstName" example:"Ayşe"`
+	LastName  string `json:"lastName" example:"Işık"`
+	YK        bool   `json:"yk" example:"false"`
 	// The school e-mail masked (a***@std.yildiz.edu.tr), when core has one.
-	SchoolEmail string `json:"schoolEmail,omitempty"`
-}
+	SchoolEmail string `json:"schoolEmail,omitempty" example:"a***@std.yildiz.edu.tr"`
+} //	@name	MemberSearchHit
+
+// clubMembersSearchResult is GET /v1/members' answer.
+type clubMembersSearchResult struct {
+	Members []searchMemberRow `json:"members"`
+} //	@name	MemberSearchResult
 
 // Search is GET /v1/members?q=<2–64 characters>&limit=<1–20, 10> →
 // {"members": [{"sub", "firstName", "lastName", "yk", "schoolEmail"?}]}:
 // the enabled Members whose names hold every word of q, by family name,
 // given name and subject, for choosing whom to give a club address; the
 // school e-mail masked.
+//
+//	@Summary		Üye ara
+//	@Description	Adında q'nun her kelimesi geçen etkin Üyeler (Türkçe harfli ya da harfsiz yazılabilir), soyada, ada ve kimliğe göre; okul e-postası maskeli. Kulüp adresi verilecek kişiyi seçmek için (SkyMail). İstemci başına dakikada bütçe; aşılınca 429 members_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
+//	@ID				searchMembers
+//	@Tags			Üyeler
+//	@Security		keycloakApp[members:read]
+//	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
+//	@Produce		json
+//	@Param			q		query		string	true	"Aranan ad: en çok 64 karakter, en az bir kelimesi 2 karakter"
+//	@Param			limit	query		int		false	"Sonuç sayısı, 1–20"	default(10)
+//	@Success		200		{object}	clubMembersSearchResult
+//	@Failure		400		{object}	openapi.Problem	"q ya da limit geçersiz (members_invalid)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da members:read yok"
+//	@Failure		429		{object}	openapi.Problem	"İstemci başına bütçe aşıldı (members_rate_limited)"
+//	@Failure		503		{object}	openapi.Problem	"Üye dizini cevap vermiyor"
+//	@Router			/members [get]
 func (h *ClubMembersHandler) Search(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	ident, ok, refused := clubMembersCaller(c)
@@ -276,7 +298,7 @@ func (h *ClubMembersHandler) Search(c fiber.Ctx) error {
 	}
 	// Counts only: never the search, a subject or a name.
 	log.Printf(`{"event":"members_search","client":%q,"listed":%d}`, ident.Client, len(rows))
-	return c.JSON(fiber.Map{"members": rows})
+	return c.JSON(clubMembersSearchResult{Members: rows})
 }
 
 // clubMembersSearchInvalid is a search that cannot be asked: no word of at

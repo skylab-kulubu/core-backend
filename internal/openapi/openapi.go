@@ -33,6 +33,9 @@ package openapi
 //	@tag.name			Durum
 //	@tag.description	Servisin canlılığı, hazırlığı ve bu belge; kimliksiz.
 
+//	@tag.name			Üyeler
+//	@tag.description	Kulüp üyeliği: üye arama, üye çözümü, YK listesi (servisler arası, Uygulama izni).
+
 import (
 	"bytes"
 	"encoding/json"
