@@ -3,8 +3,8 @@
   "id": "tag:yildizskylab.com,2026:asyncapi:keycloak-events",
   "info": {
     "title": "Keycloak olayları (keycloak-to-rabbitmq)",
-    "version": "3.5.0",
-    "description": "Keycloak'ın `keycloak-to-rabbitmq` sağlayıcısının `keycloak.events` exchange'ine yayımladığı olaylar (ADR-0071 karar 8; `docs/keycloak-events-to-rabbitmq.md`). Her mesaj bir CloudEvents 1.0 olayıdır, AMQP bağlamasının ikili kipinde: gövde olayın verisi (düz JSON), öznitelikler `cloudEvents_*` başlıklarıdır.\n\nYayın Keycloak işlemi commit edildikten sonra, giden kutusu ve publisher confirms olmadan yapılır; düşen olayı core'un eşitleme turu kapatır (ADR-0071 sapma 4). Routing key Keycloak'ın kendi biçimidir (`KK.EVENT.…`), realm ve istemciyi bağ için taşır.\n\nBu belge üretici sözleşmesidir: sağlayıcının birim testi her örneği aynı Keycloak olayından birebir üretir (`AsyncApiContractTest`), CI örnekleri şemaya karşı doğrular (`tests/asyncapi`). Platform dizini: e-skylab `docs/events/README.md`.",
+    "version": "3.6.0",
+    "description": "Keycloak'ın `keycloak-to-rabbitmq` sağlayıcısının `keycloak.events` exchange'ine yayımladığı olaylar (ADR-0071 karar 8; `docs/keycloak-events-to-rabbitmq.md`). Her mesaj bir CloudEvents 1.0 olayıdır, AMQP bağlamasının ikili kipinde: gövde olayın verisi (düz JSON), öznitelikler `cloudEvents_*` başlıklarıdır.\n\nOlay, onu doğuran Keycloak işleminde giden kutusuna (`SKY_EVENT_OUTBOX`) yazılır; arka plandaki aktarıcı publisher confirms ve `mandatory` ile yayımlar, broker onaylayınca siler (transactional outbox, ADR-0071 karar 6). Teslim en az bir kezdir: aynı olay yeniden gelebilir; `message-id` ve `cloudEvents_id` Keycloak'ın olay kimliğidir, yeniden yayımda değişmez, tüketici `(source, id)` ile eler. Sıra garanti değildir. Routing key Keycloak'ın kendi biçimidir (`KK.EVENT.…`), realm ve istemciyi bağ için taşır.\n\nBu belge üretici sözleşmesidir: sağlayıcının birim testi her örneği aynı Keycloak olayından birebir üretir (`AsyncApiContractTest`), CI örnekleri şemaya karşı doğrular (`tests/asyncapi`). Platform dizini: e-skylab `docs/events/README.md`.",
     "contact": {
       "name": "SKY LAB",
       "url": "https://github.com/skylab-kulubu/e-skylab-keycloak"
@@ -17,12 +17,12 @@
   "defaultContentType": "application/json",
   "servers": {
     "production": {
-      "host": "{host}:5672",
-      "protocol": "amqp",
+      "host": "{host}:5671",
+      "protocol": "amqps",
       "protocolVersion": "0.9.1",
       "pathname": "/skylab",
       "title": "Production RabbitMQ",
-      "description": "Ortamın iç olay ağındaki RabbitMQ 4.x; dışarı port yok, TLS yok (ADR-0071 karar 4 ve 7). vhost `skylab`.",
+      "description": "Ortamın iç olay ağındaki RabbitMQ 4.x; dışarı port yok (ADR-0071 karar 4). TLS (sağlayıcı 3.5.0'dan beri, `KK_TO_RMQ_USE_TLS=true`, port 5671): TLS 1.3 ve 1.2, broker'ın zinciri `KK_TO_RMQ_CA_CERT_FILE`'daki CA'ya göre, sunucu adı (`KK_TO_RMQ_URL`) sertifikanın SAN'ına göre her zaman doğrulanır. Broker'ın TLS'e geçişine kadar düz AMQP 5672 (`KK_TO_RMQ_USE_TLS=false`). vhost `skylab`.",
       "variables": {
         "host": {
           "description": "RabbitMQ'nun events ağındaki servis adı (`KK_TO_RMQ_URL`)."
@@ -705,7 +705,7 @@
       "bindings": {
         "amqp": {
           "deliveryMode": 2,
-          "mandatory": false,
+          "mandatory": true,
           "timestamp": true,
           "bindingVersion": "0.3.0"
         }
@@ -725,7 +725,7 @@
       "bindings": {
         "amqp": {
           "deliveryMode": 2,
-          "mandatory": false,
+          "mandatory": true,
           "timestamp": true,
           "bindingVersion": "0.3.0"
         }
@@ -745,7 +745,7 @@
       "bindings": {
         "amqp": {
           "deliveryMode": 2,
-          "mandatory": false,
+          "mandatory": true,
           "timestamp": true,
           "bindingVersion": "0.3.0"
         }
@@ -765,7 +765,7 @@
       "bindings": {
         "amqp": {
           "deliveryMode": 2,
-          "mandatory": false,
+          "mandatory": true,
           "timestamp": true,
           "bindingVersion": "0.3.0"
         }
