@@ -30,10 +30,10 @@ const maxTextConversionBody = 256 << 10
 //	@Produce		json
 //	@Param			id	path	string	true	"Varlığın Media id'si"	format(uuid)
 //	@Success		200	{object}	certificate.AssetInfo
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil; varlık boş (asset_empty), PDF ya da resim değil (asset_type_unsupported), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted), resmin boyutu okunamıyor (background_size_unknown); varlık deposu kurulu değil (asset_storage_unavailable); pdf-tools başka bir nedenle reddetti (render_failed)"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil; varlık boş (asset_empty), PDF ya da resim değil (asset_type_unsupported), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted), resmin boyutu okunamıyor (background_size_unknown); pdf-tools başka bir nedenle reddetti (render_failed)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		404	{object}	openapi.Problem	"Varlık yok, sertifika varlığı değil ya da kişi düzenleyemiyor"
-//	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
 //	@Router			/certificate-assets/{id}/info [get]
 func (h *CertificateHandler) AssetInfo(c fiber.Ctx) error {
 	p, id, err := certificateTemplateCaller(c)
@@ -61,10 +61,10 @@ func (h *CertificateHandler) AssetInfo(c fiber.Ctx) error {
 //	@Param			id	path	string	true	"Varlığın Media id'si"	format(uuid)
 //	@Param			max	query	int	false	"PDF sayfasının uzun kenarı, piksel"	default(2000)	minimum(16)	maximum(4000)
 //	@Success		200	{file}	binary	"PNG (PDF sayfası) ya da resmin kendisi"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil ya da max sayı değil veya 16–4000 dışında; varlık boş (asset_empty), PDF ya da resim değil (asset_type_unsupported), PDF okunamıyor ya da çok büyük (background_pdf_unreadable, background_pdf_too_large); varlık deposu kurulu değil (asset_storage_unavailable); pdf-tools başka bir nedenle reddetti (render_failed)"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil ya da max sayı değil veya 16–4000 dışında; varlık boş (asset_empty), PDF ya da resim değil (asset_type_unsupported), PDF okunamıyor ya da çok büyük (background_pdf_unreadable, background_pdf_too_large); pdf-tools başka bir nedenle reddetti (render_failed)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		404	{object}	openapi.Problem	"Varlık yok, sertifika varlığı değil ya da kişi düzenleyemiyor"
-//	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
 //	@Router			/certificate-assets/{id}/preview [get]
 func (h *CertificateHandler) AssetPreview(c fiber.Ctx) error {
 	p, id, err := certificateTemplateCaller(c)
@@ -104,11 +104,11 @@ func (h *CertificateHandler) AssetPreview(c fiber.Ctx) error {
 //	@Param			id	path	string	true	"PDF varlığın Media id'si"	format(uuid)
 //	@Param			template	query	string	false	"Düzenlenen şablon: yazı tipleri önce onun ekibinden"	format(uuid)
 //	@Success		200	{object}	certificate.AssetText
-//	@Failure		400	{object}	openapi.Problem	"id ya da template uuid değil; varlık PDF değil (asset_type_unsupported), boş (asset_empty), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); varlık deposu kurulu değil (asset_storage_unavailable); pdf-tools başka bir nedenle reddetti (render_failed)"
+//	@Failure		400	{object}	openapi.Problem	"id ya da template uuid değil; varlık PDF değil (asset_type_unsupported), boş (asset_empty), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); pdf-tools başka bir nedenle reddetti (render_failed)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"template'deki şablonu yazma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Varlık yok, sertifika varlığı değil ya da kişi düzenleyemiyor; template'deki şablon yok"
-//	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
 //	@Router			/certificate-assets/{id}/text [get]
 func (h *CertificateHandler) AssetText(c fiber.Ctx) error {
 	p, id, err := certificateTemplateCaller(c)
@@ -145,12 +145,12 @@ func (h *CertificateHandler) AssetText(c fiber.Ctx) error {
 //	@Param			id	path	string	true	"PDF varlığın Media id'si"	format(uuid)
 //	@Param			body	body	certificate.TextConversionRequest	true	"Dönüştürülecek parçalar ve sayfa"
 //	@Success		200	{object}	certificate.TextConversion
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil ya da gövde geçersiz; parça seçilmedi, dönüştürülemiyor ya da hepsi sayfa dışında (background_text_selection_empty); page boyutu (layout_size_invalid) ya da placement (layout_background_placement_invalid) geçersiz; öğeler 100'ü aşıyor (layout_element_count); PDF tek sayfa değil (background_pdf_pages), metni yok (background_pdf_no_text), okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); varlık PDF değil (asset_type_unsupported), boş (asset_empty); depo kurulu değil (asset_storage_unavailable); pdf-tools metni silemedi (background_text_strip_failed) ya da başka bir nedenle reddetti (render_failed)"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil ya da gövde geçersiz; parça seçilmedi, dönüştürülemiyor ya da hepsi sayfa dışında (background_text_selection_empty); page boyutu (layout_size_invalid) ya da placement (layout_background_placement_invalid) geçersiz; öğeler 100'ü aşıyor (layout_element_count); PDF tek sayfa değil (background_pdf_pages), metni yok (background_pdf_no_text), okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); varlık PDF değil (asset_type_unsupported), boş (asset_empty); pdf-tools metni silemedi (background_text_strip_failed) ya da başka bir nedenle reddetti (render_failed)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"certificate_asset yükleme ya da templateId'deki şablonu yazma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Varlık yok, sertifika varlığı değil ya da kişi düzenleyemiyor; templateId'deki şablon yok"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'tan büyük"
-//	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
 //	@Router			/certificate-assets/{id}/text-conversion [post]
 func (h *CertificateHandler) ConvertAssetText(c fiber.Ctx) error {
 	p, id, err := certificateTemplateCaller(c)

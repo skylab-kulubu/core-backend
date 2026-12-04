@@ -150,7 +150,7 @@ func fitsEvent(item Template, ev event.Event) bool {
 
 func (s *service) EventTemplate(ctx context.Context, p authz.Principal, eventID uuid.UUID) (EventTemplateState, error) {
 	if s.templates == nil {
-		return EventTemplateState{}, ErrInvalid
+		return EventTemplateState{}, notSetUp(CodeTemplatesUnavailable)
 	}
 	ev, err := s.visibleEvent(ctx, p, eventID)
 	if err != nil {
@@ -196,7 +196,7 @@ func (s *service) EventTemplate(ctx context.Context, p authz.Principal, eventID 
 
 func (s *service) CreateEventTemplate(ctx context.Context, p authz.Principal, eventID uuid.UUID, in EventTemplateInput) (Template, error) {
 	if s.templates == nil {
-		return Template{}, ErrInvalid
+		return Template{}, notSetUp(CodeTemplatesUnavailable)
 	}
 	ev, err := s.visibleEvent(ctx, p, eventID)
 	if err != nil {

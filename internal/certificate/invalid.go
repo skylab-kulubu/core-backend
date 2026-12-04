@@ -29,6 +29,13 @@ func (e *UnavailableError) Error() string {
 
 func (e *UnavailableError) Unwrap() error { return e.Err }
 
+// notSetUp is a store or queue core runs without (configuration): 503 with
+// code, as a renderer not set up; never ErrInvalid, which is the caller's
+// mistake (400).
+func notSetUp(code string) error {
+	return &UnavailableError{Code: code}
+}
+
 // rendererUnavailable is the renderer down or missing, with its cause.
 func rendererUnavailable(cause error) error {
 	return &UnavailableError{Code: CodeRendererUnavailable, Err: cause}
@@ -76,4 +83,12 @@ const (
 	// template for an Event (409, EventTemplateExistsError).
 	CodeTemplateEventScoped = "template_event_scoped"
 	CodeTemplateEventExists = "template_event_exists"
+	// The stores and queues core may run without (503, notSetUp): the
+	// templates and bindings, the fonts, the issuance queue, the stored
+	// certificate PDFs and the certificate mail queue.
+	CodeTemplatesUnavailable = "certificate_templates_unavailable"
+	CodeFontsUnavailable     = "certificate_fonts_unavailable"
+	CodeQueueUnavailable     = "certificate_queue_unavailable"
+	CodeStorageUnavailable   = "certificate_storage_unavailable"
+	CodeMailUnavailable      = "certificate_mail_unavailable"
 )

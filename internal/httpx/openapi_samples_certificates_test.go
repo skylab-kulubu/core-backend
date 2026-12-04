@@ -200,11 +200,12 @@ func TestOpenAPISampleCertificates(t *testing.T) {
 	certificatesSampleStatus(t, fiber.MethodPost, "/events/{eventId}/certificates/rescan",
 		certificatesSampleCall(t, app, yk, fiber.MethodPost, events+"/rescan", ""), fiber.StatusOK)
 
-	// The mails: no certificate mail queue is set up here.
+	// The mails: no certificate mail queue is set up here (503
+	// certificate_mail_unavailable: the server's setup, not the request).
 	certificatesSampleStatus(t, fiber.MethodPost, "/events/{eventId}/certificates/mail/resend",
-		certificatesSampleCall(t, app, yk, fiber.MethodPost, events+"/mail/resend", `{"scope":"failed"}`), fiber.StatusBadRequest)
+		certificatesSampleCall(t, app, yk, fiber.MethodPost, events+"/mail/resend", `{"scope":"failed"}`), fiber.StatusServiceUnavailable)
 	certificatesSampleStatus(t, fiber.MethodPost, "/certificates/{serial}/mail/resend",
-		certificatesSampleCall(t, app, yk, fiber.MethodPost, serial+"/mail/resend", ""), fiber.StatusBadRequest)
+		certificatesSampleCall(t, app, yk, fiber.MethodPost, serial+"/mail/resend", ""), fiber.StatusServiceUnavailable)
 
 	// One certificate: reissued, then revoked, twice.
 	certificatesSampleStatus(t, fiber.MethodPost, "/certificates/{serial}/reissue",

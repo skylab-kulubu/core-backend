@@ -230,8 +230,11 @@ type RescanResult struct {
 // certificate was revoked (a revocation is deliberate), not one with a job
 // queued or running. It opens no batch when there is no one.
 func (s *service) Rescan(ctx context.Context, p authz.Principal, eventID uuid.UUID) (RescanResult, error) {
-	if s.jobs == nil || s.templates == nil {
-		return RescanResult{}, ErrInvalid
+	if s.jobs == nil {
+		return RescanResult{}, notSetUp(CodeQueueUnavailable)
+	}
+	if s.templates == nil {
+		return RescanResult{}, notSetUp(CodeTemplatesUnavailable)
 	}
 	ev, err := s.visibleEvent(ctx, p, eventID)
 	if err != nil {
