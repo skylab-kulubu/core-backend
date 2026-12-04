@@ -18,6 +18,7 @@ const swagFixture = `{
     "/uploads": {"post": {"operationId": "upload", "security": [{"keycloak": []}],
       "requestBody": {"content": {"application/json": {"schema": {"oneOf": [{"type": "object"}, {"$ref": "#/components/schemas/Form", "summary": "body"}]}}, "multipart/form-data": {"schema": {"type": "object"}}}},
       "responses": {"204": {"description": "ok"}}}},
+    "/sessions/{id}": {"get": {"operationId": "getSession", "security": [{"keycloak": []}, {"": []}], "responses": {"200": {"description": "ok"}}}},
     "/members/resolve": {"post": {"operationId": "resolveMembers", "security": [{"keycloakApp": ["members:read"]}],
       "responses": {"200": {"description": "ok"}, "x-badges": [{"name": "Uygulama izni (yalnız servis hesabı)"}],
         "403": {"description": "no", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}}}}
@@ -111,5 +112,16 @@ func TestBuildRefusesAFormParameter(t *testing.T) {
 		`"application/x-www-form-urlencoded": {"schema": {"oneOf": [{"title": "image", "type": "file"}]}}`, 1)
 	if _, err := Build([]byte(fixture)); err == nil || !strings.Contains(err.Error(), "POST /uploads") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestBuildWritesAnOptionalSignInAndProblemExtensions(t *testing.T) {
+	doc := built(t)
+	if security, _ := json.Marshal(op(doc, "/sessions/{id}", "get")["security"]); string(security) != `[{"keycloak":[]},{}]` {
+		t.Errorf("optional sign-in security = %s", security)
+	}
+	problem := doc["components"].(map[string]any)["schemas"].(map[string]any)["Problem"].(map[string]any)
+	if problem["additionalProperties"] != true {
+		t.Errorf("Problem takes no extension member: %v", problem)
 	}
 }

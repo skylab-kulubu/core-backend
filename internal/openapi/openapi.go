@@ -104,7 +104,7 @@ func Document(issuer string) []byte {
 
 // Problem is the error body of every route (RFC 9457; internal/handlers
 // problem.go). Extension members such as code tell the caller how to fix
-// the request.
+// the request; Build lets the document's Problem take any other one.
 type Problem struct {
 	Type     string `json:"type" example:"about:blank"`
 	Title    string `json:"title" example:"Not Found"`
@@ -157,6 +157,14 @@ func Build(swag []byte) ([]byte, error) {
 		}
 	}
 	components, _ := doc["components"].(map[string]any)
+	// RFC 9457 §3.2: a problem may carry extension members beside code
+	// (param, reason, limits…); the schema names the common ones and
+	// takes the rest.
+	if schemas, ok := components["schemas"].(map[string]any); ok {
+		if problem, ok := schemas["Problem"].(map[string]any); ok {
+			problem["additionalProperties"] = true
+		}
+	}
 	schemes, _ := components["securitySchemes"].(map[string]any)
 	for _, scheme := range schemes {
 		flows, _ := scheme.(map[string]any)["flows"].(map[string]any)
@@ -188,19 +196,32 @@ func Build(swag []byte) ([]byte, error) {
 }
 
 // publicSecurity writes an empty @Security (swag: [{"": []}]) as
-// `security: []`, a route that takes no sign-in.
+// `security: []`, a route that takes no sign-in. Beside a named scheme
+// (@Security keycloak, then an empty @Security) it is `{}`: a route that
+// answers without a token too, and reads one when it is sent (Bearer lets
+// a request without Authorization through; the handler decides).
 func publicSecurity(op map[string]any) {
 	requirements, ok := op["security"].([]any)
 	if !ok {
 		return
 	}
+	named := false
 	for _, r := range requirements {
 		m, _ := r.(map[string]any)
 		if _, nameless := m[""]; !nameless || len(m) != 1 {
-			return
+			named = true
 		}
 	}
-	op["security"] = []any{}
+	if !named {
+		op["security"] = []any{}
+		return
+	}
+	for i, r := range requirements {
+		m, _ := r.(map[string]any)
+		if _, nameless := m[""]; nameless && len(m) == 1 {
+			requirements[i] = map[string]any{}
+		}
+	}
 }
 
 // problemContent moves a response whose body is the Problem schema to

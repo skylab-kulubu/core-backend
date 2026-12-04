@@ -41,6 +41,7 @@
                 "type": "object"
             },
             "Problem": {
+                "additionalProperties": true,
                 "properties": {
                     "code": {
                         "example": "event_not_published",
