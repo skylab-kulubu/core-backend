@@ -45,6 +45,9 @@ const (
 	NewsPublications         = "news_publications"
 	NewsNotices              = "news_notices"
 	MediaCDNPurges           = "media_cdn_purges"
+	// UserWelcomes is the Welcome mail (docs/user-sync.md): its outbox is
+	// the users table's unmarked rows, its relay the user sync.
+	UserWelcomes = "users"
 	// CoreEventOutbox is core's own events (docs/core-events.md).
 	CoreEventOutbox = "core_event_outbox"
 	// MemberStateChecks are the people to read again for core's member
@@ -81,6 +84,7 @@ var (
 		// A notice Notify does not take is tried for a day.
 		{NewsNotices, []Reason{Expired}},
 		{MediaCDNPurges, expiredOrRefused},
+		{UserWelcomes, expiredOrRefused},
 		// Never given up: tried again until the broker confirms
 		// (docs/core-events.md), and read again until core answers.
 		{CoreEventOutbox, nil},

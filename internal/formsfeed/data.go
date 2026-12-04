@@ -16,23 +16,47 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-// Source is the CloudEvents source of Forms' events.
-const Source = "/forms"
+// Source is the CloudEvents source of Forms' events: an absolute URI (ADR-0071,
+// 2026-12-04 addendum; the CloudEvents spec recommends one).
+const Source = "https://forms.yildizskylab.com"
 
-// Event types core reads from core.forms (ADR-0071 §2.5, ADR-0075 karar 5).
+// LegacySource is the source Forms publishes until its release moves to
+// Source. core reads both until the migration's last step (docs/integration-
+// events.md "Names").
+const LegacySource = "/forms"
+
+// Event types core reads from core.forms (ADR-0071 §2.5, ADR-0075 karar 5),
+// reverse-DNS (ADR-0071, 2026-12-04 addendum). The routing key is the type
+// without the com.yildizskylab. prefix (forms.response.created).
 const (
-	TypeResponseCreated       = "forms.response.created"
-	TypeResponseStatusChanged = "forms.response.status_changed"
-	TypeFormUpdated           = "forms.form.updated"
+	TypeResponseCreated       = "com.yildizskylab.forms.response.created"
+	TypeResponseStatusChanged = "com.yildizskylab.forms.response.status_changed"
+	TypeFormUpdated           = "com.yildizskylab.forms.form.updated"
 )
 
-// SchemaVersion is the one data schema version core reads
-// (urn:skylab:schema:<type>:1).
+// typePrefix is the reverse-DNS prefix of the platform's event types; Forms'
+// legacy types are the same without it.
+const typePrefix = "com.yildizskylab."
+
+// CanonicalType is an event type with the reverse-DNS prefix: a legacy type
+// (forms.response.created, until Forms' release moves) gets it, another type
+// is returned as it is.
+func CanonicalType(t string) string {
+	if strings.HasPrefix(t, "forms.") {
+		return typePrefix + t
+	}
+	return t
+}
+
+// SchemaVersion is the one data schema version core reads: the number after
+// the data schema's last colon (tag:yildizskylab.com,2026:schema:<type>:1;
+// the legacy urn:skylab:schema:<type>:1).
 const SchemaVersion = 1
 
 // InviteField is the hidden field whose value is a feedback invite's code

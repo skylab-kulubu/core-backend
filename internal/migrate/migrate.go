@@ -2602,6 +2602,12 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema = 'public' AND table_name = 'news_publications' AND column_name = 'overwritten'
 		  )`,
+	20261206090000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'users' AND column_name IN ('welcome_tried_at', 'welcome_try_id')
+		) = 2`,
 	// core's own Integration events (docs/core-events.md): the outbox, the
 	// record of people's relations, its marks and runs, and the erasure
 	// request's mark.

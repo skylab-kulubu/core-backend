@@ -54,6 +54,10 @@ var sources = map[string]source{
 	NewsPublications: {where: "state = 'pending'", due: "COALESCE(first_failed_at, next_attempt_at)"},
 	NewsNotices:      {where: "done_at IS NULL", due: "due_at"},
 	MediaCDNPurges:   {due: "queued_at"},
+	// A Welcome mail whose try may have reached SkyNotify and is not
+	// answered for good yet; one owed and never tried is the user sync's
+	// to find, not a row's.
+	UserWelcomes: {where: "welcome_tried_at IS NOT NULL AND welcome_sent_at IS NULL", due: "welcome_tried_at"},
 	// Core's events: due when written; a mark, when first made (a mark
 	// before a write waits 2 minutes on purpose, counted in its age).
 	CoreEventOutbox:   {due: "created_at"},

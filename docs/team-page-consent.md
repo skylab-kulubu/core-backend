@@ -32,6 +32,24 @@ unfiltered list. The rosters answer `Cache-Control: no-store`, and the
 three public team routes (`/v1/teams`, `…/members`, `…/leaders`) share one
 budget of 120 requests a minute per client address.
 
+## The team list
+
+`GET /v1/teams` lists the teams with `public_listing=true`, without a
+sign-in and without people:
+
+```
+GET /v1/teams
+→ [{"id": "…", "team": "WEBLAB", "path": "/UYELER/ARGE/WEBLAB",
+    "displayName": {"tr": "Web Lab", "en": "…"}}]
+```
+
+`id` is the team's Keycloak Group id (2026-12-04): the id a News's
+`ownerTeamId` and `relatedTeamIds` take ([news-workflow.md](news-workflow.md)),
+as do `/v1/groups/{id}` and `/v1/workspaces/{groupId}`. It is an opaque
+identifier, not personal data, and opens nothing: every route that takes
+it checks the caller as before. Microsoft Graph lets every member list a
+tenant's groups with their ids the same way.
+
 ## The objection
 
 It is a grant of purpose `team_page_objection` in `contact_consents`

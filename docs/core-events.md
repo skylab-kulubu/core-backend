@@ -32,6 +32,12 @@ going: core answers them as erasing (`erasing: true`, no relations). A
 person deleted in Keycloak outside an erasure is different: they leave as
 a Member and as YK (`core.member.left`, `core.yk.left`).
 
+The contract is machine-readable in `asyncapi.json` (`sendMemberEvents`
+on `core.events`, a schema and an example per type; ADR-0071's catalogue
+addendum): CI checks the examples against the schemas and the CloudEvents
+rule (`scripts/asyncapi`), and `internal/memberstate`'s test writes each
+example with core's own code.
+
 **Data** (schema version 1), every type:
 
 ```json

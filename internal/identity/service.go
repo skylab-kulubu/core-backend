@@ -1309,6 +1309,7 @@ func (s *service) ListPublicTeams(ctx context.Context) ([]PublicTeam, error) {
 			continue
 		}
 		out = append(out, PublicTeam{
+			ID:          g.ID,
 			Team:        g.Name,
 			Path:        g.Path,
 			DisplayName: displayName(g),

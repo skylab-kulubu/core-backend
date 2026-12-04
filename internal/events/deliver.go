@@ -81,6 +81,10 @@ func (c *Consumer) deliver(ctx context.Context, s *subscription, d amqp.Delivery
 		return
 	}
 	event.Queue, event.Redelivered = s.Queue, d.Redelivered
+	if event.Legacy {
+		c.metrics.legacy(s.Queue)
+		c.logf(`{"event":"events_legacy_envelope","queue":%q,"type":%q,"id":%q}`, s.Queue, event.Type, event.ID)
+	}
 
 	for attempt := 0; ; attempt++ {
 		duplicate, err := c.attempt(ctx, s, event)

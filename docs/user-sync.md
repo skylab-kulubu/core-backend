@@ -72,21 +72,54 @@ A person is owed the mail when all of these hold:
 Which path opened the row does not matter: the mark decides, so neither JIT nor
 the admin list nor any other path can use up the mail.
 
-The sync marks the row (`welcome_sent_at`) before it posts, in one conditional
-`UPDATE`, so two passes cannot both send. After the post:
+The mail goes at least once and never twice: the sync posts it under its
+try's `Idempotency-Key`, `core:welcome:<try id>:v1`, and marks the row
+(`welcome_sent_at`) only after SkyNotify answered. The try id is random,
+written with the first try (`welcome_try_id`) and the same on every try after
+it; it is not the person's id, as SkyNotify's contract keeps people out of
+keys (it keeps a key 72 hours as it is). Both its posts, the template key's and, after a 404, the template
+id's, go under that one key: SkyNotify keeps a key only with a mail it took,
+so the key belongs to the first try that went, whichever template it went by,
+and a later try by the other template is another body under it, `422
+mail_task.idempotency_key_reused`, read as sent. SkyNotify
+answers a repeat of an accepted key with its first answer and queues nothing,
+for 72 hours (`POST /v1/mail_tasks/single`), so a try after one that may have
+gone (no answer, a crash before the mark) cannot send the mail again. The
+pattern is the certificate mails' ([certificate-mail.md](certificate-mail.md))
+and the transactional outbox's: the row is the outbox, the pass the relay,
+the key SkyNotify's idempotent receiver.
 
-| Outcome (`mail.WelcomeOutcome`) | Meaning | The mark |
+Before the post the row notes its first try (`welcome_tried_at` and
+`welcome_try_id`, migration `20261206090000`; one statement that also says
+whether this try noted it).
+After the post:
+
+| Outcome (`mail.WelcomeOutcome`) | Meaning | The row |
 | --- | --- | --- |
-| `sent` | SkyNotify took the mail task (2xx) | kept |
-| `refused` | SkyNotify refused the mail itself for good (400, 413, 422: an address or body it will not take) | kept: the mail was tried and warned about once; trying every pass would repeat the refusal |
-| `deferred` | SkyNotify refused it for a reason about core's setup or its own state, which a fix can clear (401, 403: token, role or audience; 404: template not seeded; 409: template not publishable; 408, 429, 5xx; any other status) | taken back, the next pass sends again |
-| `not_sent` | nothing left core: no token, SkyNotify could not be connected to | taken back |
-| `unknown` | the request went out and no answer came: SkyNotify may have taken it | kept, so nobody gets the mail twice |
+| `sent` | SkyNotify took the mail task (2xx), now or on an earlier try under the same key (its first answer again; `422 mail_task.idempotency_key_reused` when a name changed since that try) | marked |
+| `refused` | SkyNotify refused the mail itself for good (400, 413, any other 422: an address or body it will not take) | marked: the mail was tried and warned about once; trying every pass would repeat the refusal |
+| `deferred` | SkyNotify refused it for a reason about core's setup or its own state, which a fix can clear (401, 403: token, role or audience; 404: template not seeded; 409: template not publishable; 408, 429, 5xx; any other status) | not marked, the next pass sends again; a first try takes its note back |
+| `not_sent` | nothing left core: no token, SkyNotify could not be connected to | not marked; a first try takes its note back |
+| `unknown` | the request went out and no answer came: SkyNotify may have taken it | not marked, the note stays: the next pass sends again under the same key |
+| `expired` | not a post: a try that may have reached SkyNotify is `mail.WelcomeKeyLimit` (48 hours) old, and SkyNotify keeps a key 72 hours; another try could mail twice | marked without a post |
 
-The post has its own 20-second bound and does not end with the pass: a
-shutdown during a post lets it finish instead of leaving its outcome unknown.
-A pass stopped between the mark and the post takes the mark back. A crash
-between the two loses that one mail rather than sending it twice.
+`refused` and `expired` are give-ups the watchdog reads with every other
+outbox's: `skylab_outbox_given_up_total{outbox="users",reason="refused|expired"}`,
+and a try waiting for its answer is `skylab_outbox_pending{outbox="users"}`
+and `skylab_outbox_oldest_pending_seconds{outbox="users"}` (from
+`welcome_tried_at`; [outbox-metrics.md](outbox-metrics.md)).
+
+A note is taken back only after a first try that surely left nothing at
+SkyNotify, so a setup fixed days later still sends; once a try may have gone,
+the 48 hours run from it. Every pass, right after it takes the lock and
+before it reads Keycloak, ends as `expired` every unmarked row whose first
+try is 48 hours old, whatever became of its person (disabled in Keycloak,
+gone from it, being erased, no longer owed): the pass mails only the people
+it reads, and such a row would otherwise wait for ever. The post has its own 20-second bound and does not
+end with the pass: a shutdown during a post lets it finish instead of leaving
+its outcome unknown, and marks the row after it. A pass stopped between the
+note and the post takes the note back. Passes are one at a time (the lock
+above); two that overlapped anyway would send under the same key.
 
 When the migration `20261020180000` added the column it marked every row that
 had an e-mail with its `created_at`: until then the Welcome mail went out when
@@ -123,7 +156,7 @@ One log line per pass that changed something, and one per failed pass. They
 carry counts and a stage, never a person:
 
 ```json
-{"event":"user_sync_pass","seen":312,"created":4,"sky_number_assigned":0,"profile_filled":1,"welcome_sent":3,"welcome_refused":0,"welcome_deferred":0,"welcome_not_sent":0,"welcome_unknown":0,"deferred":0,"errors":0}
+{"event":"user_sync_pass","seen":312,"created":4,"sky_number_assigned":0,"profile_filled":1,"welcome_sent":3,"welcome_refused":0,"welcome_deferred":0,"welcome_not_sent":0,"welcome_unknown":0,"welcome_expired":0,"deferred":0,"errors":0}
 {"event":"user_sync_failed","level":"warn","stage":"keycloak","seen":0,"errors":0}
 ```
 
@@ -137,7 +170,7 @@ SkyNotify's status, `token_unavailable`, `unreachable`, `no_answer`
 - `skylab_user_sync_enabled`, `skylab_user_sync_welcome_enabled`
 - `skylab_user_sync_passes_total{result="ok|locked|failed"}`
 - `skylab_user_sync_accounts_total{change="created|sky_number_assigned|profile_filled"}`
-- `skylab_user_sync_welcome_total{outcome="sent|refused|deferred|not_sent|unknown"}`
+- `skylab_user_sync_welcome_total{outcome="sent|refused|deferred|not_sent|unknown|expired"}`
 - `skylab_user_sync_errors_total`, `skylab_user_sync_deferred_total`
 - `skylab_user_sync_last_success_timestamp_seconds`
 
@@ -148,7 +181,11 @@ directory (Entra runs a cycle every 20 to 40 minutes; this one every 5), the
 directory as the source of truth for identity fields, matching by the
 immutable id (`sub`), never overwriting a value the target holds unless it is
 the directory's to own, a scoping rule (enabled people, no service accounts),
-and failures retried by the next cycle rather than lost.
+and failures retried by the next cycle rather than lost. For the Welcome mail:
+the transactional outbox (microservices.io: the relay sends until the
+receiver took it, at least once) with an idempotency key on every retry of
+one mail (the IETF Idempotency-Key header draft; Stripe's keys, kept for a
+window the client retries within).
 
 Deviations: it is a full read every pass, not a delta (Keycloak has no delta
 query and the realm is a few hundred accounts); it never disables or deletes a
@@ -161,3 +198,9 @@ workflow apart from provisioning.
 `USER_SYNC_ENABLED=false` and a redeploy stops it. The rows and Sky numbers it
 opened stay (the same rows JIT would open). The migration's down drops
 `welcome_sent_at`; the code before this change does not read it.
+
+The Welcome mail's key and `welcome_tried_at` roll back with the image: the
+core before them marks before it posts and does not read the column, which
+stays (`20261206090000`'s down drops it). A row with a try pending (no
+answer yet) is marked and sent once more by that core, without a key: the
+one case it could mail twice, as it always could after a crash.

@@ -13,9 +13,16 @@ import (
 	"time"
 )
 
-// KeycloakSource is the source of every event DecodeKeycloak reads: with the
-// event's id it is the event's record in consumed_events.
+// KeycloakSource is the source of an event of the provider before 3.4.0,
+// which publishes no CloudEvents attributes: with the event's id it is the
+// event's record in consumed_events. 3.4.0 publishes a CloudEvent in binary
+// mode whose source is the realm's issuer (ADR-0071, 2026-12-04 addendum);
+// the legacy format is read until the migration's last step drops it.
 const KeycloakSource = "/keycloak"
+
+// KeycloakTypePrefix is the reverse-DNS prefix of every Keycloak event type
+// (com.yildizskylab.keycloak.register, ….admin.user.update).
+const KeycloakTypePrefix = "com.yildizskylab.keycloak."
 
 // keycloakToken is a Keycloak event type, resource type or operation type
 // (REGISTER, USER, CREATE): the provider puts them in its routing keys.
@@ -84,6 +91,12 @@ type keycloakBody struct {
 // sessionId, representation, authDetails), is left out. The realm's name is
 // read from the routing key. The AMQP content-type, when set, must be
 // application/json.
+//
+// A message of the provider 3.4.0 and later is a CloudEvent in the AMQP
+// binding's binary mode (its cloudEvents_* headers; the body is the same
+// Keycloak JSON): its id, source, type (com.yildizskylab.keycloak.…), time,
+// subject and dataschema are the event's, and the body's id, when there,
+// must be the same id.
 func DecodeKeycloak(m Message) (Event, error) {
 	if len(m.Body) > MaxBody {
 		return Event{}, invalid("body of %d bytes is over %d", len(m.Body), MaxBody)
@@ -94,6 +107,46 @@ func DecodeKeycloak(m Message) (Event, error) {
 			return Event{}, invalid("content-type is not application/json")
 		}
 	}
+	if hasBinaryAttributes(m.Headers) {
+		ce, err := decodeBinary(m)
+		if err != nil {
+			return Event{}, err
+		}
+		if !strings.HasPrefix(ce.Type, KeycloakTypePrefix) {
+			return Event{}, invalid("type is not a Keycloak event type")
+		}
+		legacy, err := decodeKeycloakBody(m)
+		if err != nil {
+			return Event{}, err
+		}
+		if body := keycloakBodyID(m); body != "" && body != ce.ID {
+			return Event{}, invalid("the body's id is not the event's id")
+		}
+		if want := KeycloakTypePrefix + strings.TrimPrefix(legacy.Type, "keycloak."); ce.Type != want {
+			return Event{}, invalid("type does not match the body")
+		}
+		ce.Data = legacy.Data
+		return ce, nil
+	}
+	event, err := decodeKeycloakBody(m)
+	event.Legacy = err == nil
+	return event, err
+}
+
+// keycloakBodyID is the id in a Keycloak body, empty when there is none.
+func keycloakBodyID(m Message) string {
+	var body struct {
+		ID *string `json:"id"`
+	}
+	if json.Unmarshal(m.Body, &body) != nil {
+		return ""
+	}
+	return text(body.ID)
+}
+
+// decodeKeycloakBody reads the provider's Keycloak JSON, the legacy way: the
+// source is KeycloakSource and the type keycloak.<type>.
+func decodeKeycloakBody(m Message) (Event, error) {
 	var body keycloakBody
 	decoder := json.NewDecoder(bytes.NewReader(m.Body))
 	if err := decoder.Decode(&body); err != nil {
@@ -167,7 +220,7 @@ func keycloakRealm(key string) string {
 // KeycloakOf reads back what DecodeKeycloak kept of an event.
 func KeycloakOf(e Event) (KeycloakEvent, error) {
 	var kc KeycloakEvent
-	if e.Source != KeycloakSource {
+	if e.Source != KeycloakSource && !strings.HasPrefix(e.Type, KeycloakTypePrefix) {
 		return kc, errors.New("events: not a Keycloak event")
 	}
 	if err := json.Unmarshal(e.Data, &kc); err != nil {

@@ -364,3 +364,56 @@ func TestPrometheusListsTheCounters(t *testing.T) {
 		}
 	}
 }
+
+// Until Forms' release moves to the reverse-DNS names (ADR-0071, 2026-12-04
+// addendum), its legacy source and types are read the same way.
+func TestLegacySourceAndTypesAreReadTheSameWay(t *testing.T) {
+	for _, tc := range []struct{ source, typ string }{
+		{LegacySource, "forms.response.created"},
+		{Source, "forms.response.created"},
+		{LegacySource, TypeResponseCreated},
+	} {
+		h := newHarness()
+		e := cloudEvent(tc.typ, created(applicationForm, StatusAccepted, 3, map[string]any{"userId": personID}))
+		e.Source = tc.source
+		if err := h.handle(t, e); err != nil {
+			t.Fatalf("%s %s: %v", tc.source, tc.typ, err)
+		}
+		if len(h.reports) != 1 {
+			t.Fatalf("%s %s: %d reports to the Ticket rule", tc.source, tc.typ, len(h.reports))
+		}
+	}
+	h := newHarness()
+	e := cloudEvent(TypeResponseCreated, created(applicationForm, StatusAccepted, 3, map[string]any{"userId": personID}))
+	e.Source = "https://forms.example.com"
+	if err := h.handle(t, e); !events.IsPermanent(err) {
+		t.Fatalf("another source: err = %v", err)
+	}
+	if got := CanonicalType("forms.form.updated"); got != TypeFormUpdated {
+		t.Fatalf("CanonicalType = %q", got)
+	}
+}
+
+// The core.forms decoder marks Forms' legacy names, so the consumer counts
+// them until the migration's last step.
+func TestDecodeMarksLegacyNames(t *testing.T) {
+	envelope := func(source, typ, schema string) events.Message {
+		return events.Message{ContentType: events.CloudEventsContentType, Body: []byte(`{"specversion":"1.0","id":"1","source":"` +
+			source + `","type":"` + typ + `","dataschema":"` + schema + `","data":{}}`)}
+	}
+	for name, tc := range map[string]struct {
+		m      events.Message
+		legacy bool
+	}{
+		"the new names":    {envelope(Source, TypeFormUpdated, "tag:yildizskylab.com,2026:schema:forms.form.updated:1"), false},
+		"legacy source":    {envelope(LegacySource, TypeFormUpdated, "tag:yildizskylab.com,2026:schema:forms.form.updated:1"), true},
+		"legacy type":      {envelope(Source, "forms.form.updated", "tag:yildizskylab.com,2026:schema:forms.form.updated:1"), true},
+		"legacy schema":    {envelope(Source, TypeFormUpdated, "urn:skylab:schema:forms.form.updated:1"), true},
+		"all legacy today": {envelope(LegacySource, "forms.form.updated", "urn:skylab:schema:forms.form.updated:1"), true},
+	} {
+		e, err := Decode(tc.m)
+		if err != nil || e.Legacy != tc.legacy {
+			t.Fatalf("%s: legacy = %v, err = %v", name, e.Legacy, err)
+		}
+	}
+}
