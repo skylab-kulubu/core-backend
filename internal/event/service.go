@@ -598,6 +598,9 @@ func (s *service) Delete(ctx context.Context, p authz.Principal, id uuid.UUID) e
 	if err != nil {
 		return err
 	}
+	if err := s.hidden(p, existing); err != nil {
+		return err
+	}
 	if !s.authz.Allow(p, s.eventResource(existing, authz.TypeEvent), authz.Delete) {
 		return ErrForbidden
 	}
@@ -630,6 +633,9 @@ func (s *service) Restore(ctx context.Context, p authz.Principal, id uuid.UUID) 
 	if err != nil {
 		return Event{}, err
 	}
+	if err := s.hidden(p, existing); err != nil {
+		return Event{}, err
+	}
 	if !s.authz.Allow(p, s.eventResource(existing, authz.TypeEvent), authz.Delete) {
 		return Event{}, ErrForbidden
 	}
@@ -658,6 +664,9 @@ func (s *service) Restore(ctx context.Context, p authz.Principal, id uuid.UUID) 
 func (s *service) AddImages(ctx context.Context, p authz.Principal, id uuid.UUID, ids []uuid.UUID) (Event, error) {
 	existing, err := s.store.Get(ctx, id)
 	if err != nil {
+		return Event{}, err
+	}
+	if err := s.hidden(p, existing); err != nil {
 		return Event{}, err
 	}
 	if !s.authz.Allow(p, s.eventResource(existing, authz.TypeEvent), authz.Update) {
@@ -773,6 +782,9 @@ func (s *service) editableForFiles(ctx context.Context, p authz.Principal, id uu
 	if err != nil {
 		return Event{}, err
 	}
+	if err := s.hidden(p, existing); err != nil {
+		return Event{}, err
+	}
 	if !s.authz.Allow(p, s.eventResource(existing, authz.TypeEvent), authz.Update) {
 		return Event{}, ErrForbidden
 	}
@@ -808,6 +820,9 @@ func (s *service) checkTeam(ctx context.Context, eventID uuid.UUID, ownerTeam st
 func (s *service) RemoveImages(ctx context.Context, p authz.Principal, id uuid.UUID, ids []uuid.UUID) (Event, error) {
 	existing, err := s.store.Get(ctx, id)
 	if err != nil {
+		return Event{}, err
+	}
+	if err := s.hidden(p, existing); err != nil {
 		return Event{}, err
 	}
 	if !s.authz.Allow(p, s.eventResource(existing, authz.TypeEvent), authz.Update) {
@@ -1185,6 +1200,9 @@ func (s *service) ListBySeason(ctx context.Context, seasonID uuid.UUID) ([]Event
 func (s *service) AssignSeason(ctx context.Context, p authz.Principal, eventID uuid.UUID, seasonID *uuid.UUID) (Event, error) {
 	existing, err := s.store.Get(ctx, eventID)
 	if err != nil {
+		return Event{}, err
+	}
+	if err := s.hidden(p, existing); err != nil {
 		return Event{}, err
 	}
 	if !s.authz.Allow(p, s.eventResource(existing, authz.TypeEvent), authz.Update) {

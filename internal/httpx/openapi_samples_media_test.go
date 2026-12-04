@@ -118,7 +118,24 @@ func TestOpenAPISampleMedia(t *testing.T) {
 	mediaSampleStatus(t, fiber.MethodPost, "/media",
 		mediaSampleCall(t, app, fiber.MethodPost, "/v1/media", e.token, formType, form), fiber.StatusBadRequest)
 
-	mediaSampleStatus(t, fiber.MethodGet, "/media/{id}", mediaSampleJSON(t, app, fiber.MethodGet, "/v1/media/"+id, e.token, ""), fiber.StatusOK)
+	own := mediaSampleStatus(t, fiber.MethodGet, "/media/{id}", mediaSampleJSON(t, app, fiber.MethodGet, "/v1/media/"+id, e.token, ""), fiber.StatusOK)
+	managed := mediaSampleStatus(t, fiber.MethodGet, "/media/{id}", mediaSampleJSON(t, app, fiber.MethodGet, "/v1/media/"+id, admin, ""), fiber.StatusOK)
+	for who, seen := range map[string]map[string]any{"uploader": own, "media manager": managed} {
+		if seen["uploadedBy"] != e.id || seen["name"] == nil {
+			t.Fatalf("the %s did not see the uploader and the name: %v", who, seen)
+		}
+	}
+	// Another signed-in person reads the record without its personal data.
+	other := mediaSampleStatus(t, fiber.MethodGet, "/media/{id}", mediaSampleJSON(t, app, fiber.MethodGet, "/v1/media/"+id,
+		keys.Token(t, jwt.MapClaims{"sub": uuid.NewString(), "groups": []string{"/UYELER/ARGE/AILAB"}}), ""), fiber.StatusOK)
+	for _, field := range []string{"uploadedBy", "name", "deletedBy"} {
+		if _, ok := other[field]; ok {
+			t.Fatalf("another member saw %s: %v", field, other)
+		}
+	}
+	if other["id"] != id || other["purpose"] != "cms_image" || other["url"] != address {
+		t.Fatalf("another member: %v", other)
+	}
 	public := mediaSampleStatus(t, fiber.MethodGet, "/media/{id}", mediaSampleJSON(t, app, fiber.MethodGet, "/v1/media/"+id, "", ""), fiber.StatusOK)
 	if _, named := public["name"]; named {
 		t.Fatalf("a caller without a token saw the file's name: %v", public)

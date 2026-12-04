@@ -599,6 +599,19 @@ func New(deps Deps) *fiber.App {
 	app.Post(handlers.ClubMembersResolvePath, clubMembersLimit, clubMembers.Resolve)
 	app.Get(handlers.ClubMembersYKPath, clubMembersLimit, clubMembers.YK)
 	app.Get(handlers.ClubMembersSearchPath, clubMembersLimit, clubMembers.Search)
+	// A product's service account with consent:record; SkyNotify's with
+	// consent:audience:read (docs/contact-consents.md). One budget per
+	// client for the five routes.
+	consentsLimit := handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "consents_rate_limited")
+	app.Post("/v1/consents", consentsLimit, consents.Record)
+	app.Post("/v1/consents/withdrawals", consentsLimit, consents.WithdrawForAddress)
+	app.Post("/v1/consents/lookup", consentsLimit, consents.Lookup)
+	app.Get("/v1/consents/audience", consentsLimit, consents.Audience)
+	app.Post("/v1/consents/renewal-requests", consentsLimit, consents.RequestRenewal)
+	// SkyNotify's service account with audience:read: who a News send goes
+	// to (docs/news-audience.md).
+	app.Post("/v1/audiences/resolve", handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "audience_resolve_rate_limited"),
+		handlers.NewAudienceHandler(deps.Audience).Resolve)
 	app.Get("/", handlers.ShortLinkBareRoot)
 	app.Get("/v1/go", handlers.ShortLinkRoot)
 	app.Get("/v1/go/:alias", urls.Redirect)
@@ -652,15 +665,6 @@ func New(deps Deps) *fiber.App {
 		app.Put(handlers.AppPreferencePath+"/:app/:key", appPreferences.Put)
 		app.Delete(handlers.AppPreferencePath+"/:app/:key", appPreferences.DeleteKey)
 	}
-	// A product's service account with consent:record; SkyNotify's with
-	// consent:audience:read.
-	app.Post("/v1/consents", consents.Record)
-	app.Post("/v1/consents/withdrawals", consents.WithdrawForAddress)
-	app.Post("/v1/consents/lookup", consents.Lookup)
-	app.Get("/v1/consents/audience", consents.Audience)
-	app.Post("/v1/consents/renewal-requests", consents.RequestRenewal)
-	// SkyNotify's service account with audience:read: who a News send goes to.
-	app.Post("/v1/audiences/resolve", handlers.NewAudienceHandler(deps.Audience).Resolve)
 
 	app.Get("/v1/users/me", me.GetMe)
 	app.Put("/v1/users/me", me.PutMe)
