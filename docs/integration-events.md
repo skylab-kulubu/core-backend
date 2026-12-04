@@ -51,11 +51,13 @@ with the variable's name, never its value.
 
 ## What core may do on the broker
 
-Core's user has no `configure` permission, `read` of its own queues
-(`^core\.[a-z]+$`, ADR-0071 §4.1) and `write` of one exchange, `core.retry`
-(`^core\.retry$`), which takes a delivery's copy to its wait queue for a
-delayed retry (below). It cannot publish to its queues, their DLQs, `dlx` or a
-publisher's exchange. Core declares nothing: ops sets up the exchanges, the
+Core's user has no `configure` permission, `read` of the queues it consumes,
+by name (`^core\.(forms|keycloak)$`, ADR-0071 §4.1; not its exchanges, not
+the DLQs or the wait queues), and `write` of `core.retry`, which takes a
+delivery's copy to its wait queue for a delayed retry (below). Through
+`core.retry` it reaches its wait queues and, by their way back (the binding
+`core.retry` → each queue by its name), the queues it consumes; it cannot
+publish to their DLQs, `dlx` or a publisher's exchange. Core declares nothing: ops sets up the exchanges, the
 queues, their bindings, the DLQs, the wait queues and the policies from a file
 (hub `ops/wizards/rabbitmq/topology.json`, `users.json`). A queue that is
 missing closes its channel (`404`); core logs it, says
@@ -81,10 +83,15 @@ experimental recovery is left off), so core does:
   in their six seconds of in-process retries, or publishing a copy to a wait
   queue) stops them at once, not after their retries;
 - a second connection, `core-backend-retry`, publishes the delayed retries'
-  copies (below). It is opened when the first copy needs it and again after it
-  is lost, and closed at shutdown. Publishing on a connection of its own is
-  RabbitMQ's advice: a resource alarm blocks a connection that publishes, and
-  the consumer's must keep acking.
+  copies (below), one at a time on one confirm channel. It is opened when the
+  first copy needs it and again after it is lost, and closed at shutdown with
+  a 2-second deadline. Publishing on a connection of its own is RabbitMQ's
+  advice: a resource alarm blocks a connection that publishes, and the
+  consumer's must keep acking. While the broker says it is blocked
+  (`connection.blocked`: a memory or disk alarm) a copy fails at once; no call
+  on it (opening the channel, confirm mode, the publish and its confirm)
+  waits longer than 10 seconds, and one the broker leaves unanswered
+  otherwise costs the connection.
 
 When a connection or a channel is lost, the handlers running on it are
 stopped: their transactions roll back, their deliveries were not acked, and
@@ -194,10 +201,13 @@ A delivery whose in-process retries are spent:
 
 A copy no wait queue takes (missing: the broker returns it as unroutable;
 full: it nacks it; core's user without the permission: the broker closes the
-channel; no confirm within 10 seconds) is not lost: the delivery goes to the
-DLQ (`retry_unavailable`) and the log says why (`events_retry_unavailable`).
-A shutdown during the publish leaves the delivery unsettled: it goes back to
-the queue, and a copy that went is a duplicate later.
+channel; a resource alarm: the broker blocks the connection, the first copy
+gives up after 10 seconds and the next at once; no confirm within 10
+seconds) is not lost: the delivery goes to the DLQ (`retry_unavailable`) and
+the log says why (`events_retry_unavailable`). A copy the broker takes after
+all (once the alarm is over) is a duplicate later. A shutdown during the
+publish leaves the delivery unsettled: it goes back to the queue, and a copy
+that went is a duplicate later.
 
 Events of one record can overtake each other while one of them waits. That
 was already so (ADR-0071 §5): `core.forms` keeps the latest version it
@@ -448,7 +458,9 @@ four ways to the DLQ with nothing written (the transient one after both wait
 queues), a delayed retry that comes back after its wait and goes, a put-back
 from the DLQ that starts the delayed retries over, a missing wait queue and a
 user without the permission sending a transient failure to the DLQ
-(`retry_unavailable`), unrelated events, a reconnection after
+(`retry_unavailable`), a memory alarm (`set_vm_memory_high_watermark`)
+under which two copies reach the DLQ within the publish's bound and a
+shutdown ends, unrelated events, a reconnection after
 the broker drops the connection, a missing queue that leaves the others alone
 and is picked up once declared, a shutdown that returns the delivery in
 hand to its queue, Keycloak's provider format (no id; the same body twice is
