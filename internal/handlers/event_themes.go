@@ -12,7 +12,7 @@ type EventThemePreview struct {
 	Ink       string `json:"ink"`
 	Accent    string `json:"accent"`
 	Secondary string `json:"secondary"`
-}
+} //	@name	EventThemePreview
 
 // EventThemeView is one theme of the catalogue (docs/event-theme.md).
 type EventThemeView struct {
@@ -20,11 +20,22 @@ type EventThemeView struct {
 	Name    string            `json:"name"`
 	Default bool              `json:"default"`
 	Preview EventThemePreview `json:"preview"`
-}
+} //	@name	EventTheme
 
 // EventThemes answers GET /v1/event-themes: the themes an Event may pick,
 // the default (Kurumsal) first. It is the same for everyone, signed in or
 // not, and changes only with a release.
+//
+//	@Summary		Etkinlik temalarını listele
+//	@Description	Etkinliğin seçebileceği temalar (PDF bilet, katılımcı e-postaları ve bilet sayfasının görünüşü), varsayılan (Kurumsal) önce; her biri renkleriyle. Herkese aynıdır, yalnız yeni sürümle değişir; token göndermeden de çağrılabilir. Cache-Control: public, max-age=300.
+//	@ID				listEventThemes
+//	@Tags			Etkinlikler
+//	@Security		keycloak
+//	@Security
+//	@Produce		json
+//	@Success		200	{array}		EventThemeView
+//	@Failure		401	{object}	openapi.Problem	"Gönderilen token geçersiz"
+//	@Router			/event-themes [get]
 func EventThemes(c fiber.Ctx) error {
 	out := make([]EventThemeView, 0, 2)
 	for _, t := range theme.Catalog() {
