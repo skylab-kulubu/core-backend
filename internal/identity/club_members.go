@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/Nerzal/gocloak/v13"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -44,6 +46,11 @@ var (
 	// could not answer, or a ClubMembers that is not configured. No error
 	// names a person.
 	ErrClubMembersUnavailable = errors.New("identity: club members unavailable")
+	// ErrClubMembersUnreachable is an ErrClubMembersUnavailable that got no
+	// answer from Keycloak: a read timed out or was cancelled, its
+	// connection failed, or Keycloak (or the proxy before it) answered 5xx.
+	// Every other person's read would fail the same way.
+	ErrClubMembersUnreachable = fmt.Errorf("%w: keycloak unreachable", ErrClubMembersUnavailable)
 )
 
 // ClubMemberDirectory is what ClubMembers reads from Keycloak.
@@ -116,6 +123,38 @@ var (
 
 func unavailable(what string, err error) error {
 	return fmt.Errorf("%w: %s: %v", ErrClubMembersUnavailable, what, err)
+}
+
+// keycloakUnavailable is a failed Keycloak read of what, told by cause (err's
+// own text is not carried: it can quote the admin URL, and so the subject),
+// ErrClubMembersUnreachable when err is no answer from Keycloak.
+func keycloakUnavailable(what string, cause, err error) error {
+	if keycloakUnreachable(err) {
+		return fmt.Errorf("%w: %s: %v", ErrClubMembersUnreachable, what, cause)
+	}
+	return unavailable(what, cause)
+}
+
+// keycloakUnreachable reports whether err is no answer from Keycloak: the
+// read's context ended, the request failed before a response (gocloak gives
+// that code 0), or the answer was 5xx.
+func keycloakUnreachable(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	var api *gocloak.APIError
+	if errors.As(err, &api) && api != nil {
+		return api.Code == 0 || api.Code >= 500
+	}
+	var value gocloak.APIError
+	if errors.As(err, &value) {
+		return value.Code == 0 || value.Code >= 500
+	}
+	return false
 }
 
 // isClubMember reports whether path is the members' tree or under it.
@@ -209,7 +248,7 @@ func erasing(a user.Account) bool {
 func (c *ClubMembers) read(ctx context.Context, sub uuid.UUID) (ClubMemberStatus, error) {
 	status := ClubMemberStatus{Sub: sub}
 	if ctx.Err() != nil {
-		return status, unavailable("person", ctx.Err())
+		return status, keycloakUnavailable("person", ctx.Err(), ctx.Err())
 	}
 	// A Keycloak error about one person can quote the admin URL, and so
 	// the subject: neither read's error text is carried, only that it
@@ -219,7 +258,7 @@ func (c *ClubMembers) read(ctx context.Context, sub uuid.UUID) (ClubMemberStatus
 	case errors.Is(err, ErrNotFound):
 		return status, nil
 	case err != nil:
-		return status, unavailable("person", errKeycloakUserRead)
+		return status, keycloakUnavailable("person", errKeycloakUserRead, err)
 	case person.ServiceAccount:
 		return status, nil
 	}
@@ -229,7 +268,7 @@ func (c *ClubMembers) read(ctx context.Context, sub uuid.UUID) (ClubMemberStatus
 		// Deleted between the two reads.
 		return status, nil
 	case err != nil:
-		return status, unavailable("groups", errKeycloakGroupsRead)
+		return status, keycloakUnavailable("groups", errKeycloakGroupsRead, err)
 	}
 	status.Found, status.Enabled = true, person.Enabled
 	for _, g := range groups {
@@ -328,4 +367,125 @@ func (c *ClubMembers) YK(ctx context.Context, after uuid.UUID, limit int) ([]Clu
 	}
 	rows = rows[:limit]
 	return rows, rows[limit-1].Sub, nil
+}
+
+// maxClubTreeGroups ends a walk of the club's trees that never ends.
+const maxClubTreeGroups = 5000
+
+// ClubTreeMember is one person a walk of the club's trees found: in the
+// /UYELER tree (Member), in a YK root's tree (YK), and whether core is
+// erasing them (their account state, as Resolve reads it). Ids and flags
+// only.
+type ClubTreeMember struct {
+	Sub     uuid.UUID
+	Member  bool
+	YK      bool
+	Erasing bool
+}
+
+// Tree is everyone in the /UYELER tree or a YK root's tree, read now from
+// Keycloak (every Group's direct members), each once, by subject: the
+// hourly pass of core's member events (docs/core-events.md) compares it
+// with what it recorded. A service account, the deleted-user placeholder
+// and a person core has erased are left out; a person core is erasing is
+// Erasing. A missing YK root lists nobody; a missing /UYELER is an error
+// (the tree that holds every Member cannot be absent), as is any read that
+// fails: no partial answer.
+func (c *ClubMembers) Tree(ctx context.Context) ([]ClubTreeMember, error) {
+	if !c.Enabled() {
+		return nil, ErrClubMembersUnavailable
+	}
+	people := map[uuid.UUID]*ClubTreeMember{}
+	seen := map[string]bool{}
+	// A YK root under /UYELER (/UYELER/YK) was read on the first walk:
+	// its Groups' members and children are read once.
+	membersOf := map[string][]Person{}
+	childrenOf := map[string][]Group{}
+	walk := func(root string, required bool, mark func(*ClubTreeMember)) error {
+		g, err := c.dir.GetGroup(ctx, root)
+		switch {
+		case (errors.Is(err, ErrNotFound) || (err == nil && g.Path != root)) && !required:
+			return nil
+		case errors.Is(err, ErrNotFound) || (err == nil && g.Path != root):
+			return unavailable("club tree", errors.New("root missing"))
+		case err != nil:
+			return unavailable("club tree root", err)
+		}
+		visited := map[string]bool{}
+		queue := []Group{g}
+		for len(queue) > 0 {
+			group := queue[0]
+			queue = queue[1:]
+			if visited[group.ID] {
+				continue
+			}
+			visited[group.ID] = true
+			if !seen[group.ID] {
+				seen[group.ID] = true
+				if len(seen) > maxClubTreeGroups {
+					return unavailable("club tree", errors.New("too many Groups"))
+				}
+			}
+			members, read := membersOf[group.ID]
+			if !read {
+				members, err = c.dir.Members(ctx, group.ID)
+				if err != nil {
+					return unavailable("club tree members", err)
+				}
+				membersOf[group.ID] = members
+			}
+			for _, p := range members {
+				if p.ServiceAccount || p.ID == uuid.Nil || p.ID == user.DeletedSubject {
+					continue
+				}
+				row := people[p.ID]
+				if row == nil {
+					row = &ClubTreeMember{Sub: p.ID}
+					people[p.ID] = row
+				}
+				mark(row)
+			}
+			children, read := childrenOf[group.ID]
+			if !read {
+				children, err = c.dir.Subgroups(ctx, group.ID)
+				if err != nil {
+					return unavailable("club tree subgroups", err)
+				}
+				childrenOf[group.ID] = children
+			}
+			queue = append(queue, children...)
+		}
+		return nil
+	}
+	if err := walk(ClubMembersRoot, true, func(m *ClubTreeMember) { m.Member = true }); err != nil {
+		return nil, err
+	}
+	for _, root := range c.ykRoots {
+		if err := walk(root, false, func(m *ClubTreeMember) { m.YK = true }); err != nil {
+			return nil, err
+		}
+	}
+	ids := make([]uuid.UUID, 0, len(people))
+	for id := range people {
+		ids = append(ids, id)
+	}
+	accounts, err := c.accounts.Accounts(ctx, ids)
+	if err != nil {
+		return nil, unavailable("account state", err)
+	}
+	out := make([]ClubTreeMember, 0, len(people))
+	for id, row := range people {
+		account := accounts[id]
+		switch {
+		case erasing(account):
+			row.Erasing = true
+		case account.Blocked:
+			continue
+		}
+		out = append(out, *row)
+	}
+	slices.SortFunc(out, func(a, b ClubTreeMember) int {
+		return strings.Compare(a.Sub.String(), b.Sub.String())
+	})
+	return out, nil
 }

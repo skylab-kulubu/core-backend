@@ -18,8 +18,9 @@ import (
 )
 
 // The core user of the broker tests, with ADR-0071's permissions: no
-// configure, write on the retry exchange alone (the delayed retries' copies),
-// read of core's own queues only.
+// configure, write on the retry exchange (the delayed retries' copies) and
+// core.events (core's own events, ops' users.json) alone, read of core's own
+// queues only (any core. queue: the tests' queues have names of their own).
 const (
 	coreUser     = "core_test"
 	corePassword = "core-test-password"
@@ -36,7 +37,7 @@ var testWaits = []time.Duration{200 * time.Millisecond, 400 * time.Millisecond}
 // subtest; each has queues of its own.
 func TestBroker(t *testing.T) {
 	broker := testrabbitmq.Start(t)
-	broker.AddUser(t, coreUser, corePassword, "^$", `^core\.retry$`, `^core\.[a-z]+$`)
+	broker.AddUser(t, coreUser, corePassword, "^$", `^core\.(events|retry)$`, `^core\.[a-z]+$`)
 	pool := migrated(t)
 	admin := broker.Admin(t)
 	if err := admin.ExchangeDeclare("test.events", "topic", true, false, false, false, nil); err != nil {
@@ -267,6 +268,88 @@ func TestBroker(t *testing.T) {
 		waitFor(t, c, fmt.Sprintf(`skylab_events_consumed_total{queue=%q,outcome="processed"} 1`, queue))
 	})
 
+	// TLS (ADR-0071's 2026-12-04 addendum): the consumer and its publishing
+	// connection both go over TLS, verify the broker's chain against the CA
+	// file and its name against the host, and the broker sees them so. As in
+	// production the CA file holds the root alone, the broker presents its
+	// certificate with the intermediate CA, and the certificate names the
+	// broker by a DNS name only (the host here is that name, not the
+	// address).
+	t.Run("over TLS", func(t *testing.T) {
+		secure := config
+		secure.Host, secure.Port, secure.TLS, secure.CACertFile = testrabbitmq.ServerName, broker.TLSPort, true, broker.CAFile
+		queue := declare(t, broker, "core.tls")
+		var calls atomic.Int64
+		c := start(t, secure, pool, queue, func(ctx context.Context, tx pgx.Tx, e events.Event) error {
+			// The first visit fails its four in-process tries, so its copy
+			// goes to a wait queue on the publishing connection.
+			if calls.Add(1) <= 4 {
+				return errors.New("peer answered 503")
+			}
+			_, err := tx.Exec(ctx, `INSERT INTO event_effects (consumer, event_id) VALUES ($1, $2)`, e.Queue, e.ID)
+			return err
+		})
+		waitFor(t, c, "skylab_events_connected 1", fmt.Sprintf(`skylab_events_consuming{queue=%q} 1`, queue))
+		publish(t, broker, queue, "tls", cloudEvent("tls"))
+		waitFor(t, c,
+			fmt.Sprintf(`skylab_events_delayed_retries_total{queue=%q,wait="200ms"} 1`, queue),
+			fmt.Sprintf(`skylab_events_consumed_total{queue=%q,outcome="processed"} 1`, queue))
+		overTLS := 0
+		for _, line := range strings.Split(broker.Ctl(t, "list_connections", "--no-table-headers", "user", "ssl"), "\n") {
+			if strings.TrimSpace(line) == coreUser+"\ttrue" {
+				overTLS++
+			}
+		}
+		if overTLS < 2 {
+			t.Fatalf("the broker sees %d of core's connections over TLS, not the consumer's and the publisher's", overTLS)
+		}
+		emptyQueue(t, broker, queue)
+	})
+
+	t.Run("over TLS a broker that cannot show the trusted chain and the name is refused", func(t *testing.T) {
+		queue := declare(t, broker, "core.tlsrefused")
+		for name, change := range map[string]func(*events.Config){
+			"another CA": func(c *events.Config) { c.CACertFile = testrabbitmq.UntrustedCAFile(t) },
+			// The address the listener is on: the certificate names no IP
+			// address.
+			"another name":     func(c *events.Config) { c.Host = broker.Host },
+			"the system roots": func(c *events.Config) { c.CACertFile = "" },
+		} {
+			t.Run(name, func(t *testing.T) {
+				secure := config
+				secure.Host, secure.Port, secure.TLS, secure.CACertFile = testrabbitmq.ServerName, broker.TLSPort, true, broker.CAFile
+				change(&secure)
+				var logs lockedLog
+				c := events.NewConsumer(secure, events.NewPostgres(pool), events.Options{
+					MinBackoff: 50 * time.Millisecond, MaxBackoff: 100 * time.Millisecond, Logf: logs.Logf,
+				})
+				if err := c.Subscribe(events.Subscription{Queue: queue, Handle: func(context.Context, pgx.Tx, events.Event) error { return nil }}); err != nil {
+					t.Fatal(err)
+				}
+				run(t, c)
+				waitFailures(t, c, 2)
+				if text := c.Prometheus(); !strings.Contains(text, "skylab_events_connected 0\n") {
+					t.Fatalf("connected to a broker it could not verify:\n%s", text)
+				}
+				if text := logs.String(); !strings.Contains(text, "certificate") || strings.Contains(text, corePassword) {
+					t.Fatalf("the log does not say why, or says too much:\n%s", text)
+				}
+			})
+		}
+		// Plain AMQP to the TLS listener gets no further either.
+		plain := config
+		plain.Port = broker.TLSPort
+		c := events.NewConsumer(plain, events.NewPostgres(pool), events.Options{MinBackoff: 50 * time.Millisecond, MaxBackoff: 100 * time.Millisecond})
+		if err := c.Subscribe(events.Subscription{Queue: queue, Handle: func(context.Context, pgx.Tx, events.Event) error { return nil }}); err != nil {
+			t.Fatal(err)
+		}
+		run(t, c)
+		waitFailures(t, c, 2)
+		if text := c.Prometheus(); !strings.Contains(text, "skylab_events_connected 0\n") {
+			t.Fatalf("plain AMQP connected to the TLS listener:\n%s", text)
+		}
+	})
+
 	t.Run("a missing queue does not stop the others", func(t *testing.T) {
 		queue := declare(t, broker, "core.present")
 		c := events.NewConsumer(config, events.NewPostgres(pool), events.Options{
@@ -419,17 +502,38 @@ func TestBroker(t *testing.T) {
 // A memory alarm blocks the connection that publishes the copies: the
 // first copy gives up within the publish's bound, the next fails at once,
 // both deliveries go to the DLQ (retry_unavailable) without holding the
-// handlers, and a shutdown during the alarm ends. Run last: the alarm is
-// the whole node's.
+// handlers, and a shutdown during the alarm ends. Core's own events share
+// the connection, as in core: refused at once while it is blocked, one
+// connection all along, and they go once the alarm is over. Run last: the
+// alarm is the whole node's.
 func testAlarm(t *testing.T, broker *testrabbitmq.Broker, config events.Config, pool *pgxpool.Pool) {
 	queue := declare(t, broker, "core.alarm")
+	admin := broker.Admin(t)
+	if err := admin.ExchangeDeclare("core.events", "topic", true, false, false, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.QueueDeclare("core.alarm-events", true, false, false, false, amqp.Table{"x-queue-type": "quorum"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.QueueBind("core.alarm-events", "core.member.joined", "core.events", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	publishing := events.NewPublishConnection(config)
+	defer publishing.Close()
+	own := events.NewPublisher(publishing, "core.events")
+	defer own.Close()
+	ownEvent := events.Publishing{ID: "own-1", RoutingKey: "core.member.joined", Type: "com.yildizskylab.core.member.joined", Body: []byte(`{}`), Time: time.Now()}
+	publishers := func() int {
+		return strings.Count(broker.Ctl(t, "list_connections", "-p", testrabbitmq.Vhost, "client_properties"), "core-backend-publisher")
+	}
 	inside := make(chan struct{}, 2)
 	release := make(chan struct{})
 	c := events.NewConsumer(config, events.NewPostgres(pool), events.Options{
 		RetryDelays: []time.Duration{10 * time.Millisecond},
 		RetryWaits:  testWaits,
 		MinBackoff:  50 * time.Millisecond, MaxBackoff: 200 * time.Millisecond,
-		Logf: t.Logf,
+		Publishing: publishing,
+		Logf:       t.Logf,
 	})
 	if err := c.Subscribe(events.Subscription{Queue: queue, Handle: func(ctx context.Context, _ pgx.Tx, _ events.Event) error {
 		select {
@@ -471,6 +575,21 @@ func testAlarm(t *testing.T, broker *testrabbitmq.Broker, config events.Config, 
 	if took := time.Since(started); took > 15*time.Second {
 		t.Fatalf("the copies took %s to give up", took)
 	}
+	// Core's own event on the same, blocked connection: refused at once,
+	// and no second connection opens for it.
+	started = time.Now()
+	if err := own.Publish(context.Background(), ownEvent); events.PublishFailure(err) != "blocked" {
+		t.Fatalf("core's own event during the alarm: %v", err)
+	}
+	if took := time.Since(started); took > 2*time.Second {
+		t.Fatalf("core's own event took %s on the blocked connection", took)
+	}
+	if !strings.Contains(publishing.Prometheus(), "skylab_events_publishing_blocked 1") {
+		t.Fatalf("not shown blocked:\n%s", publishing.Prometheus())
+	}
+	if n := publishers(); n != 1 {
+		t.Fatalf("%d publishing connections during the alarm, want 1", n)
+	}
 	cancel()
 	select {
 	case <-done:
@@ -486,6 +605,25 @@ func testAlarm(t *testing.T, broker *testrabbitmq.Broker, config events.Config, 
 	}
 	if !got["alarm-1"] || !got["alarm-2"] {
 		t.Fatalf("DLQ holds %v", got)
+	}
+	// The alarm over, core's own event goes on the same connection (the
+	// consumer that stopped did not close it: it is its owner's).
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		err := own.Publish(context.Background(), ownEvent)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("core's own event after the alarm: %v", err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if d := get(t, broker, "core.alarm-events"); d.MessageId != "own-1" {
+		t.Fatalf("after the alarm: %q", d.MessageId)
+	}
+	if n := publishers(); n != 1 {
+		t.Fatalf("%d publishing connections after the alarm, want 1", n)
 	}
 }
 
@@ -679,6 +817,25 @@ func emptyQueue(t *testing.T, broker *testrabbitmq.Broker, queue string) {
 	}
 	if q.Messages != 0 {
 		t.Fatalf("%s holds %d messages", queue, q.Messages)
+	}
+}
+
+// waitFailures waits until the consumer has failed to connect at least n
+// times.
+func waitFailures(t *testing.T, c *events.Consumer, n int) {
+	t.Helper()
+	deadline := time.Now().Add(45 * time.Second)
+	for {
+		for _, line := range strings.Split(c.Prometheus(), "\n") {
+			var got int
+			if _, err := fmt.Sscanf(line, "skylab_events_connect_failures_total %d", &got); err == nil && got >= n {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("fewer than %d failed connections:\n%s", n, c.Prometheus())
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
