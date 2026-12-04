@@ -36,11 +36,18 @@ are `openapi.Problem`. CI's `openapi` job checks all of this (`docs/ci.md`).
 
 ## Route coverage
 
-`internal/httpx`'s `TestEveryRouteIsDocumentedOrPending` reads the assembled
-app's route table: every route is in the document, hidden on purpose
-(`/v1/metrics` only), or listed in
+`internal/httpx`'s `TestEveryRouteIsDocumentedOrPending` reads the route
+table of an app with every route group `server.go` can mount (the switched
+ones too: News on, the team workspace on, management membership terms in
+apply mode, raffles, the ticket image): every route is in the document, hidden
+on purpose (`/v1/metrics` only), or listed in
 `internal/httpx/testdata/openapi-pending.txt`. The pending list holds the
 routes not documented yet. It only shrinks: document a route, run
-`make docs`, delete its line and lower `openAPIPendingCeiling`; a new route
+`make docs`, delete its line and lower `openAPIPendingCeiling` to the list's
+length in the same change (the test is red while they differ); a new route
 cannot be added to it. It reaches zero with the last part of the work (api-belge
 tickets 07–10).
+
+`TestPublicOperationsAreTheRoutesAheadOfBearer` keeps the document honest
+about sign-in: an operation is documented with `security: []` exactly when its
+route is listed in `routesAheadOfBearer` (`route_bearer_test.go`).
