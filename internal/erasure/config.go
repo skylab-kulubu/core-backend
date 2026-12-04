@@ -71,6 +71,14 @@ var registry = []Service{
 		CommandPath: internalCommandPath, WaitAfterIdentityClosed: UngatedServiceWait},
 	{Name: "forms", Step: user.DeletionStepEraseForms, URLVar: "ACCOUNT_ERASURE_FORMS_URL", Scope: "account-erase-forms",
 		CommandPath: internalCommandPath},
+	// SkyMail, the club's shared mailbox (ADR-0100, skymail-backend): a
+	// public /v1 route guarded by its application permission (ADR 0101).
+	// It has no account access gate of its own, but every person's request
+	// goes through Keycloak's userinfo, which refuses a logged-out session:
+	// no wait. It asks core's members resolve whether the person is being
+	// erased before it erases anything.
+	{Name: "skymail", Step: user.DeletionStepEraseSkyMail, URLVar: "ACCOUNT_ERASURE_SKYMAIL_URL", Scope: "account-erase-skymail",
+		CommandPath: "/v1/account-erasures/"},
 }
 
 // Registry returns every service that holds personal data outside core, in
@@ -80,8 +88,8 @@ func Registry() []Service {
 	return append([]Service(nil), registry...)
 }
 
-// ServiceNamed returns the registry entry with that name: skynotify, cms or
-// forms.
+// ServiceNamed returns the registry entry with that name: skynotify, cms,
+// forms or skymail.
 func ServiceNamed(name string) (Service, bool) {
 	for _, service := range registry {
 		if service.Name == name {

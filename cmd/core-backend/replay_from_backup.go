@@ -137,7 +137,7 @@ func parseReplayOptions(args []string, out io.Writer, now time.Time) (replayOpti
 			coreSnapshotDatabaseURL, keycloakSnapshotDatabaseURL)
 		flags.PrintDefaults()
 	}
-	service := flags.String("service", "", "the restored service: skynotify, cms or forms")
+	service := flags.String("service", "", "the restored service: skynotify, cms, forms or skymail")
 	dumpedAt := flags.String("dumped-at", "", "T: when the service dump was taken, its start, not when it was restored (RFC 3339)")
 	realm := flags.String("keycloak-realm", "e-skylab", "the realm of the people in the Keycloak dump")
 	apply := flags.Bool("apply", false, "send the Erasure command; without it the command only counts")
@@ -158,7 +158,7 @@ func parseReplayOptions(args []string, out io.Writer, now time.Time) (replayOpti
 	options := replayOptions{realm: strings.TrimSpace(*realm), apply: *apply}
 	var ok bool
 	if options.service, ok = erasure.ServiceNamed(strings.TrimSpace(*service)); !ok {
-		return usage("--service must be skynotify, cms or forms")
+		return usage("--service must be skynotify, cms, forms or skymail")
 	}
 	at, err := time.Parse(time.RFC3339, strings.TrimSpace(*dumpedAt))
 	if err != nil {
