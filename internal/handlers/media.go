@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"log"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 	"github.com/skylab-kulubu/core-backend/internal/media"
@@ -209,7 +211,7 @@ func formPurpose(c fiber.Ctx) string {
 // Get is GET /v1/media/{id}: a Media's metadata.
 //
 //	@Summary		Medyayı getir
-//	@Description	Arşivde olmayan Medyanın kaydı. Token göndermeden de çağrılabilir: o zaman yalnız gösterim alanları döner (id, type, url, size, kind, width, height, sizes, coverColors, createdAt, updatedAt; yükleyen ve dosya adı yok). Özel Medya yalnız Medya yöneticisine (media:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read), amacının sahibi ürünün servis hesabına ve tarama bitene dek (pending, scanning, rejected) yükleyene görünür, başkasına 404; adresi (url) hiç yoktur.
+//	@Description	Arşivde olmayan Medyanın kaydı. Yükleyen (uploadedBy), dosya adı (name) ve arşivleyen (deletedBy) kişisel veridir: yalnız Medya yöneticisine (media:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read), yükleyene ve amacın sahibi ürünün servis hesabına döner; başka girişli kişi kaydın geri kalanını alır. Token göndermeden de çağrılabilir: o zaman yalnız gösterim alanları döner (id, type, url, size, kind, width, height, sizes, coverColors, createdAt, updatedAt). Özel Medya yalnız Medya yöneticisine (media:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read), amacının sahibi ürünün servis hesabına ve tarama bitene dek (pending, scanning, rejected) yükleyene görünür, başkasına 404; adresi (url) hiç yoktur.
 //	@ID				getMedia
 //	@Tags			Medya
 //	@Security		keycloak
@@ -234,7 +236,30 @@ func (h *MediaHandler) Get(c fiber.Ctx) error {
 	if callerErr != nil {
 		return c.JSON(publicMediaView(got))
 	}
+	if !showsMediaDetails(h.svc, p, got) {
+		return c.JSON(withoutUploader(got))
+	}
 	return c.JSON(got)
+}
+
+// withoutUploader is a media record without the personal data in it: who
+// uploaded it, what they named the file and who archived it. Every other
+// field stays, so a client that reads the purpose or the status keeps it.
+func withoutUploader(m media.Media) map[string]any {
+	raw, _ := json.Marshal(m)
+	var out map[string]any
+	_ = json.Unmarshal(raw, &out)
+	for _, field := range []string{"name", "uploadedBy", "deletedBy"} {
+		delete(out, field)
+	}
+	return out
+}
+
+// showsMediaDetails reports whether p sees got whole (media.DetailReader);
+// a service that cannot tell shows the fields that render it only.
+func showsMediaDetails(svc media.Service, p authz.Principal, got media.Media) bool {
+	reader, ok := svc.(media.DetailReader)
+	return ok && reader.ShowsDetails(p, got)
 }
 
 // publicMedia is what a caller without a token sees of a media record:

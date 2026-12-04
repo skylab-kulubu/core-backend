@@ -32473,7 +32473,7 @@
                 ]
             },
             "get": {
-                "description": "Arşivde olmayan Medyanın kaydı. Token göndermeden de çağrılabilir: o zaman yalnız gösterim alanları döner (id, type, url, size, kind, width, height, sizes, coverColors, createdAt, updatedAt; yükleyen ve dosya adı yok). Özel Medya yalnız Medya yöneticisine (media:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read), amacının sahibi ürünün servis hesabına ve tarama bitene dek (pending, scanning, rejected) yükleyene görünür, başkasına 404; adresi (url) hiç yoktur.",
+                "description": "Arşivde olmayan Medyanın kaydı. Yükleyen (uploadedBy), dosya adı (name) ve arşivleyen (deletedBy) kişisel veridir: yalnız Medya yöneticisine (media:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read), yükleyene ve amacın sahibi ürünün servis hesabına döner; başka girişli kişi kaydın geri kalanını alır. Token göndermeden de çağrılabilir: o zaman yalnız gösterim alanları döner (id, type, url, size, kind, width, height, sizes, coverColors, createdAt, updatedAt). Özel Medya yalnız Medya yöneticisine (media:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read), amacının sahibi ürünün servis hesabına ve tarama bitene dek (pending, scanning, rejected) yükleyene görünür, başkasına 404; adresi (url) hiç yoktur.",
                 "operationId": "getMedia",
                 "parameters": [
                     {
