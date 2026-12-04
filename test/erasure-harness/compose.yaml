@@ -133,6 +133,9 @@ services:
     environment:
       DATABASE_URL: postgres://super_skylab:${CORE_DB_PASSWORD}@postgres:5432/super_skylab?sslmode=disable
       PORT: "8080"
+      # Required, no default: only the loopback, so the edge's X-Forwarded-For is
+      # not believed and every caller is its socket address.
+      TRUSTED_PROXY_RANGES: 127.0.0.0/8,::1/128
       # No SkyPass key here: core makes a random one at start-up (development only).
       SKYPASS_EPHEMERAL_KEY: "true"
       SSL_CERT_FILE: /harness/ca.crt

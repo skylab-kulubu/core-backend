@@ -824,7 +824,7 @@ func TestURLRedirectRecordsTheAddressTheTrustedProxyObserved(t *testing.T) {
 		},
 		{
 			name:      "an untrusted peer cannot claim to be anybody",
-			proxies:   clientip.DefaultRanges,
+			proxies:   clientip.LoopbackRanges,
 			forwarded: []string{"198.51.100.20"},
 			want:      "0.0.0.0",
 		},

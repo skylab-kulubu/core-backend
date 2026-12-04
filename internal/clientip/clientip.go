@@ -1,15 +1,15 @@
 // Package clientip decides when a forwarded-for header may be believed and
 // resolves the address of the party that actually reached the edge proxy.
 //
-// The service runs behind a Traefik container that terminates TLS on a private
-// overlay network. Traefik discards whatever `X-Forwarded-For` the caller sent
-// and writes its own, so the header is worth reading exactly when the peer that
-// opened the connection is one of the proxies an operator listed in
-// TRUSTED_PROXY_RANGES. Traefik's address on that network is assigned by the
-// container runtime and changes whenever it is recreated, and every other
-// container on the network sits in the same subnet, so the proxy is named by
-// its host name (resolved through the network's DNS and looked up again as it
-// moves) rather than by an address or a range.
+// The service runs behind an edge proxy container that terminates TLS on a
+// private overlay network. The proxy discards whatever `X-Forwarded-For` the
+// caller sent and writes its own, so the header is worth reading exactly when
+// the peer that opened the connection is one of the proxies an operator listed
+// in TRUSTED_PROXY_RANGES. The proxy's address on that network is assigned by
+// the container runtime and changes whenever it is recreated, and every other
+// container on the network sits in the same subnet, so the proxy is best named
+// by its host name (resolved through the network's DNS and looked up again as
+// it moves) rather than by an address or a range.
 package clientip
 
 import (
@@ -31,11 +31,10 @@ import (
 // EnvKey is the environment variable that carries the trusted proxies.
 const EnvKey = "TRUSTED_PROXY_RANGES"
 
-// DefaultRanges trusts the edge proxy alone: Dokploy's Traefik container,
-// by its name on dokploy-network, and the loopback (a proxy beside the
-// process in development). Another container on the network is not a proxy
-// unless the setting names it.
-const DefaultRanges = "dokploy-traefik,127.0.0.0/8,::1/128"
+// LoopbackRanges trusts only a proxy beside the process: the value for
+// development, where no edge proxy sits in front. There is no default; a
+// deployment names its own edge proxy (docs/client-ip-trust.md).
+const LoopbackRanges = "127.0.0.0/8,::1/128"
 
 // PrivateRanges is the address space a container network hands out. It was
 // the default proxy list until 2026-11-22; core no longer reads it (an
@@ -74,13 +73,7 @@ type state struct {
 	poke    chan struct{}
 }
 
-var (
-	defaultRanges = mustParseRanges(DefaultRanges)
-	hostName      = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9_-]{0,62})(\.[A-Za-z0-9]([A-Za-z0-9_-]{0,62}))*$`)
-)
-
-// Default returns the parsed DefaultRanges.
-func Default() Ranges { return defaultRanges }
+var hostName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9_-]{0,62})(\.[A-Za-z0-9]([A-Za-z0-9_-]{0,62}))*$`)
 
 // ParseRanges reads a comma-separated list of CIDR ranges, addresses (a
 // single host) and host names. A name is a proxy whose address the
@@ -135,12 +128,17 @@ func isHostName(field string) bool {
 	}) >= 0
 }
 
-// RangesFromEnv reads EnvKey, falling back to DefaultRanges when it is unset or
-// blank.
+// ErrUnset is RangesFromEnv's answer when EnvKey is unset or blank.
+var ErrUnset = fmt.Errorf("%s is required: list the edge proxy (its container name or its subnet), or %s to trust only the loopback (docs/client-ip-trust.md)", EnvKey, LoopbackRanges)
+
+// RangesFromEnv reads EnvKey. Unset or blank is ErrUnset, not a default:
+// which proxy fronts the service is the deployment's to say, and guessing
+// would either believe a header any caller can write or stop believing the
+// real proxy, silently.
 func RangesFromEnv(getenv func(string) string) (Ranges, error) {
 	raw := strings.TrimSpace(getenv(EnvKey))
 	if raw == "" {
-		return Default(), nil
+		return Ranges{}, ErrUnset
 	}
 	return ParseRanges(raw)
 }
@@ -452,12 +450,4 @@ func canonical(addr netip.Addr) (netip.Addr, bool) {
 		return netip.Addr{}, false
 	}
 	return addr.Unmap(), true
-}
-
-func mustParseRanges(raw string) Ranges {
-	ranges, err := ParseRanges(raw)
-	if err != nil {
-		panic(err)
-	}
-	return ranges
 }

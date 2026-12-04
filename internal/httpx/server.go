@@ -110,8 +110,8 @@ type Deps struct {
 	ParseSelfDeleteBearer func(string) (authn.Identity, error)
 
 	// TrustedProxies are the peers allowed to speak for a client through
-	// `X-Forwarded-For`. An empty value falls back to clientip.Default();
-	// a set one also serves its metrics on /v1/metrics.
+	// `X-Forwarded-For`. The zero value trusts nobody (every client is its
+	// socket address); a set one also serves its metrics on /v1/metrics.
 	TrustedProxies clientip.Ranges
 
 	// AccountErasureMetrics are the account erasure watchdog's gauges. Nil
@@ -324,9 +324,6 @@ func New(deps Deps) *fiber.App {
 		}
 	}
 	trustedProxies := deps.TrustedProxies
-	if trustedProxies.Empty() {
-		trustedProxies = clientip.Default()
-	}
 	// The edge proxy discards a caller-supplied `X-Forwarded-For` and writes
 	// its own, so the header is only worth reading when the connection came
 	// from one of the trusted proxies, which TRUSTED_PROXY_RANGES may name by

@@ -1,11 +1,11 @@
 # Client address trust
 
 Core never reads a network address out of a header it did not have to believe.
-In production the service is reached only through the Traefik container that
-terminates TLS on the private overlay network. That proxy discards whatever
-`X-Forwarded-For` the caller sent and writes its own, holding a single entry:
-the address it accepted the connection from. It also sets `X-Real-IP`, which
-Core ignores in favour of the chain.
+In production the service is reached only through the edge proxy container
+(Traefik) that terminates TLS on the private overlay network. That proxy
+discards whatever `X-Forwarded-For` the caller sent and writes its own,
+holding a single entry: the address it accepted the connection from. It also
+sets `X-Real-IP`, which Core ignores in favour of the chain.
 
 Because the proxy is a container, its address inside the overlay network is
 assigned when it starts and changes whenever it is recreated, and every other
@@ -16,13 +16,17 @@ is therefore named by its **host name**, which the network's DNS resolves.
 ## Configuration
 
 - `TRUSTED_PROXY_RANGES` — comma-separated host names, CIDR ranges and bare
-  addresses (a single host). Default: `dokploy-traefik,127.0.0.0/8,::1/128`
-  (Dokploy's Traefik container, and the loopback for a proxy beside the
-  process in development).
+  addresses (a single host). **Required, no default:** unset or blank stops
+  startup with an error that names the setting, because which proxy fronts
+  the service is the deployment's to say, and a guess would either believe a
+  header any caller can write or stop believing the real proxy. A deployment
+  lists its edge proxy (the proxy container's name, or its subnet) and the
+  services that call Core for a visitor. In development, where nothing fronts
+  the process, `127.0.0.0/8,::1/128` trusts only the loopback.
 
 A **host name** is looked up through the system resolver: on a Docker
-network the network's DNS, which answers a container's name
-(`dokploy-traefik`) and `tasks.<service>` (a Swarm service's running tasks,
+network the network's DNS, which answers a container's name (the edge
+proxy's) and `tasks.<service>` (a Swarm service's running tasks,
 the addresses its connections come from; the bare service name is its
 virtual IP, which no connection comes from). Core looks the names up before
 the first request, every 10 seconds after, and at once (at most every
@@ -30,8 +34,8 @@ the first request, every 10 seconds after, and at once (at most every
 a recreated proxy first shows. A name the DNS no longer knows loses its
 addresses; a lookup that fails otherwise keeps the last ones. The log says
 each name's count of addresses when it changes (never the addresses):
-`trusted proxy dokploy-traefik: 1 address(es)`, or `… not resolved …; its
-header is not believed`.
+`trusted proxy <name>: 1 address(es)`, or `… not resolved …; its header is
+not believed`.
 
 The list is parsed and validated before the service accepts traffic. An entry
 that is neither a host name (letters required, so a mistyped address is not
@@ -43,10 +47,10 @@ List the reverse proxy and the containers that call Core on the internal
 network on a visitor's behalf, and nothing wider. Any peer outside the list is
 treated as an ordinary client that happens to have sent a header.
 
-Production, once this is released (2026-11-22 decision):
-`TRUSTED_PROXY_RANGES=dokploy-traefik,tasks.<the site's Dokploy appName>`.
-Before, it was `10.0.1.0/24`, the whole `dokploy-network` subnet, which
-believed any container there; that value still works and is the way back.
+Production names the edge proxy container and the site's tasks
+(`<edge proxy's name>,tasks.<the site's appName>`). A range covering the
+whole overlay subnet also works, and is the way back if a name stops
+resolving, but it believes every container there.
 
 `/v1/metrics` (internal only) shows whether it holds:
 
@@ -112,7 +116,7 @@ It is worked out once per request, so a limiter and its handler agree.
 The resolved address is not an identity. A named proxy is trusted for the
 addresses the network's DNS gives it; a container that took over such an
 address between two lookups would be believed for those seconds, and a
-container deployed on `dokploy-network` with the alias `dokploy-traefik`
+container deployed on the overlay network under the edge proxy's name
 would join the list (the same trust as deploying there at all). The address therefore serves only abuse limits and best-effort records
 (`url_hits.ip`, `media_read_link_opens.client_ip`). No authorization decision
 depends on it: a route that is not deliberately public asks for a token.

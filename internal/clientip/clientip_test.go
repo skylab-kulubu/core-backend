@@ -2,6 +2,7 @@ package clientip_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -224,8 +225,8 @@ func TestParseRanges(t *testing.T) {
 		},
 		{
 			name: "a host name is a proxy looked up by name",
-			raw:  "dokploy-traefik, tasks.Site_1 ,127.0.0.0/8",
-			want: []string{"dokploy-traefik", "tasks.site_1", "127.0.0.0/8"},
+			raw:  "edge-proxy, tasks.Site_1 ,127.0.0.0/8",
+			want: []string{"edge-proxy", "tasks.site_1", "127.0.0.0/8"},
 		},
 		{
 			name:    "a mistyped address is not taken for a name",
@@ -280,12 +281,39 @@ func TestParsedBareAddressMatchesOnlyItself(t *testing.T) {
 func TestRangesFromEnv(t *testing.T) {
 	t.Parallel()
 
-	unset, err := clientip.RangesFromEnv(func(string) string { return "" })
+	// No default: an unset or blank list stops startup and names the
+	// setting, instead of guessing which proxy fronts the service.
+	for _, raw := range []string{"", "  ", " , "} {
+		ranges, err := clientip.RangesFromEnv(func(string) string { return raw })
+		if raw == " , " {
+			if err == nil || errors.Is(err, clientip.ErrUnset) {
+				t.Fatalf("%s=%q: err = %v, want a parse error", clientip.EnvKey, raw, err)
+			}
+			continue
+		}
+		if !errors.Is(err, clientip.ErrUnset) {
+			t.Fatalf("%s=%q: err = %v, want ErrUnset", clientip.EnvKey, raw, err)
+		}
+		if !strings.Contains(err.Error(), clientip.EnvKey) {
+			t.Fatalf("the error does not name %s: %v", clientip.EnvKey, err)
+		}
+		if !ranges.Empty() {
+			t.Fatalf("%s=%q trusts %s", clientip.EnvKey, raw, ranges)
+		}
+	}
+
+	loopback, err := clientip.RangesFromEnv(func(string) string { return clientip.LoopbackRanges })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := unset.String(), clientip.DefaultRanges; got != want {
-		t.Fatalf("unset %s = %q, want %q", clientip.EnvKey, got, want)
+	if got := loopback.String(); got != clientip.LoopbackRanges {
+		t.Fatalf("%s = %q", clientip.EnvKey, got)
+	}
+	if !loopback.Contains(netip.MustParseAddr("127.0.0.1")) || !loopback.Contains(netip.MustParseAddr("::1")) {
+		t.Fatalf("%s does not trust the loopback", clientip.LoopbackRanges)
+	}
+	if loopback.Contains(netip.MustParseAddr("10.0.1.5")) {
+		t.Fatalf("%s trusts a network neighbour", clientip.LoopbackRanges)
 	}
 
 	configured, err := clientip.RangesFromEnv(func(key string) string {
@@ -430,7 +458,7 @@ func (l *logLines) take() []string {
 // names resolve to now, and nobody else in the subnet is.
 func TestNamedProxiesAreTrustedForWhatTheyResolveTo(t *testing.T) {
 	t.Parallel()
-	ranges, err := clientip.ParseRanges("dokploy-traefik,tasks.site")
+	ranges, err := clientip.ParseRanges("edge-proxy,tasks.site")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +467,7 @@ func TestNamedProxiesAreTrustedForWhatTheyResolveTo(t *testing.T) {
 		t.Fatal("a name was trusted before it was looked up")
 	}
 	dns := &fakeDNS{}
-	dns.set("dokploy-traefik", "10.0.1.5")
+	dns.set("edge-proxy", "10.0.1.5")
 	dns.set("tasks.site", "10.0.1.9", "::ffff:10.0.1.10")
 	var logs logLines
 	ranges.Refresh(t.Context(), dns.lookup, logs.printf)
@@ -449,7 +477,7 @@ func TestNamedProxiesAreTrustedForWhatTheyResolveTo(t *testing.T) {
 	if ranges.Contains(neighbour) {
 		t.Fatal("a neighbour on the same subnet is trusted")
 	}
-	if got := logs.take(); !slices.Equal(got, []string{"trusted proxy dokploy-traefik: 1 address(es)", "trusted proxy tasks.site: 2 address(es)"}) {
+	if got := logs.take(); !slices.Equal(got, []string{"trusted proxy edge-proxy: 1 address(es)", "trusted proxy tasks.site: 2 address(es)"}) {
 		t.Fatalf("logs %q", got)
 	}
 	ranges.Refresh(t.Context(), dns.lookup, logs.printf)
@@ -459,19 +487,19 @@ func TestNamedProxiesAreTrustedForWhatTheyResolveTo(t *testing.T) {
 
 	// A DNS hiccup keeps the proxy; the proxy gone from DNS loses its
 	// address, which the runtime may hand to another container.
-	dns.fail = map[string]bool{"dokploy-traefik": true}
+	dns.fail = map[string]bool{"edge-proxy": true}
 	ranges.Refresh(t.Context(), dns.lookup, logs.printf)
 	if !ranges.Contains(traefik) {
 		t.Fatal("a failed lookup dropped the proxy")
 	}
 	dns.fail = nil
-	dns.set("dokploy-traefik")
+	dns.set("edge-proxy")
 	ranges.Refresh(t.Context(), dns.lookup, logs.printf)
 	if ranges.Contains(traefik) || !ranges.Contains(site) {
 		t.Fatal("a proxy gone from DNS is still trusted, or took the other one with it")
 	}
 	// Recreated elsewhere: the new address only.
-	dns.set("dokploy-traefik", "10.0.1.6")
+	dns.set("edge-proxy", "10.0.1.6")
 	ranges.Refresh(t.Context(), dns.lookup, logs.printf)
 	if ranges.Contains(traefik) || !ranges.Contains(netip.MustParseAddr("10.0.1.6")) {
 		t.Fatal("the recreated proxy's address did not replace the old one")
@@ -503,7 +531,7 @@ func TestFromCtxBelievesANamedProxyAndCountsIgnoredHeaders(t *testing.T) {
 		t.Fatalf("named proxy resolved %q", got)
 	}
 
-	other, err := clientip.ParseRanges("dokploy-traefik")
+	other, err := clientip.ParseRanges("edge-proxy")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -523,7 +551,7 @@ func TestFromCtxBelievesANamedProxyAndCountsIgnoredHeaders(t *testing.T) {
 	text := other.Prometheus()
 	for _, want := range []string{
 		"skylab_client_ip_forwarded_ignored_total 2\n",
-		`skylab_trusted_proxy_addresses{name="dokploy-traefik"} 0` + "\n",
+		`skylab_trusted_proxy_addresses{name="edge-proxy"} 0` + "\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("metrics lack %q:\n%s", want, text)
@@ -540,7 +568,7 @@ func TestWatchLooksUpAgainWhenAHeaderIsIgnored(t *testing.T) {
 	restore := clientip.SetRefreshTimings(time.Hour, 0)
 	defer restore()
 	dns := &fakeDNS{}
-	ranges, err := clientip.ParseRanges("dokploy-traefik")
+	ranges, err := clientip.ParseRanges("edge-proxy")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -551,7 +579,7 @@ func TestWatchLooksUpAgainWhenAHeaderIsIgnored(t *testing.T) {
 		cancel()
 		<-done
 	}()
-	dns.set("dokploy-traefik", "0.0.0.0")
+	dns.set("edge-proxy", "0.0.0.0")
 	app := appTrusting(ranges)
 	req := httptest.NewRequest(fiber.MethodGet, "/", nil)
 	req.Header.Set(fiber.HeaderXForwardedFor, "198.51.100.20")
