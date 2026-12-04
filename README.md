@@ -350,7 +350,7 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `DATABASE_URL`, `PORT` | –, `8080` | database, port | – |
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET`, `KEYCLOAK_ADMIN_URL`, `KEYCLOAK_JWKS_URL` | unset | token verification and Admin REST | [keycloak-admin-permissions](docs/keycloak-admin-permissions.md) |
 | `AUTHZ_ROLE_MODE`, `AUTHZ_PRIVILEGED_ROOTS`, `AUTHZ_PRIVILEGED_READER_ROOTS` | the six Privileged roots | how permissions are read | [authz-roles](docs/authz-roles.md) |
-| `TRUSTED_PROXY_RANGES` | `dokploy-traefik,127.0.0.0/8,::1/128` | whose `X-Forwarded-For` is believed | [client-ip-trust](docs/client-ip-trust.md) |
+| `TRUSTED_PROXY_RANGES` | the edge proxy and loopback | whose `X-Forwarded-For` is believed | [client-ip-trust](docs/client-ip-trust.md) |
 | `SKYPASS_*`, `DOOR_QR_*`, `GUEST_SELF_CHECKIN_MODE`, `TICKET_QR_*` | see above | SkyPass, door and Ticket QR keys | [skypass-card](docs/skypass-card.md), [guest-self-check-in](docs/guest-self-check-in.md) |
 | `R2_*`, `CDN_BASE`, `MEDIA_*` | in-memory storage, private Media off | Media storage, limits, scan, video frames, private Media | [media-lifecycle](docs/media-lifecycle.md), [memory-limit](docs/memory-limit.md) |
 | `SKYNOTIFY_URL`, `SKYNOTIFY_*_TEMPLATE_KEY` | seeded keys | mail through SkyNotify | [skynotify-templates](docs/skynotify-templates.md) |
