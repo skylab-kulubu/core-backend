@@ -110,7 +110,7 @@ func readImport(c fiber.Ctx) (uuid.UUID, ticket.ImportInput, error) {
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled)"
 //	@Failure		413		{object}	openapi.Problem	"Liste 2 MB'tan büyük (import_too_large; maxBytes) ya da 1000 satırdan uzun (import_too_many_rows; maxRows)"
-//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable)"
+//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/attendee-imports/preview [post]
 func (h *TicketHandler) PreviewImport(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -147,7 +147,7 @@ func (h *TicketHandler) PreviewImport(c fiber.Ctx) error {
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled)"
 //	@Failure		413		{object}	openapi.Problem	"Liste 2 MB'tan büyük (import_too_large; maxBytes) ya da 1000 satırdan uzun (import_too_many_rows; maxRows)"
-//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable)"
+//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/attendee-imports [post]
 func (h *TicketHandler) ImportAttendees(c fiber.Ctx) error {
 	p, err := caller(c)

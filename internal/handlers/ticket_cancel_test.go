@@ -141,3 +141,35 @@ func TestCancelAndRestoreHTTP(t *testing.T) {
 		t.Fatalf("started %d %s", status, body)
 	}
 }
+
+// statuslessTickets is a Ticket store that keeps no status: the Store
+// alone, without StatusStore.
+type statuslessTickets struct{ ticket.Store }
+
+// A Ticket store without status answers the cancellation 503
+// ticket_status_unavailable: the server's setup, not a 500.
+func TestCancelWithoutAStatusStoreIsUnavailable(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	events := event.NewMemoryStore()
+	store := ticket.NewMemoryStore()
+	ev, err := events.Create(ctx, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	holder := uuid.New()
+	mine, err := store.Create(ctx, ticket.Ticket{EventID: ev.ID, TicketType: ticket.Registered, OwnerID: &holder})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leader := authn.Identity{ID: uuid.New(), Groups: []string{"/UYELER/ARGE/WEBLAB/LIDERLER"}}
+	app := ticketApp(t, leader, events, statuslessTickets{store})
+	resp, err := app.Test(httptest.NewRequest(fiber.MethodPost, "/v1/tickets/"+mine.ID.String()+"/cancel", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != fiber.StatusServiceUnavailable || !strings.Contains(string(raw), `"code":"ticket_status_unavailable"`) {
+		t.Fatalf("cancel without a status store: %d %s", resp.StatusCode, raw)
+	}
+}

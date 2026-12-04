@@ -21429,7 +21429,7 @@
                                 }
                             }
                         },
-                        "description": "Denetim kaydı açılamadı (audit_unavailable)"
+                        "description": "Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
                     }
                 },
                 "security": [
@@ -21550,7 +21550,7 @@
                                 }
                             }
                         },
-                        "description": "Denetim kaydı açılamadı (audit_unavailable)"
+                        "description": "Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
                     }
                 },
                 "security": [
@@ -23321,6 +23321,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da görülemeyen taslak"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bilet deposu durum tutmuyor (ticket_status_unavailable)"
                     }
                 },
                 "security": [
@@ -24061,7 +24071,7 @@
                                 }
                             }
                         },
-                        "description": "Ekip denetim kaydı açılamadı, dosya verilmedi (audit_unavailable)"
+                        "description": "Ekip denetim kaydı açılamadı, dosya verilmedi (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
                     }
                 },
                 "security": [
@@ -24358,6 +24368,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da görülemeyen taslak"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bilet deposu durum tutmuyor (ticket_status_unavailable)"
                     }
                 },
                 "security": [
@@ -37161,6 +37181,16 @@
                     },
                     "429": {
                         "description": "İstemci adresi başına dakikada 10 istek aşıldı (gövde düz metin: Too Many Requests)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bilet deposu durum tutmuyor (ticket_status_unavailable)"
                     }
                 },
                 "security": [],
@@ -41544,7 +41574,7 @@
                                 }
                             }
                         },
-                        "description": "Denetim kaydı açılamadı (audit_unavailable)"
+                        "description": "Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
                     }
                 },
                 "security": [
@@ -41760,7 +41790,7 @@
                                 }
                             }
                         },
-                        "description": "Denetim kaydı açılamadı (audit_unavailable)"
+                        "description": "Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
                     }
                 },
                 "security": [
@@ -41859,7 +41889,7 @@
                                 }
                             }
                         },
-                        "description": "Denetim kaydı açılamadı (audit_unavailable)"
+                        "description": "Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
                     }
                 },
                 "security": [

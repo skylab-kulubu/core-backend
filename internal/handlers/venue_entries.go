@@ -149,6 +149,7 @@ func (h *TicketHandler) EntrySummary(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Ne bilet okuma ne kapı yetkisi var"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		503	{object}	openapi.Problem	"Bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/door-staff/stats [get]
 func (h *TicketHandler) DoorStaffStats(c fiber.Ctx) error {
 	p, err := caller(c)
