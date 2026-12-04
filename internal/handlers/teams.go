@@ -24,7 +24,7 @@ func NewTeamHandler(svc identity.Service) *TeamHandler {
 //	@Produce		json
 //	@Success		200	{array}	identity.PublicTeam
 //	@Failure		401	{object}	openapi.Problem	"Gönderilen token geçersiz"
-//	@Failure		429	"İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (gövde düz metin: Too Many Requests)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
 //	@Router			/teams [get]
 func (h *TeamHandler) List(c fiber.Ctx) error {
 	teams, err := h.svc.ListPublicTeams(c.Context())
@@ -48,7 +48,7 @@ func (h *TeamHandler) List(c fiber.Ctx) error {
 //	@Success		200	{object}	identity.Roster
 //	@Failure		401	{object}	openapi.Problem	"Gönderilen token geçersiz"
 //	@Failure		404	{object}	openapi.Problem	"Ekip yok ya da listelenmiyor"
-//	@Failure		429	"İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (gövde düz metin: Too Many Requests)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
 //	@Router			/teams/{team}/members [get]
 func (h *TeamHandler) Members(c fiber.Ctx) error {
 	// A person who withdraws their team page consent is gone from the next
@@ -75,7 +75,7 @@ func (h *TeamHandler) Members(c fiber.Ctx) error {
 //	@Success		200	{object}	identity.Roster
 //	@Failure		401	{object}	openapi.Problem	"Gönderilen token geçersiz"
 //	@Failure		404	{object}	openapi.Problem	"Ekip yok ya da Liderleri açık değil"
-//	@Failure		429	"İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (gövde düz metin: Too Many Requests)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
 //	@Router			/teams/{team}/leaders [get]
 func (h *TeamHandler) Leaders(c fiber.Ctx) error {
 	// A person who withdraws their team page consent is gone from the next
