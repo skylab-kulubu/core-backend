@@ -694,6 +694,28 @@ func (s *service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Med
 	return s.withURL(m), nil
 }
 
+// DetailReader decides who sees a Media record whole on GET
+// /v1/media/{id}: who uploaded it and the file's name are personal data,
+// shown only to who needs them (data minimisation). Every other signed-in
+// caller gets the record without them.
+type DetailReader interface {
+	ShowsDetails(p authz.Principal, m Media) bool
+}
+
+// ShowsDetails reports whether p sees m's uploader and name: a Media
+// manager (who may list every Media), its uploader, or the service account
+// of the product that owns its purpose.
+func (s *service) ShowsDetails(p authz.Principal, m Media) bool {
+	if s.authz.Allow(p, authz.Resource{Type: authz.TypeMedia}, authz.List) {
+		return true
+	}
+	if uploader, err := uuid.Parse(p.ID); err == nil && uploader != uuid.Nil && uploader == m.UploadedBy && p.Product == "" {
+		return true
+	}
+	purpose, known := s.addresses.Catalogue.Lookup(m.Purpose)
+	return known && p.Product != "" && p.Product == purpose.OwningProduct()
+}
+
 // mayReadPrivate reports whether p may see a private Media's metadata: a
 // privileged admin (who may list all Media), the service account of the
 // product whose records use the Media's purpose, or its uploader while it is

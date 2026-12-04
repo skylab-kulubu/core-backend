@@ -349,16 +349,27 @@ func TestMediaGetHidesUploaderAndNameFromAnonymousCallersHTTP(t *testing.T) {
 	}
 }
 
-func TestMediaGetKeepsUploaderAndNameForSignedInCallersHTTP(t *testing.T) {
+// The uploader reads their own Media whole; another signed-in person gets
+// it without who uploaded it and what they named it (data minimisation).
+func TestMediaGetShowsUploaderAndNameOnlyToWhoMayHTTP(t *testing.T) {
 	t.Parallel()
 	store := media.NewMemoryStore()
 	blobs := media.NewMemoryBlob()
 	uploader := authn.Identity{ID: uuid.MustParse("13131313-1313-1313-1313-131313131313")}
 	created := uploadPNGHTTP(t, mediaApp(t, uploader, store, blobs), "Ayşe Yılmaz - CV.png")
 
+	own := getMediaJSON(t, mediaApp(t, uploader, store, blobs), created.ID)
+	if own["uploadedBy"] != uploader.ID.String() || own["name"] != "Ayşe Yılmaz - CV.png" {
+		t.Fatalf("the uploader's response %v", own)
+	}
 	reviewer := authn.Identity{ID: uuid.MustParse("14141414-1414-1414-1414-141414141414")}
 	got := getMediaJSON(t, mediaApp(t, reviewer, store, blobs), created.ID)
-	if got["uploadedBy"] != uploader.ID.String() || got["name"] != "Ayşe Yılmaz - CV.png" {
-		t.Fatalf("signed-in response %v", got)
+	for _, hidden := range []string{"uploadedBy", "deletedBy", "name"} {
+		if _, ok := got[hidden]; ok {
+			t.Errorf("another signed-in person's response carries %q: %v", hidden, got)
+		}
+	}
+	if got["id"] != created.ID.String() || got["status"] != "pending" {
+		t.Fatalf("another signed-in person's response %v", got)
 	}
 }
