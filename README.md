@@ -371,7 +371,9 @@ values ([ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/
 
 `db/migrations/<timestamp>_<name>.up.sql` and `.down.sql`, embedded in the binary. Core applies the missing `up`
 files at start-up, under a PostgreSQL advisory lock so replicas starting together migrate one after the other,
-before it listens. Each `up` file has a matching `down` file.
+before it listens. Each `up` file has a matching `down` file. Each file starts with `SET LOCAL lock_timeout = '5s';`
+so a migration that waits for a lock fails fast instead of holding the table's reads and writes behind it
+(`internal/migrate` tests every file newer than 20261206160000).
 
 ### Commands
 
