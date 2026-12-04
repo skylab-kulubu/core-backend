@@ -3,9 +3,6 @@
 # openAPIPendingCeiling in openapi_routes_test.go. Never add a line.
 GET /
 GET /c/{serial}
-POST /v1/account-deletion-requests/self
-GET /v1/account-deletion-requests/status
-POST /v1/account-deletion-requests/status/retry
 POST /v1/audiences/recipients/resolve
 POST /v1/audiences/resolve
 GET /v1/certificate-assets/{id}/info
@@ -35,8 +32,6 @@ POST /v1/certificates/{serial}/mail/resend
 POST /v1/certificates/{serial}/reissue
 POST /v1/certificates/{serial}/revoke
 POST /v1/communication-preferences/tracking/resolve
-GET /v1/communication-preferences/unsubscribe
-POST /v1/communication-preferences/unsubscribe
 GET /v1/competitions/{id}
 PATCH /v1/competitions/{id}
 POST /v1/competitions/{id}/archive
@@ -64,15 +59,6 @@ DELETE /v1/competitors/{id}
 GET /v1/competitors/{id}
 PUT /v1/competitors/{id}
 POST /v1/competitors/{id}/reinstate
-POST /v1/consents
-GET /v1/consents/audience
-GET /v1/consents/confirm
-POST /v1/consents/confirm
-POST /v1/consents/lookup
-POST /v1/consents/renewal-requests
-GET /v1/consents/withdraw
-POST /v1/consents/withdraw
-POST /v1/consents/withdrawals
 GET /v1/door/events
 POST /v1/event-days
 DELETE /v1/event-days/{id}
@@ -249,10 +235,6 @@ PUT /v1/seasons/{id}
 GET /v1/seasons/{id}/events
 POST /v1/seasons/{id}/events/{eventId}
 POST /v1/seasons/{id}/restore
-GET /v1/subject-requests
-POST /v1/subject-requests
-GET /v1/subject-requests/{id}
-PATCH /v1/subject-requests/{id}
 GET /v1/team-audit-records
 GET /v1/teams
 GET /v1/teams/{team}/leaders
@@ -285,16 +267,6 @@ PATCH /v1/urls/{id}
 GET /v1/urls/{id}/hits
 POST /v1/urls/{id}/restore
 GET /v1/urls/{id}/stats
-GET /v1/users/me/app-preferences
-DELETE /v1/users/me/app-preferences/{app}
-GET /v1/users/me/app-preferences/{app}
-DELETE /v1/users/me/app-preferences/{app}/{key}
-PUT /v1/users/me/app-preferences/{app}/{key}
-GET /v1/users/me/communication-preferences
-PUT /v1/users/me/communication-preferences
-GET /v1/users/me/consents
-POST /v1/users/me/consents
-DELETE /v1/users/me/consents/{purpose}
 GET /v1/users/me/work
 GET /v1/users/{sub}/teams
 POST /v1/workspaces/check-in
