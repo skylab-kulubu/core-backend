@@ -58,6 +58,10 @@ var sources = map[string]source{
 	// answered for good yet; one owed and never tried is the user sync's
 	// to find, not a row's.
 	UserWelcomes: {where: "welcome_tried_at IS NOT NULL AND welcome_sent_at IS NULL", due: "welcome_tried_at"},
+	// Core's events: due when written; a mark, when first made (a mark
+	// before a write waits 2 minutes on purpose, counted in its age).
+	CoreEventOutbox:   {due: "created_at"},
+	MemberStateChecks: {due: "created_at"},
 }
 
 // Delays are the fixed waits a row is written with before it is due: the
