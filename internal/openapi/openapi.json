@@ -24325,7 +24325,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok ya da arşivde"
+                        "description": "Etkinlik yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -24494,7 +24494,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -25550,7 +25550,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok ya da Media listede değil"
+                        "description": "Etkinlik yok ya da Media listede değil; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -25642,7 +25642,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "422": {
                         "content": {
@@ -25746,7 +25746,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -26404,7 +26404,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok ya da Media galeride değil"
+                        "description": "Etkinlik yok ya da Media galeride değil; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -26496,7 +26496,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "422": {
                         "content": {
@@ -27915,7 +27915,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -28004,7 +28004,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok (event_not_found)"
+                        "description": "Etkinlik yok ya da kişi taslağı göremiyor (event_not_found)"
                     }
                 },
                 "security": [
@@ -28093,7 +28093,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok (event_not_found)"
+                        "description": "Etkinlik yok ya da kişi taslağı göremiyor (event_not_found)"
                     },
                     "422": {
                         "content": {
@@ -28386,7 +28386,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok ya da Media listede değil"
+                        "description": "Etkinlik yok ya da Media listede değil; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -28478,7 +28478,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "422": {
                         "content": {
@@ -28582,7 +28582,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -28681,7 +28681,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok ya da video etkinliğin değil"
+                        "description": "Etkinlik yok ya da video etkinliğin değil; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -28780,7 +28780,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok ya da video etkinliğin değil"
+                        "description": "Etkinlik yok ya da video etkinliğin değil; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -38112,7 +38112,7 @@
                                 }
                             }
                         },
-                        "description": "Dönem ya da etkinlik yok"
+                        "description": "Dönem ya da etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
