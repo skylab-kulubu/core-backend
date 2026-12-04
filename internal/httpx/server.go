@@ -280,6 +280,11 @@ type Deps struct {
 	// /v1/metrics. Nil leaves them out.
 	TrackingWithdrawalMetrics interface{ Prometheus() string }
 
+	// OutboxMetrics are every outbox's backlog and give-ups in the same
+	// families (docs/outbox-metrics.md), served on /v1/metrics. Nil leaves
+	// them out.
+	OutboxMetrics interface{ Prometheus() string }
+
 	// MediaDecodeMetrics are the media decode budget's state and counters
 	// (docs/media-lifecycle.md, "Decode budget"), served on /v1/metrics.
 	// Nil leaves them out.
@@ -393,7 +398,7 @@ func New(deps Deps) *fiber.App {
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
 		deps.TeamDelegationMetrics != nil || deps.TrackingWithdrawalMetrics != nil || deps.UserSync != nil || deps.Readiness != nil ||
 		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
-		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.News != nil && deps.News.Enabled() {
+		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.OutboxMetrics != nil || deps.News != nil && deps.News.Enabled() {
 		// Internal only: the edge answers it 404, and so does core to a request
 		// that came through it (middlewares.InternalOnly).
 		app.Get("/v1/metrics", middlewares.InternalOnly(), func(c fiber.Ctx) error {
@@ -460,6 +465,9 @@ func New(deps Deps) *fiber.App {
 			}
 			if deps.AppPreferences.Enabled() {
 				text += deps.AppPreferences.Metrics().Prometheus()
+			}
+			if deps.OutboxMetrics != nil {
+				text += deps.OutboxMetrics.Prometheus()
 			}
 			text += deps.Readiness.Prometheus()
 			return c.SendString(text)
