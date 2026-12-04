@@ -1435,6 +1435,52 @@
                 },
                 "type": "object"
             },
+            "GroupCreate": {
+                "properties": {
+                    "name": {
+                        "example": "WEBLAB",
+                        "type": "string"
+                    },
+                    "parentId": {
+                        "example": "5f7c2a8e-0000-4000-8000-000000000001",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "name"
+                ],
+                "type": "object"
+            },
+            "GroupMemberAdd": {
+                "properties": {
+                    "unverifiedAck": {
+                        "description": "UnverifiedAck: the caller confirmed the warning that the person is not\nYTÜ-linked (grup-yonetimi 07). Optional; it never decides the add.",
+                        "type": "boolean"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "userId"
+                ],
+                "type": "object"
+            },
+            "GroupUpdate": {
+                "properties": {
+                    "attributes": {
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "type": "object"
+                    },
+                    "name": {
+                        "example": "WEBLAB",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "GuestApplyConsent": {
                 "properties": {
                     "purpose": {
@@ -2267,6 +2313,27 @@
                 },
                 "type": "object"
             },
+            "SubTeamCreate": {
+                "properties": {
+                    "code": {
+                        "example": "FRONT",
+                        "type": "string"
+                    },
+                    "displayNameEn": {
+                        "example": "Front end",
+                        "type": "string"
+                    },
+                    "displayNameTr": {
+                        "example": "Ön yüz",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "displayNameTr"
+                ],
+                "type": "object"
+            },
             "SubjectRequestPatch": {
                 "properties": {
                     "answerSummary": {
@@ -2309,6 +2376,91 @@
                     },
                     "userId": {
                         "format": "uuid",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "TeamAuditRecordPage": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/identity.AuditEntry"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "next": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "TeamCodeChange": {
+                "properties": {
+                    "code": {
+                        "example": "FRONT",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code"
+                ],
+                "type": "object"
+            },
+            "TeamLeaderAdd": {
+                "properties": {
+                    "kind": {
+                        "enum": [
+                            "LIDERLER",
+                            "KOORDINATORLER"
+                        ],
+                        "example": "LIDERLER",
+                        "type": "string"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "userId"
+                ],
+                "type": "object"
+            },
+            "TeamMove": {
+                "properties": {
+                    "parentId": {
+                        "example": "5f7c2a8e-0000-4000-8000-000000000001",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "parentId"
+                ],
+                "type": "object"
+            },
+            "TeamSettingsChange": {
+                "properties": {
+                    "absenceNoticeExcused": {
+                        "type": "boolean"
+                    },
+                    "competitionManagers": {
+                        "enum": [
+                            "leaders",
+                            "members"
+                        ],
+                        "type": "string"
+                    },
+                    "meetingLateMinutes": {
+                        "maximum": 240,
+                        "minimum": 0,
+                        "type": "integer"
+                    },
+                    "newsMemberAuthoring": {
+                        "enum": [
+                            "leaders",
+                            "members"
+                        ],
                         "type": "string"
                     }
                 },
@@ -5289,6 +5441,101 @@
                 },
                 "type": "object"
             },
+            "identity.AuditActor": {
+                "properties": {
+                    "basis": {
+                        "description": "Basis is privileged, leader, none (a denied row) or system.",
+                        "type": "string"
+                    },
+                    "client": {
+                        "description": "Client is the token's azp, or core's job (system:term-expiry).",
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "viaGroupId": {
+                        "description": "ViaGroupID is, for a Leader, the Team that grants the change.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AuditEntry": {
+                "properties": {
+                    "action": {
+                        "type": "string"
+                    },
+                    "actor": {
+                        "$ref": "#/components/schemas/identity.AuditActor"
+                    },
+                    "after": {
+                        "$ref": "#/components/schemas/teamaudit.State"
+                    },
+                    "before": {
+                        "$ref": "#/components/schemas/teamaudit.State"
+                    },
+                    "correlationId": {
+                        "type": "string"
+                    },
+                    "errorCode": {
+                        "type": "string"
+                    },
+                    "group": {
+                        "$ref": "#/components/schemas/identity.AuditGroup"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "occurredAt": {
+                        "type": "string"
+                    },
+                    "outcome": {
+                        "type": "string"
+                    },
+                    "successor": {
+                        "$ref": "#/components/schemas/identity.AuditPerson"
+                    },
+                    "target": {
+                        "$ref": "#/components/schemas/identity.AuditPerson"
+                    },
+                    "via": {
+                        "description": "Via is how the change came (invitation, access_request,\naccess_review); absent for a direct change.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AuditGroup": {
+                "description": "Group is nil for an app row about a person.",
+                "properties": {
+                    "currentPath": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.AuditPerson": {
+                "description": "Successor is who a membership.term.handover handed the term to\n(after.successorId, named); nil on every other row.",
+                "properties": {
+                    "displayName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "identity.ClientRole": {
                 "properties": {
                     "clientId": {
@@ -5361,6 +5608,62 @@
                     },
                     "path": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.GroupMember": {
+                "properties": {
+                    "displayName": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "profilePictureSizes": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/media.ImageAddress"
+                        },
+                        "type": "object"
+                    },
+                    "profilePictureUrl": {
+                        "description": "ProfilePictureURL and ProfilePictureSizes are the person's profile\npicture as the public team list and /v1/users/me answer it: its\naddress and its card and page addresses. Only the user reads (GET\n/v1/users, GET /v1/users/{id}) set them, from the profile core\nstores; they are empty and omitted for a person without a picture and\nfor one who is erased or being erased.",
+                        "type": "string"
+                    },
+                    "schoolEmail": {
+                        "type": "string"
+                    },
+                    "skyNumber": {
+                        "type": "string"
+                    },
+                    "sourceGroupId": {
+                        "type": "string"
+                    },
+                    "sourceGroupPath": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/user.ReadStatus"
+                    },
+                    "username": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.LeaderRemoval": {
+                "properties": {
+                    "lastLeader": {
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -5466,6 +5769,100 @@
                 },
                 "type": "object"
             },
+            "identity.MemberCandidate": {
+                "properties": {
+                    "alreadyMember": {
+                        "description": "AlreadyMember: the person is directly in the Group already.",
+                        "type": "boolean"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "profilePictureUrl": {
+                        "type": "string"
+                    },
+                    "warnings": {
+                        "description": "Warnings are WarningNotYTUVerified when the Group is Privileged and\nthe person is not YTÜ-linked (grup-yonetimi 07); empty otherwise.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "ytuLinked": {
+                        "description": "YTULinked: the person is YTÜ-linked (users.ytu_linked).",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.MemberCheck": {
+                "properties": {
+                    "privileged": {
+                        "description": "Privileged: the Group is a Privileged root or under one\n(AUTHZ_PRIVILEGED_ROOTS). The panel learns it here, never from the\nGroup's name.",
+                        "type": "boolean"
+                    },
+                    "warnings": {
+                        "description": "Warnings are WarningNotYTUVerified when the Group is Privileged and\nthe person is not YTÜ-linked; empty otherwise.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "ytuLinked": {
+                        "description": "YTULinked: the person is YTÜ-linked. A person core has no account of\nis not.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.MovePreview": {
+                "properties": {
+                    "allowed": {
+                        "type": "boolean"
+                    },
+                    "members": {
+                        "type": "integer"
+                    },
+                    "newParentLeaders": {
+                        "type": "integer"
+                    },
+                    "newPath": {
+                        "type": "string"
+                    },
+                    "oldPath": {
+                        "type": "string"
+                    },
+                    "refusal": {
+                        "type": "string"
+                    },
+                    "rolesGained": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "rolesLost": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
             "identity.PasswordResult": {
                 "properties": {
                     "generated": {
@@ -5520,6 +5917,152 @@
                         "$ref": "#/components/schemas/user.ReadStatus"
                     },
                     "username": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.PublicMember": {
+                "properties": {
+                    "department": {
+                        "type": "string"
+                    },
+                    "faculty": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "leader": {
+                        "type": "boolean"
+                    },
+                    "linkedin": {
+                        "type": "string"
+                    },
+                    "profilePictureSizes": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/media.ImageAddress"
+                        },
+                        "description": "ProfilePictureSizes are the picture's card and page addresses, built\nlike the Media JSON's sizes.",
+                        "type": "object"
+                    },
+                    "profilePictureUrl": {
+                        "type": "string"
+                    },
+                    "university": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.PublicTeam": {
+                "properties": {
+                    "displayName": {
+                        "$ref": "#/components/schemas/identity.LocalizedText"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "type": "string"
+                    },
+                    "team": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.Roster": {
+                "properties": {
+                    "count": {
+                        "type": "integer"
+                    },
+                    "description": {
+                        "$ref": "#/components/schemas/identity.LocalizedText"
+                    },
+                    "displayName": {
+                        "$ref": "#/components/schemas/identity.LocalizedText"
+                    },
+                    "members": {
+                        "items": {
+                            "$ref": "#/components/schemas/identity.PublicMember"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "team": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.TeamLeader": {
+                "properties": {
+                    "displayName": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "groupId": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "profilePictureSizes": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/media.ImageAddress"
+                        },
+                        "type": "object"
+                    },
+                    "profilePictureUrl": {
+                        "description": "ProfilePictureURL and ProfilePictureSizes are the person's profile\npicture as the public team list and /v1/users/me answer it: its\naddress and its card and page addresses. Only the user reads (GET\n/v1/users, GET /v1/users/{id}) set them, from the profile core\nstores; they are empty and omitted for a person without a picture and\nfor one who is erased or being erased.",
+                        "type": "string"
+                    },
+                    "schoolEmail": {
+                        "type": "string"
+                    },
+                    "skyNumber": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/user.ReadStatus"
+                    },
+                    "username": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "identity.TeamSettings": {
+                "properties": {
+                    "absenceNoticeExcused": {
+                        "description": "AbsenceNoticeExcused is whether an absence notice counts as Excused\nat a team meeting's close (TeamAttrAbsenceNoticeExcused): on by\ndefault; off, the Leader decides each one.",
+                        "type": "boolean"
+                    },
+                    "competitionManagers": {
+                        "description": "CompetitionManagers is who manages the Team's Events' Competitions\n(\"Yarışmaları kim yönetir\", authz.TeamAttrCompetitionManage; Yusuf,\n2026-10-12 and 2026-10-31): CompetitionManagersLeaders, the default,\nor CompetitionManagersMembers.",
+                        "type": "string"
+                    },
+                    "meetingLateMinutes": {
+                        "description": "MeetingLateMinutes is how many minutes after a team meeting's start\na check-in counts as Late (TeamAttrMeetingLateMinutes,\ndocs/team-workspace.md): 0 to 240, 10 by default. It and\nAbsenceNoticeExcused are a workspace's: nil (left out) for a Team\nwhose team workspace is not open (Options.TeamWorkspace) and for a\nSub-team, which has none of its own.",
+                        "type": "integer"
+                    },
+                    "newsMemberAuthoring": {
+                        "description": "NewsMemberAuthoring is who writes the Team's News (\"Haber\nyazabilenler\", TeamAttrNewsMemberAuthoring; docs/news-workflow.md,\nADR 0099 karar 6): NewsAuthoringLeaders, the default, or\nNewsAuthoringMembers. nil (left out) while NEWS_WORKFLOW is off\n(Options.NewsWorkflow), as the workspace's settings are.",
                         "type": "string"
                     }
                 },
@@ -7859,6 +8402,259 @@
                     "TypeCompensation",
                     "TypeOther"
                 ]
+            },
+            "teamaudit.ExportInfo": {
+                "description": "Export is a ticket.export row's download; absent on every other row.",
+                "properties": {
+                    "format": {
+                        "type": "string"
+                    },
+                    "report": {
+                        "type": "string"
+                    },
+                    "rows": {
+                        "type": "integer"
+                    },
+                    "selected": {
+                        "type": "boolean"
+                    },
+                    "sessionId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "teamaudit.ImportCounts": {
+                "description": "Import is a ticket.import row's counts; absent on every other row.",
+                "properties": {
+                    "created": {
+                        "description": "Created are the Tickets written active, Waitlisted those written on\nthe waiting list (on a preview: that would be); Members of them went\nto an account holder, Guests to nobody's account.",
+                        "type": "integer"
+                    },
+                    "duplicates": {
+                        "type": "integer"
+                    },
+                    "existing": {
+                        "description": "Existing already had a Ticket on the Event (cancelled ones\nincluded); Full found the Event full with its waiting list off.",
+                        "type": "integer"
+                    },
+                    "full": {
+                        "type": "integer"
+                    },
+                    "guests": {
+                        "type": "integer"
+                    },
+                    "invalid": {
+                        "description": "Invalid and Duplicates were left out of the list before anything\nwas written.",
+                        "type": "integer"
+                    },
+                    "jobId": {
+                        "type": "string"
+                    },
+                    "mail": {
+                        "description": "Mail is whether the new Tickets' mail was asked for.",
+                        "type": "boolean"
+                    },
+                    "members": {
+                        "type": "integer"
+                    },
+                    "rows": {
+                        "description": "Rows are the list's rows, the header left out.",
+                        "type": "integer"
+                    },
+                    "skipped": {
+                        "type": "integer"
+                    },
+                    "source": {
+                        "description": "Source is what was imported: \"form_respondents\" for a sending of\nUnticketed respondents' Tickets (docs/form-respondents.md); empty\nfor an attendee list (CSV). JobID is the send-all job the row\ncounts (all: true), whose own counts it holds once the job ended;\nSkipped are that job's rows sent no Ticket (pending, or held one).",
+                        "type": "string"
+                    },
+                    "waitlisted": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "teamaudit.RaffleInfo": {
+                "description": "Raffle is a raffle.* row's raffle; absent on every other row.",
+                "properties": {
+                    "alternates": {
+                        "type": "integer"
+                    },
+                    "eligible": {
+                        "type": "integer"
+                    },
+                    "forfeited": {
+                        "description": "Forfeited and Promoted are a raffle.forfeit's positions.",
+                        "type": "integer"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "promoted": {
+                        "type": "integer"
+                    },
+                    "winners": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "teamaudit.State": {
+                "properties": {
+                    "attributes": {
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "description": "Attributes are values of RecordedAttributes.",
+                        "type": "object"
+                    },
+                    "changes": {
+                        "description": "Changes is how many changes a refused write of the list asked for\n(its one denied row); Reason is why a row was written without a\nwrite of the list (\"copy\": an Event's copy carried it). Absent on\nevery other row.",
+                        "type": "integer"
+                    },
+                    "client": {
+                        "description": "Client and Role are the app role of an app.assign or app.unassign\nrow; absent on every other row.",
+                        "type": "string"
+                    },
+                    "code": {
+                        "description": "Code is the Group's Keycloak name: the Team code.",
+                        "type": "string"
+                    },
+                    "composites": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "credentialId": {
+                        "type": "string"
+                    },
+                    "credentialType": {
+                        "type": "string"
+                    },
+                    "enabled": {
+                        "description": "The account fields of a user.* row; absent on every other row. Enabled\nis the account's sign-in switch; Temporary and Generated a password's\n(whether the person must change it, whether core made it up);\nVerified the Primary e-mail's flag; Primary which address is primary\n(\"school\" or \"personal\"); RequiredActions Keycloak's required action\naliases; CredentialID and CredentialType a credential's id and type\n(password, otp, webauthn-passwordless …); Provider an identity\nprovider's alias; Fields the names of the profile fields a\nuser.profile changed. Never an address, a name or a password.",
+                        "type": "boolean"
+                    },
+                    "endsAt": {
+                        "description": "EndsAt is a management membership term's end (RFC 3339), on a\nmembership.term.* row; absent on every other row.",
+                        "type": "string"
+                    },
+                    "eventId": {
+                        "type": "string"
+                    },
+                    "export": {
+                        "$ref": "#/components/schemas/teamaudit.ExportInfo"
+                    },
+                    "fields": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "generated": {
+                        "type": "boolean"
+                    },
+                    "handover": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "import": {
+                        "$ref": "#/components/schemas/teamaudit.ImportCounts"
+                    },
+                    "kind": {
+                        "description": "Kind is the Leader group of a leader.add or leader.remove row\n(LIDERLER or KOORDINATORLER); absent on every other row.",
+                        "type": "string"
+                    },
+                    "management": {
+                        "description": "Management, Visibility and PersonID are a co_organizer.* row's: a\nCo-organizer team's choices (its code is Code), or the Co-organizer\nperson (a subject). Absent on every other row.",
+                        "type": "string"
+                    },
+                    "operation": {
+                        "description": "Operation and ResourceType are Keycloak's names of a console change\n(CREATE, UPDATE, DELETE, ACTION; GROUP, CLIENT, CLIENT_ROLE …), on a\nvia console row; Composites the roles a role's composites gained or\nlost, as \"client:role\" (a realm role \":ROLE\"), on a keycloak.role\nrow. Absent on every other row.",
+                        "type": "string"
+                    },
+                    "otherAttributes": {
+                        "description": "OtherAttributes are the names of other attributes that changed.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "parentId": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "type": "string"
+                    },
+                    "personId": {
+                        "type": "string"
+                    },
+                    "primary": {
+                        "type": "string"
+                    },
+                    "provider": {
+                        "type": "string"
+                    },
+                    "raffle": {
+                        "$ref": "#/components/schemas/teamaudit.RaffleInfo"
+                    },
+                    "reason": {
+                        "type": "string"
+                    },
+                    "requiredActions": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "resend": {
+                        "type": "integer"
+                    },
+                    "resourceType": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "roles": {
+                        "description": "Roles are client roles as \"client:role\".",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "successorId": {
+                        "description": "SuccessorID and Handover are a membership.term.handover's: who the\nterm was handed to (a subject) and how (\"immediate\": the holder was\ntaken out at once; \"at_term_end\": marked at their own end).",
+                        "type": "string"
+                    },
+                    "temporary": {
+                        "type": "boolean"
+                    },
+                    "ticketId": {
+                        "description": "TicketID and EventID are a ticket.* row's Ticket and its Event;\nResend is the resend's number (the mail's key …:r<n>), 0 for a\nrenewal without its mail. Absent on every other row.",
+                        "type": "string"
+                    },
+                    "unverifiedAck": {
+                        "description": "UnverifiedAck is set on a member.add to a Privileged Group of a\nperson who is not YTÜ-linked (grup-yonetimi 07): whether the caller\nconfirmed the panel's warning. Absent on every other row.",
+                        "type": "boolean"
+                    },
+                    "verified": {
+                        "type": "boolean"
+                    },
+                    "visibility": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
             },
             "ticket.CancelledBy": {
                 "enum": [
@@ -22177,6 +22973,2112 @@
                 ]
             }
         },
+        "/forms/{formId}/responses": {
+            "post": {
+                "deprecated": true,
+                "description": "Forms servisinin eski HTTP yanıt bildirimi. Biletleri artık Forms'un core.forms olayları yazar; bu rota yalnız Forms'un eski göndericisini susturmak için kalır ve Forms onu bırakınca ticket:forms ile birlikte kalkar. Çağıran eskisi gibi denetlenir (401, 403); istek okunmaz, saklanmaz, günlüğe yazılmaz ve yanıt her zaman 204. Yalnız Forms'un servis hesabı (ticket:forms) çağırır; başka ürünün servis hesabı da 403. Kişinin token'ı rolü taşısa da 403 alır.",
+                "operationId": "recordFormResponse",
+                "parameters": [
+                    {
+                        "description": "Formun kimliği; okunmaz",
+                        "in": "path",
+                        "name": "formId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Bildirim alındı (okunmadan)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Forms'un servis hesabı değil ya da ticket:forms yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloakApp": [
+                            "ticket:forms"
+                        ]
+                    }
+                ],
+                "summary": "Form yanıtını bildir (eski)",
+                "tags": [
+                    "Etkinlik formları"
+                ],
+                "x-badges": [
+                    {
+                        "name": "Uygulama izni (yalnız servis hesabı)"
+                    }
+                ]
+            }
+        },
+        "/groups": {
+            "get": {
+                "description": "Keycloak'taki bütün gruplar, yollarıyla ve öznitelikleriyle. Yetki: groups:manage ya da Privileged okuyucu (global:read); Lider de liste okumaz. Yalnız kişiler çağırır; servis hesabı 403.",
+                "operationId": "listGroups",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/identity.Group"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grupları okuma yetkisi yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Grupları listele",
+                "tags": [
+                    "Gruplar"
+                ]
+            },
+            "post": {
+                "description": "parentId'nin altında (yoksa realm'in en üstünde) name adlı bir grup açar. Ad Ekip kodu kuralından geçer (geçersiz 422 invalid_name, ayrılmış 422 reserved_name; kullanımda 409 name_taken, Privileged kökü taşıyacaksa 409 privileged_root). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı (LIDERLER, KOORDINATORLER) 422 reserved_name (Lider grubu Lider atanarak açılır) ve Lider grubunun altına grup açılmaz (400). Rol grubunun (/ROLLER/<X>) altına grup 409 role_placement (reason roles_group_not_leaf). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.",
+                "operationId": "createGroup",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GroupCreate",
+                                "description": "Yeni grup"
+                            }
+                        }
+                    },
+                    "description": "Yeni grup",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.Group"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı, name boş, üst grup Lider grubu ya da Keycloak grubu reddetti"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "groups:manage yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üst grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ad kullanımda (name_taken), Privileged kök (privileged_root) ya da rol grubunun altı (role_placement; reason alanında neden)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ad Ekip kodu değil (invalid_name) ya da ayrılmış (reserved_name)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı ya da Ekip kodu kilidi açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Grup oluştur",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/groups/{groupId}": {
+            "delete": {
+                "description": "Boş grubu siler. Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken bir ekip altındaki bütün gruplarla birlikte silinir: hepsi alt ekip ya da Lider grubu olmalı, hiçbirinde üye olmamalı (409 not_empty; members ve children alanlarında sayılar), hiçbiri rol taşımamalı (403 group_delete_protected) ya da korunan olmamalı (403 protected_group), core kayıtları kodlarından birini anmamalı (409 code_in_use; records alanında kayıt türleri: event, certificate, certificate_template, certificate_template_binding, event_co_organizer). Kapalıyken altında grup olan ekip 409 not_empty. Yapı, rol ya da Lider grupları ve bunların altı 403 group_delete_protected; Privileged kök, üstü ya da altı 409 privileged_root; ağaç doğrulanamazsa 409 group_tree_mismatch; rol eşlemeleri okunamazsa 503 protection_unverified (Retry-After). Bırakılan kodlar emekli edilir. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de siler (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "operationId": "deleteGroup",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Grup silindi"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Silme yetkisi yok, korunan grup (protected_group) ya da silinemeyen grup (group_delete_protected)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup boş değil (not_empty; members, children), kod kullanımda (code_in_use; records), Privileged kök (privileged_root) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider yazma bütçesi aşıldı (rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Grubu sil",
+                "tags": [
+                    "Gruplar"
+                ]
+            },
+            "get": {
+                "description": "Grup, yolu ve öznitelikleriyle (ekip ayarları da öznitelikte). Yetki: groups:manage ya da Privileged okuyucu (global:read). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de okur (ekibi ya da üstündeki bir ekibin Lideri); Lidere bilinmeyen grup da 403. Grubun kimlik zinciri yollarla uyuşmazsa 409 group_tree_mismatch.",
+                "operationId": "getGroup",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.Group"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubu okuma yetkisi yok ya da korunan grup (protected_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubun üst zinciri yollarla uyuşmuyor (group_tree_mismatch)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Grubu getir",
+                "tags": [
+                    "Gruplar"
+                ]
+            },
+            "patch": {
+                "description": "Grubun adını ve özniteliklerini yazar. attributes verilirse grubun özniteliklerinin tamamının yerine geçer; verilmezse öznitelikler kalır. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.",
+                "operationId": "updateGroup",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GroupUpdate",
+                                "description": "Yeni ad ve öznitelikler"
+                            }
+                        }
+                    },
+                    "description": "Yeni ad ve öznitelikler",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.Group"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da Keycloak değişikliği reddetti"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "groups:manage yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ad kullanımda (name_taken), Privileged kök (privileged_root) ya da rol yerleşimi (role_placement; reason)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ad Ekip kodu değil (invalid_name) ya da ayrılmış (reserved_name)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı ya da Ekip kodu kilidi açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Grubu değiştir",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/groups/{groupId}/children": {
+            "post": {
+                "description": "Ekibin altında code kodlu bir alt ekip açar, görünen adlarıyla (displayNameTr zorunlu, her biri en çok 80 karakter). Üst grup ekip olmalı (alan, kök, Lider grubu ya da /UYELER dışı 400). Kod Ekip kodu kuralından geçer ve her yerde boş olmalı (422 invalid_name; LIDERLER, KOORDINATORLER ve onlar gibi başlayan adlar 422 reserved_name; kullanımda 409 name_taken). Yapı sınırları herkes için: üst ekibin altında en çok 2 alt ekip katmanı ve 128 karakter yol (409 depth_limit), ekip başına en çok 20 alt ekip (409 children_limit). Yanıt açılan gruptur. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu açamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibi yöneten Lider de açar. Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "operationId": "createSubTeam",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SubTeamCreate",
+                                "description": "Alt ekibin kodu ve görünen adları"
+                            }
+                        }
+                    },
+                    "description": "Alt ekibin kodu ve görünen adları",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.Group"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı, code ya da displayNameTr boş, görünen ad 80 karakteri aşıyor ya da üst grup ekip değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Alt ekip açma yetkisi yok ya da korunan grup (protected_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üst grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kod kullanımda (name_taken), Privileged kök (privileged_root), yapı sınırı (depth_limit, children_limit) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kod geçersiz (invalid_name) ya da ayrılmış (reserved_name)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider yazma bütçesi aşıldı (rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Alt ekip aç",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/groups/{groupId}/client-roles": {
+            "get": {
+                "description": "Gruba doğrudan eşlenmiş client rolleri. Yetki: groups:manage ya da Privileged okuyucu (global:read); Lider okumaz. Yalnız kişiler çağırır; servis hesabı 403.",
+                "operationId": "listGroupClientRoles",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/identity.ClientRole"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grupları okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Grubun client rollerini listele",
+                "tags": [
+                    "Gruplar"
+                ]
+            },
+            "put": {
+                "description": "Grubun client rolleri verilen liste olur (eklenen eklenir, olmayan kaldırılır). Keycloak yönetim rolü (realm-management) ya da onu taşıyan rol eklenmez (403 keycloak_admin_role). Rol yerleşimi kuralı: rol yalnız Privileged köke, üst ekibin Lider grubuna, üst ekibe (yalnız uygulama rolü) ya da /ROLLER altındaki yaprak rol grubuna eklenir; başka yer 409 role_placement (reason alanında neden: members_root, area, team, top_team_admin_role, sub_team_leader_group, privileged_subgroup, roles_root, roles_group_not_leaf, roles_nested, outside_role_places; APP_ASSIGNMENTS açıkken ekip, alt ekip ya da Lider grubunun uygulama rolü use_app_assignments). Yalnız ekleme reddedilir; önceden eşlenmiş rolü tutan ya da kaldıran yazma geçer. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider yazamaz.",
+                "operationId": "setGroupClientRoles",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "items": {
+                                    "$ref": "#/components/schemas/identity.ClientRole"
+                                },
+                                "title": "body",
+                                "type": "array"
+                            }
+                        }
+                    },
+                    "description": "Grubun bütün client rolleri",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Roller yazıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da Keycloak yazmayı reddetti"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "groups:manage yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup, client ya da rol yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Rol bu gruba eşlenemez (role_placement; reason)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı ya da Ekip kodu kilidi açılamadı; değişiklik yapılmadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Grubun client rollerini yaz",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/groups/{groupId}/code": {
+            "put": {
+                "description": "Ekibin kodunu (Keycloak'taki adını) değiştirir; altındaki bütün gruplar onunla taşınır ve eski kod emekli edilir (renamed). Yalnız ekip (öteki gruplar 400). Aynı kod değişiklik yapmadan 200. Kod Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root); daha uzun yollar yapı sınırını aşarsa 409 depth_limit. core kayıtları eski kodu anıyorsa 409 code_in_use (records alanında kayıt türleri). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu değiştiremez). Lider varsayılan olarak 403 team_code_privileged_only alır; TEAM_DELEGATION_LEADER_CODES açıkken alt ekibi kesin yöneten Lider değiştirir (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "operationId": "changeTeamCode",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TeamCodeChange",
+                                "description": "Yeni kod"
+                            }
+                        }
+                    },
+                    "description": "Yeni kod",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.Group"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı, code boş ya da grup ekip değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kod değiştirme yetkisi yok (team_code_privileged_only) ya da korunan grup (protected_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kod kullanımda (name_taken), Privileged kök (privileged_root), eski kod kayıtlarda (code_in_use; records), yapı sınırı (depth_limit) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kod geçersiz (invalid_name) ya da ayrılmış (reserved_name)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider yazma bütçesi aşıldı (rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekibin kodunu değiştir",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/groups/{groupId}/leaders": {
+            "get": {
+                "description": "Ekibin Liderleri ve koordinatörleri: önce LIDERLER, sonra KOORDINATORLER, her biri kullanıcı adına göre; kind kişinin Lider grubunu, groupId o grubu verir. Yalnız ekip (öteki gruplar 400). Yetki: groups:manage ya da Privileged okuyucu (global:read) kişinin bütün kaydını görür; Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibi yöneten Lider de okur ve kişinin yalnız kimliğini, adını, e-postasını ve fotoğrafını görür. Yanıt önbelleğe alınmaz.",
+                "operationId": "listTeamLeaders",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/identity.TeamLeader"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup ekip değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekibi okuma yetkisi yok ya da korunan grup (protected_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubun üst zinciri yollarla uyuşmuyor (group_tree_mismatch)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekibin Liderlerini listele",
+                "tags": [
+                    "Gruplar"
+                ]
+            },
+            "post": {
+                "description": "Kişiyi ekibin Lider grubuna ekler: kind LIDERLER (varsayılan) ya da KOORDINATORLER. Ekibin o Lider grubu yoksa ekibin hemen altında açılır (ekip yetkilendirmesi açıkken Lider grubunun açıldığı tek yol). Yalnız ekip (öteki gruplar 400). Kişi core'da etkin bir hesap olmalı (404). Tekrar atama değişiklik yapmaz. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu atayamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de atar (kendi ekibine, kendini ya da eş Lider atayamaz; üst ekibin Liderleri yalnız Privileged'ın). Lider ataması kişiyi en çok TEAM_DELEGATION_GROUP_LIMIT (25) gruba doğrudan koyar (409 group_limit); yoldaki bir grup adı başka bir grupla çakışıyorsa 409 team_code_not_unique; korunan Lider grubu 403 protected_group. Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "operationId": "addTeamLeader",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TeamLeaderAdd",
+                                "description": "Atanacak kişi ve Lider grubu"
+                            }
+                        }
+                    },
+                    "description": "Atanacak kişi ve Lider grubu",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Lider atandı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı, userId yok, kind geçersiz ya da grup ekip değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider atama yetkisi yok ya da korunan grup (protected_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok ya da kişi core'da etkin hesap değil"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup sınırı (group_limit), ad çakışması (team_code_not_unique) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider yazma bütçesi aşıldı (rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekibe Lider ata",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/groups/{groupId}/leaders/{userId}": {
+            "delete": {
+                "description": "Kişiyi ekibin doğrudan içinde olduğu bütün Lider gruplarından çıkarır (hiçbirinde değilse 404). lastLeader true: ekipte Lider ya da koordinatör kalmadı (ekibi üstteki ekip yönetmeye devam eder). Yalnız ekip (öteki gruplar 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu çıkaramaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de çıkarır (kendi ekibinden değil); korunan Lider grubu 403 protected_group. Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "operationId": "removeTeamLeader",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "userId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.LeaderRemoval"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "userId uuid değil ya da grup ekip değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider çıkarma yetkisi yok ya da korunan grup (protected_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok ya da kişi ekibin Lider gruplarında değil"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider yazma bütçesi aşıldı (rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekipten Lideri çıkar",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/groups/{groupId}/member-candidates": {
+            "get": {
+                "description": "core'un etkin hesaplarından adı, soyadı ya da tam adı q'yu içerenler; en çok 10, ada göre sıralı, e-posta maskeli (a***@example.com). q bütün bir e-posta adresiyse yalnız o adresin sahipleri maskesiz döner; adresin bir parçası kimseyi bulmaz. q en az 3 karakter (daha kısası 400, yetki denetiminden sonra). alreadyMember kişinin grupta doğrudan olduğunu, warnings Privileged gruba YTÜ bağlı olmayan kişiyi (not_ytu_verified) söyler. Yetki: groups:manage ya da Privileged okuyucu (global:read); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de arar, dakikada 30 arama (429 rate_limited, Retry-After). Yanıt önbelleğe alınmaz.",
+                "operationId": "searchGroupMemberCandidates",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aranan ad ya da bütün e-posta adresi; en az 3 karakter",
+                        "in": "query",
+                        "name": "q",
+                        "required": true,
+                        "schema": {
+                            "minLength": 3,
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/identity.MemberCandidate"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "q 3 karakterden kısa"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubu yönetme yetkisi yok ya da korunan grup (protected_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubun üst zinciri yollarla uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider arama bütçesi aşıldı (rate_limited)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Gruba eklenebilecek kişileri ara",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/groups/{groupId}/member-check/{userId}": {
+            "get": {
+                "description": "Kişiyi gruba eklemenin uyaracağı şeyler, değişiklik yapmadan: privileged grubun Privileged olup olmadığını, ytuLinked kişinin YTÜ bağlı olup olmadığını, warnings Privileged gruba YTÜ bağlı olmayan kişiyi (not_ytu_verified) söyler. Yetki: groups:manage ya da Privileged okuyucu (global:read); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de denetler. Yanıt önbelleğe alınmaz.",
+                "operationId": "checkGroupMember",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "userId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.MemberCheck"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "userId uuid değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubu okuma yetkisi yok ya da korunan grup (protected_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubun üst zinciri yollarla uyuşmuyor (group_tree_mismatch)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Üye eklemeyi denetle",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/groups/{groupId}/members": {
+            "get": {
+                "description": "Grubun ve altındaki grupların üyeleri; her kişi bir kez, oturduğu grupla (sourceGroupId, sourceGroupPath). Yetki: groups:manage ya da Privileged okuyucu (global:read) kişinin bütün kaydını görür; Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de okur ve kişinin yalnız kimliğini, adını, e-postasını ve fotoğrafını görür.",
+                "operationId": "listGroupMembers",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/identity.GroupMember"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubu okuma yetkisi yok ya da korunan grup (protected_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubun üst zinciri yollarla uyuşmuyor (group_tree_mismatch)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Grubun üyelerini listele",
+                "tags": [
+                    "Gruplar"
+                ]
+            },
+            "post": {
+                "description": "Kişiyi gruba doğrudan ekler; zaten üyeyse değişiklik yok. unverifiedAck panelin YTÜ bağlı olmayan kişi uyarısının onaylandığını kayda geçirir, eklemeyi belirlemez. Keycloak yönetim rolü taşıyan grup ya da altı 403 keycloak_admin_group. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider de ekler: yönettiği ekibe, kesin yönettiği ekibin Lider grubuna (ekibi yönetip kesin yönetmiyorsa 403 leader_group_needs_parent); korunan grup 403 protected_group; kişi core'da etkin hesap olmalı (404); kişiyi en çok TEAM_DELEGATION_GROUP_LIMIT (25) gruba doğrudan koyar (409 group_limit); yoldaki bir grup adı başka bir grupla çakışıyorsa 409 team_code_not_unique. Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "operationId": "addGroupMember",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GroupMemberAdd",
+                                "description": "Eklenecek kişi"
+                            }
+                        }
+                    },
+                    "description": "Eklenecek kişi",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Kişi gruba eklendi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da userId yok"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üye ekleme yetkisi yok, korunan grup (protected_group), Lider grubu üst ekibi kesin yönetmeyi ister (leader_group_needs_parent) ya da Keycloak yönetim grubu (keycloak_admin_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup ya da kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup sınırı (group_limit), ad çakışması (team_code_not_unique) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider yazma bütçesi aşıldı (rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Gruba üye ekle",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/groups/{groupId}/members/{userId}": {
+            "delete": {
+                "description": "Kişiyi grubun listesinde oturduğu gruptan (kaynak grup; grubun kendisi ya da altındaki bir grup) çıkarır; listede değilse gruptan doğrudan çıkarmayı dener. Keycloak yönetim rolü taşıyan grup ya da altı 403 keycloak_admin_group. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de çıkarır; kaynak grubu da yönetmeli (Lider grubuysa kesin: 403 leader_group_needs_parent); korunan grup 403 protected_group. Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "operationId": "removeGroupMember",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "userId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Kişi gruptan çıkarıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "userId uuid değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üye çıkarma yetkisi yok, korunan grup (protected_group), Lider grubu üst ekibi kesin yönetmeyi ister (leader_group_needs_parent) ya da Keycloak yönetim grubu (keycloak_admin_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup ya da kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider yazma bütçesi aşıldı (rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Gruptan üyeyi çıkar",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/groups/{groupId}/move": {
+            "post": {
+                "description": "Ekibi altındaki her şeyle parentId'nin altına taşır (Keycloak'ın kendi taşıması: kimliği, üyeleri ve rol eşlemeleri kalır). parentId yalnız Keycloak kimliği (ad ya da yol 400). Kurallar: 403 protected_group (iki tarafı yönetmeyen Lider, korunan yeni üst grup); 409 privileged_root (Privileged kök, üstü ya da altı taşınır, yeni üst grup odur ya da altındadır; herkes için), invalid_move_source (grup ekip değil; Lider yalnız alt ekip taşır), cycle (yeni üst grup kendisi ya da altında), leader_group_target (yeni üst grup Lider grubu), invalid_move_target (yeni üst grup ekip değil; Privileged için alan da olur), same_parent (zaten onun altında), depth_limit, children_limit (yapı sınırları), role_placement (taşınan grupların client rolleri yeni yerde izin verilmiyor; reason). Yanıt taşınan gruptur. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu taşıyamaz) her ekibi, üst ekibi başka alana da taşır; Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider, kesin yönettiği bir alt ekibi yönettiği bir ekibin altına taşır. Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "operationId": "moveTeam",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TeamMove",
+                                "description": "Yeni üst grup"
+                            }
+                        }
+                    },
+                    "description": "Yeni üst grup",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.Group"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da parentId kimlik değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Taşıma yetkisi yok ya da korunan grup (protected_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup ya da yeni üst grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Taşıma kuralı (privileged_root, invalid_move_source, cycle, leader_group_target, invalid_move_target, same_parent, depth_limit, children_limit, role_placement) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider yazma bütçesi aşıldı (rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekibi taşı",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/groups/{groupId}/move-preview": {
+            "get": {
+                "description": "Taşımanın kararını değişiklik yapmadan verir: allowed ve taşımanın bozduğu kuralın kodu (refusal; kodlar POST /groups/{groupId}/move'daki gibi), eski ve yeni yol, ekipteki ve altındaki kişi sayısı (members, her kişi bir kez), üst grupların taşımadan sonra verdiği (rolesGained) ve artık vermediği (rolesLost) client rolleri (client:role) ve yeni üst grubun Lider sayısı. Yetki taşımanınki: groups:manage; Privileged okuyucu (DK) Lider gibi önizler ya da 403 alır; Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider, kesin yönettiği alt ekibi yönettiği bir ekibin altına önizler. Yanıt önbelleğe alınmaz.",
+                "operationId": "previewTeamMove",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yeni üst grubun Keycloak kimliği",
+                        "in": "query",
+                        "name": "parentId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.MovePreview"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "parentId kimlik değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Taşıma yetkisi yok ya da korunan grup (protected_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup ya da yeni üst grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ağaç uyuşmuyor (group_tree_mismatch)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekip taşımasını önizle",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/groups/{groupId}/settings": {
+            "put": {
+                "description": "Ekibin kendi ayarlarını grubun özniteliklerine yazar ve hepsini döner. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. meetingLateMinutes (0–240) ve absenceNoticeExcused ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "operationId": "setTeamSettings",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TeamSettingsChange",
+                                "description": "Değişecek ayarlar"
+                            }
+                        }
+                    },
+                    "description": "Değişecek ayarlar",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.TeamSettings"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı, alan bilinmiyor, değer geçersiz, hiçbir ayar verilmedi ya da grup ekip değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ayar yazma yetkisi yok ya da korunan grup (protected_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider yazma bütçesi aşıldı (rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekibin ayarlarını yaz",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
         "/health": {
             "get": {
                 "description": "Süreç cevap verdiği sürece 204. Hiçbir bağımlılığa sormaz; yayın denetimleri bunu okur.",
@@ -30111,6 +33013,328 @@
                 "summary": "Veri sahibi başvurusunu değiştir",
                 "tags": [
                     "Veri sahibi başvuruları"
+                ]
+            }
+        },
+        "/team-audit-records": {
+            "get": {
+                "description": "Ekip denetim kaydının bir sayfası, en yeni önce (occurredAt, sonra id); next bir sonraki sayfanın imi, son sayfada null. Süzgeçler isteğe bağlı ve birleşir. subtree=true groupId ile: grup ve şimdi altındaki gruplar, o anki yolu grubun yolu ya da altı olan satırlar (silinmiş alt ekip ekibinin geçmişinde kalır). Her satırda actor (basis: privileged, leader, none, system, event_editor, door_staff; client token'ın azp'si), target ve successor (kimlik ve görünen ad), group (o anki yol ve şimdiki yol; grup silindiyse currentPath null), before, after, outcome, errorCode ve via. Silinmiş, engellenmiş ya da silinmekte olan kişi Silinmiş kullanıcı adıyla görünür; adres, numara, kullanıcı adı yoktur. Okunamayan süzgeç 400, ama yalnız okuyabilene (başkası önce 403). Her okuma, reddedilen de, süzgeç türleriyle (değerleri değil) bir günlük satırı yazar. Yanıt önbelleğe alınmaz. Yetki: yalnız audit:read rolü (Keycloak'ta ADMIN, YK ve DK'ya eşli); Privileged grup ya da global:read yetmez, Lider 403. Yalnız kişiler çağırır; servis hesabı 403.",
+                "operationId": "listTeamAuditRecords",
+                "parameters": [
+                    {
+                        "description": "Satırın grubu (Keycloak kimliği)",
+                        "in": "query",
+                        "name": "groupId",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "groupId ile: altındaki gruplar da",
+                        "in": "query",
+                        "name": "subtree",
+                        "schema": {
+                            "default": false,
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "description": "Değişikliği yapan (özne)",
+                        "in": "query",
+                        "name": "actorId",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Satırın konusu olan kişi",
+                        "in": "query",
+                        "name": "userId",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Bir ya da birkaç eylem: tekrarlanır ya da virgülle ayrılır (member.add, member.remove, …)",
+                        "in": "query",
+                        "name": "action",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sonuç",
+                        "in": "query",
+                        "name": "outcome",
+                        "schema": {
+                            "enum": [
+                                "pending",
+                                "ok",
+                                "failed",
+                                "denied"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Başlangıç, dahil (RFC 3339)",
+                        "in": "query",
+                        "name": "from",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Bitiş, hariç (RFC 3339); from'dan sonra olmalı",
+                        "in": "query",
+                        "name": "to",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sayfa boyu",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 100,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Önceki sayfanın next değeri",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TeamAuditRecordPage"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Süzgeç okunamadı: groupId, actorId, userId kimlik değil, subtree groupId'siz ya da true/false değil, bilinmeyen action ya da outcome, from/to RFC 3339 değil ya da sırasız, limit 1–100 dışında, cursor geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "audit:read yok ya da servis hesabı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekip denetim kaydını oku",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/teams": {
+            "get": {
+                "description": "Sitelerde listelenen ekipler (public_listing açık gruplar): kimlik, kod, yol ve görünen ad. Token göndermeden de çağrılabilir; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek, üç ekip rotası (bu, üyeler ve Liderler) bir bütçeyi paylaşır.",
+                "operationId": "listPublicTeams",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/identity.PublicTeam"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gönderilen token geçersiz"
+                    },
+                    "429": {
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (gövde düz metin: Too Many Requests)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    },
+                    {}
+                ],
+                "summary": "Herkese açık ekipleri listele",
+                "tags": [
+                    "Ekipler"
+                ]
+            }
+        },
+        "/teams/{team}/leaders": {
+            "get": {
+                "description": "Ekibin Liderleri, üye listesindeki kurallarla: itiraz etmeyen tam görünür (ad, soyad, fotoğraf, LinkedIn, okul bilgileri), itiraz eden görünmez (YK listesinde YK üyesi yalnız adıyla). Ekip listelenmiyorsa (public_listing) Liderleri ayrıca açılmış olmalı (public_leaders); değilse ya da ekip bilinmiyorsa 404. İtiraz bir sonraki yanıtta geçerlidir; yanıt önbelleğe alınmaz. Token göndermeden de çağrılabilir; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek, üç ekip rotası bir bütçeyi paylaşır.",
+                "operationId": "listPublicTeamLeaders",
+                "parameters": [
+                    {
+                        "description": "Ekibin kodu (grubun adı)",
+                        "in": "path",
+                        "name": "team",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.Roster"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gönderilen token geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekip yok ya da Liderleri açık değil"
+                    },
+                    "429": {
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (gövde düz metin: Too Many Requests)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    },
+                    {}
+                ],
+                "summary": "Ekibin herkese açık Lider listesini getir",
+                "tags": [
+                    "Ekipler"
+                ]
+            }
+        },
+        "/teams/{team}/members": {
+            "get": {
+                "description": "Listelenen (public_listing) ekibin ve altındaki grupların üyeleri. İtiraz etmeyen kişi tam görünür: ad, soyad, fotoğraf, LinkedIn, üniversite, fakülte, bölüm ve leader (ekibin Lideri mi). Ekip sayfasına itiraz eden görünmez ve count onu saymaz; YK listesinde itiraz eden YK üyesi yalnız adıyla görünür. Silinmiş ya da silinmekte olan kişi yoktur. İtiraz bir sonraki yanıtta geçerlidir; yanıt önbelleğe alınmaz. Listelenmeyen ya da bilinmeyen ekip 404. Token göndermeden de çağrılabilir; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek, üç ekip rotası bir bütçeyi paylaşır.",
+                "operationId": "listPublicTeamMembers",
+                "parameters": [
+                    {
+                        "description": "Ekibin kodu (grubun adı)",
+                        "in": "path",
+                        "name": "team",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/identity.Roster"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gönderilen token geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekip yok ya da listelenmiyor"
+                    },
+                    "429": {
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (gövde düz metin: Too Many Requests)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    },
+                    {}
+                ],
+                "summary": "Ekibin herkese açık üye listesini getir",
+                "tags": [
+                    "Ekipler"
                 ]
             }
         },
