@@ -9,6 +9,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 )
 
+// CompetitorHandler serves the old competitor routes: one row per person and
+// Event with a score and a win.
 type CompetitorHandler struct {
 	svc competitor.Service
 }
@@ -17,12 +19,14 @@ func NewCompetitorHandler(svc competitor.Service) *CompetitorHandler {
 	return &CompetitorHandler{svc: svc}
 }
 
+// competitorBody is POST /v1/competitors's and PUT /v1/competitors/{id}'s
+// body.
 type competitorBody struct {
 	UserID   uuid.UUID `json:"userId"`
 	EventID  uuid.UUID `json:"eventId"`
-	Score    *float64  `json:"score"`
+	Score    *float64  `json:"score" example:"42.5"`
 	IsWinner bool      `json:"isWinner"`
-}
+} //	@name	CompetitorRequest
 
 func competitorError(c fiber.Ctx, err error) error {
 	switch {
@@ -43,6 +47,20 @@ func competitorError(c fiber.Ctx, err error) error {
 	}
 }
 
+// List is GET /v1/competitors.
+//
+//	@Summary		Yarışmacı kayıtlarını listele
+//	@Description	Bütün yarışmacı kayıtları, etkinlikleriyle; kişinin göremediği (taslak) etkinliğin kayıtları çıkarılır. lifecycle current (varsayılan) için yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de); yoksa 403. inactive (yalnız geri çekilenler) ve all için 403 yok: yalnız kişinin geri çekip geri alabileceği kayıtlar döner (kendi çektiği kendi kaydı ya da etkinliğin yarışmalarını yöneten).
+//	@ID				listCompetitors
+//	@Tags			Yarışmacılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			lifecycle	query		string	false	"Geri çekilme görünümü"	Enums(current,inactive,all)	default(current)
+//	@Success		200			{array}		competitor.Competitor
+//	@Failure		400			{object}	openapi.Problem	"lifecycle geçersiz"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"lifecycle current ve okuma yetkisi yok"
+//	@Router			/competitors [get]
 func (h *CompetitorHandler) List(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -64,6 +82,22 @@ func (h *CompetitorHandler) List(c fiber.Ctx) error {
 	return c.JSON(comps)
 }
 
+// Reinstate is POST /v1/competitors/{id}/reinstate.
+//
+//	@Summary		Yarışmacı kaydını geri al
+//	@Description	Geri çekilmiş kaydı geri getirir; çekilmemişse de 200. Kişi yalnız kendi çektiği kendi kaydını geri alır; düzenleyicinin çektiğini düzenleyici geri alır. Etkinlik arşivde, yayımlanmamış (event_not_published) ya da iptal edilmişse (event_cancelled) 409; kaydın kişisi yoksa ya da hesabı silinmekteyse 409. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu) ya da etkinliğin yarışmalarını yöneten: düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				reinstateCompetitor
+//	@Tags			Yarışmacılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Yarışmacı kaydı"	format(uuid)
+//	@Success		200	{object}	competitor.Competitor
+//	@Failure		400	{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Geri alma yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Kayıt ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409	{object}	openapi.Problem	"Etkinlik arşivde, yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled); kaydın kişisi yok"
+//	@Router			/competitors/{id}/reinstate [post]
 func (h *CompetitorHandler) Reinstate(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -80,6 +114,21 @@ func (h *CompetitorHandler) Reinstate(c fiber.Ctx) error {
 	return c.JSON(reinstated)
 }
 
+// Get is GET /v1/competitors/{id}.
+//
+//	@Summary		Yarışmacı kaydını al
+//	@Description	Geri çekilmemiş bir kayıt, etkinliğiyle. Yetki: kişinin kendi kaydı, etkinliğin düzenleyici ekiplerinden birinde yeri olan (ekip üyesi, Lider ya da Ortak düzenleyici kişi) ya da competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de).
+//	@ID				getCompetitor
+//	@Tags			Yarışmacılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Yarışmacı kaydı"	format(uuid)
+//	@Success		200	{object}	competitor.Competitor
+//	@Failure		400	{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Kaydı okuma yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Kayıt yok, geri çekilmiş, etkinliği yok ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/competitors/{id} [get]
 func (h *CompetitorHandler) Get(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -96,6 +145,23 @@ func (h *CompetitorHandler) Get(c fiber.Ctx) error {
 	return c.JSON(got)
 }
 
+// Create is POST /v1/competitors.
+//
+//	@Summary		Yarışmacı kaydı ekle
+//	@Description	Bir kişiyi bir etkinliğe yarışmacı olarak ekler; userId ve eventId zorunlu. Etkinlik yayımlanmış olmalı, bitmiş olabilir (yoksa 400 event_not_published ya da event_cancelled). Kişi aynı etkinlikte zaten yarışmacıysa 409. Kişi kendini ekleyebilir; kendini ekleyen puan ve kazanma yazamaz (score ve isWinner yok sayılır). Başkasını eklemek için yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu) ya da etkinliğin yarışmalarını yöneten: düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				createCompetitor
+//	@Tags			Yarışmacılar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		CompetitorRequest	true	"Kişi, etkinlik, puan ve kazanma"
+//	@Success		201		{object}	competitor.Competitor
+//	@Failure		400		{object}	openapi.Problem	"Gövde geçersiz, userId ya da eventId yok, etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Başkasını ekleme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Kişi bu etkinlikte zaten yarışmacı"
+//	@Router			/competitors [post]
 func (h *CompetitorHandler) Create(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -114,6 +180,24 @@ func (h *CompetitorHandler) Create(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(created)
 }
 
+// Update is PUT /v1/competitors/{id}.
+//
+//	@Summary		Yarışmacı kaydını düzenle
+//	@Description	Kaydın kişisini, etkinliğini, puanını ve kazanmasını yazar (score ve isWinner verilen değerle değişir; boş userId/eventId olduğu gibi kalır). Başka etkinliğe taşımak iki etkinlikte de yetki ister ve hedef yayımlanmış olmalı (409 event_not_published ya da event_cancelled); iptal edilmiş etkinlikte kişi değişmez (409 event_cancelled); kişi hedef etkinlikte zaten yarışmacıysa 409. Kimse kendi kaydının puanını ya da kazanmasını yazamaz, puanlı başkasının kaydını kendine geçiremez (403 own_competitor). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu) ya da etkinliğin yarışmalarını yöneten: düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				updateCompetitor
+//	@Tags			Yarışmacılar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string				true	"Yarışmacı kaydı"	format(uuid)
+//	@Param			body	body		CompetitorRequest	true	"Kişi, etkinlik, puan ve kazanma"
+//	@Success		200		{object}	competitor.Competitor
+//	@Failure		400		{object}	openapi.Problem	"id ya da gövde geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Düzenleme yetkisi yok ya da kişinin kendi sonucu (own_competitor)"
+//	@Failure		404		{object}	openapi.Problem	"Kayıt ya da etkinlik yok, ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Kişi hedef etkinlikte zaten yarışmacı, hedef etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Router			/competitors/{id} [put]
 func (h *CompetitorHandler) Update(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -136,6 +220,20 @@ func (h *CompetitorHandler) Update(c fiber.Ctx) error {
 	return c.JSON(updated)
 }
 
+// Delete is DELETE /v1/competitors/{id}.
+//
+//	@Summary		Yarışmacı kaydını geri çek
+//	@Description	Kaydı geri çeker (silmez; reinstate ile geri gelir); zaten çekilmişse de 204. Kişi kendi kaydını çekebilir. Başkasınınki için yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu) ya da etkinliğin yarışmalarını yöneten: düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				deleteCompetitor
+//	@Tags			Yarışmacılar
+//	@Security		keycloak
+//	@Param			id	path		string	true	"Yarışmacı kaydı"	format(uuid)
+//	@Success		204	"Geri çekildi"
+//	@Failure		400	{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Geri çekme yetkisi yok ya da çağıranın hesabı silinmekte"
+//	@Failure		404	{object}	openapi.Problem	"Kayıt ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/competitors/{id} [delete]
 func (h *CompetitorHandler) Delete(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -151,6 +249,17 @@ func (h *CompetitorHandler) Delete(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
+// Mine is GET /v1/competitors/me.
+//
+//	@Summary		Kendi yarışmacı kayıtlarımı listele
+//	@Description	Girişli kişinin geri çekilmemiş yarışmacı kayıtları, etkinlikleriyle; göremediği (taslak) etkinliğinki çıkarılır. Yetki: girişli her kişi.
+//	@ID				listMyCompetitors
+//	@Tags			Yarışmacılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{array}		competitor.Competitor
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Router			/competitors/me [get]
 func (h *CompetitorHandler) Mine(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -163,6 +272,21 @@ func (h *CompetitorHandler) Mine(c fiber.Ctx) error {
 	return c.JSON(comps)
 }
 
+// ListByEvent is GET /v1/events/{eventId}/competitors.
+//
+//	@Summary		Etkinliğin yarışmacılarını listele
+//	@Description	Etkinliğin geri çekilmemiş yarışmacı kayıtları. Etkinliğin düzenleyici ekiplerinden birinde yeri olan (ekip üyesi, Lider ya da Ortak düzenleyici kişi) ya da competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de) hepsini görür; öteki kişi yalnız kendi kaydını, kaydı yoksa 403.
+//	@ID				listEventCompetitors
+//	@Tags			Yarışmacılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			eventId	path		string	true	"Etkinlik"	format(uuid)
+//	@Success		200		{array}		competitor.Competitor
+//	@Failure		400		{object}	openapi.Problem	"eventId geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Okuma yetkisi ve kendi kaydı yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/events/{eventId}/competitors [get]
 func (h *CompetitorHandler) ListByEvent(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -179,6 +303,21 @@ func (h *CompetitorHandler) ListByEvent(c fiber.Ctx) error {
 	return c.JSON(comps)
 }
 
+// Winner is GET /v1/events/{eventId}/competitors/winner.
+//
+//	@Summary		Etkinliğin kazananını al
+//	@Description	Etkinliğin kazanan (isWinner) yarışmacı kaydı. Yetki: etkinliğin düzenleyici ekiplerinden birinde yeri olan (ekip üyesi, Lider ya da Ortak düzenleyici kişi) ya da competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de).
+//	@ID				getEventCompetitorWinner
+//	@Tags			Yarışmacılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			eventId	path		string	true	"Etkinlik"	format(uuid)
+//	@Success		200		{object}	competitor.Competitor
+//	@Failure		400		{object}	openapi.Problem	"eventId geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Okuma yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da kazanan yok, ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/events/{eventId}/competitors/winner [get]
 func (h *CompetitorHandler) Winner(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -195,6 +334,20 @@ func (h *CompetitorHandler) Winner(c fiber.Ctx) error {
 	return c.JSON(got)
 }
 
+// ListByUser is GET /v1/competitors/user/{userId}.
+//
+//	@Summary		Kişinin yarışmacı kayıtlarını listele
+//	@Description	Bir kişinin geri çekilmemiş yarışmacı kayıtları, etkinlikleriyle; çağıranın göremediği (taslak) etkinliğinki çıkarılır. Yetki: kişinin kendisi ya da competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de).
+//	@ID				listUserCompetitors
+//	@Tags			Yarışmacılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			userId	path		string	true	"Kişi"	format(uuid)
+//	@Success		200		{array}		competitor.Competitor
+//	@Failure		400		{object}	openapi.Problem	"userId geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Başkasının kayıtlarını okuma yetkisi yok"
+//	@Router			/competitors/user/{userId} [get]
 func (h *CompetitorHandler) ListByUser(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -211,6 +364,19 @@ func (h *CompetitorHandler) ListByUser(c fiber.Ctx) error {
 	return c.JSON(comps)
 }
 
+// ListByOwnerTeam is GET /v1/competitors/team/{ownerTeam}.
+//
+//	@Summary		Ekibin yarışmacı kayıtlarını listele
+//	@Description	Owner team'i bu ekip olan etkinliklerin geri çekilmemiş yarışmacı kayıtları. Ekibin üyeleri ve competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de) hepsini görür; öteki kişi yalnız Ortak düzenleyici olduğu (ya da Ortak düzenleyici ekibinde yeri olduğu) etkinliklerinkini, hiçbiri yoksa 403.
+//	@ID				listTeamCompetitors
+//	@Tags			Yarışmacılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			ownerTeam	path		string	true	"Ekip kodu"
+//	@Success		200			{array}		competitor.Competitor
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Ekibin kayıtlarını okuma yetkisi yok"
+//	@Router			/competitors/team/{ownerTeam} [get]
 func (h *CompetitorHandler) ListByOwnerTeam(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -223,6 +389,19 @@ func (h *CompetitorHandler) ListByOwnerTeam(c fiber.Ctx) error {
 	return c.JSON(comps)
 }
 
+// LeaderboardByTeam is GET /v1/competitors/leaderboard/team/{ownerTeam}.
+//
+//	@Summary		Ekibin sıralamasını al
+//	@Description	Ekibin bütün etkinliklerindeki (kişinin göremediği taslaklar hariç) puanların kişi başına toplamı; toplam puana göre azalan, eşitler aynı sırada. Yetki: ekibin üyeleri ya da competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de); yalnız Ortak düzenleyici olan okumaz.
+//	@ID				getTeamCompetitorLeaderboard
+//	@Tags			Yarışmacılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			ownerTeam	path		string	true	"Ekip kodu"
+//	@Success		200			{array}		competitor.LeaderboardEntry
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Ekibin sıralamasını okuma yetkisi yok"
+//	@Router			/competitors/leaderboard/team/{ownerTeam} [get]
 func (h *CompetitorHandler) LeaderboardByTeam(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -235,6 +414,22 @@ func (h *CompetitorHandler) LeaderboardByTeam(c fiber.Ctx) error {
 	return c.JSON(board)
 }
 
+// LeaderboardBySeason is GET
+// /v1/competitors/leaderboard/season/{seasonId}/team/{ownerTeam}.
+//
+//	@Summary		Ekibin dönem sıralamasını al
+//	@Description	Ekibin sıralaması, yalnız bu döneme bağlı etkinliklerden. Ekibin bütün etkinliklerindeki (kişinin göremediği taslaklar hariç) puanların kişi başına toplamı; toplam puana göre azalan, eşitler aynı sırada. Yetki: ekibin üyeleri ya da competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de); yalnız Ortak düzenleyici olan okumaz.
+//	@ID				getSeasonTeamCompetitorLeaderboard
+//	@Tags			Yarışmacılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			seasonId	path		string	true	"Dönem"	format(uuid)
+//	@Param			ownerTeam	path		string	true	"Ekip kodu"
+//	@Success		200			{array}		competitor.LeaderboardEntry
+//	@Failure		400			{object}	openapi.Problem	"seasonId geçersiz"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Ekibin sıralamasını okuma yetkisi yok"
+//	@Router			/competitors/leaderboard/season/{seasonId}/team/{ownerTeam} [get]
 func (h *CompetitorHandler) LeaderboardBySeason(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
