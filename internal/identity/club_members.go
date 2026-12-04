@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -34,6 +36,15 @@ const (
 	clubMemberReads = 4
 	// maxYKGroups ends a walk of the YK trees that never ends.
 	maxYKGroups = 1000
+	// MinClubMemberQuery and MaxClubMemberQuery bound a search's text, in
+	// characters: its longest word is at least MinClubMemberQuery long.
+	MinClubMemberQuery = 2
+	MaxClubMemberQuery = 64
+	// MaxClubMemberSearch is the most Members one search answers.
+	MaxClubMemberSearch = 20
+	// clubMemberSearchCandidates is how many people one search reads from
+	// Keycloak's user search before it asks whose Members they are.
+	clubMemberSearchCandidates = 50
 )
 
 var (
@@ -53,6 +64,7 @@ type ClubMemberDirectory interface {
 	GetGroup(ctx context.Context, idOrPath string) (Group, error)
 	Subgroups(ctx context.Context, groupID string) ([]Group, error)
 	Members(ctx context.Context, groupID string) ([]Person, error)
+	SearchUsers(ctx context.Context, query string, limit int) ([]Person, error)
 }
 
 // ClubMemberAccounts is core's own account state (user.Store's Accounts):
@@ -112,6 +124,7 @@ func (c *ClubMembers) Enabled() bool {
 var (
 	errKeycloakUserRead   = errors.New("keycloak user read failed")
 	errKeycloakGroupsRead = errors.New("keycloak user groups read failed")
+	errKeycloakSearch     = errors.New("keycloak user search failed")
 )
 
 func unavailable(what string, err error) error {
@@ -232,18 +245,158 @@ func (c *ClubMembers) read(ctx context.Context, sub uuid.UUID) (ClubMemberStatus
 		return status, unavailable("groups", errKeycloakGroupsRead)
 	}
 	status.Found, status.Enabled = true, person.Enabled
-	for _, g := range groups {
-		if isClubMember(g.Path) {
-			status.Member = true
-		}
-		if authz.PrivilegedRoot(c.ykRoots, g.Path) != "" {
-			status.YK = true
-		}
-	}
+	status.Member, status.YK = c.classify(groups)
 	if status.Member || status.YK {
 		status.FirstName, status.LastName = person.FirstName, person.LastName
 	}
 	return status, nil
+}
+
+// classify reports whether direct Groups make a person a Member (a Group in
+// the /UYELER tree) and in YK (a Group in a YK root's tree; a Group only
+// named YK elsewhere is not).
+func (c *ClubMembers) classify(groups []Group) (member, yk bool) {
+	for _, g := range groups {
+		if isClubMember(g.Path) {
+			member = true
+		}
+		if authz.PrivilegedRoot(c.ykRoots, g.Path) != "" {
+			yk = true
+		}
+	}
+	return member, yk
+}
+
+// searchWords are the words of a search: runs of letters and digits, as
+// written. Anything else (Keycloak's * and ", punctuation) only separates
+// them.
+func searchWords(q string) []string {
+	return strings.FieldsFunc(q, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+}
+
+// Search answers, for a person choosing whom to give a club address,
+// the Members whose names hold every word of q, at most limit (1 to
+// MaxClubMemberSearch), by family name, given name and subject. q is at
+// most MaxClubMemberQuery characters and its longest word at least
+// MinClubMemberQuery. Read now: Keycloak's user search for the longest word
+// (clubMemberSearchCandidates people), whose names are then matched word by
+// word, folded (foldSearch: "isik" finds "Işık"; Keycloak's own search does
+// not fold, so the longest word must be written as the name is, Turkish
+// letters and all), never on an e-mail or a username; core's account
+// state; then each candidate's direct Groups, until limit Members are
+// found. Only an enabled Member core is not erasing and has not erased is
+// answered, with the names, YK and Enabled; never an address, a Group path
+// or a count. A read that fails fails the whole search.
+func (c *ClubMembers) Search(ctx context.Context, q string, limit int) ([]ClubMemberStatus, error) {
+	if !c.Enabled() {
+		return nil, ErrClubMembersUnavailable
+	}
+	// Keycloak is asked for the longest word as written (it does not
+	// fold); the names are matched on every word folded.
+	var words []string
+	longest := ""
+	for _, w := range searchWords(q) {
+		if utf8.RuneCountInString(w) > utf8.RuneCountInString(longest) {
+			longest = w
+		}
+		words = append(words, foldSearch(w))
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(q)) > MaxClubMemberQuery ||
+		utf8.RuneCountInString(longest) < MinClubMemberQuery || limit < 1 || limit > MaxClubMemberSearch {
+		return nil, ErrClubMembersInvalid
+	}
+	found, err := c.dir.SearchUsers(ctx, keycloakInfix(longest), clubMemberSearchCandidates)
+	if err != nil {
+		// Keycloak's error can quote the search: not carried.
+		return nil, unavailable("search", errKeycloakSearch)
+	}
+	type candidate struct {
+		person Person
+		key    string
+	}
+	var candidates []candidate
+	seen := map[uuid.UUID]bool{}
+	for _, p := range found {
+		if p.ID == uuid.Nil || p.ID == user.DeletedSubject || seen[p.ID] || !p.Enabled || p.ServiceAccount ||
+			strings.HasPrefix(strings.ToLower(p.Username), serviceAccountPrefix) {
+			continue
+		}
+		name := foldSearch(strings.TrimSpace(p.FirstName + " " + p.LastName))
+		matches := true
+		for _, w := range words {
+			if !strings.Contains(name, w) {
+				matches = false
+				break
+			}
+		}
+		if !matches {
+			continue
+		}
+		seen[p.ID] = true
+		candidates = append(candidates, candidate{person: p,
+			key: foldSearch(p.LastName) + "\x00" + foldSearch(p.FirstName) + "\x00" + p.ID.String()})
+	}
+	if len(candidates) == 0 {
+		return []ClubMemberStatus{}, nil
+	}
+	slices.SortFunc(candidates, func(a, b candidate) int { return strings.Compare(a.key, b.key) })
+	ids := make([]uuid.UUID, len(candidates))
+	for i, cand := range candidates {
+		ids[i] = cand.person.ID
+	}
+	accounts, err := c.accounts.Accounts(ctx, ids)
+	if err != nil {
+		return nil, unavailable("account state", err)
+	}
+	open := candidates[:0]
+	for _, cand := range candidates {
+		// Erasing or erased: core shows nobody it is erasing.
+		if !accounts[cand.person.ID].Blocked {
+			open = append(open, cand)
+		}
+	}
+	out := make([]ClubMemberStatus, 0, limit)
+	for start := 0; start < len(open) && len(out) < limit; start += clubMemberReads {
+		batch := open[start:min(start+clubMemberReads, len(open))]
+		statuses := make([]*ClubMemberStatus, len(batch))
+		errs := make([]error, len(batch))
+		var wg sync.WaitGroup
+		for i, cand := range batch {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				groups, err := c.dir.GroupsForUser(ctx, cand.person.ID)
+				switch {
+				case errors.Is(err, ErrNotFound):
+					// Deleted since the search.
+					return
+				case err != nil:
+					errs[i] = unavailable("groups", errKeycloakGroupsRead)
+					return
+				}
+				member, yk := c.classify(groups)
+				if !member {
+					return
+				}
+				statuses[i] = &ClubMemberStatus{
+					Sub: cand.person.ID, Found: true, Member: true, YK: yk, Enabled: true,
+					FirstName: cand.person.FirstName, LastName: cand.person.LastName,
+				}
+			}()
+		}
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			return nil, unavailable("groups", errKeycloakGroupsRead)
+		}
+		for _, s := range statuses {
+			if s != nil && len(out) < limit {
+				out = append(out, *s)
+			}
+		}
+	}
+	return out, nil
 }
 
 // YK lists everyone in a YK root's tree, each once, by subject (lower-case

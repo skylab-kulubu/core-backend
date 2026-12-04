@@ -268,8 +268,8 @@ type Deps struct {
 
 	// ClubMembers answers SkyMail's service account: who of the people it
 	// names is a Member, in YK and enabled, and who is in YK
-	// (docs/club-members.md). Nil answers POST /v1/members/resolve and GET
-	// /v1/members/yk 503.
+	// (docs/club-members.md). Nil answers POST /v1/members/resolve, GET
+	// /v1/members/yk and GET /v1/members 503.
 	ClubMembers *identity.ClubMembers
 
 	// TrackingWithdrawalMetrics are the tracking withdrawals' counters and
@@ -606,12 +606,13 @@ func New(deps Deps) *fiber.App {
 	app.Get(handlers.PersonTeamsPath, handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "person_teams_rate_limited"),
 		handlers.NewPersonTeamsHandler(personTeams).Get)
 	// SkyMail's service account with members:read: who is a Member, in YK
-	// and enabled, and who is in YK (docs/club-members.md); one budget per
-	// client for both routes.
+	// and enabled, who is in YK, and which Members a name finds
+	// (docs/club-members.md); one budget per client for the three routes.
 	clubMembers := handlers.NewClubMembersHandler(deps.ClubMembers)
 	clubMembersLimit := handlers.LimitClubMembers(0)
 	app.Post(handlers.ClubMembersResolvePath, clubMembersLimit, clubMembers.Resolve)
 	app.Get(handlers.ClubMembersYKPath, clubMembersLimit, clubMembers.YK)
+	app.Get(handlers.ClubMembersSearchPath, clubMembersLimit, clubMembers.Search)
 	app.Get("/", handlers.ShortLinkBareRoot)
 	app.Get("/v1/go", handlers.ShortLinkRoot)
 	app.Get("/v1/go/:alias", urls.Redirect)

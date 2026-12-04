@@ -25,6 +25,7 @@ import (
 const (
 	membersResolvePath = "/v1/members/resolve"
 	membersYKPath      = "/v1/members/yk"
+	membersSearchPath  = "/v1/members"
 )
 
 type clubMembersEnv struct {
@@ -367,5 +368,87 @@ func TestClubMembersFailureNamesNobody(t *testing.T) {
 		if strings.Contains(text, person.String()) {
 			t.Fatalf("the %s names the subject: %s", what, text)
 		}
+	}
+}
+
+// A search by name answers the enabled Members it finds, with the names and
+// YK, by family name; a person in no Group, a disabled YK member outside
+// /UYELER and a person core is erasing are not found. Nothing else of a
+// person: no e-mail, no Group path.
+func TestClubMembersSearchRoute(t *testing.T) {
+	env := newClubMembersEnv(t, false, false)
+	token := env.skymailToken(t, identity.ClubMembersRole)
+	for q, want := range map[string]string{
+		"Ka%C4%9Fan":           fmt.Sprintf(`{"members":[{"sub":%q,"firstName":"Kağan","lastName":"Kıvanç","yk":true}]}`, env.people["yk"]),
+		"ay%C5%9Fe+yilmaz":     fmt.Sprintf(`{"members":[{"sub":%q,"firstName":"Ayşe","lastName":"Yılmaz","yk":false}]}`, env.people["member"]),
+		"Ki%C5%9Fi":            `{"members":[]}`,
+		"Kapal%C4%B1&limit=20": `{"members":[]}`,
+	} {
+		got := audienceCall(t, env.app, token, fiber.MethodGet, membersSearchPath+"?q="+q, "")
+		if got.status != fiber.StatusOK || got.header.Get(fiber.HeaderCacheControl) != "no-store" || string(got.raw) != want {
+			t.Fatalf("%s: %d %s, want %s", q, got.status, got.raw, want)
+		}
+		for _, field := range []string{"@", "UYELER", "email"} {
+			if strings.Contains(string(got.raw), field) {
+				t.Fatalf("%q in %s", field, got.raw)
+			}
+		}
+	}
+}
+
+// The search is the same application permission: a person's token is
+// refused even with the role, another service role is not enough. A bad
+// search is 400 with its bounds; unconfigured is 503, Keycloak down 503
+// with Retry-After; it spends the same budget as the other two routes.
+func TestClubMembersSearchRefusals(t *testing.T) {
+	env := newClubMembersEnv(t, false, false)
+	for name, c := range map[string]struct {
+		token, code string
+	}{
+		"person": {groupToken(t, env.keys, env.people["yk"].String(), "/UYELER/YK"), "members_service_only"},
+		"person with role": {env.keys.Token(t, jwt.MapClaims{
+			"sub": env.people["yk"].String(), "azp": "skymail", "groups": []string{"/YK"},
+			"resource_access": map[string]any{"core": map[string]any{"roles": []string{identity.ClubMembersRole}}},
+		}), "members_service_only"},
+		"service users:read": {env.skymailToken(t, "users:read"), "members_role_missing"},
+	} {
+		got := audienceCall(t, env.app, c.token, fiber.MethodGet, membersSearchPath+"?q=Ka%C4%9Fan", "")
+		if got.status != fiber.StatusForbidden || !strings.Contains(string(got.raw), c.code) || strings.Contains(string(got.raw), "Kıvanç") {
+			t.Fatalf("%s: %d %s", name, got.status, got.raw)
+		}
+	}
+	if got := audienceCall(t, env.app, "", fiber.MethodGet, membersSearchPath+"?q=Ka%C4%9Fan", ""); got.status != fiber.StatusUnauthorized {
+		t.Fatalf("anonymous: %d %s", got.status, got.raw)
+	}
+	token := env.skymailToken(t, identity.ClubMembersRole)
+	for _, query := range []string{"", "?q=", "?q=a", "?q=a+b", "?q=" + strings.Repeat("ab+", 22), "?q=Ka%C4%9Fan&limit=0", "?q=Ka%C4%9Fan&limit=21", "?q=Ka%C4%9Fan&limit=x", "?q=Ka%C4%9Fan&limit=05"} {
+		got := audienceCall(t, env.app, token, fiber.MethodGet, membersSearchPath+query, "")
+		if got.status != fiber.StatusBadRequest || !strings.Contains(string(got.raw), "members_invalid") || !strings.Contains(string(got.raw), `"maxLimit":20`) {
+			t.Fatalf("%s: %d %s", query, got.status, got.raw)
+		}
+	}
+	off := newClubMembersEnv(t, false, true)
+	if got := audienceCall(t, off.app, off.skymailToken(t, identity.ClubMembersRole), fiber.MethodGet, membersSearchPath+"?q=Ka%C4%9Fan", ""); got.status != fiber.StatusServiceUnavailable || !strings.Contains(string(got.raw), "members_unavailable") {
+		t.Fatalf("off: %d %s", got.status, got.raw)
+	}
+	down := newClubMembersEnv(t, true, false)
+	got := audienceCall(t, down.app, down.skymailToken(t, identity.ClubMembersRole), fiber.MethodGet, membersSearchPath+"?q=Ka%C4%9Fan", "")
+	if got.status != fiber.StatusServiceUnavailable || got.header.Get(fiber.HeaderRetryAfter) != "30" || !strings.Contains(string(got.raw), "members_directory_unavailable") {
+		t.Fatalf("down: %d %v %s", got.status, got.header, got.raw)
+	}
+
+	budget := newClubMembersEnv(t, false, false)
+	token = budget.skymailToken(t, identity.ClubMembersRole)
+	for i := 0; i < 60; i++ {
+		path := membersYKPath
+		if i%2 == 1 {
+			path = membersSearchPath + "?q=Ka%C4%9Fan"
+		}
+		if got := audienceCall(t, budget.app, token, fiber.MethodGet, path, ""); got.status != fiber.StatusOK {
+			t.Fatalf("request %d: %d %s", i, got.status, got.raw)
+		}
+	}
+	if got := audienceCall(t, budget.app, token, fiber.MethodGet, membersSearchPath+"?q=Ka%C4%9Fan", ""); got.status != fiber.StatusTooManyRequests || !strings.Contains(string(got.raw), "members_rate_limited") {
+		t.Fatalf("over budget: %d %s", got.status, got.raw)
 	}
 }
