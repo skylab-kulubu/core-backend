@@ -196,6 +196,11 @@ Log lines (JSON, ids only): `core_event_published` (type, id),
 `member_state_pass` (people, recorded, marked), `member_state_baseline`,
 `member_state_pass_failed`, `member_state_mark_failed`.
 
+`type`, in a log line and as a metric label, is the CloudEvents type
+(`com.yildizskylab.core.member.joined`), never the routing key: one form
+with the consumers' log lines and metrics (core's `events_handled`,
+SkyMail's `skymail_core_events_total{type}`).
+
 `/v1/metrics` (internal):
 
 - `skylab_core_events_publish_enabled` (0 when off; no other series then)
