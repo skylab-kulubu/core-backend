@@ -58,8 +58,17 @@ type applyBody struct {
 	JoinWaitlist bool `json:"joinWaitlist"`
 } //	@name	MemberApplyRequest
 
+// ticketStatusUnavailableCode is a Ticket store without cancellation,
+// waiting list or status reads (ticket.ErrStatusUnavailable): 503.
+const ticketStatusUnavailableCode = "ticket_status_unavailable"
+
 func ticketError(c fiber.Ctx, err error) error {
 	switch {
+	case errors.Is(err, ticket.ErrStatusUnavailable):
+		// A Ticket store that keeps no status (the memory store): the
+		// server's setup, not the request.
+		c.Set(fiber.HeaderCacheControl, "no-store")
+		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", ticketStatusUnavailableCode)
 	case errors.Is(err, fiber.ErrUnauthorized):
 		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
 	case errors.Is(err, ticket.ErrForbidden):
@@ -430,6 +439,7 @@ func (h *TicketHandler) Mine(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğin biletlerini okuma yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		503	{object}	openapi.Problem	"Bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/tickets [get]
 func (h *TicketHandler) ListByEvent(c fiber.Ctx) error {
 	p, err := caller(c)
