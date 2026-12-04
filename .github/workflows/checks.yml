@@ -39,11 +39,9 @@ concurrency:
   group: checks-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  # The newest 1.25 patch release, which is what the Dockerfiles build with
-  # (golang:1.25-alpine). go.mod's `go 1.25.0` is only the minimum.
-  GO_VERSION: "1.25"
-
+# Every Go job takes go.mod's toolchain line (go1.27.4), the Go the
+# Dockerfiles' golang image builds with; go.mod's `go 1.27.0` is only the
+# minimum.
 jobs:
   scope:
     name: scope (${{ (github.event_name != 'pull_request' || github.base_ref != 'main' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && 'full' || 'fast' }})
@@ -69,8 +67,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
-          check-latest: true
+          go-version-file: go.mod
           cache: false
 
       # go list needs the modules; the go.sum's module cache, saved by lint.
@@ -159,8 +156,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
-          check-latest: true
+          go-version-file: go.mod
           cache: false
 
       - id: mod-cache
@@ -304,8 +300,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
-          check-latest: true
+          go-version-file: go.mod
           cache: false
 
       - uses: actions/cache/restore@v6
@@ -466,8 +461,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
-          check-latest: true
+          go-version-file: go.mod
           cache: false
 
       - uses: actions/cache/restore@v6

@@ -6,7 +6,7 @@
     <strong>Events, Tickets, the door, Certificates, SkyPass, Teams, News, Media and short links</strong>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Go-1.25-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go 1.25" />
+    <img src="https://img.shields.io/badge/Go-1.27-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go 1.27" />
     <img src="https://img.shields.io/badge/Fiber-v3-00ACD7?style=for-the-badge" alt="Fiber v3" />
     <img src="https://img.shields.io/badge/PostgreSQL-18-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 18" />
     <img src="https://img.shields.io/badge/RabbitMQ-4.2-FF6600?style=for-the-badge&logo=rabbitmq&logoColor=white" alt="RabbitMQ 4.2" />
@@ -171,7 +171,7 @@ flowchart LR
 
 | Area | Technology |
 |---|---|
-| Language | Go 1.25 (`go.mod`; images build with `golang:1.25-alpine`) |
+| Language | Go 1.27 (`go.mod`; images build with `golang:1.27.4-alpine`) |
 | HTTP | Fiber v3 (`gofiber/fiber/v3`) on fasthttp |
 | Database | PostgreSQL 18 in production and CI, 17 in `deploy/compose.yaml`; `pgx/v5`, plain SQL |
 | Migrations | embedded SQL files in `db/migrations`, applied at start-up by `internal/migrate` |
@@ -324,7 +324,7 @@ and, for `core.events`, [docs/core-events.md](docs/core-events.md).
 
 | Tool | Version |
 |---|---|
-| Go | 1.25 |
+| Go | 1.27 |
 | Docker with Compose | for the databases and the tests' containers |
 | Node.js | 22 (only for `scripts/asyncapi`, the contract check) |
 | ffmpeg / ffprobe | 6.1 (only for the `internal/mediaframe` and `internal/faststart` tests) |
