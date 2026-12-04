@@ -38,10 +38,27 @@ type fakeDir struct {
 	asked  [][]uuid.UUID
 }
 
+// set answers sub with the account on (identity answers Enabled for a
+// person found and not being erased only).
 func (f *fakeDir) set(sub uuid.UUID, found, erasing, member, yk bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.answers[sub] = identity.ClubMemberStatus{Sub: sub, Found: found, Erasing: erasing, Member: member, YK: yk}
+	f.answers[sub] = identity.ClubMemberStatus{Sub: sub, Found: found, Erasing: erasing, Member: member, YK: yk,
+		Enabled: found && !erasing}
+}
+
+// setOff answers sub found with the account turned off in Keycloak.
+func (f *fakeDir) setOff(sub uuid.UUID, member, yk bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answers[sub] = identity.ClubMemberStatus{Sub: sub, Found: true, Member: member, YK: yk}
+}
+
+// setTree replaces the trees.
+func (f *fakeDir) setTree(tree ...identity.ClubTreeMember) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tree = tree
 }
 
 func (f *fakeDir) Resolve(ctx context.Context, subs []uuid.UUID) ([]identity.ClubMemberStatus, error) {
@@ -155,8 +172,9 @@ func outbox(t *testing.T, pool *pgxpool.Pool) []outboxRow {
 
 func recordedState(t *testing.T, pool *pgxpool.Pool, sub uuid.UUID) string {
 	t.Helper()
-	var member, yk, erasing bool
-	err := pool.QueryRow(context.Background(), `SELECT member, yk, erasing FROM member_states WHERE sub = $1`, sub).Scan(&member, &yk, &erasing)
+	var member, yk, erasing, disabled bool
+	err := pool.QueryRow(context.Background(), `SELECT member, yk, erasing, disabled FROM member_states WHERE sub = $1`, sub).
+		Scan(&member, &yk, &erasing, &disabled)
 	if err != nil {
 		return "none"
 	}
@@ -164,7 +182,7 @@ func recordedState(t *testing.T, pool *pgxpool.Pool, sub uuid.UUID) string {
 	for _, part := range []struct {
 		on   bool
 		name string
-	}{{member, "member"}, {yk, "yk"}, {erasing, "erasing"}} {
+	}{{member, "member"}, {yk, "yk"}, {erasing, "erasing"}, {disabled, "off"}} {
 		if part.on {
 			if s != "" {
 				s += "+"
@@ -474,6 +492,114 @@ func TestRecorder(t *testing.T) {
 		if !strings.Contains(metrics, want) {
 			t.Errorf("metrics lack %s:\n%s", want, metrics)
 		}
+	}
+}
+
+// core.account.disabled and core.account.enabled (docs/core-events.md):
+// the first pass records the account's flag without an event; a Keycloak
+// event's mark publishes the change once, in the change's transaction,
+// whoever turned it; the same answer read again publishes nothing; the
+// hourly pass catches a change no mark brought; an erasure publishes only
+// erasure_started; an account without a relation publishes nothing.
+func TestRecorderAccountFlag(t *testing.T) {
+	pool := migrated(t)
+	ctx := context.Background()
+	on, offFirst, erased, stranger := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	dir := &fakeDir{answers: map[uuid.UUID]identity.ClubMemberStatus{}}
+	dir.setTree(
+		identity.ClubTreeMember{Sub: on, Member: true},
+		identity.ClubTreeMember{Sub: offFirst, Member: true, YK: true, Disabled: true},
+		identity.ClubTreeMember{Sub: erased, YK: true},
+	)
+	dir.set(on, true, false, true, false)
+	dir.setOff(offFirst, true, true)
+	dir.set(erased, true, false, false, true)
+	r := memberstate.NewRecorder(pool, dir, memberstate.Options{})
+	read := func(subs ...uuid.UUID) []outboxRow {
+		t.Helper()
+		if len(subs) > 0 {
+			if err := r.MarkIn(ctx, pool, subs...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := r.ReadMarks(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return outbox(t, pool)
+	}
+	only := func(what string, got []outboxRow, typ string, sub uuid.UUID) {
+		t.Helper()
+		if len(got) != 1 || got[0].Type != typ || got[0].Sub != sub.String() || got[0].Version < 1 {
+			t.Fatalf("%s: %+v, want one %s for %s", what, got, typ, sub)
+		}
+	}
+
+	// The first pass records the flag, with no event.
+	if ran, err := r.Reconcile(ctx, false); err != nil || !ran {
+		t.Fatalf("first pass: %v %v", ran, err)
+	}
+	if recordedState(t, pool, on) != "member" || recordedState(t, pool, offFirst) != "member+yk+off" {
+		t.Fatalf("baseline: %s %s", recordedState(t, pool, on), recordedState(t, pool, offFirst))
+	}
+	if got := outbox(t, pool); len(got) != 0 {
+		t.Fatalf("the first pass published %v", got)
+	}
+
+	// Turned off (an admin's USER UPDATE marks the person): one event.
+	dir.setOff(on, true, false)
+	only("turned off", read(on), "core.account.disabled", on)
+	if recordedState(t, pool, on) != "member+off" {
+		t.Fatalf("after turning off: %s", recordedState(t, pool, on))
+	}
+	// The same answer read again publishes nothing.
+	if got := read(on); len(got) != 0 {
+		t.Fatalf("read again: %+v", got)
+	}
+	// Turned on again.
+	dir.set(on, true, false, true, false)
+	only("turned on", read(on), "core.account.enabled", on)
+	if recordedState(t, pool, on) != "member" {
+		t.Fatalf("after turning on: %s", recordedState(t, pool, on))
+	}
+
+	// A change no mark brought (a lost Keycloak event): the hourly pass
+	// sees the trees' flag differ and marks the person.
+	dir.setOff(on, true, false)
+	dir.setTree(
+		identity.ClubTreeMember{Sub: on, Member: true, Disabled: true},
+		identity.ClubTreeMember{Sub: offFirst, Member: true, YK: true, Disabled: true},
+		identity.ClubTreeMember{Sub: erased, YK: true},
+	)
+	if ran, err := r.Reconcile(ctx, true); err != nil || !ran {
+		t.Fatalf("pass: %v %v", ran, err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM member_state_checks`); n != 1 {
+		t.Fatalf("the pass marked %d, want the one turned off", n)
+	}
+	only("the pass", read(), "core.account.disabled", on)
+
+	// An erasure turns the account off itself: only erasure_started.
+	dir.set(erased, true, true, false, false)
+	only("erasure", read(erased), "core.account.erasure_started", erased)
+	if recordedState(t, pool, erased) != "yk+erasing" {
+		t.Fatalf("erasure: %s", recordedState(t, pool, erased))
+	}
+
+	// An account without a relation is not core's to publish.
+	dir.setOff(stranger, false, false)
+	if got := read(stranger); len(got) != 0 || recordedState(t, pool, stranger) != "none" {
+		t.Fatalf("a stranger: %+v %s", got, recordedState(t, pool, stranger))
+	}
+
+	// Turned on as they leave: the consumer's block is not left behind.
+	dir.set(offFirst, true, false, false, false)
+	got := read(offFirst)
+	types := []string{}
+	for _, e := range got {
+		types = append(types, e.Type)
+	}
+	if strings.Join(types, " ") != "core.member.left core.yk.left core.account.enabled" || got[0].Version != got[2].Version {
+		t.Fatalf("turned on as they leave: %+v", got)
 	}
 }
 

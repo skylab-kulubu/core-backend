@@ -51,10 +51,17 @@ const (
 	// TypeErasureStarted: core started erasing the person's account
 	// (ADR-0051); the request is never withdrawn.
 	TypeErasureStarted = "core.account.erasure_started"
+	// TypeAccountDisabled: the person's account was turned off in Keycloak
+	// (its enabled flag), while core records a relation of theirs.
+	TypeAccountDisabled = "core.account.disabled"
+	// TypeAccountEnabled: the account of a person core recorded as turned
+	// off is on again.
+	TypeAccountEnabled = "core.account.enabled"
 )
 
 // Types are every type core publishes, in a stable order.
-var Types = []string{TypeMemberJoined, TypeMemberLeft, TypeYKJoined, TypeYKLeft, TypeErasureStarted}
+var Types = []string{TypeMemberJoined, TypeMemberLeft, TypeYKJoined, TypeYKLeft, TypeErasureStarted,
+	TypeAccountDisabled, TypeAccountEnabled}
 
 // typeFormat is a type core may publish: core.<noun>.<verb>, the routing key
 // core's RabbitMQ user may write (^core\.).

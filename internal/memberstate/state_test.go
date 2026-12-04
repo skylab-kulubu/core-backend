@@ -26,6 +26,9 @@ func render(s *State) string {
 	if s.Erasing {
 		parts = append(parts, "erasing")
 	}
+	if s.Disabled {
+		parts = append(parts, "off")
+	}
 	return strings.Join(parts, "+")
 }
 
@@ -33,7 +36,9 @@ func render(s *State) string {
 // (ADR-0071's 2026-12-04 addendum): each relation that changed makes its
 // event; a person with none has no row; the erasure starts once and holds
 // the Member and YK events back; a person erased leaves the record without
-// an event, anyone else gone leaves as Member and YK.
+// an event, anyone else gone leaves as Member and YK. The account's flag
+// is published for a person core records: turned off while they keep a
+// row, turned on whenever it was recorded off; the erasure says it alone.
 func TestNext(t *testing.T) {
 	t.Parallel()
 	none := (*State)(nil)
@@ -41,6 +46,10 @@ func TestNext(t *testing.T) {
 		return &State{Member: member, YK: yk, Erasing: erasing, Version: 7}
 	}
 	found := func(member, yk bool) Answer { return Answer{Found: true, Member: member, YK: yk} }
+	off := func(member, yk bool) Answer { return Answer{Found: true, Member: member, YK: yk, Disabled: true} }
+	stOff := func(member, yk, erasing bool) *State {
+		return &State{Member: member, YK: yk, Erasing: erasing, Disabled: true, Version: 7}
+	}
 	for name, c := range map[string]struct {
 		stored *State
 		answer Answer
@@ -63,6 +72,19 @@ func TestNext(t *testing.T) {
 		"erasure goes on":              {st(true, false, true), Answer{Found: true, Erasing: true}, "member+erasing", ""},
 		"erasure done":                 {st(true, true, true), Answer{}, "none", ""},
 		"erasure dropped (not normal)": {st(true, false, true), found(true, false), "member", ""},
+
+		"turned off":                        {st(true, true, false), off(true, true), "member+yk+off", "core.account.disabled"},
+		"turned on":                         {stOff(true, false, false), found(true, false), "member", "core.account.enabled"},
+		"stays off":                         {stOff(true, false, false), off(true, false), "member+off", ""},
+		"joins turned off":                  {none, off(true, false), "member+off", "core.member.joined core.account.disabled"},
+		"off without a relation":            {none, off(false, false), "none", ""},
+		"turned off as they leave":          {st(true, false, false), off(false, false), "none", "core.member.left"},
+		"turned on as they leave":           {stOff(true, false, false), found(false, false), "none", "core.member.left core.account.enabled"},
+		"turned off as they join YK":        {st(true, false, false), off(true, true), "member+yk+off", "core.yk.joined core.account.disabled"},
+		"off, then the erasure":             {stOff(true, false, false), Answer{Found: true, Erasing: true}, "member+erasing+off", "core.account.erasure_started"},
+		"the erasure turns the account off": {st(true, false, false), Answer{Found: true, Erasing: true}, "member+erasing", "core.account.erasure_started"},
+		"off and gone":                      {stOff(true, false, false), Answer{}, "none", "core.member.left"},
+		"off, erasure done":                 {stOff(true, false, true), Answer{}, "none", ""},
 	} {
 		next, types := Next(c.stored, c.answer)
 		if render(next) != c.next || strings.Join(types, " ") != c.events {
@@ -80,26 +102,33 @@ func TestStale(t *testing.T) {
 	t.Parallel()
 	id := func(n byte) uuid.UUID { return uuid.UUID{15: n} }
 	tree := []TreeMember{
-		{Sub: id(1), Member: true},                // recorded the same: no
-		{Sub: id(2), Member: true, YK: true},      // recorded without YK: yes
-		{Sub: id(3), Member: true},                // not recorded: yes
-		{Sub: id(4), Member: true, Erasing: true}, // recorded erasing: no
-		{Sub: id(5), YK: true, Erasing: true},     // recorded not erasing: yes
-		{Sub: id(6), Member: true},                // recorded erasing (never stops): yes
-		{Sub: id(7)},                              // no relation, not recorded: no
+		{Sub: id(1), Member: true},                  // recorded the same: no
+		{Sub: id(2), Member: true, YK: true},        // recorded without YK: yes
+		{Sub: id(3), Member: true},                  // not recorded: yes
+		{Sub: id(4), Member: true, Erasing: true},   // recorded erasing: no
+		{Sub: id(5), YK: true, Erasing: true},       // recorded not erasing: yes
+		{Sub: id(6), Member: true},                  // recorded erasing (never stops): yes
+		{Sub: id(7)},                                // no relation, not recorded: no
+		{Sub: id(10), Member: true, Disabled: true}, // recorded on: yes
+		{Sub: id(11), Member: true},                 // recorded off: yes
+		{Sub: id(12), Disabled: true},               // off, no relation, not recorded: no
+		{Sub: id(13), Member: true, Disabled: true}, // recorded off: no
 	}
 	recorded := map[uuid.UUID]State{
-		id(1): {Member: true},
-		id(2): {Member: true},
-		id(4): {Member: true, Erasing: true},
-		id(5): {YK: true},
-		id(6): {Member: true, Erasing: true},
-		id(8): {Member: true},                // left every tree: yes
-		id(9): {Member: true, Erasing: true}, // erased: yes
+		id(1):  {Member: true},
+		id(2):  {Member: true},
+		id(4):  {Member: true, Erasing: true},
+		id(5):  {YK: true},
+		id(6):  {Member: true, Erasing: true},
+		id(8):  {Member: true},                // left every tree: yes
+		id(9):  {Member: true, Erasing: true}, // erased: yes
+		id(10): {Member: true},
+		id(11): {Member: true, Disabled: true},
+		id(13): {Member: true, Disabled: true},
 	}
 	got := Stale(tree, recorded)
 	slices.SortFunc(got, func(a, b uuid.UUID) int { return int(a[15]) - int(b[15]) })
-	want := []uuid.UUID{id(2), id(3), id(5), id(6), id(8), id(9)}
+	want := []uuid.UUID{id(2), id(3), id(5), id(6), id(8), id(9), id(10), id(11)}
 	if !slices.Equal(got, want) {
 		t.Fatalf("stale %v, want %v", got, want)
 	}

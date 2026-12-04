@@ -2636,6 +2636,7 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		WHERE to_regprocedure('public.core_name_fold(text)') IS NOT NULL
 		  AND to_regclass('public.users_first_name_fold_idx') IS NOT NULL
 		  AND to_regclass('public.users_last_name_fold_idx') IS NOT NULL`,
+	20261206180000: `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'member_states' AND column_name = 'disabled'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
