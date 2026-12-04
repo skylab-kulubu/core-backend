@@ -30,6 +30,8 @@ package openapi
 //	@scope.users:read						Kişinin ekipleri (Forms)
 //	@scope.consent:record					İletişim izni kaydı, geri çekme ve sorgu (ürünler)
 //	@scope.consent:audience:read			İzinli alıcı listesi ve yenileme isteği (SkyNotify)
+//	@scope.media:attach						Medyayı ürünün kaydına bağlama, adres sorgusu, okuma bağlantısı
+//	@scope.ticket:forms						Forms yanıtı bildirimi (eski)
 //	@description							Uygulama izni (yalnız servis hesabı): Keycloak client credentials. The scopes are core client roles (resource_access.core.roles), not OAuth scopes. Only a service account's token (client_id = azp) is accepted; a person's token is refused whatever roles it holds (ADR-0101).
 
 //	@tag.name			Durum
@@ -103,6 +105,21 @@ package openapi
 
 //	@tag.name			Harita bölgeleri
 //	@tag.description	Kulübün etkinlik haritasındaki bölgeler.
+
+//	@tag.name			Haberler
+//	@tag.description	Haber ve duyuruların yazımı, inceleme ve onay akışı, sürümleri, yayımı ve arşivi (ADR-0099).
+
+//	@tag.name			Gruplar
+//	@tag.description	Keycloak grupları ve ekipler: oluşturma, ayarlar, alt ekip, ekip kodu, liderler, üyeler, taşıma, client rolleri ve ekip denetim kaydı (yönetim paneli).
+
+//	@tag.name			Ekipler
+//	@tag.description	Ekiplerin herkese açık listesi, üyeleri ve liderleri.
+
+//	@tag.name			Çalışma alanı
+//	@tag.description	Ekip çalışma alanı: toplantı serileri, toplantılar, yoklama ve mazeret, görevler, teslim ve inceleme.
+
+//	@tag.name			Medya
+//	@tag.description	Medya yükleme ve kütüphane, büyük dosyalar için doğrudan (parçalı) yükleme, okuma bağlantısı; ürünlerin servis hesabıyla adres sorgusu ve ek.
 
 import (
 	"bytes"

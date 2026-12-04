@@ -7451,7 +7451,9 @@
                             "communication-preferences:read": "Takip uygunluğu",
                             "consent:audience:read": "İzinli alıcı listesi ve yenileme isteği (SkyNotify)",
                             "consent:record": "İletişim izni kaydı, geri çekme ve sorgu (ürünler)",
+                            "media:attach": "Medyayı ürünün kaydına bağlama, adres sorgusu, okuma bağlantısı",
                             "members:read": "Üye çözümü, YK listesi",
+                            "ticket:forms": "Forms yanıtı bildirimi (eski)",
                             "users:read": "Kişinin ekipleri (Forms)"
                         },
                         "tokenUrl": "https://e.yildizskylab.com/realms/e-skylab/protocol/openid-connect/token"
@@ -28462,6 +28464,26 @@
         {
             "description": "Kulübün etkinlik haritasındaki bölgeler.",
             "name": "Harita bölgeleri"
+        },
+        {
+            "description": "Haber ve duyuruların yazımı, inceleme ve onay akışı, sürümleri, yayımı ve arşivi (ADR-0099).",
+            "name": "Haberler"
+        },
+        {
+            "description": "Keycloak grupları ve ekipler: oluşturma, ayarlar, alt ekip, ekip kodu, liderler, üyeler, taşıma, client rolleri ve ekip denetim kaydı (yönetim paneli).",
+            "name": "Gruplar"
+        },
+        {
+            "description": "Ekiplerin herkese açık listesi, üyeleri ve liderleri.",
+            "name": "Ekipler"
+        },
+        {
+            "description": "Ekip çalışma alanı: toplantı serileri, toplantılar, yoklama ve mazeret, görevler, teslim ve inceleme.",
+            "name": "Çalışma alanı"
+        },
+        {
+            "description": "Medya yükleme ve kütüphane, büyük dosyalar için doğrudan (parçalı) yükleme, okuma bağlantısı; ürünlerin servis hesabıyla adres sorgusu ve ek.",
+            "name": "Medya"
         }
     ]
 }
