@@ -68,7 +68,7 @@ type audienceAnswer struct {
 // Resolve is POST /v1/audiences/resolve[?countOnly=true][&after=<userId>][&limit=1..500].
 //
 //	@Summary		Haber gönderiminin alıcılarını çöz
-//	@Description	SkyNotify bir Haber gönderiminin kime gideceğini sorar (docs/news-audience.md): type=members bütün Üyeler (teams boş), type=teams adı geçen ekipler (Group yolu ya da kimliği, en çok 32) ve onları izleyenler. newsKind duyuru ya da haber; visibility kaydın kime açık olduğu (boşsa herkes; uyeler ve ekipler yalnız NEWS_AUDIENCE_PRIVATE_VISIBILITY açıkken, ekipler visibilityTeams ister). Alıcılar kullanıcı kimliğine göre sayfa sayfa: after=next ile next null olana dek sorulur. Her alıcıda Primary e-posta, ad, girdiği kategoriler, neden satırı ve abonelikten çıkış bağlantısı; counts bütün kitlenin sayıları, skipped dışarıda kalanlar nedenleriyle. countOnly=true yalnız sayıları verir (items ve next yok). Yetki: audience:read taşıyan servis hesabı (SkyNotify). Bu uçta istemci bütçesi yok. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	SkyNotify bir Haber gönderiminin kime gideceğini sorar (docs/news-audience.md): type=members bütün Üyeler (teams boş), type=teams adı geçen ekipler (Group yolu ya da kimliği, en çok 32) ve onları izleyenler. newsKind duyuru ya da haber; visibility kaydın kime açık olduğu (boşsa herkes; uyeler ve ekipler yalnız NEWS_AUDIENCE_PRIVATE_VISIBILITY açıkken, ekipler visibilityTeams ister). Alıcılar kullanıcı kimliğine göre sayfa sayfa: after=next ile next null olana dek sorulur. Her alıcıda Primary e-posta, ad, girdiği kategoriler, neden satırı ve abonelikten çıkış bağlantısı; counts bütün kitlenin sayıları, skipped dışarıda kalanlar nedenleriyle. countOnly=true yalnız sayıları verir (items ve next yok). Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 audience_resolve_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				resolveAudience
 //	@Tags			Duyuru alıcıları
 //	@Security		keycloakApp[audience:read]
@@ -83,6 +83,7 @@ type audienceAnswer struct {
 //	@Failure		400			{object}	openapi.Problem	"Gövde ya da sorgu geçersiz (audience_invalid), ekip bilinmiyor (audience_team_unknown), uyeler/ekipler görünürlüğü kapalı (audience_visibility_not_enabled)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Servis hesabı değil (audience_service_only) ya da audience:read yok (audience_role_missing)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (audience_resolve_rate_limited; retryAfterSeconds)"
 //	@Failure		503			{object}	openapi.Problem	"Duyuru tercihleri kapalı (audience_unavailable) ya da kişi dizini cevap vermiyor (audience_directory_unavailable)"
 //	@Router			/audiences/resolve [post]
 func (h *AudienceHandler) Resolve(c fiber.Ctx) error {
