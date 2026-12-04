@@ -64,6 +64,10 @@ type Rows interface {
 	// ForgetWelcomeTry takes back the first try at, after it surely left
 	// nothing at SkyNotify, so the next one starts the key's time afresh.
 	ForgetWelcomeTry(ctx context.Context, id uuid.UUID, at time.Time) error
+	// ExpireWelcomeTries marks every unmarked row whose first try is at or
+	// before before, whatever its state, and forgets the try; it answers how
+	// many.
+	ExpireWelcomeTries(ctx context.Context, before time.Time) (int, error)
 }
 
 // WelcomeTry is a row's first try of its Welcome mail: At, and whether this
@@ -262,6 +266,19 @@ func (w *Worker) Pass(ctx context.Context) (Report, error) {
 		return report, nil
 	}
 	defer release()
+	// A try that may have reached SkyNotify and is as old as its key there
+	// may live ends as expired whatever became of its person (disabled in
+	// Keycloak, being erased, no longer owed): the people below are only
+	// those the pass would mail, and such a row would otherwise wait for
+	// ever.
+	expired, err := w.rows.ExpireWelcomeTries(ctx, w.now().Add(-mail.WelcomeKeyLimit))
+	if err != nil {
+		return report, &stageError{"database", err}
+	}
+	if expired > 0 {
+		report.Welcome[mail.WelcomeExpired] += expired
+		outbox.GaveUp(outbox.UserWelcomes, outbox.Expired, expired)
+	}
 	people, err := w.readAll(ctx)
 	if err != nil {
 		return report, err

@@ -62,7 +62,7 @@ first due time uses the column named.
 | `news_publications` | `state = 'pending'` | `first_failed_at`, or `next_attempt_at` while it has not failed (a job may be written for later) | `refused` (the job stopped) |
 | `news_notices` | `done_at IS NULL` | `due_at` | `expired` (a day) |
 | `media_cdn_purges` | every row | `queued_at` | `expired` (48 h), `refused` |
-| `users` (the Welcome mail, [user-sync.md](user-sync.md)) | `welcome_tried_at IS NOT NULL AND welcome_sent_at IS NULL`: a try that may have reached SkyNotify, not answered for good yet | `welcome_tried_at` | `expired` (48 h from that try), `refused` |
+| `users` (the Welcome mail, [user-sync.md](user-sync.md)) | `welcome_tried_at IS NOT NULL AND welcome_sent_at IS NULL`: a try that may have reached SkyNotify, not answered for good yet | `welcome_tried_at` | `expired` (48 h from that try, every pass, whatever became of the person), `refused` |
 
 A row the worker is sending holds a lease; while it does, an untried
 scheduled row (`feedback_mails`, `door_staff_notifications`,

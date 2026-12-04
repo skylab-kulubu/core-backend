@@ -108,7 +108,11 @@ and `skylab_outbox_oldest_pending_seconds{outbox="users"}` (from
 
 A note is taken back only after a first try that surely left nothing at
 SkyNotify, so a setup fixed days later still sends; once a try may have gone,
-the 48 hours run from it. The post has its own 20-second bound and does not
+the 48 hours run from it. Every pass, right after it takes the lock and
+before it reads Keycloak, ends as `expired` every unmarked row whose first
+try is 48 hours old, whatever became of its person (disabled in Keycloak,
+gone from it, being erased, no longer owed): the pass mails only the people
+it reads, and such a row would otherwise wait for ever. The post has its own 20-second bound and does not
 end with the pass: a shutdown during a post lets it finish instead of leaving
 its outcome unknown, and marks the row after it. A pass stopped between the
 note and the post takes the note back. Passes are one at a time (the lock

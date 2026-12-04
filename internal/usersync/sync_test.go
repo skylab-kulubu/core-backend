@@ -120,6 +120,17 @@ func (r *fakeRows) MarkWelcome(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
+func (r *fakeRows) ExpireWelcomeTries(_ context.Context, before time.Time) (int, error) {
+	n := 0
+	for _, got := range r.rows {
+		if !got.Welcomed && got.tried != nil && !got.tried.After(before) {
+			got.Welcomed, got.tried = true, nil
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (r *fakeRows) ForgetWelcomeTry(_ context.Context, id uuid.UUID, at time.Time) error {
 	if got, ok := r.rows[id]; ok && !got.Welcomed && got.tried != nil && got.tried.Equal(at) {
 		got.tried = nil
@@ -635,4 +646,45 @@ func (d *secondPageFails) UsersPage(ctx context.Context, first, max int) ([]iden
 func (w *Worker) withDir(dir Directory) *Worker {
 	w.dir = dir
 	return w
+}
+
+// A try as old as the key's limit ends as expired even when its person is
+// out of the pass's reach: disabled in Keycloak, gone from it, or a row no
+// longer active. Every pass sweeps them before it reads Keycloak, so none
+// waits for ever (the watchdog's oldest pending age, never a give-up).
+func TestPassExpiresOldTriesOutOfReach(t *testing.T) {
+	expiredBefore := outbox.GivenUp(outbox.UserWelcomes, outbox.Expired)
+	now := time.Now()
+	disabled := person(at(cutoff.Add(time.Hour)))
+	disabled.Enabled = false
+	gone := uuid.New()
+	closing := person(at(cutoff.Add(time.Hour)))
+	fresh := uuid.New()
+	rows := newFakeRows()
+	old := at(now.Add(-mail.WelcomeKeyLimit - time.Minute))
+	rows.rows[disabled.ID] = &row{State: State{Email: disabled.Email, SkyNumber: "SKY-1", Active: true}, tried: old}
+	rows.rows[gone] = &row{State: State{Email: "gone@example.com", SkyNumber: "SKY-2", Active: true}, tried: old}
+	rows.rows[closing.ID] = &row{State: State{Email: closing.Email, SkyNumber: "SKY-3", Active: false}, tried: old}
+	rows.rows[fresh] = &row{State: State{Email: "fresh@example.com", SkyNumber: "SKY-4", Active: true}, tried: at(now.Add(-time.Hour))}
+	mailer := &fakeMailer{}
+	w := worker(&fakeDir{people: []identity.Person{disabled, closing}}, rows, mailer)
+	w.now = func() time.Time { return now }
+	report, err := w.Pass(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, id := range map[string]uuid.UUID{"disabled": disabled.ID, "gone": gone, "closing": closing.ID} {
+		if got := rows.rows[id]; !got.Welcomed || got.tried != nil {
+			t.Fatalf("%s: %+v", name, got)
+		}
+	}
+	if got := rows.rows[fresh]; got.Welcomed || got.tried == nil {
+		t.Fatalf("a try inside the limit was ended: %+v", got)
+	}
+	if len(mailer.sent) != 0 || report.Welcome[mail.WelcomeExpired] != 3 {
+		t.Fatalf("sent %d, report %+v", len(mailer.sent), report)
+	}
+	if n := outbox.GivenUp(outbox.UserWelcomes, outbox.Expired) - expiredBefore; n != 3 {
+		t.Fatalf("expired give-ups %d", n)
+	}
 }

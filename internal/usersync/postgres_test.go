@@ -131,6 +131,29 @@ func TestPostgresWelcomeTryAndMark(t *testing.T) {
 	if _, _, ok, err := rows.TryWelcome(ctx, id); ok || err != nil {
 		t.Fatalf("a marked row tried: %v %v", ok, err)
 	}
+
+	// Old tries end whatever the row's state; a newer one and a marked row
+	// stay as they are.
+	oldTry, newTry := uuid.New(), uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO users (id, email, account_state, welcome_tried_at) VALUES
+		($1, 'old@example.com', 'active', now() - interval '49 hours'),
+		($2, 'new@example.com', 'active', now() - interval '1 hour')`, oldTry, newTry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET welcome_tried_at = now() - interval '50 hours' WHERE id = $1`, pending); err != nil {
+		t.Fatal(err)
+	}
+	n, err := rows.ExpireWelcomeTries(ctx, time.Now().Add(-48*time.Hour))
+	if err != nil || n != 2 {
+		t.Fatalf("expired %d %v, want the old try and the row being erased", n, err)
+	}
+	var endedOld, endedPending, keptNew bool
+	if err := pool.QueryRow(ctx, `SELECT
+		(SELECT welcome_sent_at IS NOT NULL AND welcome_tried_at IS NULL FROM users WHERE id = $1),
+		(SELECT welcome_sent_at IS NOT NULL AND welcome_tried_at IS NULL FROM users WHERE id = $2),
+		(SELECT welcome_sent_at IS NULL AND welcome_tried_at IS NOT NULL FROM users WHERE id = $3)`, oldTry, pending, newTry).Scan(&endedOld, &endedPending, &keptNew); err != nil || !endedOld || !endedPending || !keptNew {
+		t.Fatalf("old %v, being erased %v, new kept %v, %v", endedOld, endedPending, keptNew, err)
+	}
 	for _, other := range []uuid.UUID{pending, noEmail} {
 		if _, _, ok, err := rows.TryWelcome(ctx, other); ok || err != nil {
 			t.Fatalf("%s tried: %v %v", other, ok, err)

@@ -136,6 +136,16 @@ func (p *Postgres) MarkWelcome(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+func (p *Postgres) ExpireWelcomeTries(ctx context.Context, before time.Time) (int, error) {
+	tag, err := p.pool.Exec(ctx, `
+		UPDATE users SET welcome_sent_at = clock_timestamp(), welcome_tried_at = NULL
+		 WHERE welcome_tried_at IS NOT NULL AND welcome_tried_at <= $1 AND welcome_sent_at IS NULL`, before)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 func (p *Postgres) ForgetWelcomeTry(ctx context.Context, id uuid.UUID, at time.Time) error {
 	_, err := p.pool.Exec(ctx, `
 		UPDATE users SET welcome_tried_at = NULL
