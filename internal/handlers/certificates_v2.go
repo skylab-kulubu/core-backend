@@ -176,7 +176,7 @@ func (h *CertificateHandler) Rescan(c fiber.Ctx) error {
 //
 //	@Summary		Etkinliğin kullandığı şablonu al
 //	@Description	Etkinliğin sertifikalarının kullandığı şablon ve yayımlanmış son sürümü; sıra etkinliğe bağlı şablon (source event), Owner team'e bağlı (ownerTeam), kulübün varsayılanı (clubDefault). Şablonu okuyamayan kişiye şablonun yalnız kimliği, adı, ekibi, etkinliği, kaynak türü ve sürümün kimliği, numarası, sağlaması ve anı gelir (düzen gelmez). Bağlı yayımlanmış şablon yoksa 404. Yetki: sertifika çalışma alanını okuyabilen (certificate:manage ya da ADMIN, YK grubu, Privileged okuyucu DK ya da global:read, düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi, düzenleyici ekipte certificate:issue, certificate:revoke, certificate:template:manage ya da certificate:binding:manage taşıyan üye) ya da etkinliği düzenleyebilen. Taslağı göremeyen kişiye taslak etkinlik 404.
-//	@ID				getEventCertificateTemplate
+//	@ID				resolveEventCertificateTemplate
 //	@Tags			Sertifikalar
 //	@Security		keycloak
 //	@Produce		json
