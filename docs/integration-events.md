@@ -8,7 +8,7 @@ closed") without knowing who reads them. Code: `internal/events`, wired in
 Queues core reads: `core.keycloak`, whose events wake the user sync (below;
 hub ticket R09), and, with its own switch, `core.forms`, whose events write
 Tickets, mark feedback invites answered and close feedback forms' reminders
-by the HTTP report's rule (below; hub ticket R13, rabbitmq-olaylar 17).
+by the one Ticket rule (below; hub ticket R13, rabbitmq-olaylar 17).
 
 ## Off by default
 
@@ -51,10 +51,16 @@ with the variable's name, never its value.
 
 ## What core may do on the broker
 
-Core's user has no `configure` and no `write` permission, only `read` of
-`^core\.` (ADR-0071 §4.1). Core declares nothing: ops sets up the exchanges,
-the queues, their bindings, the DLQs and the policies from a file. A queue
-that is missing closes its channel (`404`); core logs it, says
+Core's user has no `configure` permission, `read` of the queues it consumes,
+by name (`^core\.(forms|keycloak)$`, ADR-0071 §4.1; not its exchanges, not
+the DLQs or the wait queues), and `write` of `core.retry`, which takes a
+delivery's copy to its wait queue for a delayed retry (below). Through
+`core.retry` it reaches its wait queues and, by their way back (the binding
+`core.retry` → each queue by its name), the queues it consumes; it cannot
+publish to their DLQs, `dlx` or a publisher's exchange. Core declares nothing: ops sets up the exchanges, the
+queues, their bindings, the DLQs, the wait queues and the policies from a file
+(hub `ops/wizards/rabbitmq/topology.json`, `users.json`). A queue that is
+missing closes its channel (`404`); core logs it, says
 `skylab_events_consuming{queue} 0` and tries again with a growing wait, and the
 other queues go on.
 
@@ -74,7 +80,18 @@ experimental recovery is left off), so core does:
 - each queue's deliveries are handled two at a time (a database transaction
   each; core's pool is small); the rest wait in the prefetch. A channel that
   closes, or a consumer the broker cancels, while both are busy (two handlers
-  in their 36 seconds of retries) stops them at once, not after their retries.
+  in their six seconds of in-process retries, or publishing a copy to a wait
+  queue) stops them at once, not after their retries;
+- a second connection, `core-backend-retry`, publishes the delayed retries'
+  copies (below), one at a time on one confirm channel. It is opened when the
+  first copy needs it and again after it is lost, and closed at shutdown with
+  a 2-second deadline. Publishing on a connection of its own is RabbitMQ's
+  advice: a resource alarm blocks a connection that publishes, and the
+  consumer's must keep acking. While the broker says it is blocked
+  (`connection.blocked`: a memory or disk alarm) a copy fails at once; no call
+  on it (opening the channel, confirm mode, the publish and its confirm)
+  waits longer than 10 seconds, and one the broker leaves unanswered
+  otherwise costs the connection.
 
 When a connection or a channel is lost, the handlers running on it are
 stopped: their transactions roll back, their deliveries were not acked, and
@@ -119,7 +136,9 @@ consumer after the HTTP drain and before the database pool closes
    - A panic: recovered, rolled back, to the DLQ (a bug: the message waits
      there for the fix).
    - Any other error is transient (the database, a peer's 5xx or 429): rolled
-     back and tried again after 1, 5 and 30 seconds; after the fourth failure,
+     back and tried again in the process after 1 and 5 seconds; after the
+     third failure, a delayed retry through the queue's next wait queue
+     (10 seconds, then 1, 10 and 60 minutes; below). When the four are spent,
      to the DLQ.
 3. **Never requeued at once.** A quorum queue does not count an explicit
    requeue against its `delivery-limit`, so `requeue=true` would loop on a
@@ -137,8 +156,68 @@ constraint (its message and detail can quote a value), a panic as its type (a
 Go runtime error keeps its text), e-mail and IPv4 addresses as `[e-mail]` and
 `[ip]`, the password as `[redacted]`.
 
-DLQ messages are put back by an ops command (hub ticket R06); nothing does it
-automatically.
+DLQ messages are put back by an ops command (hub ticket R06,
+`skylab-rabbitmq-watch --dlq-geri-al`); nothing does it automatically. A
+message put back starts its delayed retries over.
+
+## Delayed retries
+
+A transient failure that outlasts the in-process retries (Forms or the
+database down for more than a few seconds, a redeploy of a peer) waits in
+the broker, not in core, and comes back on its own: the two-level retry of
+NServiceBus' recoverability (immediate retries, then delayed retries, then
+the error queue) and MassTransit's delayed redelivery, built from what
+RabbitMQ has (TTL and dead-lettering; no delayed-message plugin).
+
+What ops sets up for each queue core reads (`core.forms`, `core.keycloak`):
+
+- the exchange `core.retry` (direct), core's only `write`;
+- four wait queues, `<queue>.retry.10s`, `.1m`, `.10m`, `.1h`: quorum, no
+  consumer, their wait as `x-message-ttl`, `x-dead-letter-exchange`
+  `core.retry` with `x-dead-letter-routing-key` the queue's name,
+  at-least-once dead-lettering (`x-overflow` `reject-publish`), and a
+  `max-length` of 50,000 by the `retries` policy. A queue-wide TTL keeps them
+  first in, first out: no message waits behind a longer one. The wait is the
+  name: a new wait is a new queue (a queue's arguments cannot change);
+- bindings `core.retry` → each wait queue by its name, and `core.retry` →
+  the queue by its name, the way back.
+
+A delivery whose in-process retries are spent:
+
+1. Core publishes its copy to `core.retry` with the next wait queue's name as
+   the key, mandatory, on a confirm channel: the same body, message id, type,
+   content type and timestamp (the same event, so its record in
+   `consumed_events` still drops repeats), persistent, without the broker's
+   `x-death` and `x-delivery-count` headers, the user id or an expiration,
+   and with two headers of its own: `skylab-retry-count` (1 in the first wait
+   queue) and `skylab-retry-routing-key` (the key the event was first
+   published with; Keycloak's provider puts the realm in it).
+2. Once the broker confirms the copy was routed and stored, the delivery is
+   acked (`outcome` `delayed`). A crash between the two leaves both: the
+   second to be handled is a duplicate.
+3. When its wait is over the broker dead-letters the copy through
+   `core.retry` back to the queue, where it is a new delivery with the
+   in-process retries again. Core reads `skylab-retry-count` only from a
+   delivery that came through `core.retry`, so a publisher's header cannot
+   shorten an event's retries, and a put-back from the DLQ (a shovel to the
+   queue through the default exchange) starts from 0. Decoding uses
+   `skylab-retry-routing-key` on both.
+4. A failure after the fourth wait goes to the DLQ (`retries_exhausted`):
+   about an hour and eleven minutes and fifteen tries after the first.
+
+A copy no wait queue takes (missing: the broker returns it as unroutable;
+full: it nacks it; core's user without the permission: the broker closes the
+channel; a resource alarm: the broker blocks the connection, the first copy
+gives up after 10 seconds and the next at once; no confirm within 10
+seconds) is not lost: the delivery goes to the DLQ (`retry_unavailable`) and
+the log says why (`events_retry_unavailable`). A copy the broker takes after
+all (once the alarm is over) is a duplicate later. A shutdown during the
+publish leaves the delivery unsettled: it goes back to the queue, and a copy
+that went is a duplicate later.
+
+Events of one record can overtake each other while one of them waits. That
+was already so (ADR-0071 §5): `core.forms` keeps the latest version it
+handled, and `core.keycloak`'s events only wake a fresh read.
 
 ### Envelope extension: `traceparent`
 
@@ -254,7 +333,7 @@ are read the same way ("Names").
 
 | Type | `data` core reads | What core does |
 | --- | --- | --- |
-| `forms.response.created` | `formId`, `responseId`, `status` (`accepted`, `pending`, `declined`), `userId` (null for a guest), `hasGuest`, `submittedAt` (RFC 3339 with a zone), `hiddenFields` (name → value), `version` | the Ticket rule of the HTTP report ([form-response-tickets.md](form-response-tickets.md)) |
+| `forms.response.created` | `formId`, `responseId`, `status` (`accepted`, `pending`, `declined`), `userId` (null for a guest), `hasGuest`, `submittedAt` (RFC 3339 with a zone), `hiddenFields` (name → value), `version` | the Ticket rule ([form-response-tickets.md](form-response-tickets.md)) |
 | `forms.response.status_changed` | `formId`, `responseId`, `status`, `userId`, `version` (`nextFormId`, `returnedQuestionCount`, `reviewedAt` are ADR-0075's, read later) | the same rule, on the answer's state now |
 | `forms.form.updated` | `formId`, `status` (`open`, `closed`, `deleted`), `closesAt` (null or RFC 3339), `version` | the feedback reminders ([event-feedback.md](event-feedback.md): a closed form's are cancelled for good) |
 | any other (`forms.workflow_run.reopened`, `forms.attempt.updated` until ADR-0075's mail moves to core) | | unrelated: acked, not recorded |
@@ -274,18 +353,19 @@ event of an older or equal version changes nothing (`outcome` `stale`). A
 `UpdatedAt`, read as its microseconds); a publisher uses one or the other.
 A row goes 30 days after its last change, hourly, with `consumed_events`.
 
-**One rule, two ways in.** An answer becomes the same
-`ticket.FormResponse` the HTTP report makes, and goes to the same
-`ticket.Service.RecordFormResponse`, with the forms service's authority (only
-Forms' RabbitMQ user may publish on `forms.events`, as only its service
-account may send the report): `submittedAt` against the registration
-closure (ADR-0071 karar 16), the `davet` hidden field as the feedback
+**One rule.** An answer becomes a `ticket.FormResponse` and goes to
+`ticket.Service.RecordFormResponse`, with the forms service's authority
+(only Forms' RabbitMQ user may publish on `forms.events`): `submittedAt`
+against the registration closure (ADR-0071 karar 16), the `davet` hidden
+field as the feedback
 invite's code, a feedback form's answers marking invites and writing no
 Ticket, capacity and the waiting list ([event-capacity.md](event-capacity.md)),
 and whatever the rule does with a declined answer. A test runs the same
-answers both ways and compares the Tickets. During the overlap with the HTTP
-report (at most one to two days, Yusuf 2026-11-24) the rule is safe to
-repeat: the second way finds the Ticket there.
+answers both ways (an event, the rule called directly) and compares the
+Tickets. The deprecated HTTP report writes no Ticket
+([form-response-tickets.md](form-response-tickets.md)); the rule is safe to
+repeat, so the later of an event and a pull of the same answer finds the
+Ticket there.
 
 **Not one transaction (a deviation on purpose).** The event's record in
 `consumed_events` and its version in `forms_record_versions` are written in
@@ -297,8 +377,8 @@ being safe to repeat: when the Tickets are written and the delivery's
 transaction then fails (a lost connection, a crash before the ack), the
 broker hands the event over again and the rule finds the Tickets there,
 writing nothing and mailing nobody a second time. Moving the rule into the
-consumer's transaction would have split it from the HTTP report's, which
-is the one thing both ways must share.
+consumer's transaction would have split it from the pulls', which is the
+one thing every way in must share.
 
 **Claim check.** An event never carries a guest's name or e-mail (ADR-0071
 karar 11). For an accepted answer to an application form (a current Event's
@@ -323,7 +403,8 @@ answer to a feedback form, and a form core does not know are never read.
 unrelated (not recorded, never read). Permanent, to the DLQ: data the rule
 refuses (`ticket.ErrInvalid`: a guest without a name), and a read that
 finds nothing (`404`: the answer was deleted, or Forms has no such route
-yet). Transient (1, 5, 30 seconds, then the DLQ): Forms down, `401`,
+yet). Transient (1 and 5 seconds, then the wait queues, then the DLQ):
+Forms down, `401`,
 `403` (core's account lacks the role: the realm's fix makes the next try
 go; `skylab_forms_answer_reads_total{result="forbidden"}`), `429`, `5xx`,
 the database. The daily catch-up pull ([form-pulls.md](form-pulls.md))
@@ -400,8 +481,11 @@ and id, the error, and `trace_id` when the event has a valid `traceparent`,
 never the event's data or the password:
 `events_connected`, `events_connect_failed`, `events_connection_lost`,
 `events_consuming`, `events_channel_closed`, `events_handled` (with its
-outcome: processed, duplicate or unrelated), `events_retry`,
-`events_dead_lettered`, `events_settle_failed`,
+outcome: processed, duplicate or unrelated), `events_retry` (an in-process
+retry), `events_retry_delayed` (handed to a wait queue: which retry of how
+many, the wait), `events_retry_unavailable` (no wait queue took the copy, and
+why), `events_dead_lettered` (with the in-process tries and the delayed
+retries it had), `events_settle_failed`,
 `events_record_cleanup_failed`, `keycloak_account_deleted_by_user`,
 `keycloak_user_deleted_outside_erasure`, `form_response` (`via` `event`),
 `form_response_submitted_at_ignored`, `form_state`,
@@ -413,9 +497,10 @@ outcome: processed, duplicate or unrelated), `events_retry`,
   the cleanup's two counters at the end stay)
 - `skylab_events_connected`, `skylab_events_connect_failures_total`
 - `skylab_events_consuming{queue}`
-- `skylab_events_consumed_total{queue,outcome="processed|duplicate|unrelated|dead_lettered"}`
-- `skylab_events_redelivered_total{queue}`, `skylab_events_retries_total{queue}`
-- `skylab_events_dlq_total{queue,reason="invalid_envelope|permanent|retries_exhausted|handler_panic"}`
+- `skylab_events_consumed_total{queue,outcome="processed|duplicate|unrelated|delayed|dead_lettered"}`
+- `skylab_events_redelivered_total{queue}`, `skylab_events_retries_total{queue}` (in-process)
+- `skylab_events_delayed_retries_total{queue,wait="10s|1m|10m|1h"}`
+- `skylab_events_dlq_total{queue,reason="invalid_envelope|permanent|retries_exhausted|retry_unavailable|handler_panic"}`
 - `skylab_events_records_deleted_total`, `skylab_events_record_cleanup_failures_total`
 - `skylab_keycloak_users_deleted_outside_erasure_total` (with the consumer on)
 - with `core.forms` on, or the pulls ([form-pulls.md](form-pulls.md)): `skylab_forms_answers_total{via,outcome}`,
@@ -430,9 +515,16 @@ format (3.4.0's CloudEvents and the legacy body), every outcome of a delivery, t
 log, the reconnection wait and a broker that cannot be reached, and integration tests against PostgreSQL and a real RabbitMQ 4.2
 (`internal/testrabbitmq`, the image e-skylab-keycloak's tests run). The broker
 test sets up ADR-0071's topology (quorum queue, `delivery-limit`,
-at-least-once dead-lettering to a DLQ) and a core user without `configure`
-or `write`, and checks: an event handled once however often it comes, the four
-ways to the DLQ with nothing written, unrelated events, a reconnection after
+at-least-once dead-lettering to a DLQ, wait queues with a short TTL and the
+retry exchange) and a core user without `configure` whose only `write` is
+`core.retry`, and checks: an event handled once however often it comes, the
+four ways to the DLQ with nothing written (the transient one after both wait
+queues), a delayed retry that comes back after its wait and goes, a put-back
+from the DLQ that starts the delayed retries over, a missing wait queue and a
+user without the permission sending a transient failure to the DLQ
+(`retry_unavailable`), a memory alarm (`set_vm_memory_high_watermark`)
+under which two copies reach the DLQ within the publish's bound and a
+shutdown ends, unrelated events, a reconnection after
 the broker drops the connection, a missing queue that leaves the others alone
 and is picked up once declared, a shutdown that returns the delivery in
 hand to its queue, Keycloak's provider format (no id; the same body twice is
@@ -457,14 +549,18 @@ the work is committed, a bounded prefetch, an idempotent consumer, no
 immediate requeue on a quorum queue), the idempotent consumer pattern
 (microservices.io: the message id recorded in the same transaction as the
 business change), CloudEvents' `source` + `id` uniqueness, Azure Service
-Bus' model of a bounded delivery count with a dead-letter queue, and for
+Bus' model of a bounded delivery count with a dead-letter queue, the
+two-level retry of NServiceBus' recoverability and MassTransit (immediate
+retries in the process, then delayed retries through the broker, then the
+DLQ) with the delayed retries on RabbitMQ's own TTL and dead-lettering (a
+wait queue per wait, as NServiceBus' RabbitMQ transport builds its delays;
+no delayed-message plugin), a publish confirmed before the ack (RabbitMQ's
+reliability guide), publishing on a connection of its own, and for
 `core.keycloak` Microsoft Entra provisioning's model: a periodic sync is the
 truth, a change notification only brings the next pass forward.
 
-Deviations: the retries are in the process, not a delayed redelivery (no TTL
-and DLX ring, no delayed-message plugin; ADR-0071 deviation 6); dropping
-repeats is the consumer's, the broker has no duplicate detection window
-(deviation 7); prefetch 20 is under RabbitMQ's suggested 100 to 300, for a
+Deviations: dropping repeats is the consumer's, the broker has no duplicate
+detection window (ADR-0071 deviation 6); prefetch 20 is under RabbitMQ's suggested 100 to 300, for a
 low volume with a database write each; `traceparent` follows CloudEvents'
 Distributed Tracing extension, but core has no tracing (no OpenTelemetry
 spans or collector): the trace id only joins log lines.
@@ -473,8 +569,21 @@ spans or collector): the trace id only joins log lines.
 
 `EVENTS_ENABLED=false` and a redeploy: core closes its connection and stops
 consuming; the events wait in the queues. `EVENTS_FORMS_ENABLED=false` and a
-redeploy stops `core.forms` alone; its events wait, and the HTTP report keeps
-writing Tickets while it is there. `forms_record_versions`' down drops it;
+redeploy stops `core.forms` alone; its events wait. The pulls are off too,
+and the deprecated HTTP report writes no Ticket: no Ticket comes from Forms
+until the switch is on again, then the queued events and the daily pull
+close the gap. Nothing is lost. `forms_record_versions`' down drops it;
 the code before reads no version. The table stays and is cleaned up as
 before; the migration's down drops it, and the code before this change does
 not read it.
+
+The delayed retries roll back with the image: the core before them never
+publishes a copy and retries in the process (1, 5, 30 seconds) as before.
+Copies still in a wait queue come back to their queue when their wait is
+over and are handled the same way (it ignores the two headers). The wait
+queues, `core.retry` and core's `write` on it can stay; ops removes them only
+once the wait queues are empty. Applying the topology before this image (the
+order of a release) changes nothing for the core before it: nothing publishes
+to `core.retry`. This image without the topology, or without the
+permission, sends each transient failure that outlasts the in-process
+retries to the DLQ (`retry_unavailable`), where the put-back finds it.

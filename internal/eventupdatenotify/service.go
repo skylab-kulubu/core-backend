@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -229,6 +230,7 @@ func (s *Service) Pass(ctx context.Context) (Report, error) {
 func (s *Service) deliver(ctx context.Context, claimed Queued, report *Report) error {
 	if s.now().Sub(claimed.CreatedAt) > GiveUpAfter {
 		report.Expired++
+		outbox.GaveUp(outbox.EventUpdateNotifications, outbox.Expired, 1)
 		return nil
 	}
 	ev, told, err := s.event(ctx, claimed)
@@ -285,6 +287,7 @@ func (s *Service) deliver(ctx context.Context, claimed Queued, report *Report) e
 			// SkyNotify refuses this body itself (400, 422): the same body
 			// would be refused again.
 			report.Rejected++
+			outbox.GaveUp(outbox.EventUpdateNotifications, outbox.Refused, 1)
 			continue
 		case err != nil:
 			return err

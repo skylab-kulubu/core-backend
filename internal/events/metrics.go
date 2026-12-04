@@ -18,15 +18,20 @@ type metrics struct {
 	consumedTotal   map[[2]string]int64
 	redelivers      map[string]int64
 	retries         map[string]int64
-	dlq             map[[2]string]int64
+	// waits names the delayed retries' wait queues (10s, 1m, …), in order.
+	waits  []string
+	delays map[[2]string]int64
+	dlq    map[[2]string]int64
 }
 
-func newMetrics() *metrics {
+func newMetrics(waits []string) *metrics {
 	return &metrics{
 		consuming:     map[string]bool{},
 		consumedTotal: map[[2]string]int64{},
 		redelivers:    map[string]int64{},
 		retries:       map[string]int64{},
+		waits:         waits,
+		delays:        map[[2]string]int64{},
 		dlq:           map[[2]string]int64{},
 	}
 }
@@ -81,6 +86,13 @@ func (m *metrics) retried(queue string) {
 	m.retries[queue]++
 }
 
+func (m *metrics) delayed(queue, wait string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.consumedTotal[[2]string{queue, OutcomeDelayed}]++
+	m.delays[[2]string{queue, wait}]++
+}
+
 // Prometheus is the consumer's state and counters in Prometheus' text
 // format, every subscribed queue's series present from the start. A nil
 // consumer (EVENTS_ENABLED off) reports enabled 0 and nothing else.
@@ -113,6 +125,12 @@ func (c *Consumer) Prometheus() string {
 	out.WriteString("# TYPE skylab_events_retries_total counter\n")
 	for _, q := range m.queues {
 		fmt.Fprintf(&out, "skylab_events_retries_total{queue=%q} %d\n", q, m.retries[q])
+	}
+	out.WriteString("# TYPE skylab_events_delayed_retries_total counter\n")
+	for _, q := range m.queues {
+		for _, w := range m.waits {
+			fmt.Fprintf(&out, "skylab_events_delayed_retries_total{queue=%q,wait=%q} %d\n", q, w, m.delays[[2]string{q, w}])
+		}
 	}
 	out.WriteString("# TYPE skylab_events_dlq_total counter\n")
 	for _, q := range m.queues {

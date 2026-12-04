@@ -28,6 +28,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/ticketpage"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -293,6 +294,7 @@ func (s *Service) deliver(ctx context.Context, claimed Mail, report *Report) ([]
 	// that missed its evening is not sent late.
 	if !s.now().Before(s.dayStart(claimed.StartsAt)) {
 		report.Expired++
+		outbox.GaveUp(outbox.EventReminderMails, outbox.Expired, 1)
 		return group, Expired, nil
 	}
 	// A cancelled, unpublished or archived Event, or one moved to another
@@ -352,6 +354,7 @@ func (s *Service) deliver(ctx context.Context, claimed Mail, report *Report) ([]
 		// SkyNotify refuses this body itself (400, 422): the same body would
 		// be refused again.
 		report.Rejected++
+		outbox.GaveUp(outbox.EventReminderMails, outbox.Refused, 1)
 		return group, Rejected, nil
 	case err != nil:
 		return group, "", err

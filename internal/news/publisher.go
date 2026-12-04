@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 )
 
 // The publisher (spec §9.1, ADR 0099 karar 4; docs/news-workflow.md
@@ -214,6 +215,7 @@ func (s *Service) failed(ctx context.Context, j job, lease time.Time, class stri
 	}
 	if stopped {
 		report.Stopped++
+		outbox.GaveUp(outbox.NewsPublications, outbox.Refused, 1)
 		s.logf("news publisher: ALARM %s: job stopped (%s %d): a person has to look; re-apply after", j.NewsID, class, status)
 	} else {
 		report.Retried++

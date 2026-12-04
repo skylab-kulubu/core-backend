@@ -227,7 +227,7 @@ func (s *Service) create(ctx context.Context, p authz.Principal, in CreateInput,
 		o.id = uuid.New()
 	}
 	if o.source == "" {
-		o.source = SourcePanel
+		o.source = sourceOf(ctx)
 	}
 	if o.basis == "" {
 		o.basis = a.Basis
@@ -458,7 +458,7 @@ func (s *Service) Trash(ctx context.Context, p authz.Principal, id uuid.UUID, re
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
 	ev := Event{ID: uuid.New(), NewsID: id, Kind: EventTrashed, OccurredAt: now, ActorID: &c.id, ActorBasis: a.Basis,
-		ActorViaGroupID: a.Via, OwnerTeamID: n.OwnerTeamID, Source: SourcePanel, CorrelationID: correlationID(ctx)}
+		ActorViaGroupID: a.Via, OwnerTeamID: n.OwnerTeamID, Source: sourceOf(ctx), CorrelationID: correlationID(ctx)}
 	trashed, err := s.store.Trash(ctx, id, revision, c.id, now, ev)
 	switch {
 	case errors.Is(err, ErrRevision):

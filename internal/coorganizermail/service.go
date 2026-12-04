@@ -21,6 +21,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -183,8 +184,10 @@ func (s *Service) Pass(ctx context.Context) (Report, error) {
 				report.Dropped++
 			case expired:
 				report.Expired++
+				outbox.GaveUp(outbox.CoOrganizerNotifications, outbox.Expired, 1)
 			case rejected:
 				report.Rejected++
+				outbox.GaveUp(outbox.CoOrganizerNotifications, outbox.Refused, 1)
 			}
 			err = s.config.Queue.Complete(writeCtx, claimed)
 		}

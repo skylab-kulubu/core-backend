@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -164,6 +165,7 @@ func (s *Service) deliver(ctx context.Context, claimed event.StatusMail, report 
 		return true, nil
 	case s.now().Sub(claimed.CreatedAt) > GiveUpAfter:
 		report.Expired++
+		outbox.GaveUp(outbox.EventStatusMails, outbox.Expired, 1)
 		return true, nil
 	}
 	recipients, err := s.recipients(ctx, claimed)
@@ -211,6 +213,7 @@ func (s *Service) deliver(ctx context.Context, claimed event.StatusMail, report 
 			// SkyNotify refuses this one (an address it does not take): the
 			// same body would be refused again.
 			report.Rejected++
+			outbox.GaveUp(outbox.EventStatusMails, outbox.Refused, 1)
 			s.count("rejected")
 			continue
 		case err != nil:

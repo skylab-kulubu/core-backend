@@ -86,10 +86,7 @@ type Deps struct {
 	FormRespondents handlers.FormRespondents
 	// Raffles serves an Event's raffles under /v1/events/{id}/raffles
 	// (docs/raffle.md); nil leaves them out.
-	Raffles handlers.Raffles
-	// FormResponseMapper runs the forms report through the form mappings
-	// (docs/form-mappings.md); nil takes it as before.
-	FormResponseMapper     handlers.FormResponseMapper
+	Raffles                handlers.Raffles
 	Media                  media.Service
 	URLs                   shorturl.Service
 	Certificates           certificate.Service
@@ -280,6 +277,11 @@ type Deps struct {
 	// /v1/metrics. Nil leaves them out.
 	TrackingWithdrawalMetrics interface{ Prometheus() string }
 
+	// OutboxMetrics are every outbox's backlog and give-ups in the same
+	// families (docs/outbox-metrics.md), served on /v1/metrics. Nil leaves
+	// them out.
+	OutboxMetrics interface{ Prometheus() string }
+
 	// MediaDecodeMetrics are the media decode budget's state and counters
 	// (docs/media-lifecycle.md, "Decode budget"), served on /v1/metrics.
 	// Nil leaves them out.
@@ -354,9 +356,6 @@ func New(deps Deps) *fiber.App {
 	seasons := handlers.NewSeasonHandler(deps.Seasons, deps.Events)
 	schedule := handlers.NewScheduleHandler(deps.Events)
 	tickets := handlers.NewTicketHandler(deps.Tickets)
-	if deps.FormResponseMapper != nil {
-		tickets.MapFormResponsesWith(deps.FormResponseMapper)
-	}
 	competitors := handlers.NewCompetitorHandler(deps.Competitors)
 	mediaH := handlers.NewMediaHandler(deps.Media).TrustProxies(trustedProxies)
 	urls := handlers.NewURLHandler(deps.URLs, deps.ParseToken, deps.URLAttributionGuard).TrustProxies(trustedProxies)
@@ -393,7 +392,7 @@ func New(deps Deps) *fiber.App {
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
 		deps.TeamDelegationMetrics != nil || deps.TrackingWithdrawalMetrics != nil || deps.UserSync != nil || deps.Readiness != nil ||
 		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
-		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.News != nil && deps.News.Enabled() {
+		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.OutboxMetrics != nil || deps.News != nil && deps.News.Enabled() {
 		// Internal only: the edge answers it 404, and so does core to a request
 		// that came through it (middlewares.InternalOnly).
 		app.Get("/v1/metrics", middlewares.InternalOnly(), func(c fiber.Ctx) error {
@@ -460,6 +459,9 @@ func New(deps Deps) *fiber.App {
 			}
 			if deps.AppPreferences.Enabled() {
 				text += deps.AppPreferences.Metrics().Prometheus()
+			}
+			if deps.OutboxMetrics != nil {
+				text += deps.OutboxMetrics.Prometheus()
 			}
 			text += deps.Readiness.Prometheus()
 			return c.SendString(text)
@@ -1054,8 +1056,9 @@ func New(deps Deps) *fiber.App {
 	app.Post("/v1/events/:eventId/exports", handlers.NewExportHandler(deps.Tickets, standings).Export)
 	app.Get("/v1/tickets", tickets.List)
 	app.Post(handlers.TicketSearchPath, tickets.Search)
-	// The forms service's account with ticket:forms reports each answer to its
-	// forms; an accepted answer to an Event's form writes its Ticket
+	// Deprecated: the forms service's old HTTP report, checked and answered
+	// 204, never read. Forms' core.forms events write the Tickets; the route
+	// and ticket:forms go once Forms stops sending it
 	// (docs/form-response-tickets.md).
 	app.Post("/v1/forms/:formId/responses", tickets.RecordFormResponse)
 	app.Post("/v1/tickets/:ticketId/sessions/:sessionId/check-in", tickets.CheckIn)

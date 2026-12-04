@@ -10,6 +10,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
 )
 
@@ -56,6 +57,7 @@ func (s *Service) Pass(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	s.outcome("expired", expired)
+	outbox.GaveUp(outbox.ManagementTermMails, outbox.Expired, expired)
 	handled := expired
 	for range maxSends {
 		m, err := store.Claim(ctx, s.now(), lease)
@@ -70,6 +72,9 @@ func (s *Service) Pass(ctx context.Context) (int, error) {
 			return handled, ctx.Err()
 		}
 		s.outcome(outcome, 1)
+		if outcome == "rejected" {
+			outbox.GaveUp(outbox.ManagementTermMails, outbox.Refused, 1)
+		}
 		handled++
 		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
 		if outcome == "failed" {

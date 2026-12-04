@@ -32,6 +32,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -333,6 +334,7 @@ func (s *Service) deliver(ctx context.Context, claimed Mail, report *Report) (se
 	}
 	if s.now().Sub(claimed.CreatedAt) > GiveUpAfter {
 		report.Expired++
+		outbox.GaveUp(outbox.AttendanceMails, outbox.Expired, 1)
 		return group, nil, Expired, nil
 	}
 	ev, err := s.config.Events.GetIncludingArchived(ctx, claimed.EventID)
@@ -447,6 +449,7 @@ func (s *Service) deliver(ctx context.Context, claimed Mail, report *Report) (se
 		// SkyNotify refuses this body itself (400, 422): the same body would
 		// be refused again.
 		report.Rejected++
+		outbox.GaveUp(outbox.AttendanceMails, outbox.Refused, 1)
 		return send, drop, Rejected, nil
 	case err != nil:
 		return send, drop, "", err
