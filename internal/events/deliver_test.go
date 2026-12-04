@@ -63,7 +63,47 @@ func (a *settlement) got() string {
 
 func delivery(body string, redelivered bool) (amqp.Delivery, *settlement) {
 	s := &settlement{}
-	return amqp.Delivery{Acknowledger: s, Body: []byte(body), ContentType: CloudEventsContentType, Redelivered: redelivered}, s
+	return amqp.Delivery{
+		Acknowledger: s, Body: []byte(body), ContentType: CloudEventsContentType, Redelivered: redelivered,
+		Exchange: "forms.events", RoutingKey: "forms.form.updated",
+	}, s
+}
+
+// fakeRetry is the broker's side of the delayed retries: it records the
+// copies, or answers err, or waits for the handler's context to end.
+type fakeRetry struct {
+	mu     sync.Mutex
+	copies []retried
+	err    error
+	block  bool
+	closed bool
+}
+
+type retried struct {
+	waitQueue string
+	msg       amqp.Publishing
+}
+
+func (f *fakeRetry) publish(ctx context.Context, waitQueue string, msg amqp.Publishing) error {
+	if f.block {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.copies = append(f.copies, retried{waitQueue, msg})
+	return nil
+}
+
+func (f *fakeRetry) close() { f.mu.Lock(); f.closed = true; f.mu.Unlock() }
+
+func (f *fakeRetry) got() []retried {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]retried(nil), f.copies...)
 }
 
 func event(id string) string {
@@ -82,6 +122,7 @@ func testConsumer(t *testing.T, store Store, handle Handler) (*Consumer, *subscr
 			mu.Unlock()
 		},
 	})
+	c.retry = &fakeRetry{}
 	if err := c.Subscribe(Subscription{Queue: "core.test", Handle: handle}); err != nil {
 		t.Fatal(err)
 	}
@@ -127,9 +168,15 @@ func TestDeliverOutcomes(t *testing.T) {
 			answer: "ack", calls: 3,
 			metrics: []string{`skylab_events_consumed_total{queue="core.test",outcome="processed"} 1`, `skylab_events_retries_total{queue="core.test"} 2`},
 		},
-		"retries exhausted": {
-			body: event("1"), handle: func(int) error { return transient }, answer: "nack requeue=false", calls: 4,
-			metrics: []string{`skylab_events_dlq_total{queue="core.test",reason="retries_exhausted"} 1`, `skylab_events_retries_total{queue="core.test"} 3`},
+		"transient after the in-process retries: to the first wait queue": {
+			body: event("1"), handle: func(int) error { return transient }, answer: "ack", calls: 4,
+			metrics: []string{
+				`skylab_events_consumed_total{queue="core.test",outcome="delayed"} 1`,
+				`skylab_events_delayed_retries_total{queue="core.test",wait="10s"} 1`,
+				`skylab_events_delayed_retries_total{queue="core.test",wait="1m"} 0`,
+				`skylab_events_retries_total{queue="core.test"} 3`,
+				`skylab_events_dlq_total{queue="core.test",reason="retries_exhausted"} 0`,
+			},
 		},
 		"panic": {
 			body: event("1"), handle: func(int) error { panic("index out of range") }, answer: "nack requeue=false", calls: 1,
@@ -392,5 +439,89 @@ func TestDeliverLogsHandledOutcome(t *testing.T) {
 	}
 	if strings.Join(*logs, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("log lines:\n%s\nwant:\n%s", strings.Join(*logs, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// commitFails is a store whose commit fails after the handler succeeded:
+// the record and the handler's writes roll back together.
+type commitFails struct{}
+
+func (commitFails) Consume(_ context.Context, _, _, _ string, fn func(pgx.Tx) error) (bool, error) {
+	if err := fn(nil); err != nil {
+		return false, err
+	}
+	return false, errors.New("events: commit: connection reset")
+}
+
+func (commitFails) DeleteBefore(context.Context, time.Time) (int64, error) { return 0, nil }
+
+// AfterCommit runs only what a committed attempt asked for, once the commit
+// is done: never for an attempt that rolled back (the handler's error, a
+// permanent one, a panic, an unrelated event, a failed commit), and never
+// again when the broker delivers the event a second time (a duplicate runs
+// no handler). Outside a delivery it runs at once.
+func TestAfterCommitOnlyAfterTheCommit(t *testing.T) {
+	transient := errors.New("database is down")
+	for name, tc := range map[string]struct {
+		store  Store
+		handle func(calls int) error
+		runs   int
+	}{
+		"committed": {&memoryStore{}, func(int) error { return nil }, 1},
+		"rolled back, then committed": {&memoryStore{}, func(calls int) error {
+			if calls < 3 {
+				return transient
+			}
+			return nil
+		}, 1},
+		"rolled back every time": {&memoryStore{}, func(int) error { return transient }, 0},
+		"permanent":              {&memoryStore{}, func(int) error { return Permanent(errors.New("bad")) }, 0},
+		"unrelated":              {&memoryStore{}, func(int) error { return ErrUnrelated }, 0},
+		"panic":                  {&memoryStore{}, func(int) error { panic("boom") }, 0},
+		"the commit fails":       {commitFails{}, func(int) error { return nil }, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls, runs := 0, 0
+			var store *memoryStore
+			if m, ok := tc.store.(*memoryStore); ok {
+				store = m
+			}
+			c, s, _ := testConsumer(t, tc.store, func(ctx context.Context, _ pgx.Tx, e Event) error {
+				calls++
+				AfterCommit(ctx, func() {
+					runs++
+					if store != nil {
+						store.mu.Lock()
+						committed := store.records["core.test\x00/forms\x00"+e.ID]
+						store.mu.Unlock()
+						if !committed {
+							t.Error("ran before the commit")
+						}
+					}
+				})
+				if runs != 0 {
+					t.Error("ran inside the transaction")
+				}
+				return tc.handle(calls)
+			})
+			d, _ := delivery(event("1"), false)
+			c.deliver(context.Background(), s, d)
+			if runs != tc.runs {
+				t.Fatalf("ran %d times after %d attempts, want %d", runs, calls, tc.runs)
+			}
+			// Delivered again (the ack was lost, or another replica had
+			// it): a duplicate, nothing runs.
+			again, answer := delivery(event("1"), true)
+			before := calls
+			c.deliver(context.Background(), s, again)
+			if tc.runs == 1 && (runs != 1 || calls != before || answer.got() != "ack") {
+				t.Fatalf("a redelivery ran %d hooks after %d more attempts (%s)", runs-1, calls-before, answer.got())
+			}
+		})
+	}
+	ran := false
+	AfterCommit(context.Background(), func() { ran = true })
+	if !ran {
+		t.Fatal("outside a delivery AfterCommit did not run at once")
 	}
 }

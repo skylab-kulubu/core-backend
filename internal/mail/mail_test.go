@@ -38,7 +38,7 @@ func TestSkyNotifyWelcomePostsSingleTask(t *testing.T) {
 		Tokens:     StaticToken("tok"),
 		HTTP:       srv.Client(),
 	}
-	mailer.Welcome(t.Context(), user.User{
+	mailer.Welcome(t.Context(), "", user.User{
 		Email:     "ada@example.com",
 		FirstName: "Ada",
 		LastName:  "Lovelace",
@@ -73,7 +73,7 @@ func TestSkyNotifyWelcomeNoopsWithoutTemplate(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	mailer := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), HTTP: srv.Client()}
-	mailer.Welcome(t.Context(), user.User{Email: "a@b.c"})
+	mailer.Welcome(t.Context(), "", user.User{Email: "a@b.c"})
 	if called {
 		t.Fatal("should not post")
 	}
@@ -98,7 +98,7 @@ func TestSkyNotifyWelcomeCarriesIdentity(t *testing.T) {
 			u := testUser()
 			u.Username = "ada.lovelace2"
 			u.SchoolEmail = schoolEmail
-			mailer.Welcome(t.Context(), u)
+			mailer.Welcome(t.Context(), "", u)
 			want := map[string]string{
 				"FirstName": u.FirstName, "LastName": u.LastName, "Email": u.Email,
 				"Username": u.Username, "SchoolEmail": schoolEmail,
@@ -259,7 +259,7 @@ func mailSendsByID() []mailSend {
 					Logger:     logger,
 				}
 			},
-			call: func(ctx context.Context, m *SkyNotify) { m.Welcome(ctx, testUser()) },
+			call: func(ctx context.Context, m *SkyNotify) { m.Welcome(ctx, "", testUser()) },
 		},
 		{
 			kind: "certificate",
@@ -427,7 +427,7 @@ func TestSkyNotifySendAddressesTemplateByKeyBeforeID(t *testing.T) {
 				mailer := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken(testAccessToken), HTTP: srv.Client(), Logger: logger}
 				if kind == "welcome" {
 					mailer.TemplateKey, mailer.TemplateID = tc.key, tc.id
-					mailer.Welcome(t.Context(), testUser())
+					mailer.Welcome(t.Context(), "", testUser())
 				} else {
 					mailer.CertificateTemplateKey, mailer.CertificateTemplateID = tc.key, tc.id
 					mailer.Certificate(t.Context(), testRecipient, "Ada Lovelace", nil)
@@ -533,7 +533,7 @@ func TestSkyNotifySendFallsBackToTemplateIDOnceWhenKeyIsMissing(t *testing.T) {
 				Tokens:      StaticToken(testAccessToken),
 				HTTP:        srv.Client(),
 				Logger:      logger,
-			}).Welcome(t.Context(), testUser())
+			}).Welcome(t.Context(), "", testUser())
 
 			if len(bodies) != tc.wantRequests {
 				t.Fatalf("requests = %d: %v", len(bodies), bodies)
@@ -728,7 +728,7 @@ func TestSkyNotifyWelcomeStaysSilentOnTheSendPathWhenUnconfigured(t *testing.T) 
 	logger, out := captureWarnings()
 
 	mailer := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken(testAccessToken), HTTP: srv.Client(), Logger: logger}
-	mailer.Welcome(t.Context(), testUser())
+	mailer.Welcome(t.Context(), "", testUser())
 	mailer.Certificate(t.Context(), testRecipient, "Ada Lovelace", nil)
 
 	if called {

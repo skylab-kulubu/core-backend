@@ -7,3 +7,9 @@ notes/
 .env
 .idea
 .DS_Store
+
+# The AsyncAPI checker's npm install (scripts/asyncapi)
+/scripts/asyncapi/node_modules/
+
+# make docs scratch (swag output)
+/.openapi-swag/

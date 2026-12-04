@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 )
 
 // CDN cache purge (media redesign ticket 29): the CDN (Cloudflare in front of
@@ -333,6 +335,7 @@ func (p *CDNPurger) Pass(ctx context.Context) (CDNPurgeReport, error) {
 	}
 	report.Dropped = dropped
 	p.count(func() { p.dropped += int64(dropped) })
+	outbox.GaveUp(outbox.MediaCDNPurges, outbox.Expired, dropped)
 	for range cdnPurgeMaxBatches {
 		now := p.now().UTC()
 		entries, err := p.queue.ClaimCDNPurges(ctx, now, cdnPurgeLease, CDNPurgeBatch)
@@ -383,6 +386,7 @@ func (p *CDNPurger) Pass(ctx context.Context) (CDNPurgeReport, error) {
 		}
 		report.Purged += len(done)
 		report.Rejected += len(refused)
+		outbox.GaveUp(outbox.MediaCDNPurges, outbox.Refused, len(refused))
 		report.Failed += len(failed)
 		p.count(func() {
 			p.purged += int64(len(done))

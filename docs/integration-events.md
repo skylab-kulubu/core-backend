@@ -30,7 +30,9 @@ connected.
 | --- | --- | --- |
 | `EVENTS_ENABLED` | `false` | `true` turns the consumer on. Any other value stops core. |
 | `RABBITMQ_HOST` | none | The broker's host name on the environment's events network. Required when on. |
-| `RABBITMQ_PORT` | `5672` | AMQP without TLS (ADR-0071: no TLS on the internal network yet). |
+| `RABBITMQ_PORT` | `5672`, `5671` with TLS | The broker's AMQP port. With TLS, `5672` (plain AMQP's) stops core: leave it unset. |
+| `RABBITMQ_TLS` | `false` | `true`: AMQP over TLS (below, "TLS"). Any other value stops core. |
+| `RABBITMQ_CA_CERT_FILE` | none | With TLS, the PEM file of the CA certificates trusted for the broker (in a deployment the platform's internal root CA, a Dokploy File Mount at `/etc/skylab/rabbitmq/ca.crt`). Unset: the system's roots. |
 | `RABBITMQ_VHOST` | `skylab` | The vhost ops sets up. |
 | `RABBITMQ_USERNAME` | none | Core's user, `core_a` or `core_b` (the rotation alternates them). Required when on. |
 | `RABBITMQ_PASSWORD` | none | Its password. Required when on. |
@@ -43,18 +45,28 @@ had proposed no new variable): production runs `EVENTS_ENABLED=true` for
 must not open Forms' events by itself. Ops turns it on, same image, once
 Forms publishes (hub ticket B8).
 
-In a deployment the five `RABBITMQ_*` are OpenBao references (`kv/<env>/core/RABBITMQ_*`,
-ADR-0049). The password is sent as SASL PLAIN on the connection, never put in a
+In a deployment `RABBITMQ_HOST`, `RABBITMQ_VHOST`, `RABBITMQ_USERNAME` and
+`RABBITMQ_PASSWORD` are OpenBao references (`kv/<env>/core/RABBITMQ_*`,
+ADR-0049); `RABBITMQ_TLS`, `RABBITMQ_PORT` and `RABBITMQ_CA_CERT_FILE` are
+plain lines (hub `ops/wizards/rabbitmq-tls-wizard.sh` writes them). The password is sent as SASL PLAIN on the connection, never put in a
 URL, and never written to a log line, an error or a metric (an error that
 quoted it would show `[redacted]`). A setting core cannot read stops startup
 with the variable's name, never its value.
 
 ## What core may do on the broker
 
-Core's user has no `configure` and no `write` permission, only `read` of
-`^core\.` (ADR-0071 §4.1). Core declares nothing: ops sets up the exchanges,
-the queues, their bindings, the DLQs and the policies from a file. A queue
-that is missing closes its channel (`404`); core logs it, says
+Core's user has no `configure` permission, `read` of the queues it consumes,
+by name (`^core\.(forms|keycloak)$`, ADR-0071 §4.1; not its exchanges, not
+the DLQs or the wait queues), and `write` of `core.retry`, which takes a
+delivery's copy to its wait queue for a delayed retry (below), and of
+`core.events`, with `core.`-prefixed routing keys only, for its own events
+([core-events.md](core-events.md)). Through
+`core.retry` it reaches its wait queues and, by their way back (the binding
+`core.retry` → each queue by its name), the queues it consumes; it cannot
+publish to their DLQs, `dlx` or a publisher's exchange. Core declares nothing: ops sets up the exchanges, the
+queues, their bindings, the DLQs, the wait queues and the policies from a file
+(hub `ops/wizards/rabbitmq/topology.json`, `users.json`). A queue that is
+missing closes its channel (`404`); core logs it, says
 `skylab_events_consuming{queue} 0` and tries again with a growing wait, and the
 other queues go on.
 
@@ -74,7 +86,20 @@ experimental recovery is left off), so core does:
 - each queue's deliveries are handled two at a time (a database transaction
   each; core's pool is small); the rest wait in the prefetch. A channel that
   closes, or a consumer the broker cancels, while both are busy (two handlers
-  in their 36 seconds of retries) stops them at once, not after their retries.
+  in their six seconds of in-process retries, or publishing a copy to a wait
+  queue) stops them at once, not after their retries;
+- core's one publishing connection, `core-backend-publisher`
+  (`events.PublishConnection`), publishes the delayed retries' copies
+  (below), one at a time on one long-lived confirm channel, and core's own
+  events on a confirm channel of theirs ([core-events.md](core-events.md)).
+  It is opened when the first copy or event needs it and again after it is
+  lost, and closed at shutdown with a 2-second deadline. Publishing on a
+  connection of its own is RabbitMQ's advice: a resource alarm blocks a
+  connection that publishes, and the consumer's must keep acking. While the
+  broker says it is blocked (`connection.blocked`: a memory or disk alarm)
+  a copy and an event fail at once; no call on it (opening a channel,
+  confirm mode, the publish and its confirm) waits longer than 10 seconds,
+  and one the broker leaves unanswered otherwise costs the connection.
 
 When a connection or a channel is lost, the handlers running on it are
 stopped: their transactions roll back, their deliveries were not acked, and
@@ -82,15 +107,52 @@ the broker delivers them again. A shutdown does the same: core stops the
 consumer after the HTTP drain and before the database pool closes
 ([health-and-shutdown.md](health-and-shutdown.md)).
 
+## TLS
+
+ADR-0071's 2026-12-04 addendum: connections to the broker are AMQP over TLS
+(CloudEvents' "protocol level security"). The broker listens on 5671 with a
+certificate from the platform's internal CA (OpenBao PKI, 30 days, renewed
+by ops without a restart) whose name is the broker's host name on the events
+network, the value of `RABBITMQ_HOST`. With `RABBITMQ_TLS=true`:
+
+- every connection, the consumer's and the publishing one (all go through
+  `dialAs`), is `amqps`, TLS 1.2 at least (the broker offers 1.3 and 1.2);
+- core verifies the broker's certificate chain against
+  `RABBITMQ_CA_CERT_FILE` (else the system's roots) and its name against
+  `RABBITMQ_HOST`; nothing skips the check. A broker that fails either is
+  refused like one that is down: the log says why (`events_connect_failed`),
+  `skylab_events_connect_failures_total` grows, and core dials again with the
+  growing wait;
+- the CA file is read at startup, and a file that cannot be read or holds no
+  certificate stops core with the variable's name; it is read again at every
+  dial, so a CA file replaced in place is taken without a restart;
+- `RABBITMQ_PORT=5672` with TLS stops core at startup (a TLS handshake on the
+  plain listener never succeeds); unset, the port is 5671;
+- the CA file may hold the root alone: the broker presents its certificate
+  with the intermediate CA, and the certificate names the broker by its host
+  name, not an address;
+- the TLS handshake shares the dial's 10-second bound;
+- no client certificate: core's identity on the broker is its user and
+  password, sent inside TLS (the addendum says why).
+
+Off (the default) core speaks plain AMQP, as it did before; the broker keeps
+its plain listener only until the last publisher (Forms) moves to TLS.
+
 ## A delivery
 
 1. **Decode.** A queue's decoder reads the message; the default is CloudEvents
-   1.0 in structured JSON mode (ADR-0071 §5): `specversion` `1.0`, a non-empty
-   `id`, `source` and `type` (each at most 255 bytes), `time` RFC 3339 when
-   present, JSON `data` (no `data_base64`, `datacontenttype` absent or
-   `application/json`), the AMQP content type absent or
-   `application/cloudevents+json`, the body at most 64 KiB. Attributes core
-   does not know are ignored. The optional `traceparent` extension is read
+   1.0 (ADR-0071 §5 and its 2026-12-04 addendum) in either content mode of the
+   CloudEvents AMQP binding, told apart by the AMQP content type as the
+   binding says: structured JSON mode when it is `application/cloudevents+json`
+   (or absent and the message has no CloudEvents headers), binary mode
+   otherwise, the attributes in headers named `cloudEvents_<attribute>` (or
+   `cloudEvents:<attribute>`), strings or an AMQP timestamp for `time`, the
+   body the data and the content type its `datacontenttype`. Either way:
+   `specversion` `1.0`, a non-empty `id`, `source` and `type` (each at most 255
+   bytes), `time` RFC 3339 when present, JSON `data` (no `data_base64`,
+   `datacontenttype` absent or `application/json`; another event format such
+   as `application/cloudevents+avro` is refused), the body at most 64 KiB.
+   Attributes core does not know are ignored. The optional `traceparent` extension is read
    (below); an invalid one is ignored, never a reason to refuse. A queue
    whose publisher has its own format (Keycloak's provider, `core.keycloak`
    below) registers its own decoder. A
@@ -113,7 +175,9 @@ consumer after the HTTP drain and before the database pool closes
    - A panic: recovered, rolled back, to the DLQ (a bug: the message waits
      there for the fix).
    - Any other error is transient (the database, a peer's 5xx or 429): rolled
-     back and tried again after 1, 5 and 30 seconds; after the fourth failure,
+     back and tried again in the process after 1 and 5 seconds; after the
+     third failure, a delayed retry through the queue's next wait queue
+     (10 seconds, then 1, 10 and 60 minutes; below). When the four are spent,
      to the DLQ.
 3. **Never requeued at once.** A quorum queue does not count an explicit
    requeue against its `delivery-limit`, so `requeue=true` would loop on a
@@ -131,8 +195,68 @@ constraint (its message and detail can quote a value), a panic as its type (a
 Go runtime error keeps its text), e-mail and IPv4 addresses as `[e-mail]` and
 `[ip]`, the password as `[redacted]`.
 
-DLQ messages are put back by an ops command (hub ticket R06); nothing does it
-automatically.
+DLQ messages are put back by an ops command (hub ticket R06,
+`skylab-rabbitmq-watch --dlq-geri-al`); nothing does it automatically. A
+message put back starts its delayed retries over.
+
+## Delayed retries
+
+A transient failure that outlasts the in-process retries (Forms or the
+database down for more than a few seconds, a redeploy of a peer) waits in
+the broker, not in core, and comes back on its own: the two-level retry of
+NServiceBus' recoverability (immediate retries, then delayed retries, then
+the error queue) and MassTransit's delayed redelivery, built from what
+RabbitMQ has (TTL and dead-lettering; no delayed-message plugin).
+
+What ops sets up for each queue core reads (`core.forms`, `core.keycloak`):
+
+- the exchange `core.retry` (direct), core's only `write`;
+- four wait queues, `<queue>.retry.10s`, `.1m`, `.10m`, `.1h`: quorum, no
+  consumer, their wait as `x-message-ttl`, `x-dead-letter-exchange`
+  `core.retry` with `x-dead-letter-routing-key` the queue's name,
+  at-least-once dead-lettering (`x-overflow` `reject-publish`), and a
+  `max-length` of 50,000 by the `retries` policy. A queue-wide TTL keeps them
+  first in, first out: no message waits behind a longer one. The wait is the
+  name: a new wait is a new queue (a queue's arguments cannot change);
+- bindings `core.retry` → each wait queue by its name, and `core.retry` →
+  the queue by its name, the way back.
+
+A delivery whose in-process retries are spent:
+
+1. Core publishes its copy to `core.retry` with the next wait queue's name as
+   the key, mandatory, on a confirm channel: the same body, message id, type,
+   content type and timestamp (the same event, so its record in
+   `consumed_events` still drops repeats), persistent, without the broker's
+   `x-death` and `x-delivery-count` headers, the user id or an expiration,
+   and with two headers of its own: `skylab-retry-count` (1 in the first wait
+   queue) and `skylab-retry-routing-key` (the key the event was first
+   published with; Keycloak's provider puts the realm in it).
+2. Once the broker confirms the copy was routed and stored, the delivery is
+   acked (`outcome` `delayed`). A crash between the two leaves both: the
+   second to be handled is a duplicate.
+3. When its wait is over the broker dead-letters the copy through
+   `core.retry` back to the queue, where it is a new delivery with the
+   in-process retries again. Core reads `skylab-retry-count` only from a
+   delivery that came through `core.retry`, so a publisher's header cannot
+   shorten an event's retries, and a put-back from the DLQ (a shovel to the
+   queue through the default exchange) starts from 0. Decoding uses
+   `skylab-retry-routing-key` on both.
+4. A failure after the fourth wait goes to the DLQ (`retries_exhausted`):
+   about an hour and eleven minutes and fifteen tries after the first.
+
+A copy no wait queue takes (missing: the broker returns it as unroutable;
+full: it nacks it; core's user without the permission: the broker closes the
+channel; a resource alarm: the broker blocks the connection, the first copy
+gives up after 10 seconds and the next at once; no confirm within 10
+seconds) is not lost: the delivery goes to the DLQ (`retry_unavailable`) and
+the log says why (`events_retry_unavailable`). A copy the broker takes after
+all (once the alarm is over) is a duplicate later. A shutdown during the
+publish leaves the delivery unsettled: it goes back to the queue, and a copy
+that went is a duplicate later.
+
+Events of one record can overtake each other while one of them waits. That
+was already so (ADR-0071 §5): `core.forms` keeps the latest version it
+handled, and `core.keycloak`'s events only wake a fresh read.
 
 ### Envelope extension: `traceparent`
 
@@ -142,32 +266,45 @@ automatically.
 
 The publisher sets it from the request that caused the event (Forms: .NET's
 `Activity.Current` when its id is W3C), and leaves it out in background work;
-`tracestate` is not used. Keycloak's events (`core.keycloak`) never carry it:
-the provider's format is not CloudEvents. Passing it on as a `traceparent`
+`tracestate` is not used. Keycloak's events (`core.keycloak`) do not carry it:
+Keycloak publishes after its commit, outside the request. Passing it on as a `traceparent`
 header when a handler calls another service is not done yet.
 
 ## `core.keycloak`: Keycloak's events
 
 Keycloak's RabbitMQ provider (keycloak-to-rabbitmq, on `keycloak.events`)
-publishes Keycloak's own event JSON, not CloudEvents (ADR-0071 §5). Ops binds
+publishes Keycloak's own event JSON as the data of a CloudEvent in the AMQP
+binding's binary mode from 3.4.0 (ADR-0071, 2026-12-04 addendum): the
+`cloudEvents_*` headers carry the `id` (Keycloak's event id), the `source`
+(the realm's issuer, `https://e.yildizskylab.com/realms/<realm>`), the
+reverse-DNS `type` (`com.yildizskylab.keycloak.register`,
+`com.yildizskylab.keycloak.admin.user.update`), `time`, `subject` and
+`dataschema`. Before 3.4.0 the body came alone (the legacy format below,
+still read until the migration's last step, "Names"). Ops binds
 `core.keycloak` to the `e-skylab` realm's successful `REGISTER`,
 `UPDATE_EMAIL`, `UPDATE_PROFILE` and `DELETE_ACCOUNT` user events, to every
 admin event on a `USER`, and to the admin `GROUP DELETE`
 (`KK.EVENT.ADMIN.e-skylab.SUCCESS.GROUP.DELETE`; the provider publishes no
 other `GROUP` event).
 
-Its decoder (`events.DecodeKeycloak`) reads:
+Its decoder (`events.DecodeKeycloak`) reads, from 3.4.0's headers, the
+event's `id`, `source`, `type` (it must start with
+`com.yildizskylab.keycloak.` and match the body's kind), `time`, `subject`
+and `dataschema`; the body's `id`, when there, must be the same id. From the
+body, as from the legacy format:
 
 - an admin event (an `operationType` and a `resourceType`) or a user event (a
   `type`), each an upper-case Keycloak name; anything else goes to the DLQ;
-- the id: Keycloak's event id, else the message-id, else the body's SHA-256
-  (the provider before SKY LAB's fork, hub ticket R07, sends none; the same
-  body is the same event). The source is `/keycloak`;
-- the type as `keycloak.register`, `keycloak.admin.user.update`;
+- in the legacy format (no CloudEvents headers): the id is Keycloak's event
+  id, else the message-id, else the body's SHA-256 (the provider before SKY
+  LAB's fork, hub ticket R07, sends none; the same body is the same event),
+  the source `/keycloak`, the type `keycloak.register`,
+  `keycloak.admin.user.update`;
 - `realmId`, `clientId`, `userId`, whether Keycloak sent an `error`, and
   `time` when it is Keycloak's milliseconds;
-- an admin event's `resourcePath` when it is `users/<id>` or `groups/<id>`
-  (any other path is left out; the event is still read);
+- an admin event's `resourcePath` when it is `users/<id>`, `groups/<id>`
+  or `users/<id>/groups/<id>` (a `GROUP_MEMBERSHIP` event; any other path
+  is left out, the event is still read);
 - the realm's name from the routing key's fourth word
   (`KK.EVENT.ADMIN.<realm>.…`, `KK.EVENT.CLIENT.<realm>.…`): `realmId` is
   Keycloak's internal id of the realm, which core does not know;
@@ -213,6 +350,14 @@ caught by the periodic passes, which stay. The handler:
   minute. What else a deleted Group leaves in core is in
   [group-deletion.md](group-deletion.md#what-a-deletion-leaves-in-core).
 
+- **Marks the person for core's member events** with
+  `EVENTS_PUBLISH_ENABLED=true` ([core-events.md](core-events.md)): the
+  person of a user event above, of an admin's `USER` event and of an admin
+  `GROUP_MEMBERSHIP` event (a person added to or removed from a Group;
+  ADR-0071's 2026-12-04 addendum has the provider publish it and ops bind
+  `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.*`), in the event's
+  transaction; a `GROUP DELETE` brings the hourly pass forward.
+
 A `DELETE_ACCOUNT` (deletion from Keycloak's account console, off in our
 realm) is also logged as a warning, `keycloak_account_deleted_by_user` with
 the event id. An event of another realm, a failed event and any other event
@@ -224,11 +369,15 @@ says which parts are on.
 ## `core.forms`: Forms' events
 
 Forms publishes CloudEvents 1.0 on `forms.events` from its outbox
-(ADR-0071; the contract Forms writes to: hub
-`notes/fatih-forms-rabbitmq-20261124.md` §2). Ops binds `core.forms` to
-`forms.response.*` and `forms.form.*` (and, for ADR-0075, to
-`forms.workflow_run.*` and `forms.attempt.*`). The default decoder reads the
-envelope; code: `internal/formsfeed`.
+(ADR-0071; the contract Forms writes to: e-skylab
+`docs/events/forms.asyncapi.json`, until Forms carries it). Ops binds
+`core.forms` to `forms.response.*` and `forms.form.*` (and, for ADR-0075, to
+`forms.workflow_run.*` and `forms.attempt.*`): the routing key is the type
+without its `com.yildizskylab.` prefix. The default decoder reads the
+envelope; code: `internal/formsfeed`. The table's types are the reverse-DNS
+ones (`com.yildizskylab.forms.response.created`); until Forms' release moves
+to them, its legacy types (`forms.response.created`) and source (`/forms`)
+are read the same way ("Names").
 
 | Type | `data` core reads | What core does |
 | --- | --- | --- |
@@ -237,8 +386,10 @@ envelope; code: `internal/formsfeed`.
 | `forms.form.updated` | `formId`, `status` (`open`, `closed`, `deleted`), `closesAt` (null or RFC 3339), `version` | the feedback reminders ([event-feedback.md](event-feedback.md): a closed form's are cancelled for good) |
 | any other (`forms.workflow_run.reopened`, `forms.attempt.updated` until ADR-0075's mail moves to core) | | unrelated: acked, not recorded |
 
-An event whose `source` is not `/forms`, whose `dataschema` names a version
-other than 1, or whose data lacks an id, a known status or a `version` goes
+An event whose `source` is neither `https://forms.yildizskylab.com` nor the
+legacy `/forms`, whose `dataschema` names a version other than 1 (the number
+after its last colon: `tag:yildizskylab.com,2026:schema:forms.response.created:1`,
+the legacy `urn:skylab:schema:forms.response.created:1`), or whose data lacks an id, a known status or a `version` goes
 to the DLQ. A `dataschema` that is absent is read as version 1.
 
 **Version order.** Events of one record may come out of order (ADR-0071
@@ -300,7 +451,8 @@ answer to a feedback form, and a form core does not know are never read.
 unrelated (not recorded, never read). Permanent, to the DLQ: data the rule
 refuses (`ticket.ErrInvalid`: a guest without a name), and a read that
 finds nothing (`404`: the answer was deleted, or Forms has no such route
-yet). Transient (1, 5, 30 seconds, then the DLQ): Forms down, `401`,
+yet). Transient (1 and 5 seconds, then the wait queues, then the DLQ):
+Forms down, `401`,
 `403` (core's account lacks the role: the realm's fix makes the next try
 go; `skylab_forms_answer_reads_total{result="forbidden"}`), `429`, `5xx`,
 the database. The daily catch-up pull ([form-pulls.md](form-pulls.md))
@@ -312,6 +464,63 @@ report's: `via` (`event`), `event_id`, `form_id`, `response_id`, `status`,
 `tickets_written`, `listing_events`; never the `userId`, a name or an
 e-mail. A form's state writes `"event":"form_state"` with `form_id`,
 `status`, `outcome` and `reminders_cancelled`.
+
+## Names and the catalog
+
+The catalog is machine-readable (ADR-0071, 2026-12-04 addendum, closing its
+deviation 10): each publisher carries the AsyncAPI 3 document of what it
+sends (Keycloak: `e-skylab-keycloak` `rabbitmq-provider/asyncapi.json`;
+Forms: e-skylab `docs/events/forms.asyncapi.json` until Forms carries it),
+e-skylab `docs/events/README.md` lists them with the exchanges, queues, DLX,
+DLQs and the alternate exchange, and core's [`asyncapi.json`](../asyncapi.json)
+says what core reads, on which queue, with `core.retry` and the wait queues
+of the delayed retries. CI checks core's document, its examples against
+their schemas and the CloudEvents rule (each event's `dataschema` is the
+`$id` of its data's schema) (`lint`, `scripts/asyncapi`), and
+`cmd/core-backend`'s test reads every example through core's own decoders.
+
+The consumer-driven side: core's receive schemas are its contract.
+`contracts/` holds copies of the producers' documents, each pinned by its
+repository, path and SHA-256 in `contracts/producers.json`; `lint` checks
+every copy against its digest offline (`scripts/asyncapi/upstream.cjs`), and
+`TestProducerExamplesAreReadByCore` reads every producer example through
+the decoder of the queue it lands on. e-skylab's `tools/asyncapi/contracts.cjs`
+checks the producers' examples against core's receive schemas (and core's
+examples against the producers' send schemas, so a producer narrowing an
+enum is caught) on every e-skylab pull request and nightly, and fails the
+nightly run when a producer's main file no longer has the pinned digest:
+then the copy and the digest are updated here. A producer's own pull request
+runs the same check against core's receive schemas with its candidate
+document (e-skylab's `event-contract` action). Core's receive schemas carry
+no `$id`: that is the producer's schema's.
+
+The rule (CloudEvents 1.0, its MUSTs and SHOULDs): `type` reverse-DNS under
+`com.yildizskylab.` (the routing key is the type without that prefix, so the
+topology's bindings and users' write prefixes do not change), `source` an
+absolute URI (`https://forms.yildizskylab.com`; Keycloak's realm issuer),
+`time` RFC 3339, `dataschema` a URI whose last number is the data's version
+(`tag:yildizskylab.com,2026:schema:<type>:<n>`, RFC 4151), structured mode
+or the AMQP binding's binary mode.
+
+The move to these names, publisher and consumer together (short downtime
+over a compatibility window):
+
+1. This release: core reads the new names and the legacy ones (Forms'
+   `/forms` and `forms.response.created`, Keycloak's body without headers).
+2. Keycloak 3.4.0 and Forms' release that publishes the new names, in any
+   order after step 1. An outbox row keeps the envelope it was written with,
+   so a retry never mixes the two.
+3. When `core.forms`, `core.keycloak`, their DLQs, their wait queues and
+   Forms' outbox hold no message of the legacy names (the release log
+   checks, not a window of days; core counts every delivery in a legacy
+   envelope, `skylab_events_legacy_envelope_total{queue}`, and logs
+   `events_legacy_envelope`): core drops the legacy reading (`formsfeed.LegacySource`, the
+   legacy types, `events.KeycloakSource` and the headerless Keycloak path).
+
+A consumed event's record keys on its source: an event Keycloak or Forms
+published before its move and handed over again after it is recorded under
+its old source, still the same event; its handlers are safe to repeat
+either way.
 
 ## `consumed_events`
 
@@ -338,8 +547,12 @@ and id, the error, and `trace_id` when the event has a valid `traceparent`,
 never the event's data or the password:
 `events_connected`, `events_connect_failed`, `events_connection_lost`,
 `events_consuming`, `events_channel_closed`, `events_handled` (with its
-outcome: processed, duplicate or unrelated), `events_retry`,
-`events_dead_lettered`, `events_settle_failed`,
+outcome: processed, duplicate or unrelated), `events_retry` (an in-process
+retry), `events_retry_delayed` (handed to a wait queue: which retry of how
+many, the wait), `events_retry_unavailable` (no wait queue took the copy, and
+why), `events_dead_lettered` (with the in-process tries and the delayed
+retries it had), `events_legacy_envelope` (an event in a legacy name or
+format, still read), `events_settle_failed`,
 `events_record_cleanup_failed`, `keycloak_account_deleted_by_user`,
 `keycloak_user_deleted_outside_erasure`, `form_response` (`via` `event`),
 `form_response_submitted_at_ignored`, `form_state`,
@@ -351,9 +564,14 @@ outcome: processed, duplicate or unrelated), `events_retry`,
   the cleanup's two counters at the end stay)
 - `skylab_events_connected`, `skylab_events_connect_failures_total`
 - `skylab_events_consuming{queue}`
-- `skylab_events_consumed_total{queue,outcome="processed|duplicate|unrelated|dead_lettered"}`
-- `skylab_events_redelivered_total{queue}`, `skylab_events_retries_total{queue}`
-- `skylab_events_dlq_total{queue,reason="invalid_envelope|permanent|retries_exhausted|handler_panic"}`
+- `skylab_events_consumed_total{queue,outcome="processed|duplicate|unrelated|delayed|dead_lettered"}`
+- `skylab_events_redelivered_total{queue}`, `skylab_events_retries_total{queue}` (in-process)
+- `skylab_events_delayed_retries_total{queue,wait="10s|1m|10m|1h"}`
+- `skylab_events_legacy_envelope_total{queue}`: deliveries in a legacy
+  envelope (Keycloak's body without CloudEvents headers, Forms' `/forms`,
+  `forms.*` or `urn:skylab:schema:` names); the migration's last step waits
+  for it to stop growing
+- `skylab_events_dlq_total{queue,reason="invalid_envelope|permanent|retries_exhausted|retry_unavailable|handler_panic"}`
 - `skylab_events_records_deleted_total`, `skylab_events_record_cleanup_failures_total`
 - `skylab_keycloak_users_deleted_outside_erasure_total` (with the consumer on)
 - with `core.forms` on, or the pulls ([form-pulls.md](form-pulls.md)): `skylab_forms_answers_total{via,outcome}`,
@@ -362,22 +580,30 @@ outcome: processed, duplicate or unrelated), `events_retry`,
 
 ## Tests
 
-`internal/events` has unit tests for the settings, the envelope and its
-`traceparent`, Keycloak's
-format, every outcome of a delivery, the masking of a handler's error in the
+`internal/events` has unit tests for the settings, the envelope (both
+content modes) and its `traceparent`, Keycloak's
+format (3.4.0's CloudEvents and the legacy body), every outcome of a delivery, the masking of a handler's error in the
 log, the reconnection wait and a broker that cannot be reached, and integration tests against PostgreSQL and a real RabbitMQ 4.2
 (`internal/testrabbitmq`, the image e-skylab-keycloak's tests run). The broker
 test sets up ADR-0071's topology (quorum queue, `delivery-limit`,
-at-least-once dead-lettering to a DLQ) and a core user without `configure`
-or `write`, and checks: an event handled once however often it comes, the four
-ways to the DLQ with nothing written, unrelated events, a reconnection after
+at-least-once dead-lettering to a DLQ, wait queues with a short TTL and the
+retry exchange) and a core user without `configure` whose only `write` is
+`core.retry`, and checks: an event handled once however often it comes, the
+four ways to the DLQ with nothing written (the transient one after both wait
+queues), a delayed retry that comes back after its wait and goes, a put-back
+from the DLQ that starts the delayed retries over, a missing wait queue and a
+user without the permission sending a transient failure to the DLQ
+(`retry_unavailable`), a memory alarm (`set_vm_memory_high_watermark`)
+under which two copies reach the DLQ within the publish's bound and a
+shutdown ends, unrelated events, a reconnection after
 the broker drops the connection, a missing queue that leaves the others alone
 and is picked up once declared, a shutdown that returns the delivery in
 hand to its queue, Keycloak's provider format (no id; the same body twice is
 one event), and a consumer the broker cancels while both handlers are busy.
 `cmd/core-backend` tests which Keycloak events wake the user sync, the
 `EVENTS_FORMS_ENABLED` switch and that the forms events' authority passes the
-real authorizer. `internal/formsfeed` tests Forms' data, the version order
+real authorizer, and reads every example of `asyncapi.json` through core's
+decoders. `internal/formsfeed` tests Forms' data, the legacy names, the version order
 (and `forms_record_versions` against PostgreSQL), the claim check with a
 fake Forms (a guest's name never in a log line), every way to the DLQ, the
 form state, and the same answers through an event and through the HTTP
@@ -386,19 +612,26 @@ pending, declined).
 
 ## Against the standard
 
-What matches: RabbitMQ's data safety guidance (manual acknowledgements after
+What matches: CloudEvents 1.0 and its AMQP binding (both content modes read,
+reverse-DNS types, absolute sources; RabbitMQ 4 hands AMQP 0-9-1 headers to an
+AMQP 1.0 consumer as application properties, where the binding puts the
+attributes), an AsyncAPI 3 catalog checked in CI, RabbitMQ's data safety guidance (manual acknowledgements after
 the work is committed, a bounded prefetch, an idempotent consumer, no
 immediate requeue on a quorum queue), the idempotent consumer pattern
 (microservices.io: the message id recorded in the same transaction as the
 business change), CloudEvents' `source` + `id` uniqueness, Azure Service
-Bus' model of a bounded delivery count with a dead-letter queue, and for
+Bus' model of a bounded delivery count with a dead-letter queue, the
+two-level retry of NServiceBus' recoverability and MassTransit (immediate
+retries in the process, then delayed retries through the broker, then the
+DLQ) with the delayed retries on RabbitMQ's own TTL and dead-lettering (a
+wait queue per wait, as NServiceBus' RabbitMQ transport builds its delays;
+no delayed-message plugin), a publish confirmed before the ack (RabbitMQ's
+reliability guide), publishing on a connection of its own, and for
 `core.keycloak` Microsoft Entra provisioning's model: a periodic sync is the
 truth, a change notification only brings the next pass forward.
 
-Deviations: the retries are in the process, not a delayed redelivery (no TTL
-and DLX ring, no delayed-message plugin; ADR-0071 deviation 6); dropping
-repeats is the consumer's, the broker has no duplicate detection window
-(deviation 7); prefetch 20 is under RabbitMQ's suggested 100 to 300, for a
+Deviations: dropping repeats is the consumer's, the broker has no duplicate
+detection window (ADR-0071 deviation 6); prefetch 20 is under RabbitMQ's suggested 100 to 300, for a
 low volume with a database write each; `traceparent` follows CloudEvents'
 Distributed Tracing extension, but core has no tracing (no OpenTelemetry
 spans or collector): the trace id only joins log lines.
@@ -414,3 +647,14 @@ close the gap. Nothing is lost. `forms_record_versions`' down drops it;
 the code before reads no version. The table stays and is cleaned up as
 before; the migration's down drops it, and the code before this change does
 not read it.
+
+The delayed retries roll back with the image: the core before them never
+publishes a copy and retries in the process (1, 5, 30 seconds) as before.
+Copies still in a wait queue come back to their queue when their wait is
+over and are handled the same way (it ignores the two headers). The wait
+queues, `core.retry` and core's `write` on it can stay; ops removes them only
+once the wait queues are empty. Applying the topology before this image (the
+order of a release) changes nothing for the core before it: nothing publishes
+to `core.retry`. This image without the topology, or without the
+permission, sends each transient failure that outlasts the in-process
+retries to the DLQ (`retry_unavailable`), where the put-back finds it.

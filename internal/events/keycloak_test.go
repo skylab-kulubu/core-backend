@@ -113,15 +113,18 @@ func TestDecodeKeycloak(t *testing.T) {
 	}
 }
 
-// Only a users/<id> or groups/<id> resource path is kept; any other is left
-// out, and the event is still read.
+// Only a users/<id>, groups/<id> or users/<id>/groups/<id> (a
+// GROUP_MEMBERSHIP event's) resource path is kept; any other is left out,
+// and the event is still read.
 func TestDecodeKeycloakResourcePath(t *testing.T) {
 	const id = "9a1c4e7b-4444-4444-8444-000000000005"
 	for path, want := range map[string]string{
 		"users/" + id:                          "users/" + id,
 		"groups/" + strings.ToUpper(id):        "groups/" + strings.ToUpper(id),
 		"groups/" + id + "/children":           "",
-		"users/" + id + "/groups/" + id:        "",
+		"users/" + id + "/groups/" + id:        "users/" + id + "/groups/" + id,
+		"users/" + id + "/groups/" + id + "/x": "",
+		"groups/" + id + "/users/" + id:        "",
 		"clients/" + id:                        "",
 		"groups/not-an-id":                     "",
 		"groups/" + id + "0":                   "",

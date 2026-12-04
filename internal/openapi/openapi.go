@@ -1,0 +1,178 @@
+// Package openapi is core's OpenAPI 3.1 document (ADR-0102): openapi.json,
+// built by `make docs` from the swag annotations on the route handlers and
+// served at GET /v1/openapi.json, where the API reference at the root of
+// api.yildizskylab.com reads it. CI rebuilds it and fails on a difference
+// (e-skylab's openapi-gate); internal/httpx's route coverage test keeps every
+// route in it, hidden on purpose, or on the shrinking pending list.
+package openapi
+
+// swag's general annotations (make docs names this file). Each block is its
+// own comment group: swag reads a security definition up to the group's end.
+
+//	@title			SKY LAB core
+//	@version		1.0
+//	@description	SKY LAB'ın üyelik, etkinlik, bilet, sertifika, içerik ve ekip API'si. Kişi uçları kişinin kendi token'ıyla (keycloak), servisler arası uçlar servis hesabının token'ıyla (keycloakApp, Uygulama izni; ADR-0101) çağrılır. Hatalar RFC 9457 problem+json gövdesiyle döner.
+
+//	@securityDefinitions.oauth2.accessCode	keycloak
+//	@authorizationUrl						https://e.yildizskylab.com/realms/e-skylab/protocol/openid-connect/auth
+//	@tokenUrl								https://e.yildizskylab.com/realms/e-skylab/protocol/openid-connect/token
+//	@in
+//	@name
+//	@description							Kişi girişi: Keycloak authorization code (PKCE). A route still checks the person's own core client roles and groups; the API reference's api-docs client adds no right.
+
+//	@securityDefinitions.oauth2.application	keycloakApp
+//	@tokenUrl								https://e.yildizskylab.com/realms/e-skylab/protocol/openid-connect/token
+//	@in
+//	@name
+//	@scope.communication-preferences:read	Takip uygunluğu
+//	@scope.audience:read					Seçilen alıcıların çözümü, kişinin ekipleri
+//	@scope.members:read						Üye çözümü, YK listesi
+//	@scope.users:read						Kişinin ekipleri (Forms)
+//	@description							Uygulama izni (yalnız servis hesabı): Keycloak client credentials. The scopes are core client roles (resource_access.core.roles), not OAuth scopes. Only a service account's token (client_id = azp) is accepted; a person's token is refused whatever roles it holds (ADR-0101).
+
+//	@tag.name			Durum
+//	@tag.description	Servisin canlılığı, hazırlığı ve bu belge; kimliksiz.
+
+//	@tag.name			Üyeler
+//	@tag.description	Kulüp üyeliği: üye arama, üye çözümü, YK listesi (servisler arası, Uygulama izni).
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	_ "embed"
+)
+
+// AnnotatedRealm is the realm the annotations name in the OAuth addresses;
+// Document puts this deployment's issuer in its place.
+const AnnotatedRealm = "https://e.yildizskylab.com/realms/e-skylab"
+
+// Server is where core's routes are, relative to the host the document was
+// read from: production and sandbox serve the same document.
+const Server = "/v1"
+
+//go:embed openapi.json
+var document []byte
+
+// Document is the served document with this deployment's issuer (the
+// KEYCLOAK_URL realm core verifies tokens against) in the OAuth addresses.
+// An empty issuer leaves the built one.
+func Document(issuer string) []byte {
+	issuer = strings.TrimRight(issuer, "/")
+	if issuer == "" || issuer == AnnotatedRealm {
+		return bytes.Clone(document)
+	}
+	return bytes.ReplaceAll(document, []byte(`"`+AnnotatedRealm+`/`), []byte(`"`+issuer+`/`))
+}
+
+// Problem is the error body of every route (RFC 9457; internal/handlers
+// problem.go). Extension members such as code tell the caller how to fix
+// the request.
+type Problem struct {
+	Type     string `json:"type" example:"about:blank"`
+	Title    string `json:"title" example:"Not Found"`
+	Status   int    `json:"status" example:"404"`
+	Detail   string `json:"detail" example:"Not Found"`
+	Instance string `json:"instance" example:"/v1/events/0b6f…"`
+	Code     string `json:"code,omitempty" example:"event_not_published"`
+} //	@name	Problem
+
+var methods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+
+// Build turns swag's OpenAPI 3.1 output into the served document: relative
+// servers; x- extensions on the operation (swag v2 rc5 writes them under
+// responses); `security: []` for a public route (an empty @Security, which
+// swag writes as a nameless scheme); a Problem body as application/problem+json,
+// as handlers.ErrorHandler sends it; a scopes map on every OAuth flow
+// (required; swag leaves it out when empty) and scope descriptions without
+// swag fmt's alignment. The output is indented JSON with sorted keys.
+func Build(swag []byte) ([]byte, error) {
+	var doc map[string]any
+	if err := json.Unmarshal(swag, &doc); err != nil {
+		return nil, fmt.Errorf("swag document: %w", err)
+	}
+	doc["servers"] = []any{map[string]any{"url": Server}}
+	paths, _ := doc["paths"].(map[string]any)
+	for _, item := range paths {
+		m, _ := item.(map[string]any)
+		for _, method := range methods {
+			op, ok := m[method].(map[string]any)
+			if !ok {
+				continue
+			}
+			responses, _ := op["responses"].(map[string]any)
+			for key, value := range responses {
+				if strings.HasPrefix(key, "x-") {
+					op[key] = value
+					delete(responses, key)
+					continue
+				}
+				problemContent(value)
+			}
+			publicSecurity(op)
+		}
+	}
+	components, _ := doc["components"].(map[string]any)
+	schemes, _ := components["securitySchemes"].(map[string]any)
+	for _, scheme := range schemes {
+		flows, _ := scheme.(map[string]any)["flows"].(map[string]any)
+		for _, flow := range flows {
+			f, ok := flow.(map[string]any)
+			if !ok {
+				continue
+			}
+			scopes, ok := f["scopes"].(map[string]any)
+			if !ok {
+				scopes = map[string]any{}
+				f["scopes"] = scopes
+			}
+			for name, description := range scopes {
+				if s, ok := description.(string); ok {
+					scopes[name] = strings.TrimSpace(s)
+				}
+			}
+		}
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "    ")
+	if err := enc.Encode(doc); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// publicSecurity writes an empty @Security (swag: [{"": []}]) as
+// `security: []`, a route that takes no sign-in.
+func publicSecurity(op map[string]any) {
+	requirements, ok := op["security"].([]any)
+	if !ok {
+		return
+	}
+	for _, r := range requirements {
+		m, _ := r.(map[string]any)
+		if _, nameless := m[""]; !nameless || len(m) != 1 {
+			return
+		}
+	}
+	op["security"] = []any{}
+}
+
+// problemContent moves a response whose body is the Problem schema to
+// application/problem+json.
+func problemContent(response any) {
+	content, _ := response.(map[string]any)["content"].(map[string]any)
+	media, ok := content["application/json"].(map[string]any)
+	if !ok || len(content) != 1 {
+		return
+	}
+	schema, _ := media["schema"].(map[string]any)
+	if schema["$ref"] != "#/components/schemas/Problem" {
+		return
+	}
+	delete(content, "application/json")
+	content["application/problem+json"] = media
+}

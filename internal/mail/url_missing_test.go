@@ -19,7 +19,7 @@ func TestMailWithoutURLSaysSoOnEveryAttempt(t *testing.T) {
 	if err := missing.Notify(t.Context(), "ticket", "k", Notification{Type: "t"}); !errors.Is(err, ErrTemplateUnconfigured) {
 		t.Fatalf("notify: %v", err)
 	}
-	if got := missing.Welcome(t.Context(), user.User{Email: "ada@example.com"}); got != WelcomeNotSent {
+	if got := missing.Welcome(t.Context(), "", user.User{Email: "ada@example.com"}); got != WelcomeNotSent {
 		t.Fatalf("welcome: %v", got)
 	}
 	missing.Certificate(t.Context(), "ada@example.com", "Ada", nil)

@@ -109,7 +109,7 @@ func TestService_ListPublicTeamsOmitsStructural(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(teams) != 1 || teams[0].Team != "WEBLAB" {
+	if len(teams) != 1 || teams[0].Team != "WEBLAB" || teams[0].ID != "g-weblab" {
 		t.Fatalf("teams %+v", teams)
 	}
 }
