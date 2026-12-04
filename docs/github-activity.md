@@ -114,7 +114,7 @@ finds it.
 | `GITHUB_ACTIVITY_ORG` | The organisation's login, such as `skylab-kulubu`. |
 | `GITHUB_ACTIVITY_APP_ID` | The GitHub App's ID (its settings page). Not a secret. |
 | `GITHUB_ACTIVITY_INSTALLATION_ID` | Optional: the installation's ID (the number at the end of the installation's settings address). Unset, core asks GitHub. |
-| `GITHUB_ACTIVITY_APP_PRIVATE_KEY` | The app's private key: an OpenBao reference (ADR-0049), `${{vault.bao-<side>.<core appName>/GITHUB_ACTIVITY_APP_PRIVATE_KEY:value}}`. The value is the downloaded `.pem` base64-encoded on one line (a plain PEM, or one with `\n` for its line breaks, also works). |
+| `GITHUB_ACTIVITY_APP_PRIVATE_KEY` | The app's private key: an OpenBao reference (ADR-0049). The value is the downloaded `.pem` base64-encoded on one line (a plain PEM, or one with `\n` for its line breaks, also works). |
 | `GITHUB_ACTIVITY_WINDOW_DAYS` | Optional, 1 to 90, default 30. |
 | `GITHUB_ACTIVITY_WORKERS` | Optional, 1 to 16, default 4. |
 | `GITHUB_ACTIVITY_MAX_PAGES` | Optional, 1 to 50, default 10. |
@@ -135,7 +135,7 @@ requests**, all read-only; nothing else; installable only on this account.
 Install it on all repositories. Generate one private key per side (sandbox,
 production; an app holds several) so that a sandbox leak never reaches
 production and each side's key is revoked on its own.
-`ops/wizards/github-activity-app-wizard.sh` in the hub walks through it and
+An operator wizard walks through it and
 puts each key into its side's OpenBao path.
 
 ### Rollback

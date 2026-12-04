@@ -129,7 +129,7 @@ bucket. Core stores no `Cache-Control` on objects: a zone's Browser Cache TTL
 (4 hours by default) overrides any lower origin `max-age`, so the times are
 set by a Cloudflare Cache Rule on the two CDN hosts instead, which covers
 every object already stored without rewriting one
-(`ops/wizards/cdn-cache-purge-wizard.sh` in the hub sets and checks it):
+(an operator wizard sets and checks it):
 
 - Browser: `max-age=3600`, whatever the origin says.
 - Edge: Cloudflare's defaults, left as they are (R2 sends no `Cache-Control`,
@@ -224,7 +224,7 @@ max-age=3600` means the header names that directive, among others or alone.
 SIGTERM or SIGINT ends it early and deletes its object; a check killed harder
 leaves its object, and the next check deletes every test object older than an
 hour (newer ones may be a running check's). At its longest it takes about
-`-wait` plus three minutes. The hub's `ops/wizards/cdn-cache-purge-wizard.sh`
+`-wait` plus three minutes. An operator wizard
 runs it.
 
 ## Media purpose
@@ -263,7 +263,7 @@ unless its product has a service client configured
 (`MEDIA_SERVICE_CLIENTS`, see [Who may call](#service-attach-api)). Today:
 
 - `cms_image` and `cms_file` (the CMS) stay refused: the CMS has no service
-  account yet, and opening them is Yusuf's decision once it has one;
+  account yet, and opening them is a later decision once it has one;
 - `answer_file` (Skyforms, configured by default) and `certificate_asset`
   are private: refused with `private_media_disabled` while
   `MEDIA_PRIVATE_ENABLED` is off, stored encrypted in the private bucket
@@ -848,8 +848,8 @@ The R2 lifecycle rule below is the backstop for anything all of these miss.
 
 ### R2 lifecycle and CORS
 
-A human step, done by `ops/wizards/media-direct-upload-r2-wizard.sh` in
-sky_lab_genel (sandbox first, then production):
+A human step, done by an operator wizard
+(sandbox first, then production):
 
 - a lifecycle rule on the pending prefix of the public and the private
   bucket of each side (`pending/` in the public bucket, `private/pending/` in
@@ -1130,7 +1130,7 @@ they accepted, so an SVG the sanitizer refuses is stored anyway, as an opaque
 download (`application/octet-stream`, `attachment`, under `files/`) that never
 renders. So is one above 1 MiB (up to 10 MiB), which the sanitizer does not read.
 
-**Yusuf, on Cloudflare:** add a Response Header Transform Rule on `cdn.` for
+**Operator, on Cloudflare:** add a Response Header Transform Rule on `cdn.` for
 paths ending in `.svg` that sets
 `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:`,
 so an SVG opened directly still runs nothing, whatever a sanitizer missed.
@@ -1319,7 +1319,7 @@ recorded apart.
 removed. Skyforms, CMS and superadmin upload without a purpose today, and a
 legacy Media may still be used outside core by its address (CMS content stores
 addresses) after core stops linking it. The only thing that gives one an
-expiry is the orphan switch Yusuf runs after reviewing the legacy report (see
+expiry is the orphan switch the operator runs after reviewing the legacy report (see
 [Legacy Media](#legacy-media)). **Nor does a Media whose detach expiry is
 held**: one the legacy backfill gave a purpose, until the hold is released
 after stage 5 (see [Detach expiry hold](#detach-expiry-hold)).
@@ -1716,8 +1716,8 @@ list it for review instead of taking it for an address core never had.
 
 **When the uploader is not known**: a migration that holds only addresses
 (CMS content, where the editor who placed an image is not recorded) cannot
-name the person. The operator's lookup answers for it, run by Yusuf inside
-the core container, which has the environment; he hands the rows to the
+name the person. The operator's lookup answers for it, run by the operator inside
+the core container, which has the environment; they hand the rows to the
 product:
 
 ```sh
@@ -1814,7 +1814,7 @@ Media next is under [Legacy Media](#legacy-media).
 
 Every Media stored before Media purpose is `legacy` (media redesign ticket
 08, decision Q19: a purpose comes from where the Media is used; a Media used
-nowhere is kept 30 days, reported to Yusuf, then deleted). Core does four
+nowhere is kept 30 days, reported to the operator, then deleted). Core does four
 things with them. Only the first runs by itself; the two commands that end
 retention are for after stage 5 (ticket 18).
 
@@ -1981,7 +1981,7 @@ docker exec <core container> ./core-backend media-legacy-report > legacy-media-r
 ### Orphan expiry switch
 
 `core-backend media-legacy-expire` starts the 30-day window (Q19) of the
-orphans Yusuf reviewed. **It is not run yet.** It must wait until Skyforms
+orphans the operator reviewed. **It is not run yet.** It must wait until Skyforms
 answers and CMS content have their Media attachments (stage 5, ticket 18):
 until then their files are orphans here, and the switch would delete them 30
 days later.
@@ -2014,15 +2014,14 @@ are legacy Media: public at their CDN address, unencrypted, never scanned,
 and held by no Media attachment (Skyforms links only the Answer files it
 uploads with a purpose). Skyforms keeps each answer's Media id in its own
 database, so core cannot tell them from other legacy Media by itself.
-`core-backend media-legacy-answers` moves them into private storage (A5,
-Yusuf, 2026-11-25). Skyforms' code does not change: it already asks core
+`core-backend media-legacy-answers` moves them into private storage (A5). Skyforms' code does not change: it already asks core
 for a read link when an Answer file is private, and shows a rejected one as
 having failed its security scan.
 
 Standard input is a read-only export of Skyforms' database, one `<Media
 id>\t<response id>` line per file answer (a header whose first column is
-`media_id`, empty lines and `#` lines are skipped). The hub's wizard
-(`ops/wizards/a5-eski-forms-dosyalari-wizard.sh`) makes it with a read-only
+`media_id`, empty lines and `#` lines are skipped). An operator wizard
+makes it with a read-only
 transaction. Each Media is looked at once with all of its responses, in id
 order:
 
@@ -2049,7 +2048,7 @@ order:
      rejected for any other reason (`archive_invalid`, `archive_nested`,
      `too_large_to_scan`, `integrity`, `scan_timeout`, …) keeps its public
      object: the scan has deleted its private copy, and the file is not
-     known to be malware. It is counted, for Yusuf to decide.
+     known to be malware. It is counted, for the operator to decide.
 - **Left alone**, and counted: a Media that is not a public legacy one
   (uploaded with a purpose, moved already), unknown to core, archived or
   being purged, used by core or another product too (or whose detach
@@ -2062,7 +2061,7 @@ failed step names the Media id on standard error and the next run takes it
 up from there. The name, uploader, upload time and size stay. Files outside
 the `answer_file` size or type rule are moved all the same (counted): the
 rule is for new uploads, and the scan below is what protects their readers.
-The hub's wizard also leaves out of the export any Media whose id or key
+The wizard also leaves out of the export any Media whose id or key
 appears in the CMS, SkyNotify or core's own tables (other than Media's), so a
 file shown by its address elsewhere is not closed.
 
@@ -2075,11 +2074,11 @@ move, not from its upload.
 
 **What changes for readers.** The old CDN address of a finalized file
 answers `404` once the purge has run, links shared or mailed earlier
-included (decision of Yusuf: they are closed, not redirected, since a
+included (decision: they are closed, not redirected, since a
 redirect would make the file public again). Answer files of forms closed
 long ago are moved too, not deleted. Legacy Media that no Skyforms answer
 names stay legacy; the [orphan report](#orphan-report) and the
-[expiry switch](#orphan-expiry-switch) decide them, after Yusuf has reviewed
+[expiry switch](#orphan-expiry-switch) decide them, after the operator has reviewed
 the list.
 
 Without a flag the command only counts (it reads core's database and asks
@@ -2107,8 +2106,7 @@ Private purposes (`answer_file`, `answer_file_guest`, `certificate_asset`) are s
 second, non-public R2 bucket and never get a public address (ADR-0052, media
 redesign ticket 06, decisions Q16, Q18, Q25, Q28, Q29, G1, G2). Everything
 here sits behind `MEDIA_PRIVATE_ENABLED`, which stays `false` in production
-until the wizard (`ops/wizards/media-private-storage-wizard.sh` in
-sky_lab_genel) has run and Yusuf turns it on.
+until the operator wizard has run and the operator turns it on.
 
 ### Encryption
 
@@ -2333,7 +2331,7 @@ used in production, so there is nothing to move).
 ### Guest Answer file
 
 `answer_file_guest` is an Answer file sent to a Skyforms form that takes
-answers without sign-in (decision of Yusuf and Fatih, 2026-10-04: anonymous
+answers without sign-in (decision: anonymous
 forms take files, with protections and a malware scan). Core opens no
 endpoint without a token for it: the guest's browser sends the file to
 forms-backend, which checks its guest upload session (Cloudflare Turnstile,
@@ -2848,13 +2846,13 @@ Media's record, which is never deleted.
 
 ### ClamAV
 
-A human step, done by `ops/wizards/media-clamav-wizard.sh` in sky_lab_genel
+A human step, done by an operator wizard
 (on the server, sandbox first, then production). It creates a Dokploy
 application for each side, in core's project and environment:
 
 - the official image `clamav/clamav:1.5.4` (pinned; it ships a signature
   database, and freshclam keeps it current);
-- the internal network only (`dokploy-network`), no published port and no
+- the platform's internal network only, no published port and no
   domain. Core reaches it at `<its appName>:3310`;
 - a named volume on `/var/lib/clamav` for the signature database;
 - clamd and freshclam configuration through the image's `CLAMD_CONF_*` and
@@ -2909,7 +2907,7 @@ application for each side, in core's project and environment:
 The wizard waits for clamd to answer and for freshclam's first update. It
 then runs the self-test (below) from inside core's container and prints the
 line for core's environment, `MEDIA_CLAMAV_ADDR=<appName>:3310`; it does not
-set it. Once Yusuf has added it and core has been redeployed, the wizard runs
+set it. Once the operator has added it and core has been redeployed, the wizard runs
 the self-test again with core's own environment and checks core's startup
 line.
 
@@ -3342,11 +3340,10 @@ on the server:
   running service), so a runaway ffmpeg takes down only this container;
 - its own network: the frame service takes no token, so the network is
   what guards it. Each side has a private overlay network,
-  `sky-lab-<env>-frame` (`sky-lab-sandbox-frame`, `sky-lab-production-frame`;
-  ADR-0061's first step), whose only members are the frame service and that
+  (ADR-0061's first step), whose only members are the frame service and that
   side's core. It is not `internal` (the service reads the video from R2) and
   not attachable, so no other container can join it. The frame service is
-  never on `dokploy-network` (`detachDokployNetwork`): Traefik, the event
+  never on the platform's shared network (`detachDokployNetwork`): Traefik, the event
   apps, the other side's core and any other platform container cannot
   resolve or reach it. Core sits on both networks. No published port and no
   domain. The frame wizard creates the network, moves the service onto it
@@ -3385,13 +3382,13 @@ anything, and stops with these steps while the package is private.
 
 #### Setting it up
 
-A human step, done by `ops/wizards/media-frame-wizard.sh` in sky_lab_genel
+A human step, done by an operator wizard
 (on the server, sandbox first, then production). For each side it creates
 a Dokploy application in core's project and environment:
 
 - from the GHCR image at the side's tag (`:sandbox`, `:production`); the
   package must be public, as core's is (the wizard checks, see above);
-- on the internal network only (`dokploy-network`), with no published port
+- on the platform's internal network only, with no published port
   and no domain. Core reaches it at `<its appName>:8080`;
 - 1 CPU and 512 MiB of memory at most, 256 MiB reserved (checked on the
   running Swarm service after the deploy, with the container's user,
@@ -3401,7 +3398,7 @@ a Dokploy application in core's project and environment:
 
 The wizard waits for the service's health, then runs the self-test (below)
 from inside core's container and prints the line for core's environment,
-`MEDIA_FRAME_ADDR=<appName>:8080`; it does not set it. Once Yusuf has added
+`MEDIA_FRAME_ADDR=<appName>:8080`; it does not set it. Once the operator has added
 it and core has been redeployed, the wizard checks core's startup line,
 `media frames: on (frame service at <appName>:8080)`, and runs the
 self-test again with core's own environment.
@@ -3448,7 +3445,7 @@ poster only where the organizers upload one.
 
 On each side, sandbox first:
 
-1. **R2**: `ops/wizards/media-direct-upload-r2-wizard.sh` has run: the
+1. **R2**: the R2 wizard has run: the
    lifecycle rule on `pending/` and the bucket's CORS for the admin panel's
    origin (core-frontend). Without the CORS rule a browser cannot send the
    parts.
@@ -3463,7 +3460,7 @@ On each side, sandbox first:
    `/pending/*` on `cdn.` is in place (both wizards check it). Required
    before `club_file`: a file waiting for its scan is held under
    `pending/scan/`.
-4. **ClamAV**: `ops/wizards/media-clamav-wizard.sh` has run, core's
+4. **ClamAV**: the ClamAV wizard has run, core's
    environment has `MEDIA_CLAMAV_ADDR`, and the self-test in core's
    container finds EICAR. Without it `club_file` is refused
    (`purpose_not_available`) even when switched on. Core's startup line
@@ -3490,7 +3487,7 @@ On each side, sandbox first:
       for the new one into `b.md5`, and `diff a.md5 b.md5` prints nothing.
    4. After the hour, the old address answers `404` and the new one still
       plays.
-6. **Video frames (optional)**: `ops/wizards/media-frame-wizard.sh` has run
+6. **Video frames (optional)**: the frame wizard has run
    on that side and core's environment has `MEDIA_FRAME_ADDR`, so a video
    without an uploaded poster shows a frame of itself
    ([Video frames](#video-frames)). Not needed for `video` to open. It may
@@ -3674,7 +3671,7 @@ rule is one function, `personalOnErasureSQL` in
   it is someone's current profile picture: a picture belongs to the person it
   shows, not to its uploader, so one the erased person uploaded for someone
   else is kept like club content.
-- **Legacy** (decision E1, Yusuf, 2026-09-27): the person's own and purged
+- **Legacy** (decision E1): the person's own and purged
   while only personal uses hold it (nothing, or a Skyforms answer); any other
   use (another product's Media attachment, one of core's own links, the
   safety net, someone's profile) makes it club content.
@@ -3694,7 +3691,7 @@ rule is one function, `personalOnErasureSQL` in
 **Known consequence of E1.** Until stage 5, when the CMS attaches the Media
 its pages use (ticket 18), a legacy image a CMS page uses only by its address,
 with no Media attachment, looks unused: it is purged when its uploader's
-account is erased, and the page loses the image. Yusuf decided this knowingly
+account is erased, and the page loses the image. This was decided knowingly
 (E1).
 
 No new saga step does this; the two existing ones do:
@@ -3826,8 +3823,8 @@ What happens to the records when the request completes is in
   in Event and User responses alike: `stored` (default) or `cloudflare`. Any
   other value stops core at startup.
 
-- `MEDIA_FRAME_ADDR` — the frame service's `host:port` on the frame network
-  `sky-lab-<env>-frame` (its Dokploy application's appName and `8080`,
+- `MEDIA_FRAME_ADDR` — the frame service's `host:port` on the side's frame network
+  (its Dokploy application's name and `8080`,
   printed by the frame wizard; see [The frame service](#the-frame-service)).
   Core must be on that network too. Unset, video frames are off: a video without an uploaded
   poster has none. Anything but `host:port` stops core at startup; without
@@ -3894,12 +3891,12 @@ variable, never its value.
 | `MEDIA_OPENBAO_ADDR` | `http://<OpenBao Swarm service>:8200` | Internal network only; an http(s) address with no path. |
 | `MEDIA_TRANSIT_MOUNT` | `transit/<side>` | |
 | `MEDIA_TRANSIT_KEY` | `media` | |
-| `MEDIA_OPENBAO_ROLE_ID` | `${{vault.bao-<side>.<core appName>/MEDIA_OPENBAO_ROLE_ID:value}}` | Not secret, kept in KV. |
-| `MEDIA_OPENBAO_SECRET_ID` | `${{vault.bao-<side>.<core appName>/MEDIA_OPENBAO_SECRET_ID:value}}` | Secret. |
+| `MEDIA_OPENBAO_ROLE_ID` | OpenBao reference (ADR-0049) | Not secret, kept in KV. |
+| `MEDIA_OPENBAO_SECRET_ID` | OpenBao reference (ADR-0049) | Secret. |
 | `R2_PRIVATE_BUCKET` | `skylab-private-<side>` | Never the public bucket (`R2_BUCKET`). |
-| `R2_PRIVATE_ACCESS_KEY` | `${{vault.bao-<side>.<core appName>/R2_PRIVATE_ACCESS_KEY:value}}` | Scoped to the private bucket; never the public bucket's `R2_ACCESS_KEY`. |
-| `R2_PRIVATE_SECRET_KEY` | `${{vault.bao-<side>.<core appName>/R2_PRIVATE_SECRET_KEY:value}}` | |
-| `MEDIA_LINK_SIGNING_KEY` | `${{vault.bao-<side>.<core appName>/MEDIA_LINK_SIGNING_KEY:value}}` | 32 random bytes, unpadded base64url; the wizard makes it in OpenBao. Signs read links. |
+| `R2_PRIVATE_ACCESS_KEY` | OpenBao reference (ADR-0049) | Scoped to the private bucket; never the public bucket's `R2_ACCESS_KEY`. |
+| `R2_PRIVATE_SECRET_KEY` | OpenBao reference (ADR-0049) | |
+| `MEDIA_LINK_SIGNING_KEY` | OpenBao reference (ADR-0049) | 32 random bytes, unpadded base64url; the wizard makes it in OpenBao. Signs read links. |
 | `PUBLIC_API_ORIGIN` | sandbox `https://sandbox-api.yildizskylab.com`, production `https://api.yildizskylab.com` | Where read links point. Required with the flag on, so a sandbox without it cannot hand out links to production; the sandbox must set it. |
 
 The private bucket uses core's `R2_ENDPOINT`.
