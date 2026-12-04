@@ -2,18 +2,14 @@ package handlers
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"log"
 	"strings"
-	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/doorqr"
-	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
 	"github.com/skylab-kulubu/core-backend/internal/qr"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
@@ -21,21 +17,7 @@ import (
 type TicketHandler struct {
 	svc    ticket.Service
 	logger *log.Logger
-	// formMapper nil takes the forms report as before; set, a report that
-	// names nobody goes through the Events' form mappings.
-	formMapper FormResponseMapper
 }
-
-// FormResponseMapper runs the forms report through the Events' form
-// mappings (formsfeed.MappedGuests): an accepted answer that names nobody
-// gets the guest a mapping builds; any other goes to record as it came.
-type FormResponseMapper interface {
-	RecordReport(ctx context.Context, record formsfeed.RecordFunc, r ticket.FormResponse) (ticket.FormResponseResult, error)
-}
-
-// MapFormResponsesWith turns the form mappings on for the forms report
-// (docs/form-mappings.md), with EVENTS_FORMS_ENABLED=true.
-func (h *TicketHandler) MapFormResponsesWith(m FormResponseMapper) { h.formMapper = m }
 
 func NewTicketHandler(svc ticket.Service) *TicketHandler {
 	return &TicketHandler{svc: svc, logger: log.Default()}
@@ -257,35 +239,12 @@ func (h *TicketHandler) ApplyGuest(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(applied.Ticket)
 }
 
-type formResponseBody struct {
-	ResponseID uuid.UUID  `json:"responseId"`
-	Status     string     `json:"status"`
-	UserID     *uuid.UUID `json:"userId"`
-	Guest      *guestBody `json:"guest"`
-	// SubmittedAt is when the forms service first took the answer,
-	// optional (ticket 12): read by submittedAt, which never refuses the
-	// report for it.
-	SubmittedAt json.RawMessage `json:"submittedAt"`
-	// Invite is the feedback invite's code the answer came with, optional
-	// (etkinlik geri bildirim formu, ticket 04): an unknown one, another
-	// form's or one longer than 64 characters is ignored. Never logged.
-	Invite string `json:"invite"`
-}
-
-// RecordFormResponse takes the forms service's report of an answer to one of
-// its forms (docs/form-response-tickets.md). The answer is 204 whether or not
-// an Event lists the form: the forms service only needs to know it may stop
-// sending the report. An answer that writes no Ticket because every Event of
-// the form is cancelled (ticket 04), or, for an answer whose submittedAt the
-// forms service sent, closed to applications by then (ticket 12), or ended
-// (ADR 0069, addendum of 2026-11-22), is 200 with {"outcome":
-// "event_cancelled"}, {"outcome": "registration_closed"} or {"outcome":
-// "event_ended"}: still a 2xx, which the forms service takes as done. An
-// accepted answer to a full Event is 200 {"outcome": "waitlisted"} (on its
-// waiting list) or {"outcome": "event_full"} (waiting list off; no Ticket;
-// docs/event-capacity.md). A caller who may not
-// report is refused before the request is read, so a malformed request from
-// them is 403 too.
+// RecordFormResponse is the forms service's old HTTP report of an answer
+// (docs/form-response-tickets.md). Deprecated: Forms' core.forms events
+// write the Tickets (ADR-0071); this route only keeps the forms service's
+// old sender quiet until Forms drops it, then it goes with ticket:forms. The
+// caller is checked as before (401, 403); the request is never read, kept
+// or logged, and the answer is 204.
 func (h *TicketHandler) RecordFormResponse(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -294,116 +253,7 @@ func (h *TicketHandler) RecordFormResponse(c fiber.Ctx) error {
 	if !h.svc.CanRecordFormResponse(p) {
 		return ticketError(c, ticket.ErrForbidden)
 	}
-	formID, err := uuid.Parse(c.Params("formId"))
-	if err != nil {
-		return badID(c, "formId")
-	}
-	var body formResponseBody
-	if err := c.Bind().Body(&body); err != nil {
-		return badBody(c)
-	}
-	r := ticket.FormResponse{
-		FormID:      formID,
-		ResponseID:  body.ResponseID,
-		Status:      ticket.FormResponseStatus(body.Status),
-		UserID:      body.UserID,
-		SubmittedAt: h.submittedAt(formID, body.SubmittedAt),
-		Invite:      body.Invite,
-	}
-	if body.Guest != nil {
-		r.Guest = &ticket.GuestInfo{FirstName: body.Guest.FirstName, LastName: body.Guest.LastName, Email: body.Guest.Email}
-	}
-	record := func(ctx context.Context, r ticket.FormResponse) (ticket.FormResponseResult, error) {
-		return h.svc.RecordFormResponse(ctx, p, r)
-	}
-	var result ticket.FormResponseResult
-	if h.formMapper != nil {
-		result, err = h.formMapper.RecordReport(c.Context(), record, r)
-	} else {
-		result, err = record(c.Context(), r)
-	}
-	h.logFormResponse(c, r, result, err)
-	if err != nil {
-		return ticketError(c, err)
-	}
-	switch result.Outcome {
-	case ticket.FormResponseEventCancelled, ticket.FormResponseRegistrationClosed, ticket.FormResponseEventEnded,
-		ticket.FormResponseWaitlisted, ticket.FormResponseEventFull:
-		return c.JSON(fiber.Map{"outcome": result.Outcome})
-	default:
-		return c.SendStatus(fiber.StatusNoContent)
-	}
-}
-
-// submittedAt reads a report's submittedAt: an RFC 3339 time with its zone
-// (Forms sends UTC, with Z). A value that is not one (no zone, not a
-// string) is left out, as if not sent, and the report is not refused for it:
-// the answer then earns its Ticket. The warning names the form, never who
-// answered.
-func (h *TicketHandler) submittedAt(formID uuid.UUID, raw json.RawMessage) *time.Time {
-	if len(bytes.TrimSpace(raw)) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return nil
-	}
-	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
-		if at, err := time.Parse(time.RFC3339Nano, text); err == nil {
-			return &at
-		}
-	}
-	logger := h.logger
-	if logger == nil {
-		logger = log.Default()
-	}
-	payload, err := json.Marshal(struct {
-		Event  string `json:"event"`
-		Level  string `json:"level"`
-		FormID string `json:"form_id"`
-		Reason string `json:"reason"`
-	}{"form_response_submitted_at_ignored", "warn", formID.String(), "not an RFC 3339 time with a zone"})
-	if err == nil {
-		logger.Print(string(payload))
-	}
-	return nil
-}
-
-// logFormResponse writes one JSON line per report core reads: the request's
-// correlation id, the form, the answer's id in Forms, the reported status,
-// how the report ended, how many Tickets it wrote and how many current
-// Events list the form (more than one: a form shared before the one-place
-// rule, ADR 0069 addendum of 2026-11-22; 0 when that was not read). Who
-// answered (the
-// userId, a guest's name or e-mail) never appears, nor does err.
-func (h *TicketHandler) logFormResponse(c fiber.Ctx, r ticket.FormResponse, result ticket.FormResponseResult, err error) {
-	if h.logger == nil {
-		return
-	}
-	status := string(r.Status)
-	switch r.Status {
-	case ticket.FormResponsePending, ticket.FormResponseAccepted, ticket.FormResponseDeclined:
-	default:
-		status = "unknown"
-	}
-	outcome := string(result.Outcome)
-	switch {
-	case errors.Is(err, ticket.ErrInvalid):
-		outcome = "invalid"
-	case err != nil:
-		outcome = "failed"
-	}
-	payload, marshalErr := json.Marshal(struct {
-		Event          string `json:"event"`
-		CorrelationID  string `json:"correlation_id"`
-		FormID         string `json:"form_id"`
-		ResponseID     string `json:"response_id"`
-		Status         string `json:"status"`
-		Outcome        string `json:"outcome"`
-		TicketsWritten int    `json:"tickets_written"`
-		TicketsMarked  int    `json:"tickets_marked"`
-		ListingEvents  int    `json:"listing_events"`
-	}{"form_response", requestid.FromContext(c), r.FormID.String(), r.ResponseID.String(), status, outcome, result.TicketsWritten, result.TicketsMarked, result.ListingEvents})
-	if marshalErr == nil {
-		h.logger.Print(string(payload))
-	}
+	return c.SendStatus(fiber.StatusNoContent)
 }
 
 func (h *TicketHandler) Mine(c fiber.Ctx) error {

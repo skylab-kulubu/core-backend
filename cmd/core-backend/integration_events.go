@@ -19,7 +19,7 @@ import (
 // (keycloakEvents; a part that is off acks its events unread). With forms
 // (EVENTS_FORMS_ENABLED=true) it reads core.forms too, whose events write
 // Tickets, mark feedback invites answered and close feedback forms' reminders
-// by the HTTP report's rule (formsfeed). The hourly cleanup of
+// by the one Ticket rule (formsfeed). The hourly cleanup of
 // forms_record_versions runs always, as consumed_events'. It returns what
 // /v1/metrics shows and a channel that closes once all have stopped. A
 // setting core cannot read stops startup, naming the variable and never its
