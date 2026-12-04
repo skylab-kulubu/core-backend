@@ -345,6 +345,20 @@ func (h *TicketHandler) UndoCheckIn(c fiber.Ctx) error {
 // UndoCheckInByID answers DELETE /v1/sessions/:sessionId/check-ins/:checkInId:
 // UndoCheckIn by the check-in's own id, the one the door activity and the
 // resolve and scan answers carry. 404 for a check-in of another Session.
+//
+//	@Summary		Yoklamayı geri al
+//	@Description	Kapıda alınmış bir yoklamayı kendi kimliğiyle geri alır (kapı etkinliği, resolve ve scan yanıtlarındaki id). Mekân girişi kipinde (venue) aynı id günün mekân girişini (kind entry) geri alır. Başka oturumun yoklaması 404. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@ID				deleteSessionCheckIn
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Param			sessionId	path	string	true	"Oturum kimliği"	format(uuid)
+//	@Param			checkInId	path	string	true	"Yoklama (ya da mekân girişi) kimliği"	format(uuid)
+//	@Success		204			"Geri alındı"
+//	@Failure		400			{object}	openapi.Problem	"Kimlik geçersiz (invalid_id) ya da oturum biletin etkinliğinde değil (session_not_in_event)"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı: taslak, iptal edilmiş etkinlik (session_closed)"
+//	@Failure		404			{object}	openapi.Problem	"Oturum, yoklama ya da bilet yok"
+//	@Router			/sessions/{sessionId}/check-ins/{checkInId} [delete]
 func (h *TicketHandler) UndoCheckInByID(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -368,19 +382,38 @@ type guestCheckInBody struct {
 	Email     string `json:"email"`
 	TicketKey string `json:"ticketKey"`
 	DoorToken string `json:"doorToken"`
-}
+} //	@name	GuestCheckInRequest
 
 // selfCheckInBody is check-in/me's optional body. sky-app's versions that
 // read only the static Session QR send none.
 type selfCheckInBody struct {
 	DoorToken string `json:"doorToken"`
-}
+} //	@name	SelfCheckInRequest
 
 type resolveCheckInBody struct {
 	PersonID string `json:"personId"`
 	Query    string `json:"query"`
-}
+} //	@name	DoorResolveRequest
 
+// CheckInMe is POST /v1/sessions/{sessionId}/check-in/me: the caller's own
+// check-in by the Session QR.
+//
+//	@Summary		Kendi yoklamanı al
+//	@Description	Girişli kişi oturumda kendi biletiyle yoklama alır (oturum QR'ı). Gövde isteğe bağlı: doorToken okutulan kapı ya da yoklama QR'ının dq değeridir; SESSION_QR_MODE=qr iken zorunlu. Token gönderilince (ya da qr kipinde) oturumun zaman penceresi de denetlenir. Yetki: etkinlikte etkin bileti olan herkes.
+//	@ID				checkInSelf
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			sessionId	path		string				true	"Oturum kimliği"	format(uuid)
+//	@Param			body		body		SelfCheckInRequest	false	"Kapı ya da yoklama QR'ının değeri"
+//	@Success		201			{object}	ticket.CheckIn
+//	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, token'ın öznesi kimlik değil (token_subject_invalid)"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Oturum açık değil (session_closed; reason: event_not_published, event_cancelled) ya da QR gerekli, geçersiz, süresi dolmuş, kullanım hakkı bitmiş (door_qr_required, door_qr_invalid, door_qr_expired, door_qr_used_up)"
+//	@Failure		404			{object}	openapi.Problem	"Oturum ya da bilet yok, ya da görülemeyen taslağın"
+//	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+//	@Router			/sessions/{sessionId}/check-in/me [post]
 func (h *TicketHandler) CheckInMe(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -403,6 +436,27 @@ func (h *TicketHandler) CheckInMe(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(ci)
 }
 
+// CheckInGuest is POST /v1/sessions/{sessionId}/check-in/guest: a self
+// check-in on the page the door or attendance QR opens.
+//
+//	@Summary		Misafir yoklaması al
+//	@Description	Kapı ya da yoklama QR'ının açtığı sayfada kişi kendi yoklamasını alır: biletinin yazıldığı e-postayla (misafir ya da üyenin hesap e-postası: birincil, okul) ya da biletinin erişim anahtarıyla (ticketKey). Giriş gerekmez; token gönderilmesi gerekmez, gönderilirse geçerli olmalı. GUEST_SELF_CHECKIN_MODE=qr iken doorToken zorunlu; ticketKey ve üyenin e-postası her kipte doorToken ister. Bilet bulunamazsa 404 guest_ticket_not_found, etkinlik kayıt alıyorsa registrationUrl ile. Başarısız istekler bütçelidir: istemci adresi ve e-posta (ya da anahtar) başına, sonra istemci adresi başına; aşılınca 429 (guest_check_in_rate_limited, retryAfterSeconds).
+//	@ID				checkInGuest
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Security
+//	@Accept			json
+//	@Produce		json
+//	@Param			sessionId	path		string				true	"Oturum kimliği"	format(uuid)
+//	@Param			body		body		GuestCheckInRequest	true	"E-posta ya da bilet anahtarı, QR değeri"
+//	@Success		201			{object}	ticket.CheckIn
+//	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, e-posta ya da anahtar yok (email_or_ticket_key_required)"
+//	@Failure		401			{object}	openapi.Problem	"Gönderilen token geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Oturum açık değil (session_closed) ya da QR gerekli, geçersiz, süresi dolmuş, kullanım hakkı bitmiş (door_qr_required, door_qr_invalid, door_qr_expired, door_qr_used_up)"
+//	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da bilet bulunamadı (guest_ticket_not_found)"
+//	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+//	@Failure		429			{object}	openapi.Problem	"Başarısız deneme bütçesi aşıldı (guest_check_in_rate_limited)"
+//	@Router			/sessions/{sessionId}/check-in/guest [post]
 func (h *TicketHandler) CheckInGuest(c fiber.Ctx) error {
 	sessionID, err := uuid.Parse(c.Params("sessionId"))
 	if err != nil {
@@ -432,6 +486,23 @@ func (h *TicketHandler) CheckInGuest(c fiber.Ctx) error {
 // MintDoorQR answers the door screen: a fresh signed door QR for the Session
 // (docs/guest-self-check-in.md). ?use=display mints the attendance QR for a
 // projection screen instead, with its own use cap.
+//
+//	@Summary		Kapı QR'ı üret
+//	@Description	Kapıdaki ekran için imzalı, kısa ömürlü kapı QR'ı (use=door, varsayılan), projeksiyon için yoklama QR'ı (use=display, kendi kullanım sınırıyla) ya da basılabilir sabit QR (use=static; DOOR_QR_STATIC=off değilse ve oturumun başlangıç ve bitişi varsa, validFrom ile validUntil arasında geçerli). Ekran refreshAfterSeconds sonra yenisini ister. svg=1 ile QR'ın SVG çizimi de svg alanında gelir. Kişi başına dakikada 30 üretim; aşılınca 429 (door_qr_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@ID				mintDoorQR
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			sessionId	path		string	true	"Oturum kimliği"	format(uuid)
+//	@Param			use			query		string	false	"QR türü"	Enums(door,display,static)	default(door)
+//	@Param			svg			query		string	false	"1, true ya da yes: svg alanı da gelir"
+//	@Success		201			{object}	DoorQRWithSVG	"svg alanı yalnız svg=1 ile"
+//	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da use (invalid_query) geçersiz, sabit QR kapalı (door_qr_static_off) ya da oturumun saatleri yok (session_times_required)"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
+//	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da görülemeyen taslağın"
+//	@Failure		429			{object}	openapi.Problem	"Üretim bütçesi aşıldı (door_qr_rate_limited)"
+//	@Router			/sessions/{sessionId}/door-qr [post]
 func (h *TicketHandler) MintDoorQR(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -476,8 +547,28 @@ func queryFlag(raw string) bool {
 type doorQRWithSVG struct {
 	ticket.DoorQR
 	SVG string `json:"svg"`
-}
+} //	@name	DoorQRWithSVG
 
+// ResolveAndCheckIn is POST /v1/sessions/{sessionId}/check-in/resolve: the
+// door desk finds a Ticket by its code, its holder or a name or e-mail and
+// checks it in.
+//
+//	@Summary		Kapı masasında bul ve yoklama al
+//	@Description	Kapı masası bileti bulur ve yoklamasını alır: query bilet kodu, ad soyad ya da e-posta (önce bilet kodu denenir); personId kişinin kimliği. Biri gerekli. Birden çok bilet eşleşirse 409 ambiguous_match. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@ID				resolveDoorCheckIn
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			sessionId	path		string				true	"Oturum kimliği"	format(uuid)
+//	@Param			body		body		DoorResolveRequest	true	"Aranan kişi"
+//	@Success		201			{object}	ticket.DoorCheckIn
+//	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, personId kimlik değil (door_target_invalid), arama boş (door_query_required)"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
+//	@Failure		404			{object}	openapi.Problem	"Oturum ya da bilet yok, ya da görülemeyen taslağın"
+//	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), birden çok eşleşme (ambiguous_match), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+//	@Router			/sessions/{sessionId}/check-in/resolve [post]
 func (h *TicketHandler) ResolveAndCheckIn(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -506,6 +597,23 @@ func (h *TicketHandler) ResolveAndCheckIn(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(created)
 }
 
+// DoorActivity is GET /v1/sessions/{sessionId}/check-ins: the door's latest
+// check-ins at the Session and how many it has.
+//
+//	@Summary		Kapı etkinliğini listele
+//	@Description	Oturumun son 20 yoklaması (en yenisi önce) ve toplamı. Mekân girişi kipinde (venue) günün mekân girişleri de kind entry ile gelir; kind=check_in yalnız oturumun yoklamalarını verir. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@ID				listSessionCheckIns
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			sessionId	path		string	true	"Oturum kimliği"	format(uuid)
+//	@Param			kind		query		string	false	"check_in: mekân girişleri olmadan"	Enums(check_in)
+//	@Success		200			{object}	ticket.DoorActivity
+//	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da kind (invalid_query) geçersiz"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok"
+//	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da görülemeyen taslağın"
+//	@Router			/sessions/{sessionId}/check-ins [get]
 func (h *TicketHandler) DoorActivity(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {

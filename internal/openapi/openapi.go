@@ -11,7 +11,7 @@ package openapi
 
 //	@title			SKY LAB core
 //	@version		1.0
-//	@description	SKY LAB'ın üyelik, etkinlik, bilet, sertifika, içerik ve ekip API'si. Kişi uçları kişinin kendi token'ıyla (keycloak), servisler arası uçlar servis hesabının token'ıyla (keycloakApp, Uygulama izni; ADR-0101) çağrılır. Hatalar RFC 9457 problem+json gövdesiyle döner.
+//	@description	SKY LAB'ın üyelik, etkinlik, bilet, sertifika, içerik ve ekip API'si. Kişi uçları kişinin kendi token'ıyla (keycloak), servisler arası uçlar servis hesabının token'ıyla (keycloakApp, Uygulama izni; ADR-0101) çağrılır. Hatalar RFC 9457 problem+json gövdesiyle döner. Girişli her uç, hesap erişim kapısı ya da kişinin grupları (Group overage, ADR-0059) okunamazsa 503 dönebilir; bu, işlemlerde ayrıca yazılmaz. Yetki kararı kişinin kendi core client rolleri ve gruplarıyla verilir (ADR-0059); core, uygulama tercihleri dışında token'ın hangi istemciye kesildiğine bakmaz. Yönetim paneli aynı uçları kendi yönetici token'ıyla (ADR-0058) çağırır; belge sayfasından deneyen kişi yalnız kendi haklarıyla dener, sayfa yeni hak açmaz.
 
 //	@securityDefinitions.oauth2.accessCode	keycloak
 //	@authorizationUrl						https://e.yildizskylab.com/realms/e-skylab/protocol/openid-connect/auth
@@ -28,6 +28,8 @@ package openapi
 //	@scope.audience:read					Seçilen alıcıların çözümü, kişinin ekipleri
 //	@scope.members:read						Üye çözümü, YK listesi
 //	@scope.users:read						Kişinin ekipleri (Forms)
+//	@scope.consent:record					İletişim izni kaydı, geri çekme ve sorgu (ürünler)
+//	@scope.consent:audience:read			İzinli alıcı listesi ve yenileme isteği (SkyNotify)
 //	@description							Uygulama izni (yalnız servis hesabı): Keycloak client credentials. The scopes are core client roles (resource_access.core.roles), not OAuth scopes. Only a service account's token (client_id = azp) is accepted; a person's token is refused whatever roles it holds (ADR-0101).
 
 //	@tag.name			Durum
@@ -35,6 +37,39 @@ package openapi
 
 //	@tag.name			Üyeler
 //	@tag.description	Kulüp üyeliği: üye arama, üye çözümü, YK listesi (servisler arası, Uygulama izni).
+
+//	@tag.name			Hesabım
+//	@tag.description	Girişli kişinin kendi kaydı ve profil fotoğrafı, panelde ne yapabileceği (yetenekler), yönettiği gruplar, kendi iletişim izinleri, duyuru tercihi ve uygulama tercihleri.
+
+//	@tag.name			Kişiler
+//	@tag.description	Kişilerin core kaydı ve Keycloak hesabı: liste, kişi kartı, hesap işlemleri, ek client rolleri (yönetim paneli).
+
+//	@tag.name			İletişim izinleri
+//	@tag.description	İletişim izinleri (açık rıza): e-postadaki onay ve geri çekme bağlantıları, ürünlerin servis hesabıyla kayıt ve sorgu, yenileme isteği.
+
+//	@tag.name			Duyuru tercihleri
+//	@tag.description	Her duyuru e-postasındaki abonelikten çıkış bağlantısı.
+
+//	@tag.name			Veri sahibi başvuruları
+//	@tag.description	KVKK md. 11 veri sahibi başvurularının defteri.
+
+//	@tag.name			Hesap silme
+//	@tag.description	Kişinin kendi hesabını silmesi ve silmenin durumu.
+
+//	@tag.name			Uygulamalar
+//	@tag.description	Uygulama atamaları: bir uygulamanın rolünü kişilere ya da ekiplere vermek, geri almak ve geçmişi.
+
+//	@tag.name			Yönetim üyelikleri
+//	@tag.description	Yönetim gruplarındaki üyeliklerin dönemleri: uzatma, devir, kaldırma.
+
+//	@tag.name			Genel bakış
+//	@tag.description	Yönetim panelinin özet sayıları ve kulübün GitHub etkinliği.
+
+//	@tag.name			SkyPass
+//	@tag.description	Kişinin dijital üye kartı: QR, öğrenci kartı bağlama, Google Wallet ve kapının doğruladığı anahtarlar.
+
+//	@tag.name			Oturumlar
+//	@tag.description	Etkinlik günlerinin oturumları, oturumda yoklama ve kapı QR'ı.
 
 import (
 	"bytes"
@@ -69,7 +104,7 @@ func Document(issuer string) []byte {
 
 // Problem is the error body of every route (RFC 9457; internal/handlers
 // problem.go). Extension members such as code tell the caller how to fix
-// the request.
+// the request; Build lets the document's Problem take any other one.
 type Problem struct {
 	Type     string `json:"type" example:"about:blank"`
 	Title    string `json:"title" example:"Not Found"`
@@ -85,9 +120,12 @@ var methods = []string{"get", "put", "post", "delete", "options", "head", "patch
 // servers; x- extensions on the operation (swag v2 rc5 writes them under
 // responses); `security: []` for a public route (an empty @Security, which
 // swag writes as a nameless scheme); a Problem body as application/problem+json,
-// as handlers.ErrorHandler sends it; a scopes map on every OAuth flow
-// (required; swag leaves it out when empty) and scope descriptions without
-// swag fmt's alignment. The output is indented JSON with sorted keys.
+// as handlers.ErrorHandler sends it; request bodies and file bodies the way
+// OpenAPI 3.1 writes them (requestBody, binaryBody); a scopes map on every
+// OAuth flow (required; swag leaves it out when empty) and scope
+// descriptions without swag fmt's alignment. The output is indented JSON
+// with sorted keys. A form parameter (@Param … formData) is refused: swag
+// rc5 writes it as no valid schema, so a form body is a struct.
 func Build(swag []byte) ([]byte, error) {
 	var doc map[string]any
 	if err := json.Unmarshal(swag, &doc); err != nil {
@@ -95,7 +133,7 @@ func Build(swag []byte) ([]byte, error) {
 	}
 	doc["servers"] = []any{map[string]any{"url": Server}}
 	paths, _ := doc["paths"].(map[string]any)
-	for _, item := range paths {
+	for path, item := range paths {
 		m, _ := item.(map[string]any)
 		for _, method := range methods {
 			op, ok := m[method].(map[string]any)
@@ -110,11 +148,23 @@ func Build(swag []byte) ([]byte, error) {
 					continue
 				}
 				problemContent(value)
+				binaryBody(value)
+			}
+			if err := requestBody(op); err != nil {
+				return nil, fmt.Errorf("%s %s: %w", strings.ToUpper(method), path, err)
 			}
 			publicSecurity(op)
 		}
 	}
 	components, _ := doc["components"].(map[string]any)
+	// RFC 9457 §3.2: a problem may carry extension members beside code
+	// (param, reason, limits…); the schema names the common ones and
+	// takes the rest.
+	if schemas, ok := components["schemas"].(map[string]any); ok {
+		if problem, ok := schemas["Problem"].(map[string]any); ok {
+			problem["additionalProperties"] = true
+		}
+	}
 	schemes, _ := components["securitySchemes"].(map[string]any)
 	for _, scheme := range schemes {
 		flows, _ := scheme.(map[string]any)["flows"].(map[string]any)
@@ -146,33 +196,114 @@ func Build(swag []byte) ([]byte, error) {
 }
 
 // publicSecurity writes an empty @Security (swag: [{"": []}]) as
-// `security: []`, a route that takes no sign-in.
+// `security: []`, a route that takes no sign-in. Beside a named scheme
+// (@Security keycloak, then an empty @Security) it is `{}`: a route that
+// answers without a token too, and reads one when it is sent (Bearer lets
+// a request without Authorization through; the handler decides).
 func publicSecurity(op map[string]any) {
 	requirements, ok := op["security"].([]any)
 	if !ok {
 		return
 	}
+	named := false
 	for _, r := range requirements {
 		m, _ := r.(map[string]any)
 		if _, nameless := m[""]; !nameless || len(m) != 1 {
-			return
+			named = true
 		}
 	}
-	op["security"] = []any{}
+	if !named {
+		op["security"] = []any{}
+		return
+	}
+	for i, r := range requirements {
+		m, _ := r.(map[string]any)
+		if _, nameless := m[""]; nameless && len(m) == 1 {
+			requirements[i] = map[string]any{}
+		}
+	}
 }
 
 // problemContent moves a response whose body is the Problem schema to
-// application/problem+json.
+// application/problem+json, whatever the operation's @Produce named:
+// handlers.ErrorHandler and problem() always send that type.
 func problemContent(response any) {
 	content, _ := response.(map[string]any)["content"].(map[string]any)
-	media, ok := content["application/json"].(map[string]any)
-	if !ok || len(content) != 1 {
+	if len(content) == 0 {
 		return
 	}
-	schema, _ := media["schema"].(map[string]any)
-	if schema["$ref"] != "#/components/schemas/Problem" {
-		return
+	var media any
+	for _, m := range content {
+		schema, _ := m.(map[string]any)["schema"].(map[string]any)
+		if schema["$ref"] != "#/components/schemas/Problem" {
+			return
+		}
+		media = m
 	}
-	delete(content, "application/json")
+	for name := range content {
+		delete(content, name)
+	}
 	content["application/problem+json"] = media
+}
+
+// requestBody writes a @Param … body the way OpenAPI 3.1 does. swag rc5
+// writes a struct body as oneOf a bare object and the struct (with a
+// "summary" no schema has); the bare object goes. With @Accept
+// multipart/form-data it leaves the multipart body a bare object and puts
+// the struct under application/json; the struct moves to the multipart body.
+func requestBody(op map[string]any) error {
+	body, ok := op["requestBody"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	content, _ := body["content"].(map[string]any)
+	if _, ok := content["application/x-www-form-urlencoded"]; ok {
+		return fmt.Errorf("a formData parameter: write the form as a struct (@Param body body T) with @Accept multipart/form-data")
+	}
+	for _, m := range content {
+		media, _ := m.(map[string]any)
+		schema, _ := media["schema"].(map[string]any)
+		if alternatives, ok := schema["oneOf"].([]any); ok {
+			var kept []any
+			for _, a := range alternatives {
+				if bareObject(a) {
+					continue
+				}
+				kept = append(kept, a)
+			}
+			if len(kept) == 1 {
+				schema = kept[0].(map[string]any)
+			} else {
+				schema["oneOf"] = kept
+			}
+		}
+		delete(schema, "summary")
+		media["schema"] = schema
+	}
+	multipart, _ := content["multipart/form-data"].(map[string]any)
+	if multipart != nil && bareObject(multipart["schema"]) {
+		if json, ok := content["application/json"].(map[string]any); ok {
+			multipart["schema"] = json["schema"]
+			delete(content, "application/json")
+		}
+	}
+	return nil
+}
+
+func bareObject(schema any) bool {
+	m, _ := schema.(map[string]any)
+	return len(m) == 1 && m["type"] == "object"
+}
+
+// binaryBody writes swag's {file} (type "file", which OpenAPI 3.1 has no
+// longer) as a binary string.
+func binaryBody(response any) {
+	content, _ := response.(map[string]any)["content"].(map[string]any)
+	for _, m := range content {
+		media, _ := m.(map[string]any)
+		schema, _ := media["schema"].(map[string]any)
+		if schema["type"] == "file" {
+			media["schema"] = map[string]any{"type": "string", "format": "binary"}
+		}
+	}
 }
