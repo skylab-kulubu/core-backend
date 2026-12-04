@@ -215,15 +215,16 @@ Log lines (JSON, ids only): `core_event_published` (type, id),
 ## Turning it on
 
 1. Ops: `core.events` (topic, durable), core's write permission, SkyMail's
-   user, `skymail.core` with its DLQ and bindings (topology and users
-   files, the set-up wizard).
+   user, `skymail.core` with its DLQ and bindings, and `core.keycloak`'s
+   binding for `GROUP_MEMBERSHIP` (topology and users files, the set-up
+   wizard; that binding stays empty, and harmless, until step 5).
 2. Core with this change, `EVENTS_PUBLISH_ENABLED=false` (nothing happens).
 3. SkyMail's consumer, so that `skymail.core` has one before the first
    event (no `unrouted`, no queue without a consumer).
 4. `EVENTS_PUBLISH_ENABLED=true` and a redeploy: the first pass records
    everyone, then changes are published.
-5. `core.keycloak`'s binding for `GROUP_MEMBERSHIP`, then Keycloak's
-   provider.
+5. Keycloak's provider that publishes `GROUP_MEMBERSHIP` (its binding is
+   there since step 1).
 
 ## Tests
 
