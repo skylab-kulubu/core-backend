@@ -81,7 +81,9 @@ func TestWalkInOnPostgres(t *testing.T) {
 	if basis != "door_staff" || via.String() != artlab.ID || outcome != "ok" {
 		t.Fatalf("audit row %s %s %s", basis, via, outcome)
 	}
-	for _, private := range []string{"ayse", "532", "Yıldız", "Ayşe"} {
+	// The whole number, not a piece of it: "532" alone turns up in a random
+	// id now and then (the record carries the event's and the ticket's).
+	for _, private := range []string{"ayse", "5321234567", "532 123", "Yıldız", "Ayşe", "Yılmaz"} {
 		if strings.Contains(after, private) {
 			t.Fatalf("the audit row names the guest: %s", after)
 		}
