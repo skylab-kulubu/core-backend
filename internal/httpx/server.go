@@ -513,7 +513,7 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/skypass/jwks", pass.JWKS)
 		// The same keys under the door's name: SkyPass's and the Ticket
 		// QR's (docs/ticket-qr.md).
-		app.Get("/v1/door/jwks", pass.JWKS)
+		app.Get("/v1/door/jwks", pass.DoorJWKS)
 	}
 	if deps.SelfDeletion != nil {
 		selfDeletion := handlers.NewAccountDeletionHandler(deps.SelfDeletion, deps.ParseSelfDeleteContext, deps.ParseSelfDeleteSudo, deps.ParseSelfDeleteBearer)
@@ -1078,7 +1078,7 @@ func New(deps Deps) *fiber.App {
 		// One route for whatever the door scanned (docs/ticket-qr.md):
 		// check-in/scan is its name, check-in/skypass the old one the
 		// released sky-app calls, kept as is.
-		app.Post("/v1/sessions/:sessionId/check-in/skypass", pass.CheckInSession)
+		app.Post("/v1/sessions/:sessionId/check-in/skypass", pass.CheckInSessionSkyPass)
 		app.Post("/v1/sessions/:sessionId/check-in/scan", pass.CheckInSession)
 		app.Post("/v1/events/:eventId/entries/scan", pass.EnterEvent)
 	}

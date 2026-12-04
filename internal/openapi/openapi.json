@@ -14,6 +14,108 @@
                 },
                 "type": "object"
             },
+            "DoorQRWithSVG": {
+                "properties": {
+                    "eventId": {
+                        "type": "string"
+                    },
+                    "expiresAt": {
+                        "type": "string"
+                    },
+                    "issuedAt": {
+                        "type": "string"
+                    },
+                    "maxUses": {
+                        "type": "integer"
+                    },
+                    "refreshAfterSeconds": {
+                        "type": "integer"
+                    },
+                    "sessionId": {
+                        "type": "string"
+                    },
+                    "sessionQrMode": {
+                        "type": "string"
+                    },
+                    "svg": {
+                        "type": "string"
+                    },
+                    "token": {
+                        "type": "string"
+                    },
+                    "url": {
+                        "type": "string"
+                    },
+                    "use": {
+                        "type": "string"
+                    },
+                    "validFrom": {
+                        "type": "string"
+                    },
+                    "validUntil": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "DoorResolveRequest": {
+                "properties": {
+                    "personId": {
+                        "type": "string"
+                    },
+                    "query": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "DoorScanDuplicate": {
+                "properties": {
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "duplicate": {
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "description": "ID and CreatedAt are the record's, when it could be read.",
+                        "type": "string"
+                    },
+                    "kind": {
+                        "description": "Kind is check_in, or entry for the day's Venue entry.",
+                        "example": "check_in",
+                        "type": "string"
+                    },
+                    "name": {
+                        "description": "Name is the person's, on a Venue entry.",
+                        "type": "string"
+                    },
+                    "scannedAt": {
+                        "description": "ScannedAt is null for a scan core took as it came.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "DoorScanRequest": {
+                "properties": {
+                    "checkIn": {
+                        "description": "CheckIn asks a scan at a Session's door for the Session's Check-in\nin the venue mode too (docs/venue-entry.md); the Event's door\nignores it.",
+                        "type": "boolean"
+                    },
+                    "scannedAt": {
+                        "description": "ScannedAt is when the door device took the scan, for a scan it\nsends later (RFC 3339; docs/offline-door.md). Empty: now.",
+                        "type": "string"
+                    },
+                    "token": {
+                        "type": "string"
+                    },
+                    "uid": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "EmailVerifyRequest": {
                 "properties": {
                     "kind": {
@@ -21,6 +123,68 @@
                             "primary",
                             "personal"
                         ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "FeedbackCloseResult": {
+                "properties": {
+                    "cancelled": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "FeedbackSendResult": {
+                "properties": {
+                    "recipients": {
+                        "type": "integer"
+                    },
+                    "sent": {
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "GuestCheckInRequest": {
+                "properties": {
+                    "doorToken": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "ticketKey": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ManagementTermExtendRequest": {
+                "properties": {
+                    "endsAt": {
+                        "description": "EndsAt is a day, \"2027-09-30\": the term ends at its end in\nIstanbul.",
+                        "example": "2027-09-30",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ManagementTermHandoverRequest": {
+                "properties": {
+                    "endsAt": {
+                        "type": "string"
+                    },
+                    "mode": {
+                        "description": "Mode is \"immediate\" or \"at_term_end\".",
+                        "type": "string"
+                    },
+                    "unverifiedAck": {
+                        "description": "UnverifiedAck confirms the warning of adding someone not YTÜ-linked\nto a Privileged Group, as the member route's does.",
+                        "type": "boolean"
+                    },
+                    "userId": {
                         "type": "string"
                     }
                 },
@@ -340,6 +504,90 @@
                 ],
                 "type": "object"
             },
+            "SelfCheckInRequest": {
+                "properties": {
+                    "doorToken": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "SessionRequest": {
+                "properties": {
+                    "cancelled": {
+                        "type": "boolean"
+                    },
+                    "certificateCounted": {
+                        "description": "The certificate rule's marks (docs/certificate-rule.md).",
+                        "type": "boolean"
+                    },
+                    "certificateRequired": {
+                        "type": "boolean"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "endTime": {
+                        "type": "string"
+                    },
+                    "eventDayId": {
+                        "description": "EventDayID is the day the Session is on; an update ignores it.",
+                        "example": "5f7c2a8e-0000-4000-8000-000000000001",
+                        "type": "string"
+                    },
+                    "feedbackAutoSend": {
+                        "type": "boolean"
+                    },
+                    "feedbackFormAlias": {
+                        "type": "string"
+                    },
+                    "feedbackFormUrl": {
+                        "description": "The Session's own feedback form (per_session mode) and its short\nlink alias; feedbackAutoSend mails it when the Session ends.",
+                        "type": "string"
+                    },
+                    "orderIndex": {
+                        "type": "integer"
+                    },
+                    "sessionType": {
+                        "example": "PRESENTATION",
+                        "type": "string"
+                    },
+                    "speakerLinkedin": {
+                        "type": "string"
+                    },
+                    "speakerName": {
+                        "example": "Ayşe Yılmaz",
+                        "type": "string"
+                    },
+                    "startTime": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "example": "Açılış",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "SkyPassCardBindRequest": {
+                "properties": {
+                    "uid": {
+                        "type": "string"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "SkyPassVerifyRequest": {
+                "properties": {
+                    "token": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "TemporaryPasswordRequest": {
                 "properties": {
                     "password": {
@@ -454,6 +702,675 @@
                 },
                 "type": "object"
             },
+            "dashboard.Applications": {
+                "properties": {
+                    "checkedIn": {
+                        "type": "integer"
+                    },
+                    "daily": {
+                        "description": "Daily counts them by the day they came in, DailyDays days up to\ntoday, oldest first.",
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.DayCount"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "guests": {
+                        "type": "integer"
+                    },
+                    "members": {
+                        "type": "integer"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.CertificateCounts": {
+                "properties": {
+                    "issued": {
+                        "type": "integer"
+                    },
+                    "period": {
+                        "$ref": "#/components/schemas/dashboard.Period"
+                    },
+                    "revoked": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.Club": {
+                "description": "Club counts the published Events, whoever owns them: what everyone\nmay see.",
+                "properties": {
+                    "eventsByMonth": {
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.MonthCount"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "eventsByTeam": {
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.TeamCount"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.Compare": {
+                "description": "Compare is nil for a caller the summary covers no Event of and who\nmay not read people.",
+                "properties": {
+                    "applications": {
+                        "$ref": "#/components/schemas/dashboard.Period"
+                    },
+                    "attendees": {
+                        "$ref": "#/components/schemas/dashboard.Period"
+                    },
+                    "days": {
+                        "type": "integer"
+                    },
+                    "events": {
+                        "$ref": "#/components/schemas/dashboard.Period"
+                    },
+                    "newMembers": {
+                        "$ref": "#/components/schemas/dashboard.Period"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.DailyActivity": {
+                "properties": {
+                    "applications": {
+                        "type": "integer"
+                    },
+                    "attendees": {
+                        "type": "integer"
+                    },
+                    "date": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.DayCount": {
+                "properties": {
+                    "count": {
+                        "type": "integer"
+                    },
+                    "date": {
+                        "description": "Date is the day in TimeZone, YYYY-MM-DD.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.EventCounts": {
+                "properties": {
+                    "byMonth": {
+                        "description": "ByMonth counts them by the month they start in, EventMonths months\nup to this one, oldest first.",
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.MonthCount"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "live": {
+                        "description": "Live are running now.",
+                        "type": "integer"
+                    },
+                    "total": {
+                        "type": "integer"
+                    },
+                    "upcoming": {
+                        "description": "Upcoming have not started yet.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.EventStat": {
+                "properties": {
+                    "active": {
+                        "description": "Active is derived (ADR 0066): published and not ended at the\nsummary's time. Status is the Event's stored status.",
+                        "type": "boolean"
+                    },
+                    "applications": {
+                        "type": "integer"
+                    },
+                    "capacity": {
+                        "type": "integer"
+                    },
+                    "checkedIn": {
+                        "type": "integer"
+                    },
+                    "coverImageUrl": {
+                        "type": "string"
+                    },
+                    "dailyApplications": {
+                        "description": "DailyApplications are the Event's applications per day,\nEventDailyDays days up to today, oldest first.",
+                        "items": {
+                            "type": "integer"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "endDate": {
+                        "type": "string"
+                    },
+                    "guests": {
+                        "type": "integer"
+                    },
+                    "hasApplicationForm": {
+                        "description": "HasApplicationForm is false when the Event links no form, main or\nextra.",
+                        "type": "boolean"
+                    },
+                    "hasCoverImage": {
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "live": {
+                        "type": "boolean"
+                    },
+                    "location": {
+                        "type": "string"
+                    },
+                    "members": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "type": "string"
+                    },
+                    "startDate": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/event.Status"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.EventStatsAnswer": {
+                "properties": {
+                    "eventStats": {
+                        "description": "EventStats are every covered Event, past, still to come and undated\nalike, by start date, undated ones last by name.",
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.EventStat"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "generatedAt": {
+                        "type": "string"
+                    },
+                    "timeZone": {
+                        "description": "TimeZone is the zone the days of DailyApplications are counted in.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.FailedCertificates": {
+                "properties": {
+                    "eventId": {
+                        "type": "string"
+                    },
+                    "eventName": {
+                        "type": "string"
+                    },
+                    "failed": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.Home": {
+                "description": "Home is the panel's home page: left out when core has no HomeStore\n(development) and for a product's service account.",
+                "properties": {
+                    "certificates": {
+                        "$ref": "#/components/schemas/dashboard.CertificateCounts"
+                    },
+                    "club": {
+                        "$ref": "#/components/schemas/dashboard.Club"
+                    },
+                    "compare": {
+                        "$ref": "#/components/schemas/dashboard.Compare"
+                    },
+                    "daily": {
+                        "description": "Daily, Monthly, Teams, Sessions and Certificates are the covered\nEvents' charts (home_charts.go); empty or nil when none is covered.",
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.DailyActivity"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "monthly": {
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.MonthlyActivity"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "season": {
+                        "$ref": "#/components/schemas/dashboard.SeasonSummary"
+                    },
+                    "sessions": {
+                        "type": "integer"
+                    },
+                    "teams": {
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.TeamActivity"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "todo": {
+                        "$ref": "#/components/schemas/dashboard.Todo"
+                    },
+                    "week": {
+                        "$ref": "#/components/schemas/dashboard.Week"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.IncompleteEvent": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "live": {
+                        "type": "boolean"
+                    },
+                    "missing": {
+                        "description": "Missing are MissingLocation, MissingForm and MissingSessions, in\nthat order.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "type": "string"
+                    },
+                    "startDate": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.Joiner": {
+                "properties": {
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "profilePictureSizes": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/media.ImageAddress"
+                        },
+                        "type": "object"
+                    },
+                    "profilePictureUrl": {
+                        "description": "ProfilePictureURL and ProfilePictureSizes are the person's profile\npicture as the public team list and /v1/users/me answer it: its\naddress and its card and page addresses. Omitted for a person without\na picture.",
+                        "type": "string"
+                    },
+                    "registeredAt": {
+                        "description": "RegisteredAt is when their Keycloak account was created.",
+                        "type": "string"
+                    },
+                    "teams": {
+                        "description": "Teams are the names of the teams under UYELER the person sits in\n(leadership subgroups count as their team), sorted. A caller who may\nnot read people whole (User ReadFull) gets the publicly listed ones only.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.Members": {
+                "description": "Members is nil for a caller who may not read people.",
+                "properties": {
+                    "active": {
+                        "type": "integer"
+                    },
+                    "asOf": {
+                        "description": "AsOf is when the Members tree was read: usually less than\nDefaultMembersTTL ago, older while Keycloak cannot be read.",
+                        "type": "string"
+                    },
+                    "newByMonth": {
+                        "description": "NewByMonth counts the active Members by the month their Keycloak\naccount was created, MemberMonths months up to this one, oldest\nfirst. Keycloak keeps no date for joining a Group, so this is when\nthe person registered, not when they were put in the tree.",
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.MonthCount"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "recentJoiners": {
+                        "description": "RecentJoiners are the active Members who registered last, newest\nfirst.",
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.Joiner"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.MonthCount": {
+                "properties": {
+                    "count": {
+                        "type": "integer"
+                    },
+                    "month": {
+                        "description": "Month is the month in TimeZone, YYYY-MM.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.MonthlyActivity": {
+                "properties": {
+                    "applications": {
+                        "type": "integer"
+                    },
+                    "attendees": {
+                        "type": "integer"
+                    },
+                    "events": {
+                        "type": "integer"
+                    },
+                    "month": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.Period": {
+                "description": "NewMembers are the active Members registered in the period; nil\nwhen the caller may not read people or the tree could not be read.",
+                "properties": {
+                    "current": {
+                        "type": "integer"
+                    },
+                    "previous": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.SeasonEvent": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "type": "string"
+                    },
+                    "startDate": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.SeasonSummary": {
+                "description": "Season is the season running now, or else the one that ended last,\nwith its published Events; nil without one.",
+                "properties": {
+                    "endDate": {
+                        "type": "string"
+                    },
+                    "events": {
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.SeasonEvent"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "startDate": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.SubjectRequestCounts": {
+                "description": "SubjectRequests is nil for a caller who may not handle data subject\nrequests.",
+                "properties": {
+                    "open": {
+                        "type": "integer"
+                    },
+                    "overdue": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.Summary": {
+                "properties": {
+                    "applications": {
+                        "$ref": "#/components/schemas/dashboard.Applications"
+                    },
+                    "eventStats": {
+                        "description": "EventStats are the covered Events that are running, still to come,\nor ended within RecentEventDays, by start date.",
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.EventStat"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "events": {
+                        "$ref": "#/components/schemas/dashboard.EventCounts"
+                    },
+                    "generatedAt": {
+                        "type": "string"
+                    },
+                    "home": {
+                        "$ref": "#/components/schemas/dashboard.Home"
+                    },
+                    "homeUnavailable": {
+                        "description": "HomeUnavailable is true when Home could not be read; it is left out\nand the rest of the summary stands.",
+                        "type": "boolean"
+                    },
+                    "members": {
+                        "$ref": "#/components/schemas/dashboard.Members"
+                    },
+                    "membersUnavailable": {
+                        "description": "MembersUnavailable is true when the caller may read people but the\ndirectory could not be read; the rest of the summary still stands.",
+                        "type": "boolean"
+                    },
+                    "ownerTeams": {
+                        "description": "OwnerTeams are the Owner teams whose Events the summary covers.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "timeZone": {
+                        "description": "TimeZone is the zone the days and months below are counted in.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.TeamActivity": {
+                "properties": {
+                    "applications": {
+                        "type": "integer"
+                    },
+                    "attendees": {
+                        "type": "integer"
+                    },
+                    "events": {
+                        "type": "integer"
+                    },
+                    "team": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.TeamCount": {
+                "properties": {
+                    "count": {
+                        "type": "integer"
+                    },
+                    "team": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.Todo": {
+                "description": "Todo is nil for a caller who can act on none of its items: who may\nedit no Event, issue no certificate and handle no data subject\nrequest.",
+                "properties": {
+                    "drafts": {
+                        "description": "Drafts are the covered drafts the caller may edit (publish), by\nstart date, undated last.",
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.TodoEvent"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "failedCertificates": {
+                        "description": "FailedCertificates are the covered Events with certificate jobs that\nfailed, for a caller who may issue that Event's certificates.",
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.FailedCertificates"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "incomplete": {
+                        "description": "Incomplete are the covered published Events the caller may edit that\nrun now or start today or tomorrow and lack a place, a form or a\nSession.",
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.IncompleteEvent"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "subjectRequests": {
+                        "$ref": "#/components/schemas/dashboard.SubjectRequestCounts"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.TodoEvent": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "type": "string"
+                    },
+                    "startDate": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.Week": {
+                "properties": {
+                    "events": {
+                        "description": "Events run at some time in [From, To), by start.",
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.WeekEvent"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "from": {
+                        "type": "string"
+                    },
+                    "sessions": {
+                        "description": "Sessions start in [From, To), by start; at most WeekSessionLimit.",
+                        "items": {
+                            "$ref": "#/components/schemas/dashboard.WeekSession"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "to": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.WeekEvent": {
+                "properties": {
+                    "endDate": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "live": {
+                        "type": "boolean"
+                    },
+                    "location": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "type": "string"
+                    },
+                    "startDate": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.WeekSession": {
+                "properties": {
+                    "endTime": {
+                        "type": "string"
+                    },
+                    "eventId": {
+                        "type": "string"
+                    },
+                    "eventName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "startTime": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "editablesites.Site": {
                 "properties": {
                     "clientId": {
@@ -463,6 +1380,255 @@
                         "type": "string"
                     },
                     "url": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "event.Session": {
+                "properties": {
+                    "archivedAt": {
+                        "type": "string"
+                    },
+                    "archivedBy": {
+                        "type": "string"
+                    },
+                    "cancelled": {
+                        "type": "boolean"
+                    },
+                    "certificateCounted": {
+                        "description": "CertificateCounted makes the Session one of the N the certificate\nrule counts; CertificateRequired makes missing it refuse the\ncertificate, and is only set on a counted Session\n(docs/certificate-rule.md). The service reads what a body sends of\nthem from WithCertificate.",
+                        "type": "boolean"
+                    },
+                    "certificateRequired": {
+                        "type": "boolean"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "endTime": {
+                        "type": "string"
+                    },
+                    "eventDayId": {
+                        "type": "string"
+                    },
+                    "feedbackAutoSend": {
+                        "type": "boolean"
+                    },
+                    "feedbackFormAlias": {
+                        "type": "string"
+                    },
+                    "feedbackFormUrl": {
+                        "description": "FeedbackFormURL and FeedbackFormAlias are the Session's own feedback\nform and its short link alias, used in the per_session mode;\nFeedbackAutoSend mails it when the Session ends (etkinlik geri\nbildirim formu, ticket 03; docs/event-feedback.md).",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "orderIndex": {
+                        "type": "integer"
+                    },
+                    "sessionType": {
+                        "type": "string"
+                    },
+                    "speakerLinkedin": {
+                        "type": "string"
+                    },
+                    "speakerName": {
+                        "type": "string"
+                    },
+                    "startTime": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "event.Status": {
+                "enum": [
+                    "draft",
+                    "published",
+                    "cancelled"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "StatusDraft",
+                    "StatusPublished",
+                    "StatusCancelled"
+                ]
+            },
+            "githubactivity.Activity": {
+                "properties": {
+                    "events": {
+                        "description": "Events are the window's merged pull requests and releases of public\nrepositories, newest first.",
+                        "items": {
+                            "$ref": "#/components/schemas/githubactivity.Event"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "generatedAt": {
+                        "description": "GeneratedAt is when the figures were gathered.",
+                        "type": "string"
+                    },
+                    "org": {
+                        "description": "Org is the organisation's login, such as \"skylab-kulubu\".",
+                        "type": "string"
+                    },
+                    "repositories": {
+                        "description": "Repositories are the public repositories with activity in the window,\nmost active first.",
+                        "items": {
+                            "$ref": "#/components/schemas/githubactivity.Repository"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "stale": {
+                        "description": "Stale is true when GitHub could not be read and this is the last good\nanswer; GeneratedAt says how old it is.",
+                        "type": "boolean"
+                    },
+                    "totals": {
+                        "$ref": "#/components/schemas/githubactivity.Totals"
+                    },
+                    "truncated": {
+                        "description": "Truncated is true when a repository's list ran past the page budget\n(GITHUB_ACTIVITY_MAX_PAGES): its figures are a lower bound.",
+                        "type": "boolean"
+                    },
+                    "window": {
+                        "$ref": "#/components/schemas/githubactivity.Window"
+                    }
+                },
+                "type": "object"
+            },
+            "githubactivity.Contributor": {
+                "properties": {
+                    "avatarUrl": {
+                        "type": "string"
+                    },
+                    "commits": {
+                        "type": "integer"
+                    },
+                    "login": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "githubactivity.Event": {
+                "properties": {
+                    "at": {
+                        "type": "string"
+                    },
+                    "author": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string"
+                    },
+                    "repository": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "url": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "githubactivity.PrivateTotals": {
+                "description": "PrivateRepositories is left out while fewer than two private\nrepositories are active: one alone would be its own figures.",
+                "properties": {
+                    "active": {
+                        "type": "integer"
+                    },
+                    "commits": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "githubactivity.Repository": {
+                "properties": {
+                    "commits": {
+                        "type": "integer"
+                    },
+                    "commitsByDay": {
+                        "description": "CommitsByDay are the window's commits per day, oldest first; Days long.",
+                        "items": {
+                            "type": "integer"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "contributors": {
+                        "items": {
+                            "$ref": "#/components/schemas/githubactivity.Contributor"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "language": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "openPullRequests": {
+                        "type": "integer"
+                    },
+                    "pushedAt": {
+                        "type": "string"
+                    },
+                    "truncated": {
+                        "description": "Truncated is true when its commits or pull requests ran past the page\nbudget: the counts are a lower bound.",
+                        "type": "boolean"
+                    },
+                    "url": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "githubactivity.Totals": {
+                "properties": {
+                    "activeContributors": {
+                        "description": "ActiveContributors are the people (bots excluded) with a commit or a\nmerged pull request in the window.",
+                        "type": "integer"
+                    },
+                    "commits": {
+                        "description": "Commits are commits on default branches in the window.",
+                        "type": "integer"
+                    },
+                    "commitsPrevious": {
+                        "description": "CommitsPrevious are the same for the window before.",
+                        "type": "integer"
+                    },
+                    "mergedPullRequests": {
+                        "type": "integer"
+                    },
+                    "openPullRequests": {
+                        "description": "OpenPullRequests are open now, in every covered repository.",
+                        "type": "integer"
+                    },
+                    "privateRepositories": {
+                        "$ref": "#/components/schemas/githubactivity.PrivateTotals"
+                    }
+                },
+                "type": "object"
+            },
+            "githubactivity.Window": {
+                "properties": {
+                    "days": {
+                        "type": "integer"
+                    },
+                    "since": {
                         "type": "string"
                     }
                 },
@@ -1205,6 +2371,85 @@
                 },
                 "type": "object"
             },
+            "membershipterm.Item": {
+                "properties": {
+                    "endsAt": {
+                        "type": "string"
+                    },
+                    "expiredAt": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "grantedBy": {
+                        "type": "string"
+                    },
+                    "groupId": {
+                        "type": "string"
+                    },
+                    "groupPath": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "seasonId": {
+                        "type": "string"
+                    },
+                    "source": {
+                        "$ref": "#/components/schemas/membershipterm.Source"
+                    },
+                    "startedAt": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/membershipterm.Status"
+                    },
+                    "userId": {
+                        "type": "string"
+                    },
+                    "warned14dAt": {
+                        "type": "string"
+                    },
+                    "warned1dAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "membershipterm.Source": {
+                "enum": [
+                    "route",
+                    "backfill",
+                    "handover"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "SourceRoute",
+                    "SourceBackfill",
+                    "SourceHandover"
+                ]
+            },
+            "membershipterm.Status": {
+                "enum": [
+                    "active",
+                    "expiring",
+                    "expired"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "StatusActive",
+                    "StatusExpiring",
+                    "StatusExpired"
+                ]
+            },
             "news.Capabilities": {
                 "description": "News is the News switch, the Teams whose News the caller writes and\nreviews, whether they approve and manage, and the surfaces they may\ntarget (docs/news-workflow.md): the panel's News menu. A hint: every\nrequest is decided again.",
                 "properties": {
@@ -1306,6 +2551,168 @@
                 },
                 "type": "object"
             },
+            "skypass.GoogleWalletStatus": {
+                "properties": {
+                    "available": {
+                        "description": "Available is false while Google Wallet is off: hide the button.",
+                        "type": "boolean"
+                    },
+                    "issued": {
+                        "description": "Issued is true when the person has a pass that opens the door. It\ndoes not say whether a phone saved it.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "skypass.Holder": {
+                "properties": {
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "skyNumber": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "skypass.JWK": {
+                "properties": {
+                    "alg": {
+                        "type": "string"
+                    },
+                    "crv": {
+                        "type": "string"
+                    },
+                    "kid": {
+                        "type": "string"
+                    },
+                    "kty": {
+                        "type": "string"
+                    },
+                    "use": {
+                        "type": "string"
+                    },
+                    "x": {
+                        "type": "string"
+                    },
+                    "y": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "skypass.JWKS": {
+                "properties": {
+                    "keys": {
+                        "items": {
+                            "$ref": "#/components/schemas/skypass.JWK"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "skypass.Token": {
+                "properties": {
+                    "exp": {
+                        "type": "string"
+                    },
+                    "token": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "skypass.WalletLink": {
+                "properties": {
+                    "saveUrl": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "skypass.WalletStatus": {
+                "properties": {
+                    "google": {
+                        "$ref": "#/components/schemas/skypass.GoogleWalletStatus"
+                    }
+                },
+                "type": "object"
+            },
+            "ticket.CheckIn": {
+                "properties": {
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "eventDayId": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "description": "Kind is what a door write answers: check_in, or entry when a scan in\nthe venue mode wrote the day's Venue entry alone (ID is then the\nentry's; docs/venue-entry.md). A stored check-in leaves it out.",
+                        "type": "string"
+                    },
+                    "scannedAt": {
+                        "description": "ScannedAt is when the door took the scan, when it sent it later\n(docs/offline-door.md); nil for a scan core took as it came.",
+                        "type": "string"
+                    },
+                    "sessionId": {
+                        "type": "string"
+                    },
+                    "ticketId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ticket.DoorActivity": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/ticket.DoorCheckIn"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "ticket.DoorCheckIn": {
+                "properties": {
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "eventDayId": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "description": "Kind is check_in, or entry for the day's Venue entry the Session's\ndoor activity lists in the venue mode (docs/venue-entry.md).",
+                        "type": "string"
+                    },
+                    "personName": {
+                        "type": "string"
+                    },
+                    "sessionId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "user.ReadStatus": {
                 "description": "Status and DisplayName are what the user reads (GET /v1/users/{id},\nGET /v1/users, PATCH /v1/users/{id}) answer for every person: an erased\nor deletion-pending person is answered as erasedPerson. Other answers\nleave them empty and omit them.",
                 "enum": [
@@ -1319,6 +2726,59 @@
                     "ReadStatusDeletionPending",
                     "ReadStatusDeleted"
                 ]
+            },
+            "user.User": {
+                "properties": {
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "department": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "faculty": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "linkedin": {
+                        "type": "string"
+                    },
+                    "profilePictureId": {
+                        "type": "string"
+                    },
+                    "profilePictureUrl": {
+                        "type": "string"
+                    },
+                    "schoolEmail": {
+                        "type": "string"
+                    },
+                    "skyNumber": {
+                        "type": "string"
+                    },
+                    "studentCardLinked": {
+                        "type": "boolean"
+                    },
+                    "university": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    },
+                    "username": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
             },
             "workspace.Capabilities": {
                 "description": "Workspace is the team workspace's switch, the caller's workspaces\nwith their role, and whether they see the club overview\n(docs/team-workspace.md): the panel's \"İşlerim\" and \"Ekibim\"\nmenu. A hint: every request is decided again.",
@@ -2005,6 +3465,160 @@
                 ]
             }
         },
+        "/dashboard/event-stats": {
+            "get": {
+                "description": "Özetin kapsadığı her etkinlik başvurularıyla, geçmiş ve tarihsiz olanlar dahil (panelin etkinlik listesi). Girişli her kişi çağırabilir; kapsam kişinin başvurularını okuyabildiği etkinliklerdir: ticket:manage ya da ADMIN, YK, DK grubu, global:read hepsini; düzenleyici ekiplerin Liderleri, düzenleyebilen üyeleri, sertifika veren üyeleri ve Ortak düzenleyici kişiler kendi etkinliklerini görür. Kişinin görünümüdür, önbelleğe alınmaz.",
+                "operationId": "getDashboardEventStats",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/dashboard.EventStatsAnswer"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinlik istatistiklerini al",
+                "tags": [
+                    "Genel bakış"
+                ]
+            }
+        },
+        "/dashboard/github-activity": {
+            "get": {
+                "description": "Kulübün GitHub organizasyonundaki etkinlik: depolar, katkıcılar, son olaylar ve toplamlar (özel depoların yalnız toplamları). Herkese aynı, en çok on dakika eski; GitHub yenilenemediyse son iyi yanıt stale true ile gelir. Yetki: github:activity:read (ya da ADMIN, YK, DK grubu, global:read); servis hesabı alamaz. Ayarlar eksikse rota yoktur (404).",
+                "operationId": "getGithubActivity",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/githubactivity.Activity"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "github:activity:read yok"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik şu an okunamıyor: ayarlar yanlış ya da GitHub'a hiç ulaşılamadı (github_activity_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kulübün GitHub etkinliğini al",
+                "tags": [
+                    "Genel bakış"
+                ]
+            }
+        },
+        "/dashboard/summary": {
+            "get": {
+                "description": "Yönetim panelinin ana sayfası tek istekte: etkinlik sayıları, son 30 günün başvuruları (İstanbul saatiyle), süren, gelecek ve son 30 günde biten etkinlikler, panel ana sayfası (home). Girişli her kişi çağırabilir; kapsam kişinin başvurularını okuyabildiği etkinliklerdir: ticket:manage ya da ADMIN, YK, DK grubu, global:read hepsini; düzenleyici ekiplerin Liderleri, düzenleyebilen üyeleri, sertifika veren üyeleri ve Ortak düzenleyici kişiler kendi etkinliklerini görür. Üyeler bölümü (members) yalnız kişileri okuyabilene (users:read, users:manage ya da ADMIN, YK, DK grubu, global:read) gelir, başkasına null; dizin okunamazsa membersUnavailable true. Kişi adı taşır, önbelleğe alınmaz.",
+                "operationId": "getDashboardSummary",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/dashboard.Summary"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Panel özetini al",
+                "tags": [
+                    "Genel bakış"
+                ]
+            }
+        },
+        "/door/jwks": {
+            "get": {
+                "description": "GET /skypass/jwks ile aynı anahtar takımı, kapının adıyla: SkyPass (kid sp-e1) ve bilet QR'ı (kid tk-e1) ES256 açık anahtarları. Kimliksiz.",
+                "operationId": "getDoorJWKS",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/skypass.JWKS"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "security": [],
+                "summary": "Kapının doğrulama anahtarlarını al",
+                "tags": [
+                    "SkyPass"
+                ]
+            }
+        },
         "/health": {
             "get": {
                 "description": "Süreç cevap verdiği sürece 204. Hiçbir bağımlılığa sormaz; yayın denetimleri bunu okur.",
@@ -2018,6 +3632,468 @@
                 "summary": "Canlılık",
                 "tags": [
                     "Durum"
+                ]
+            }
+        },
+        "/management-memberships": {
+            "get": {
+                "description": "Yönetim gruplarındaki açık üyelik dönemleri, bitişe sonra yola göre. Grupları okuyabilen (groups:manage ya da ADMIN, YK, DK grubu, global:read) hepsini görür; başkası yalnız üyeliğini değiştirebildiği grupların dönemlerini. Silinmiş ya da silinmekte olan kişinin adı boş gelir. Rotalar yalnız MANAGEMENT_TERMS_MODE=apply iken vardır.",
+                "operationId": "listManagementMemberships",
+                "parameters": [
+                    {
+                        "description": "Sezon kimliği",
+                        "in": "query",
+                        "name": "season",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Grubun kökü: YK (board), DK (audit), öteki Privileged (privileged), ekip Liderleri (team-leaders)",
+                        "in": "query",
+                        "name": "role",
+                        "schema": {
+                            "enum": [
+                                "board",
+                                "audit",
+                                "privileged",
+                                "team-leaders"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Dönemin durumu",
+                        "in": "query",
+                        "name": "status",
+                        "schema": {
+                            "enum": [
+                                "active",
+                                "expiring",
+                                "expired"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/membershipterm.Item"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "season, role ya da status geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dönemler sunulmuyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yönetim üyeliği dönemlerini listele",
+                "tags": [
+                    "Yönetim üyelikleri"
+                ]
+            }
+        },
+        "/management-memberships/{termId}": {
+            "delete": {
+                "description": "Süresi dolmuş dönemin sahibini üye çıkarma yoluyla gruptan çıkarır ve dönemi kapatır. Süresi dolmamış dönem 409 term_not_expired (üye çıkarma rotası kullanılır). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.",
+                "operationId": "removeManagementMembership",
+                "parameters": [
+                    {
+                        "description": "Dönem kimliği",
+                        "in": "path",
+                        "name": "termId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Çıkarıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubun üyeliğini değiştirme yetkisi yok ya da korumalı grup"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dönem yok, kapanmış ya da kişi grupta değil"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dönemin süresi dolmamış (term_not_expired) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider yazma bütçesi aşıldı (rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Süresi dolmuş üyeyi gruptan çıkar",
+                "tags": [
+                    "Yönetim üyelikleri"
+                ]
+            }
+        },
+        "/management-memberships/{termId}/extend": {
+            "post": {
+                "description": "Açık dönemin bitişini endsAt gününün sonuna (İstanbul) taşır; süre dolmuş işareti ve uyarılar silinir, yeni bitiş yeniden uyarılır. endsAt bugünden sonra olmalı; en geç bir sonraki sezonun sonu (tanımlı değilse bir yıl sonra), ötesi 422 term_too_long. Kimse kendi dönemini uzatamaz (403 self_extension). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.",
+                "operationId": "extendManagementMembership",
+                "parameters": [
+                    {
+                        "description": "Dönem kimliği",
+                        "in": "path",
+                        "name": "termId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ManagementTermExtendRequest",
+                                "description": "Yeni bitiş günü"
+                            }
+                        }
+                    },
+                    "description": "Yeni bitiş günü",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/membershipterm.Item"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik, gövde ya da gün geçersiz, ya da bitiş geçmişte"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubun üyeliğini değiştirme yetkisi yok ya da kendi dönemi (self_extension)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dönem yok, kapanmış ya da grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup ağacı uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bitiş izin verilenden sonra (term_too_long)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider yazma bütçesi aşıldı (rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Dönemi uzat",
+                "tags": [
+                    "Yönetim üyelikleri"
+                ]
+            }
+        },
+        "/management-memberships/{termId}/handover": {
+            "post": {
+                "description": "userId'deki kişiyi dönemin grubuna üye ekleme yoluyla ekler ve ona bir dönem verir; yanıt halefin dönemidir. mode immediate eski sahibi hemen gruptan çıkarır, at_term_end onu kendi döneminin sonuna dek bırakır. endsAt (gün) verilmezse halefin dönemi etkin sezonun sonunda biter. YTÜ bağlı olmayan birini Privileged gruba eklemenin uyarısı unverifiedAck ile onaylanır. Kimse kendine devredemez (403 self_extension). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.",
+                "operationId": "handOverManagementMembership",
+                "parameters": [
+                    {
+                        "description": "Dönem kimliği",
+                        "in": "path",
+                        "name": "termId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ManagementTermHandoverRequest",
+                                "description": "Halef ve devir biçimi"
+                            }
+                        }
+                    },
+                    "description": "Halef ve devir biçimi",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/membershipterm.Item"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik, gövde, userId, mode ya da gün geçersiz, ya da bitiş geçmişte"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubun üyeliğini değiştirme yetkisi yok, korumalı grup ya da kendine devir (self_extension)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dönem yok, kapanmış, ya da grup ya da kişi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üye eklenemedi: grup sınırı (group_limit), grup ağacı uyuşmuyor (group_tree_mismatch) ya da hesap engelli"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bitiş izin verilenden sonra (term_too_long)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider yazma bütçesi aşıldı (rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Dönemi devret",
+                "tags": [
+                    "Yönetim üyelikleri"
                 ]
             }
         },
@@ -2197,6 +4273,2181 @@
                 "summary": "Hazırlık",
                 "tags": [
                     "Durum"
+                ]
+            }
+        },
+        "/sessions": {
+            "post": {
+                "description": "Etkinlik gününe oturum ekler. eventDayId, title, speakerName ve sessionType zorunlu; endTime startTime'dan sonra olmalı. Gönderilmezse feedbackAutoSend true, certificateCounted sessionType NETWORKING değilse true, certificateRequired false; bu alanlara null 400. Geri bildirim formu başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.",
+                "operationId": "createSession",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SessionRequest",
+                                "description": "Oturum"
+                            }
+                        }
+                    },
+                    "description": "Oturum",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/event.Session"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da alan eksik, geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğe oturum ekleme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gün ya da etkinliği yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geri bildirim formu başka yerde kullanılıyor (form_in_use)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Oturum oluştur",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/sessions/{id}": {
+            "delete": {
+                "description": "Oturumu arşivler (geri alınabilir: POST /sessions/{id}/restore); geri bildirim formunun kısa bağlantısı serbest kalır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri ya da Ortak düzenleyici kişi; ekip üyeleri silemez. Privileged okuyucu (DK, global:read) yazamaz.",
+                "operationId": "deleteSession",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Arşivlendi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturumu silme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum, günü ya da etkinliği yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Oturumu arşivle",
+                "tags": [
+                    "Oturumlar"
+                ]
+            },
+            "get": {
+                "description": "Arşivde olmayan oturumu döner. Token göndermeden de çağrılabilir; taslak etkinliğin oturumu yalnız taslağı görebilene (düzenleyebilenler, Privileged okuyucu) döner, başkasına 404.",
+                "operationId": "getSession",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/event.Session"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gönderilen token geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok ya da görülemeyen taslağın"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Oturumu getir",
+                "tags": [
+                    "Oturumlar"
+                ]
+            },
+            "put": {
+                "description": "Oturumun alanlarını gövdedekilerle değiştirir (eventDayId yok sayılır; oturum gününde kalır). Gönderilmeyen cancelled, feedbackFormUrl, feedbackFormAlias, feedbackAutoSend, certificateCounted ve certificateRequired saklı değerini korur; title, speakerName, sessionType ve saatler her istekte yazılır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.",
+                "operationId": "updateSession",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SessionRequest",
+                                "description": "Oturum"
+                            }
+                        }
+                    },
+                    "description": "Oturum",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/event.Session"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik ya da gövde geçersiz, alan eksik"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturumu düzenleme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum, günü ya da etkinliği yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geri bildirim formu başka yerde kullanılıyor (form_in_use)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Oturumu güncelle",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/sessions/{id}/feedback/close": {
+            "post": {
+                "description": "Panel oturumun geri bildirim formunu Forms'ta kapattığında core'a bildirir: formun davetlerinin gitmemiş hatırlatmaları kalıcı olarak iptal edilir; form yeniden açılsa da geri gelmez. cancelled iptal edilen hatırlatma sayısıdır. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.",
+                "operationId": "closeSessionFeedback",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/FeedbackCloseResult"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliği düzenleme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum, günü ya da etkinliği yok, ya da görülemeyen taslağın"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Oturumun geri bildirim formunu kapat",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/sessions/{id}/feedback/send": {
+            "post": {
+                "description": "Oturumun geri bildirim formunu biletlilere hemen postalar (\"Şimdi gönder\"). 202: gönderim kuyruğa alındı, recipients kuyruğa giren bilet sayısı. 200 sent false: form zamanlanmış gönderimle ya da elle zaten gönderilmişti. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.",
+                "operationId": "sendSessionFeedback",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/FeedbackSendResult"
+                                }
+                            }
+                        },
+                        "description": "Zaten gönderilmiş (sent false)"
+                    },
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/FeedbackSendResult"
+                                }
+                            }
+                        },
+                        "description": "Kuyruğa alındı (sent true, recipients)"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliği düzenleme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum, günü ya da etkinliği yok, ya da görülemeyen taslağın"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturumun formu yok (feedback_form_missing) ya da gönderilemez: taslak, iptal edilmiş etkinlik ya da oturum (feedback_not_sendable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Oturumun geri bildirim formunu şimdi gönder",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/sessions/{id}/qr": {
+            "get": {
+                "description": "Oturumun adresini (PUBLIC_API_ORIGIN/v1/sessions/{id}) taşıyan QR görseli. Oturumu görebilen herkes alabilir; token göndermeden de çağrılabilir (taslak etkinliğinki yalnız taslağı görebilene).",
+                "operationId": "getSessionQR",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kenar uzunluğu, piksel; 64–1024 dışı değer 256 sayılır",
+                        "in": "query",
+                        "name": "size",
+                        "schema": {
+                            "default": 256,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "1, true ya da yes: ortasında kulüp logosu",
+                        "in": "query",
+                        "name": "logo",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "image/png": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "PNG görsel"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gönderilen token geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok ya da görülemeyen taslağın"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Oturum QR'ını PNG olarak al",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/sessions/{id}/restore": {
+            "post": {
+                "description": "Arşivlenmiş oturumu geri alır; arşivde değilse olduğu gibi döner. Etkinliği ya da günü arşivdeyse, saatleri bugünkü kurallara uymuyorsa ya da geri bildirim formu arşivlendikten sonra başka bir yere bağlandıysa 409. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri ya da Ortak düzenleyici kişi; ekip üyeleri silemez. Privileged okuyucu (DK, global:read) yazamaz.",
+                "operationId": "restoreSession",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/event.Session"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturumu geri alma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum, günü ya da etkinliği yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da gün arşivde, saatler geçersiz ya da form başka yerde (form_in_use)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Oturumu arşivden geri al",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/sessions/{sessionId}/check-in/guest": {
+            "post": {
+                "description": "Kapı ya da yoklama QR'ının açtığı sayfada kişi kendi yoklamasını alır: biletinin yazıldığı e-postayla (misafir ya da üyenin hesap e-postası: birincil, okul) ya da biletinin erişim anahtarıyla (ticketKey). Giriş gerekmez; token gönderilmesi gerekmez, gönderilirse geçerli olmalı. GUEST_SELF_CHECKIN_MODE=qr iken doorToken zorunlu; ticketKey ve üyenin e-postası her kipte doorToken ister. Bilet bulunamazsa 404 guest_ticket_not_found, etkinlik kayıt alıyorsa registrationUrl ile. Başarısız istekler bütçelidir: istemci adresi ve e-posta (ya da anahtar) başına, sonra istemci adresi başına; aşılınca 429 (guest_check_in_rate_limited, retryAfterSeconds).",
+                "operationId": "checkInGuest",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "sessionId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GuestCheckInRequest",
+                                "description": "E-posta ya da bilet anahtarı, QR değeri"
+                            }
+                        }
+                    },
+                    "description": "E-posta ya da bilet anahtarı, QR değeri",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ticket.CheckIn"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, e-posta ya da anahtar yok (email_or_ticket_key_required)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gönderilen token geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum açık değil (session_closed) ya da QR gerekli, geçersiz, süresi dolmuş, kullanım hakkı bitmiş (door_qr_required, door_qr_invalid, door_qr_expired, door_qr_used_up)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok ya da bilet bulunamadı (guest_ticket_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başarısız deneme bütçesi aşıldı (guest_check_in_rate_limited)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Misafir yoklaması al",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/sessions/{sessionId}/check-in/me": {
+            "post": {
+                "description": "Girişli kişi oturumda kendi biletiyle yoklama alır (oturum QR'ı). Gövde isteğe bağlı: doorToken okutulan kapı ya da yoklama QR'ının dq değeridir; SESSION_QR_MODE=qr iken zorunlu. Token gönderilince (ya da qr kipinde) oturumun zaman penceresi de denetlenir. Yetki: etkinlikte etkin bileti olan herkes.",
+                "operationId": "checkInSelf",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "sessionId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SelfCheckInRequest",
+                                "description": "Kapı ya da yoklama QR'ının değeri"
+                            }
+                        }
+                    },
+                    "description": "Kapı ya da yoklama QR'ının değeri"
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ticket.CheckIn"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, token'ın öznesi kimlik değil (token_subject_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum açık değil (session_closed; reason: event_not_published, event_cancelled) ya da QR gerekli, geçersiz, süresi dolmuş, kullanım hakkı bitmiş (door_qr_required, door_qr_invalid, door_qr_expired, door_qr_used_up)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum ya da bilet yok, ya da görülemeyen taslağın"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi yoklamanı al",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/sessions/{sessionId}/check-in/resolve": {
+            "post": {
+                "description": "Kapı masası bileti bulur ve yoklamasını alır: query bilet kodu, ad soyad ya da e-posta (önce bilet kodu denenir); personId kişinin kimliği. Biri gerekli. Birden çok bilet eşleşirse 409 ambiguous_match. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
+                "operationId": "resolveDoorCheckIn",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "sessionId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DoorResolveRequest",
+                                "description": "Aranan kişi"
+                            }
+                        }
+                    },
+                    "description": "Aranan kişi",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ticket.DoorCheckIn"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, personId kimlik değil (door_target_invalid), arama boş (door_query_required)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum ya da bilet yok, ya da görülemeyen taslağın"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Zaten yoklama alınmış (already_checked_in), birden çok eşleşme (ambiguous_match), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kapı masasında bul ve yoklama al",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/sessions/{sessionId}/check-in/scan": {
+            "post": {
+                "description": "Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır) ya da öğrenci kartı UID'i kişinin biletine. Önce kapı yetkisi denetlenir, sonra değer okunur. Mekân girişi kipinde (venue) günün mekân girişini yazar (kind entry); checkIn true oturumun yoklamasını da ister. scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce): zaten alınmış bir kaydı yeniden gönderirse 200 duplicate true ve var olan kayıt. Yanlış Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
+                "operationId": "scanCheckIn",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "sessionId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DoorScanRequest",
+                                "description": "Taranan değer"
+                            }
+                        }
+                    },
+                    "description": "Taranan değer",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DoorScanDuplicate"
+                                }
+                            }
+                        },
+                        "description": "Çevrimdışı tarama zaten kayıtlı (duplicate true)"
+                    },
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ticket.CheckIn"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik, gövde, scannedAt (scanned_at_invalid), token ya da UID geçersiz, oturum biletin etkinliğinde değil (session_not_in_event)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş, bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum, kişi ya da bilet yok, ya da görülemeyen taslağın"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Zaten yoklama alınmış (already_checked_in) ya da bugün girmiş (already_entered), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
+                    },
+                    "410": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bilet yenilenmiş; eski QR (ticket_qr_superseded)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "scannedAt sunucu saatinden ileride (scanned_at_in_future) ya da çok eski (scanned_at_too_old)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yanlış Wallet kodu bütçesi aşıldı (skypass_wallet_rate_limited)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kapıda tarananla yoklama al",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/sessions/{sessionId}/check-in/skypass": {
+            "post": {
+                "deprecated": true,
+                "description": "POST /sessions/{sessionId}/check-in/scan'in eski adı: yayımlanmış sky-app bunu çağırıyor; yeni istemci check-in/scan kullanır. Davranış aynı. Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır) ya da öğrenci kartı UID'i kişinin biletine. Önce kapı yetkisi denetlenir, sonra değer okunur. Mekân girişi kipinde (venue) günün mekân girişini yazar (kind entry); checkIn true oturumun yoklamasını da ister. scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce): zaten alınmış bir kaydı yeniden gönderirse 200 duplicate true ve var olan kayıt. Yanlış Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
+                "operationId": "checkInBySkyPass",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "sessionId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DoorScanRequest",
+                                "description": "Taranan değer"
+                            }
+                        }
+                    },
+                    "description": "Taranan değer",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DoorScanDuplicate"
+                                }
+                            }
+                        },
+                        "description": "Çevrimdışı tarama zaten kayıtlı (duplicate true)"
+                    },
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ticket.CheckIn"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik, gövde, scannedAt (scanned_at_invalid), token ya da UID geçersiz, oturum biletin etkinliğinde değil (session_not_in_event)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş, bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum, kişi ya da bilet yok, ya da görülemeyen taslağın"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Zaten yoklama alınmış (already_checked_in) ya da bugün girmiş (already_entered), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
+                    },
+                    "410": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bilet yenilenmiş; eski QR (ticket_qr_superseded)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "scannedAt sunucu saatinden ileride (scanned_at_in_future) ya da çok eski (scanned_at_too_old)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yanlış Wallet kodu bütçesi aşıldı (skypass_wallet_rate_limited)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kapıda tarananla yoklama al (eski ad)",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/sessions/{sessionId}/check-ins": {
+            "get": {
+                "description": "Oturumun son 20 yoklaması (en yenisi önce) ve toplamı. Mekân girişi kipinde (venue) günün mekân girişleri de kind entry ile gelir; kind=check_in yalnız oturumun yoklamalarını verir. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
+                "operationId": "listSessionCheckIns",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "sessionId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "check_in: mekân girişleri olmadan",
+                        "in": "query",
+                        "name": "kind",
+                        "schema": {
+                            "enum": [
+                                "check_in"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ticket.DoorActivity"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik (invalid_id) ya da kind (invalid_query) geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapıda yoklama yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok ya da görülemeyen taslağın"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kapı etkinliğini listele",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/sessions/{sessionId}/check-ins/{checkInId}": {
+            "delete": {
+                "description": "Kapıda alınmış bir yoklamayı kendi kimliğiyle geri alır (kapı etkinliği, resolve ve scan yanıtlarındaki id). Mekân girişi kipinde (venue) aynı id günün mekân girişini (kind entry) geri alır. Başka oturumun yoklaması 404. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
+                "operationId": "deleteSessionCheckIn",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "sessionId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yoklama (ya da mekân girişi) kimliği",
+                        "in": "path",
+                        "name": "checkInId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Geri alındı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id) ya da oturum biletin etkinliğinde değil (session_not_in_event)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapıda yoklama yetkisi yok ya da kapı kapalı: taslak, iptal edilmiş etkinlik (session_closed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum, yoklama ya da bilet yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yoklamayı geri al",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/sessions/{sessionId}/door-qr": {
+            "post": {
+                "description": "Kapıdaki ekran için imzalı, kısa ömürlü kapı QR'ı (use=door, varsayılan), projeksiyon için yoklama QR'ı (use=display, kendi kullanım sınırıyla) ya da basılabilir sabit QR (use=static; DOOR_QR_STATIC=off değilse ve oturumun başlangıç ve bitişi varsa, validFrom ile validUntil arasında geçerli). Ekran refreshAfterSeconds sonra yenisini ister. svg=1 ile QR'ın SVG çizimi de svg alanında gelir. Kişi başına dakikada 30 üretim; aşılınca 429 (door_qr_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
+                "operationId": "mintDoorQR",
+                "parameters": [
+                    {
+                        "description": "Oturum kimliği",
+                        "in": "path",
+                        "name": "sessionId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "QR türü",
+                        "in": "query",
+                        "name": "use",
+                        "schema": {
+                            "default": "door",
+                            "enum": [
+                                "door",
+                                "display",
+                                "static"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "1, true ya da yes: svg alanı da gelir",
+                        "in": "query",
+                        "name": "svg",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DoorQRWithSVG"
+                                }
+                            }
+                        },
+                        "description": "svg alanı yalnız svg=1 ile"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik (invalid_id) ya da use (invalid_query) geçersiz, sabit QR kapalı (door_qr_static_off) ya da oturumun saatleri yok (session_times_required)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok ya da görülemeyen taslağın"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üretim bütçesi aşıldı (door_qr_rate_limited)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kapı QR'ı üret",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/skypass/card": {
+            "get": {
+                "description": "Kapıda okunan öğrenci kartı UID'inin sahibini döner. Yetki: ticket:validate (ya da ADMIN, YK grubu).",
+                "operationId": "lookupSkyPassCard",
+                "parameters": [
+                    {
+                        "description": "Kart UID'i, onaltılık 8–20 hane",
+                        "in": "query",
+                        "name": "uid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/skypass.Holder"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "UID yok ya da geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "ticket:validate yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Karta bağlı kişi yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kartın sahibini bul",
+                "tags": [
+                    "SkyPass"
+                ]
+            }
+        },
+        "/skypass/card-bind": {
+            "delete": {
+                "description": "Girişli kişinin SkyPass'ına bağlı öğrenci kartını kaldırır; bağlı kart yoksa da 204. Yetki: girişli her kişi, yalnız kendi kartı.",
+                "operationId": "unbindSkyPassCard",
+                "responses": {
+                    "204": {
+                        "description": "Kaldırıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token'ın öznesi kimlik değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin etkin kaydı yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Öğrenci kartını kaldır",
+                "tags": [
+                    "SkyPass"
+                ]
+            },
+            "post": {
+                "description": "Girişli kişi öğrenci kartının UID'ini SkyPass'ına bağlar (onaltılık 8–20 hane, çift sayıda; \":\", \"-\" ve boşluk yok sayılır); boş uid kendi kartını kaldırır. userId başka bir kişiyi gösterirse yalnız kartı kaldırmak içindir (uid boş) ve users:manage (ya da ADMIN, YK grubu) ister; başkasına kart bağlanamaz. Kart başka kişiye bağlıysa 409. Yanıt kişinin güncel kaydıdır.",
+                "operationId": "bindSkyPassCard",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SkyPassCardBindRequest",
+                                "description": "Kart UID'i, isteğe bağlı kişi"
+                            }
+                        }
+                    },
+                    "description": "Kart UID'i, isteğe bağlı kişi",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/user.User"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde ya da UID geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başkasının kartına dokunma yetkisi yok ya da başkasına kart bağlanmak istendi"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi yok ya da hesabı etkin değil"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kart başka bir kişiye bağlı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Öğrenci kartını bağla",
+                "tags": [
+                    "SkyPass"
+                ]
+            }
+        },
+        "/skypass/jwks": {
+            "get": {
+                "description": "Kapı tarayıcısının çevrimdışı doğrulama için okuduğu ES256 açık anahtarlar (JWKS): SkyPass'ın (kid sp-e1) ve bilet QR'ının (kid tk-e1; anahtar değişiminde bir önceki de). Tarayıcı anahtarı token'ın kid'iyle seçer. Kimliksiz; GET /door/jwks ile aynı.",
+                "operationId": "getSkyPassJWKS",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/skypass.JWKS"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "security": [],
+                "summary": "SkyPass ve bilet QR'ı açık anahtarlarını al",
+                "tags": [
+                    "SkyPass"
+                ]
+            }
+        },
+        "/skypass/qr": {
+            "post": {
+                "description": "Girişli kişinin uygulamada gösterdiği SkyPass QR'ının değeri: 60 saniye geçerli, ES256 imzalı token (kid sp-e1); exp bitiş anı. Yetki: etkin kaydı olan girişli her kişi.",
+                "operationId": "mintSkyPassQR",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/skypass.Token"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token'ın öznesi kimlik değil ya da imza anahtarı yok"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin etkin kaydı yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "SkyPass QR'ı üret",
+                "tags": [
+                    "SkyPass"
+                ]
+            }
+        },
+        "/skypass/verify": {
+            "post": {
+                "description": "Okutulan SkyPass QR token'ının ya da Google Wallet kodunun sahibini döner; yoklama almaz, Wallet kodunu harcamaz. Tarayıcı başına ve pas başına yanlış Wallet kodları bütçelidir: aşılınca 429 (skypass_wallet_rate_limited, retryAfterSeconds). Yetki: ticket:validate (ya da ADMIN, YK grubu).",
+                "operationId": "verifySkyPass",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SkyPassVerifyRequest",
+                                "description": "Okutulan değer"
+                            }
+                        }
+                    },
+                    "description": "Okutulan değer",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/skypass.Holder"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde, token ya da Wallet kodu geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz, ya da SkyPass token'ının süresi dolmuş"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "ticket:validate yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sahibi yok ya da hesabı etkin değil"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Wallet kodu kullanılmış (skypass_wallet_code_used)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yanlış Wallet kodu bütçesi aşıldı (skypass_wallet_rate_limited)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "SkyPass'ı doğrula",
+                "tags": [
+                    "SkyPass"
+                ]
+            }
+        },
+        "/skypass/wallet": {
+            "get": {
+                "description": "Uygulamaya \"Google Wallet'a ekle\" düğmesini gösterip göstermeyeceğini söyler: google.available Google Wallet kapalıyken false, google.issued kişinin kapıyı açan bir pası varken true (telefona kaydedildiğini söylemez). Yetki: etkin kaydı olan girişli her kişi.",
+                "operationId": "getSkyPassWallet",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/skypass.WalletStatus"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token'ın öznesi kimlik değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin etkin kaydı yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Google Wallet durumunu al",
+                "tags": [
+                    "SkyPass"
+                ]
+            }
+        },
+        "/skypass/wallet/google": {
+            "delete": {
+                "description": "Kişinin Wallet pasını bitirir: kodları hemen geçmez, Google'daki kopyası etkisizleşir; sonraki bağlantı yeni bir pastır (kayıp telefon). Kişi başına dakikada 10 istek (bağlantıyla ortak); aşılınca 429 (skypass_wallet_link_rate_limited). Yetki: etkin kaydı olan girişli her kişi.",
+                "operationId": "revokeGoogleWallet",
+                "responses": {
+                    "204": {
+                        "description": "İptal edildi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token'ın öznesi kimlik değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin etkin kaydı yok"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi başına bütçe aşıldı (skypass_wallet_link_rate_limited)"
+                    },
+                    "502": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Google Wallet cevap vermedi (skypass_google_wallet_unavailable)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Google Wallet kurulu değil ya da paslar Google'dan geri çekilmeyi bekliyor (skypass_google_wallet_off)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Google Wallet pasını iptal et",
+                "tags": [
+                    "SkyPass"
+                ]
+            },
+            "post": {
+                "description": "Kişinin pasını güncel adı ve SKY numarasıyla Google'a yazar (yoksa yeni pas) ve \"Google Wallet'a ekle\" bağlantısını döner. Kişi başına dakikada 10 istek (iptalle ortak); aşılınca 429 (skypass_wallet_link_rate_limited, retryAfterSeconds). Yetki: etkin kaydı olan girişli her kişi.",
+                "operationId": "createGoogleWalletLink",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/skypass.WalletLink"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token'ın öznesi kimlik değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin etkin kaydı yok"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi başına bütçe aşıldı (skypass_wallet_link_rate_limited)"
+                    },
+                    "502": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Google Wallet cevap vermedi (skypass_google_wallet_unavailable)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Google Wallet kurulu değil (skypass_google_wallet_off)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Google Wallet'a ekleme bağlantısı al",
+                "tags": [
+                    "SkyPass"
                 ]
             }
         },

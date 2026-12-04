@@ -48,6 +48,30 @@ type sessionBody struct {
 	event.SessionCertificate
 }
 
+// SessionRequest is POST /v1/sessions's and PUT /v1/sessions/{id}'s body,
+// for the document: sessionBody's fields as the client sends them.
+type sessionRequest struct {
+	// EventDayID is the day the Session is on; an update ignores it.
+	EventDayID      uuid.UUID  `json:"eventDayId" example:"5f7c2a8e-0000-4000-8000-000000000001"`
+	Title           string     `json:"title" example:"Açılış"`
+	SpeakerName     string     `json:"speakerName" example:"Ayşe Yılmaz"`
+	SpeakerLinkedin string     `json:"speakerLinkedin"`
+	Description     string     `json:"description"`
+	StartTime       *time.Time `json:"startTime"`
+	EndTime         *time.Time `json:"endTime"`
+	OrderIndex      int        `json:"orderIndex"`
+	SessionType     string     `json:"sessionType" example:"PRESENTATION"`
+	Cancelled       *bool      `json:"cancelled"`
+	// The Session's own feedback form (per_session mode) and its short
+	// link alias; feedbackAutoSend mails it when the Session ends.
+	FeedbackFormURL   *string `json:"feedbackFormUrl"`
+	FeedbackFormAlias *string `json:"feedbackFormAlias"`
+	FeedbackAutoSend  *bool   `json:"feedbackAutoSend"`
+	// The certificate rule's marks (docs/certificate-rule.md).
+	CertificateCounted  *bool `json:"certificateCounted"`
+	CertificateRequired *bool `json:"certificateRequired"`
+} //	@name	SessionRequest
+
 func (h *ScheduleHandler) ListDays(c fiber.Ctx) error {
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
@@ -181,6 +205,23 @@ func (h *ScheduleHandler) ListSessions(c fiber.Ctx) error {
 	return c.JSON(sessions)
 }
 
+// RestoreSession is POST /v1/sessions/{id}/restore: it brings back an
+// archived Session.
+//
+//	@Summary		Oturumu arşivden geri al
+//	@Description	Arşivlenmiş oturumu geri alır; arşivde değilse olduğu gibi döner. Etkinliği ya da günü arşivdeyse, saatleri bugünkü kurallara uymuyorsa ya da geri bildirim formu arşivlendikten sonra başka bir yere bağlandıysa 409. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri ya da Ortak düzenleyici kişi; ekip üyeleri silemez. Privileged okuyucu (DK, global:read) yazamaz.
+//	@ID				restoreSession
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Oturum kimliği"	format(uuid)
+//	@Success		200	{object}	event.Session
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Oturumu geri alma yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok"
+//	@Failure		409	{object}	openapi.Problem	"Etkinlik ya da gün arşivde, saatler geçersiz ya da form başka yerde (form_in_use)"
+//	@Router			/sessions/{id}/restore [post]
 func (h *ScheduleHandler) RestoreSession(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -217,6 +258,20 @@ func (h *ScheduleHandler) CurrentSession(c fiber.Ctx) error {
 	return c.JSON(cur)
 }
 
+// GetSession is GET /v1/sessions/{id}.
+//
+//	@Summary		Oturumu getir
+//	@Description	Arşivde olmayan oturumu döner. Token göndermeden de çağrılabilir; taslak etkinliğin oturumu yalnız taslağı görebilene (düzenleyebilenler, Privileged okuyucu) döner, başkasına 404.
+//	@ID				getSession
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Oturum kimliği"	format(uuid)
+//	@Success		200	{object}	event.Session
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Gönderilen token geçersiz"
+//	@Failure		404	{object}	openapi.Problem	"Oturum yok ya da görülemeyen taslağın"
+//	@Router			/sessions/{id} [get]
 func (h *ScheduleHandler) GetSession(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
@@ -229,6 +284,22 @@ func (h *ScheduleHandler) GetSession(c fiber.Ctx) error {
 	return c.JSON(sess)
 }
 
+// SessionQR is GET /v1/sessions/{id}/qr: the Session QR as a PNG.
+//
+//	@Summary		Oturum QR'ını PNG olarak al
+//	@Description	Oturumun adresini (PUBLIC_API_ORIGIN/v1/sessions/{id}) taşıyan QR görseli. Oturumu görebilen herkes alabilir; token göndermeden de çağrılabilir (taslak etkinliğinki yalnız taslağı görebilene).
+//	@ID				getSessionQR
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Produce		image/png
+//	@Param			id		path		string	true	"Oturum kimliği"	format(uuid)
+//	@Param			size	query		int		false	"Kenar uzunluğu, piksel; 64–1024 dışı değer 256 sayılır"	default(256)
+//	@Param			logo	query		string	false	"1, true ya da yes: ortasında kulüp logosu"
+//	@Success		200		{file}		binary	"PNG görsel"
+//	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Gönderilen token geçersiz"
+//	@Failure		404		{object}	openapi.Problem	"Oturum yok ya da görülemeyen taslağın"
+//	@Router			/sessions/{id}/qr [get]
 func (h *ScheduleHandler) SessionQR(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
@@ -252,6 +323,23 @@ func (h *ScheduleHandler) SessionQR(c fiber.Ctx) error {
 	return c.Send(png)
 }
 
+// CreateSession is POST /v1/sessions.
+//
+//	@Summary		Oturum oluştur
+//	@Description	Etkinlik gününe oturum ekler. eventDayId, title, speakerName ve sessionType zorunlu; endTime startTime'dan sonra olmalı. Gönderilmezse feedbackAutoSend true, certificateCounted sessionType NETWORKING değilse true, certificateRequired false; bu alanlara null 400. Geri bildirim formu başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@ID				createSession
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		SessionRequest	true	"Oturum"
+//	@Success		201		{object}	event.Session
+//	@Failure		400		{object}	openapi.Problem	"Gövde okunamadı ya da alan eksik, geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Etkinliğe oturum ekleme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Gün ya da etkinliği yok"
+//	@Failure		409		{object}	openapi.Problem	"Geri bildirim formu başka yerde kullanılıyor (form_in_use)"
+//	@Router			/sessions [post]
 func (h *ScheduleHandler) CreateSession(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -278,6 +366,24 @@ func (h *ScheduleHandler) CreateSession(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(created)
 }
 
+// UpdateSession is PUT /v1/sessions/{id}.
+//
+//	@Summary		Oturumu güncelle
+//	@Description	Oturumun alanlarını gövdedekilerle değiştirir (eventDayId yok sayılır; oturum gününde kalır). Gönderilmeyen cancelled, feedbackFormUrl, feedbackFormAlias, feedbackAutoSend, certificateCounted ve certificateRequired saklı değerini korur; title, speakerName, sessionType ve saatler her istekte yazılır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@ID				updateSession
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string			true	"Oturum kimliği"	format(uuid)
+//	@Param			body	body		SessionRequest	true	"Oturum"
+//	@Success		200		{object}	event.Session
+//	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, alan eksik"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Oturumu düzenleme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok"
+//	@Failure		409		{object}	openapi.Problem	"Geri bildirim formu başka yerde kullanılıyor (form_in_use)"
+//	@Router			/sessions/{id} [put]
 func (h *ScheduleHandler) UpdateSession(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -302,6 +408,20 @@ func (h *ScheduleHandler) UpdateSession(c fiber.Ctx) error {
 	return c.JSON(updated)
 }
 
+// DeleteSession is DELETE /v1/sessions/{id}: it archives the Session.
+//
+//	@Summary		Oturumu arşivle
+//	@Description	Oturumu arşivler (geri alınabilir: POST /sessions/{id}/restore); geri bildirim formunun kısa bağlantısı serbest kalır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri ya da Ortak düzenleyici kişi; ekip üyeleri silemez. Privileged okuyucu (DK, global:read) yazamaz.
+//	@ID				deleteSession
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Param			id	path	string	true	"Oturum kimliği"	format(uuid)
+//	@Success		204	"Arşivlendi"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Oturumu silme yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok"
+//	@Router			/sessions/{id} [delete]
 func (h *ScheduleHandler) DeleteSession(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
