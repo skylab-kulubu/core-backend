@@ -68,7 +68,7 @@ type exportBody struct {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Biletleri ya da (certificates raporu için) sertifikaları okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik ya da oturum yok, ya da görülemeyen taslak"
-//	@Failure		503	{object}	openapi.Problem	"Ekip denetim kaydı açılamadı, dosya verilmedi (audit_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Ekip denetim kaydı açılamadı, dosya verilmedi (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/exports [post]
 func (h *ExportHandler) Export(c fiber.Ctx) error {
 	p, err := caller(c)

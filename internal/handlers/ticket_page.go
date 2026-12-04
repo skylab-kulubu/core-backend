@@ -111,6 +111,8 @@ func (h *TicketPageHandler) ticketPageError(c fiber.Ctx, route string, err error
 		return problemCode(c, fiber.StatusConflict, "Conflict", "ticket_in_competition")
 	case errors.Is(err, ticket.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
+	case errors.Is(err, ticket.ErrStatusUnavailable):
+		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", ticketStatusUnavailableCode)
 	case errors.Is(err, ticketpage.ErrUnavailable):
 		if !errors.Is(err, context.Canceled) {
 			h.logger.Printf("ticket page: %s %s: %v", route, ticketpage.LogKey(c.Params("key")), err)
@@ -172,6 +174,7 @@ const TicketCancelsPerClientMinute = 10
 //	@Failure		409	{object}	openapi.Problem	"İptal süresi geçti (ticket_cancel_closed), yoklaması alınmış (ticket_checked_in) ya da yarışma katılımcısının (ticket_in_competition)"
 //	@Failure		410	{object}	openapi.Problem	"Sayfa kapandı (ticket_page_closed)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 10 istek aşıldı (rate_limited; retryAfterSeconds)"
+//	@Failure		503	{object}	openapi.Problem	"Bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/public/tickets/{key}/cancel [post]
 func (h *TicketPageHandler) Cancel(c fiber.Ctx) error {
 	ticketPageHeaders(c)
