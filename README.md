@@ -305,19 +305,20 @@ most:
 
 ## Events
 
-Core **consumes** Integration events from RabbitMQ (ADR 0071). The contract is [`asyncapi.json`](asyncapi.json)
-(AsyncAPI 3.0); the producers' own documents are copied, sha256-pinned, under [`contracts/`](contracts), and a test
-runs every producer example through core's decoder.
+Core **consumes** Integration events from RabbitMQ (ADR 0071) and **publishes** its own on `core.events`. The
+contract is [`asyncapi.json`](asyncapi.json) (AsyncAPI 3.0); the producers' own documents are copied, sha256-pinned,
+under [`contracts/`](contracts), and a test runs every producer example through core's decoder.
 
-| Queue | Producer | What core does |
+| Queue / exchange | Producer | What happens |
 |---|---|---|
-| `core.keycloak` | Keycloak's RabbitMQ provider | wakes the user sync for the Users and Groups that changed |
-| `core.forms` | Forms | writes the Tickets form answers earn, marks feedback invites answered (own switch `EVENTS_FORMS_ENABLED`) |
+| `core.keycloak` | Keycloak's RabbitMQ provider | core wakes the user sync for the Users and Groups that changed |
+| `core.forms` | Forms | core writes the Tickets form answers earn, marks feedback invites answered (own switch `EVENTS_FORMS_ENABLED`) |
 | `core.retry` → `core.<queue>.retry.{10s,1m,10m,1h}` | core | delayed retry of a delivery that failed for a passing reason; then `core.<queue>.dlq` |
+| `core.events` (exchange) | core | core publishes `core.member.joined/left`, `core.yk.joined/left` and `core.account.erasure_started` from a transactional outbox with publisher confirms, plus an hourly pass; first consumer SkyMail (own switch `EVENTS_PUBLISH_ENABLED`) |
 
 Off unless `EVENTS_ENABLED=true`. Core declares nothing on the broker (ops sets up the topology), connects in the
-background and never fails readiness because of it. Core's own published events (`core.events`) are on the way and
-not on `main` yet. Details: [docs/integration-events.md](docs/integration-events.md).
+background and never fails readiness because of it. Details: [docs/integration-events.md](docs/integration-events.md)
+and, for `core.events`, [docs/core-events.md](docs/core-events.md).
 
 ## Local development
 
