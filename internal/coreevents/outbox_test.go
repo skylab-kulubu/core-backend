@@ -2,6 +2,7 @@ package coreevents
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -79,5 +80,28 @@ func TestRetryWait(t *testing.T) {
 		if got := RetryWait(attempts).String(); got != want {
 			t.Errorf("%d: %s, want %s", attempts, got, want)
 		}
+	}
+}
+
+// The relay's metrics name an event by its CloudEvents type, as its log lines
+// and every consumer's metrics do (one form), every type's series there from
+// the start.
+func TestRelayMetricsAreByCloudEventsType(t *testing.T) {
+	t.Parallel()
+	r := NewRelay(nil, nil, RelayOptions{})
+	r.count(r.published, TypeMemberJoined)
+	metrics := r.Prometheus()
+	for _, typ := range Types {
+		want := 0
+		if typ == TypeMemberJoined {
+			want = 1
+		}
+		series := fmt.Sprintf("skylab_core_events_published_total{type=%q} %d\n", CloudType(typ), want)
+		if !strings.Contains(metrics, series) {
+			t.Errorf("no %q in:\n%s", series, metrics)
+		}
+	}
+	if strings.Contains(metrics, `{type="core.`) {
+		t.Errorf("a routing key as the type:\n%s", metrics)
 	}
 }
