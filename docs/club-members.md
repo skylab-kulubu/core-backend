@@ -71,26 +71,39 @@ GET /v1/members/yk?after=<sub>&limit=<1–200, default 100>
 
 ```
 GET /v1/members?q=<text>&limit=<1–20, default 10>
-→ {"members": [{"sub": "…", "firstName": "Ayşe", "lastName": "Işık", "yk": false}]}
+→ {"members": [{"sub": "…", "firstName": "Ayşe", "lastName": "Işık", "yk": false,
+                "schoolEmail": "a***@std.yildiz.edu.tr"}]}
 ```
 
 - For YK choosing whom to give an address (SkyMail's `GET /v1/members`,
   manage only): the **enabled Members** whose given and family names hold
   every word of `q`, by family name, given name and subject, at most
   `limit`. A word is a run of letters and digits; the rest only separates
-  them. Matched folded: `isik` finds `Işık`, and `ı`, `i`, `I`, `İ` find
-  each other (as the user list's search does).
-- Keycloak's own user search finds the candidates: core asks it for the
-  **longest word** as written (`*word*`), at most 50 people, and Keycloak
-  does not fold, so that word must be written as the name is, Turkish
-  letters and all (`Kıvanç`, not `kivanc`); the other words are then
-  matched folded. More than 50 people with that word: write more of the
-  name.
+  them.
+- **Typed with or without the Turkish letters**: `kivanc`, `KIVANC` and
+  `Kıvanç` find the same person (`ı`, `I`, `İ` → `i`; `ç` → `c`; `ğ` → `g`;
+  `ö` → `o`; `ş` → `s`; `ü` → `u`; `â`, `î`, `û` → `a`, `i`, `u`).
+- Candidates come from two places, at most 25 from each, for the longest
+  word:
+  1. core's own rows whose given or family name, folded, **starts** with
+     the word folded (`user.SearchNames`; Postgres `core_name_fold` and two
+     indexes on the active rows, migration `20261206160000`, read as a
+     range so every search has the same plan);
+  2. Keycloak's user search for the word **as written**, anywhere in a name
+     (Keycloak does not fold). This finds a person core has no row for yet;
+     such a person is found only as their name is written.
+  Every candidate's name, as Keycloak has it now, must then hold every word,
+  folded. One only core's rows found is read from Keycloak first: a row
+  whose name changed since, or whose account is disabled, is not answered.
 - Only the name is matched, never an e-mail, a username or a number: a
   person Keycloak found by their e-mail alone is not answered.
+- `schoolEmail`: the school e-mail core holds, **masked** (the first letter
+  and the domain, as the panel's people picker shows it), to tell two
+  people of the same name apart; left out when core holds none. Never an
+  address in full.
 - Not answered: a person outside the `/UYELER` tree (YK at the top alone
   included), a disabled account, a service account, a person core is
-  erasing or has erased. Never an address, a Group path or a count.
+  erasing or has erased. Never a Group path or a count.
 - `q` is at most 64 characters with a word of at least 2; else, and for a
   `limit` out of range, `400 members_invalid` with `minQuery`, `maxQuery`
   and `maxLimit`, before anything is read.

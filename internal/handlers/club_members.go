@@ -236,12 +236,15 @@ type searchMemberRow struct {
 	FirstName string `json:"firstName"`
 	LastName  string `json:"lastName"`
 	YK        bool   `json:"yk"`
+	// The school e-mail masked (a***@std.yildiz.edu.tr), when core has one.
+	SchoolEmail string `json:"schoolEmail,omitempty"`
 }
 
 // Search is GET /v1/members?q=<2–64 characters>&limit=<1–20, 10> →
-// {"members": [{"sub", "firstName", "lastName", "yk"}]}: the enabled
-// Members whose names hold every word of q, by family name, given name and
-// subject, for choosing whom to give a club address.
+// {"members": [{"sub", "firstName", "lastName", "yk", "schoolEmail"?}]}:
+// the enabled Members whose names hold every word of q, by family name,
+// given name and subject, for choosing whom to give a club address; the
+// school e-mail masked.
 func (h *ClubMembersHandler) Search(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	ident, ok, refused := clubMembersCaller(c)
@@ -269,7 +272,7 @@ func (h *ClubMembersHandler) Search(c fiber.Ctx) error {
 	}
 	rows := make([]searchMemberRow, 0, len(found))
 	for _, s := range found {
-		rows = append(rows, searchMemberRow{Sub: s.Sub.String(), FirstName: s.FirstName, LastName: s.LastName, YK: s.YK})
+		rows = append(rows, searchMemberRow{Sub: s.Sub.String(), FirstName: s.FirstName, LastName: s.LastName, YK: s.YK, SchoolEmail: s.SchoolEmail})
 	}
 	// Counts only: never the search, a subject or a name.
 	log.Printf(`{"event":"members_search","client":%q,"listed":%d}`, ident.Client, len(rows))

@@ -73,6 +73,10 @@ func newClubMembersEnv(t *testing.T, down, off bool) clubMembersEnv {
 		t.Fatal(err)
 	}
 	users := user.NewMemoryStore()
+	if _, _, err := users.Upsert(context.Background(), user.User{ID: people["member"], Email: "member@example.test",
+		FirstName: "Ayşe", LastName: "Yılmaz", SchoolEmail: "ayse.yilmaz@std.yildiz.edu.tr"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := users.Upsert(context.Background(), user.User{ID: people["erasing"], Email: "erasing@example.test"}); err != nil {
 		t.Fatal(err)
 	}
@@ -371,8 +375,9 @@ func TestClubMembersFailureNamesNobody(t *testing.T) {
 	}
 }
 
-// A search by name answers the enabled Members it finds, with the names and
-// YK, by family name; a person in no Group, a disabled YK member outside
+// A search by name answers the enabled Members it finds, typed with the
+// Turkish letters or without, with the names, YK and the school e-mail
+// masked, by family name; a person in no Group, a disabled YK member outside
 // /UYELER and a person core is erasing are not found. Nothing else of a
 // person: no e-mail, no Group path.
 func TestClubMembersSearchRoute(t *testing.T) {
@@ -380,7 +385,8 @@ func TestClubMembersSearchRoute(t *testing.T) {
 	token := env.skymailToken(t, identity.ClubMembersRole)
 	for q, want := range map[string]string{
 		"Ka%C4%9Fan":           fmt.Sprintf(`{"members":[{"sub":%q,"firstName":"Kağan","lastName":"Kıvanç","yk":true}]}`, env.people["yk"]),
-		"ay%C5%9Fe+yilmaz":     fmt.Sprintf(`{"members":[{"sub":%q,"firstName":"Ayşe","lastName":"Yılmaz","yk":false}]}`, env.people["member"]),
+		"ay%C5%9Fe+yilmaz":     fmt.Sprintf(`{"members":[{"sub":%q,"firstName":"Ayşe","lastName":"Yılmaz","yk":false,"schoolEmail":"a***@std.yildiz.edu.tr"}]}`, env.people["member"]),
+		"ayse+YILMAZ":          fmt.Sprintf(`{"members":[{"sub":%q,"firstName":"Ayşe","lastName":"Yılmaz","yk":false,"schoolEmail":"a***@std.yildiz.edu.tr"}]}`, env.people["member"]),
 		"Ki%C5%9Fi":            `{"members":[]}`,
 		"Kapal%C4%B1&limit=20": `{"members":[]}`,
 	} {
@@ -388,7 +394,7 @@ func TestClubMembersSearchRoute(t *testing.T) {
 		if got.status != fiber.StatusOK || got.header.Get(fiber.HeaderCacheControl) != "no-store" || string(got.raw) != want {
 			t.Fatalf("%s: %d %s, want %s", q, got.status, got.raw, want)
 		}
-		for _, field := range []string{"@", "UYELER", "email"} {
+		for _, field := range []string{"ayse.yilmaz", "example.test", "UYELER", "email"} {
 			if strings.Contains(string(got.raw), field) {
 				t.Fatalf("%q in %s", field, got.raw)
 			}

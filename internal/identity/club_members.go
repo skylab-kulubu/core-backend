@@ -42,9 +42,10 @@ const (
 	MaxClubMemberQuery = 64
 	// MaxClubMemberSearch is the most Members one search answers.
 	MaxClubMemberSearch = 20
-	// clubMemberSearchCandidates is how many people one search reads from
-	// Keycloak's user search before it asks whose Members they are.
-	clubMemberSearchCandidates = 50
+	// clubMemberSearchCandidates is how many people one search takes from
+	// each of its two sources (core's rows, Keycloak's user search) before
+	// it asks whose Members they are.
+	clubMemberSearchCandidates = 25
 )
 
 var (
@@ -71,6 +72,10 @@ type ClubMemberDirectory interface {
 // a person being erased or erased is no person to answer for.
 type ClubMemberAccounts interface {
 	Accounts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]user.Account, error)
+	// SearchNames is the active rows whose given or family name, folded
+	// (user.FoldName), starts with prefix: the name search's candidates
+	// core holds a row for.
+	SearchNames(ctx context.Context, prefix string, limit int) ([]user.User, error)
 }
 
 // ClubMemberStatus is one person's answer. Found false says nothing else:
@@ -94,6 +99,9 @@ type ClubMemberStatus struct {
 	Enabled   bool
 	FirstName string
 	LastName  string
+	// SchoolEmail is the person's school e-mail masked (MaskEmail), on a
+	// search's answer only: to tell two people of the same name apart.
+	SchoolEmail string
 }
 
 // ClubMembers answers the club membership question.
@@ -125,6 +133,7 @@ var (
 	errKeycloakUserRead   = errors.New("keycloak user read failed")
 	errKeycloakGroupsRead = errors.New("keycloak user groups read failed")
 	errKeycloakSearch     = errors.New("keycloak user search failed")
+	errCoreSearch         = errors.New("core name search failed")
 )
 
 func unavailable(what string, err error) error {
@@ -280,21 +289,27 @@ func searchWords(q string) []string {
 // the Members whose names hold every word of q, at most limit (1 to
 // MaxClubMemberSearch), by family name, given name and subject. q is at
 // most MaxClubMemberQuery characters and its longest word at least
-// MinClubMemberQuery. Read now: Keycloak's user search for the longest word
-// (clubMemberSearchCandidates people), whose names are then matched word by
-// word, folded (foldSearch: "isik" finds "Işık"; Keycloak's own search does
-// not fold, so the longest word must be written as the name is, Turkish
-// letters and all), never on an e-mail or a username; core's account
-// state; then each candidate's direct Groups, until limit Members are
-// found. Only an enabled Member core is not erasing and has not erased is
-// answered, with the names, YK and Enabled; never an address, a Group path
-// or a count. A read that fails fails the whole search.
+// MinClubMemberQuery.
+//
+// The candidates come from two places, each at most
+// clubMemberSearchCandidates: core's own rows whose given or family name,
+// folded, starts with the longest word, folded (user.SearchNames, through
+// its indexes: "kivanc" finds "Kıvanç"), and Keycloak's user search for the
+// longest word as written, anywhere in the name (Keycloak does not fold; it
+// finds a person core has no row for). Every candidate's name, as Keycloak
+// has it, must then hold every word, folded (foldSearch), never matched on
+// an e-mail or a username. Read now: core's account state, then, until
+// limit Members are found, each candidate's direct Groups (and, for one
+// only core's rows found, the person from Keycloak: the name and the
+// enabled flag are Keycloak's). Only an enabled Member core is not erasing
+// and has not erased is answered, with the names, YK, Enabled and their
+// school e-mail masked (MaskEmail: the first letter and the domain, to tell
+// two people of the same name apart); never an address in full, a Group
+// path or a count. A read that fails fails the whole search.
 func (c *ClubMembers) Search(ctx context.Context, q string, limit int) ([]ClubMemberStatus, error) {
 	if !c.Enabled() {
 		return nil, ErrClubMembersUnavailable
 	}
-	// Keycloak is asked for the longest word as written (it does not
-	// fold); the names are matched on every word folded.
 	var words []string
 	longest := ""
 	for _, w := range searchWords(q) {
@@ -307,88 +322,129 @@ func (c *ClubMembers) Search(ctx context.Context, q string, limit int) ([]ClubMe
 		utf8.RuneCountInString(longest) < MinClubMemberQuery || limit < 1 || limit > MaxClubMemberSearch {
 		return nil, ErrClubMembersInvalid
 	}
+	nameMatches := func(first, last string) bool {
+		name := foldSearch(strings.TrimSpace(first + " " + last))
+		for _, w := range words {
+			if !strings.Contains(name, w) {
+				return false
+			}
+		}
+		return true
+	}
+	usable := func(p Person) bool {
+		return p.ID != uuid.Nil && p.ID != user.DeletedSubject && !p.ServiceAccount &&
+			!strings.HasPrefix(strings.ToLower(p.Username), serviceAccountPrefix)
+	}
+	type candidate struct {
+		person Person
+		// fromKeycloak: the person as Keycloak has them (names, enabled);
+		// otherwise core's row, read from Keycloak before it is answered.
+		fromKeycloak bool
+		key          string
+	}
+	byID := map[uuid.UUID]*candidate{}
+	var order []uuid.UUID
+	add := func(p Person, fromKeycloak bool) {
+		if !usable(p) || !nameMatches(p.FirstName, p.LastName) {
+			return
+		}
+		if fromKeycloak && !p.Enabled {
+			return
+		}
+		if existing, ok := byID[p.ID]; ok {
+			if fromKeycloak && !existing.fromKeycloak {
+				existing.person, existing.fromKeycloak = p, true
+			}
+			return
+		}
+		byID[p.ID] = &candidate{person: p, fromKeycloak: fromKeycloak}
+		order = append(order, p.ID)
+	}
+	rows, err := c.accounts.SearchNames(ctx, longest, clubMemberSearchCandidates)
+	if err != nil {
+		return nil, unavailable("name search", errCoreSearch)
+	}
 	found, err := c.dir.SearchUsers(ctx, keycloakInfix(longest), clubMemberSearchCandidates)
 	if err != nil {
 		// Keycloak's error can quote the search: not carried.
 		return nil, unavailable("search", errKeycloakSearch)
 	}
-	type candidate struct {
-		person Person
-		key    string
-	}
-	var candidates []candidate
-	seen := map[uuid.UUID]bool{}
 	for _, p := range found {
-		if p.ID == uuid.Nil || p.ID == user.DeletedSubject || seen[p.ID] || !p.Enabled || p.ServiceAccount ||
-			strings.HasPrefix(strings.ToLower(p.Username), serviceAccountPrefix) {
-			continue
-		}
-		name := foldSearch(strings.TrimSpace(p.FirstName + " " + p.LastName))
-		matches := true
-		for _, w := range words {
-			if !strings.Contains(name, w) {
-				matches = false
-				break
-			}
-		}
-		if !matches {
-			continue
-		}
-		seen[p.ID] = true
-		candidates = append(candidates, candidate{person: p,
-			key: foldSearch(p.LastName) + "\x00" + foldSearch(p.FirstName) + "\x00" + p.ID.String()})
+		add(p, true)
 	}
-	if len(candidates) == 0 {
+	for _, u := range rows {
+		add(Person{ID: u.ID, FirstName: u.FirstName, LastName: u.LastName, Username: u.Username}, false)
+	}
+	if len(order) == 0 {
 		return []ClubMemberStatus{}, nil
 	}
-	slices.SortFunc(candidates, func(a, b candidate) int { return strings.Compare(a.key, b.key) })
-	ids := make([]uuid.UUID, len(candidates))
-	for i, cand := range candidates {
-		ids[i] = cand.person.ID
-	}
-	accounts, err := c.accounts.Accounts(ctx, ids)
+	accounts, err := c.accounts.Accounts(ctx, order)
 	if err != nil {
 		return nil, unavailable("account state", err)
 	}
-	open := candidates[:0]
-	for _, cand := range candidates {
+	candidates := make([]candidate, 0, len(order))
+	for _, id := range order {
+		cand := *byID[id]
 		// Erasing or erased: core shows nobody it is erasing.
-		if !accounts[cand.person.ID].Blocked {
-			open = append(open, cand)
+		if accounts[id].Blocked {
+			continue
 		}
+		cand.key = foldSearch(cand.person.LastName) + "\x00" + foldSearch(cand.person.FirstName) + "\x00" + id.String()
+		candidates = append(candidates, cand)
 	}
+	slices.SortFunc(candidates, func(a, b candidate) int { return strings.Compare(a.key, b.key) })
 	out := make([]ClubMemberStatus, 0, limit)
-	for start := 0; start < len(open) && len(out) < limit; start += clubMemberReads {
-		batch := open[start:min(start+clubMemberReads, len(open))]
+	for start := 0; start < len(candidates) && len(out) < limit; start += clubMemberReads {
+		batch := candidates[start:min(start+clubMemberReads, len(candidates))]
 		statuses := make([]*ClubMemberStatus, len(batch))
-		errs := make([]error, len(batch))
+		failed := make([]bool, len(batch))
 		var wg sync.WaitGroup
 		for i, cand := range batch {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				groups, err := c.dir.GroupsForUser(ctx, cand.person.ID)
+				person := cand.person
+				if !cand.fromKeycloak {
+					// A Keycloak error can quote the subject: not carried.
+					read, err := c.dir.GetUser(ctx, person.ID)
+					switch {
+					case errors.Is(err, ErrNotFound):
+						return
+					case err != nil:
+						failed[i] = true
+						return
+					}
+					if !usable(read) || !read.Enabled || !nameMatches(read.FirstName, read.LastName) {
+						return
+					}
+					person = read
+				}
+				groups, err := c.dir.GroupsForUser(ctx, person.ID)
 				switch {
 				case errors.Is(err, ErrNotFound):
 					// Deleted since the search.
 					return
 				case err != nil:
-					errs[i] = unavailable("groups", errKeycloakGroupsRead)
+					failed[i] = true
 					return
 				}
 				member, yk := c.classify(groups)
 				if !member {
 					return
 				}
-				statuses[i] = &ClubMemberStatus{
-					Sub: cand.person.ID, Found: true, Member: true, YK: yk, Enabled: true,
-					FirstName: cand.person.FirstName, LastName: cand.person.LastName,
+				status := &ClubMemberStatus{
+					Sub: person.ID, Found: true, Member: true, YK: yk, Enabled: true,
+					FirstName: person.FirstName, LastName: person.LastName,
 				}
+				if school := strings.TrimSpace(accounts[person.ID].User.SchoolEmail); school != "" {
+					status.SchoolEmail = MaskEmail(school)
+				}
+				statuses[i] = status
 			}()
 		}
 		wg.Wait()
-		if err := errors.Join(errs...); err != nil {
-			return nil, unavailable("groups", errKeycloakGroupsRead)
+		if slices.Contains(failed, true) {
+			return nil, unavailable("person or groups", errKeycloakGroupsRead)
 		}
 		for _, s := range statuses {
 			if s != nil && len(out) < limit {

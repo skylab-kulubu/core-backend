@@ -378,6 +378,14 @@ func TestClubMembersRoleIsAdmin(t *testing.T) {
 	}
 }
 
+// namesDown is a store whose name search fails with an error that quotes
+// the search.
+type namesDown struct{ *user.MemoryStore }
+
+func (namesDown) SearchNames(_ context.Context, prefix string, _ int) ([]user.User, error) {
+	return nil, fmt.Errorf("query failed near %q", prefix)
+}
+
 // searchFailsDown is a directory whose user search fails with an error that
 // quotes the search.
 type searchFailsDown struct{ *identity.Memory }
@@ -386,12 +394,42 @@ func (searchFailsDown) SearchUsers(_ context.Context, query string, _ int) ([]id
 	return nil, fmt.Errorf("502 Bad Gateway: GET https://kc.example.test/admin/realms/e-skylab/users?search=%s", query)
 }
 
-// A search answers the enabled Members whose names hold every word, folded
-// (Turkish letters match their plain ones), by family name, given name and
-// subject, with YK; never a person outside /UYELER (a lookalike root, a YK
-// at the top alone, nobody's Groups), a disabled account, a service
-// account, a person core is erasing or has erased, or one the search found
-// by e-mail alone. A limit cuts the list.
+// literalSearch searches people as Keycloak does: the text anywhere in the
+// names, the e-mail or the username, lower-cased but not folded ("kivanc"
+// does not find "Kıvanç").
+type literalSearch struct{ *identity.Memory }
+
+func (l literalSearch) SearchUsers(ctx context.Context, query string, limit int) ([]identity.Person, error) {
+	all, err := l.Memory.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	needle := strings.ToLower(strings.Trim(query, "*"))
+	var out []identity.Person
+	for _, p := range all {
+		for _, field := range []string{p.FirstName, p.LastName, p.Email, p.Username} {
+			if strings.Contains(strings.ToLower(field), needle) {
+				out = append(out, p)
+				break
+			}
+		}
+	}
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// A search answers the enabled Members whose names hold every word, by
+// family name, given name and subject, with YK and the school e-mail
+// masked. Typed with or without the Turkish letters: Keycloak finds the
+// name as written, core's rows find it folded ("kivanc" finds "Kıvanç"); a
+// person core has no row for is found only as written. Never a person
+// outside /UYELER (a lookalike root, a YK at the top alone, nobody's
+// Groups), a disabled account (core's row does not outweigh Keycloak's
+// flag), a service account, a person core is erasing or has erased, one
+// core's row names otherwise than Keycloak does now, or one found by
+// e-mail alone. A limit cuts the list.
 func TestClubMembersSearch(t *testing.T) {
 	t.Parallel()
 	m, ids := clubRealm(t)
@@ -400,6 +438,7 @@ func TestClubMembersSearch(t *testing.T) {
 		"member":    putClubPerson(t, m, ids, clubPerson{first: "Ayşe", last: "Işık", groups: []string{"/UYELER/ARGE/WEBLAB"}}),
 		"yk":        putClubPerson(t, m, ids, clubPerson{first: "Ayşe Nur", last: "Kıvanç", groups: []string{"/UYELER/YK/LIDERLER"}}),
 		"root":      putClubPerson(t, m, ids, clubPerson{first: "Ayşegül", last: "Acar", groups: []string{"/UYELER"}}),
+		"noRow":     putClubPerson(t, m, ids, clubPerson{first: "Mehmet", last: "Öz", groups: []string{"/UYELER"}}),
 		"topYK":     putClubPerson(t, m, ids, clubPerson{first: "Ayşe", last: "Üst", groups: []string{"/YK/BASKAN"}}),
 		"lookalike": putClubPerson(t, m, ids, clubPerson{first: "Ayşe", last: "Benzer", groups: []string{"/UYELERX"}}),
 		"outsider":  putClubPerson(t, m, ids, clubPerson{first: "Ayşe", last: "Dış", groups: []string{"/MISAFIR"}}),
@@ -408,35 +447,59 @@ func TestClubMembersSearch(t *testing.T) {
 		"service":   putClubPerson(t, m, ids, clubPerson{first: "Ayşe", last: "Servis", groups: []string{"/UYELER"}, service: true}),
 		"erasing":   putClubPerson(t, m, ids, clubPerson{first: "Ayşe", last: "Silinen", groups: []string{"/UYELER"}}),
 		"purged":    putClubPerson(t, m, ids, clubPerson{first: "Ayşe", last: "Kazınmış", groups: []string{"/UYELER"}}),
+		"renamed":   putClubPerson(t, m, ids, clubPerson{first: "Zeynep", last: "Yeni", groups: []string{"/UYELER"}}),
 		"other":     putClubPerson(t, m, ids, clubPerson{first: "Mehmet", last: "Can", groups: []string{"/UYELER"}}),
 	}
-	if _, _, err := users.Upsert(context.Background(), user.User{ID: people["erasing"], Email: "erasing@example.test"}); err != nil {
-		t.Fatal(err)
+	// core's rows: names as core last stored them, the school e-mail.
+	for name, row := range map[string]user.User{
+		"member":   {FirstName: "Ayşe", LastName: "Işık", SchoolEmail: "ayse.isik@std.yildiz.edu.tr"},
+		"yk":       {FirstName: "Ayşe Nur", LastName: "Kıvanç"},
+		"root":     {FirstName: "Ayşegül", LastName: "Acar", SchoolEmail: "l1122334@std.yildiz.edu.tr"},
+		"disabled": {FirstName: "Ayşe", LastName: "Kapalı"},
+		"erasing":  {FirstName: "Ayşe", LastName: "Silinen"},
+		"renamed":  {FirstName: "Ayşe", LastName: "Eski"},
+		"other":    {FirstName: "Mehmet", LastName: "Can"},
+	} {
+		row.ID, row.Email = people[name], name+"@example.test"
+		if _, _, err := users.Upsert(context.Background(), row); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := users.RequestDeletion(context.Background(), people["erasing"], nil); err != nil {
 		t.Fatal(err)
 	}
-	c := identity.NewClubMembers(m, purgedAccounts{users, people["purged"]}, authz.DefaultPrivilegedRoots())
+	c := identity.NewClubMembers(literalSearch{m}, purgedAccounts{users, people["purged"]}, authz.DefaultPrivilegedRoots())
 	render := func(list []identity.ClubMemberStatus) string {
 		var out []string
 		for _, s := range list {
 			if !s.Found || !s.Member || !s.Enabled || s.Erasing {
 				t.Fatalf("a search row that is not an enabled Member: %+v", s)
 			}
-			out = append(out, fmt.Sprintf("%s %s yk=%t", s.FirstName, s.LastName, s.YK))
+			out = append(out, strings.TrimSpace(fmt.Sprintf("%s %s yk=%t %s", s.FirstName, s.LastName, s.YK, s.SchoolEmail)))
 		}
 		return strings.Join(out, ", ")
 	}
+	const ayse = "Ayşegül Acar yk=false l***@std.yildiz.edu.tr, Ayşe Işık yk=false a***@std.yildiz.edu.tr, Ayşe Nur Kıvanç yk=true"
 	for q, want := range map[string]string{
-		"Ayşe":        "Ayşegül Acar yk=false, Ayşe Işık yk=false, Ayşe Nur Kıvanç yk=true",
-		"ayşe ışık":   "Ayşe Işık yk=false",
-		"Işık ayse":   "Ayşe Işık yk=false",
-		"Ayşe nur":    "Ayşe Nur Kıvanç yk=true",
-		"Kıvanç":      "Ayşe Nur Kıvanç yk=true",
-		"*Kıvanç*":    "Ayşe Nur Kıvanç yk=true",
-		"Mehmet":      "Mehmet Can yk=false",
+		// As written and folded: the same people.
+		"Ayşe":      ayse,
+		"ayse":      ayse,
+		"AYŞE":      ayse,
+		"Kıvanç":    "Ayşe Nur Kıvanç yk=true",
+		"kivanc":    "Ayşe Nur Kıvanç yk=true",
+		"KIVANC":    "Ayşe Nur Kıvanç yk=true",
+		"ayşe ışık": "Ayşe Işık yk=false a***@std.yildiz.edu.tr",
+		"isik ayse": "Ayşe Işık yk=false a***@std.yildiz.edu.tr",
+		"Ayşe nur":  "Ayşe Nur Kıvanç yk=true",
+		"*Kıvanç*":  "Ayşe Nur Kıvanç yk=true",
+		"Mehmet":    "Mehmet Can yk=false, Mehmet Öz yk=false",
+		"Öz":        "Mehmet Öz yk=false",
+		// No core row: only Keycloak finds them, as written.
+		"oz":          "",
 		"Ayşe Mehmet": "",
 		"example":     "",
+		"eski":        "",
+		"Zeynep":      "Zeynep Yeni yk=false",
 	} {
 		got, err := c.Search(context.Background(), q, identity.MaxClubMemberSearch)
 		if err != nil {
@@ -446,11 +509,11 @@ func TestClubMembersSearch(t *testing.T) {
 			t.Errorf("%q: %q, want %q", q, rendered, want)
 		}
 	}
-	got, err := c.Search(context.Background(), "Ayşe", 2)
-	if err != nil || render(got) != "Ayşegül Acar yk=false, Ayşe Işık yk=false" {
+	got, err := c.Search(context.Background(), "ayse", 2)
+	if err != nil || render(got) != "Ayşegül Acar yk=false l***@std.yildiz.edu.tr, Ayşe Işık yk=false a***@std.yildiz.edu.tr" {
 		t.Fatalf("limit 2: %q %v", render(got), err)
 	}
-	if got, err := c.Search(context.Background(), "Zeynep", 5); err != nil || got == nil || len(got) != 0 {
+	if got, err := c.Search(context.Background(), "Zeynepx", 5); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("none: %#v %v", got, err)
 	}
 }
@@ -485,6 +548,7 @@ func TestClubMembersSearchRefusesAndFails(t *testing.T) {
 		t.Fatalf("a bad search read Keycloak: %v", m.Ops[before:])
 	}
 	for name, down := range map[string]*identity.ClubMembers{
+		"names":  identity.NewClubMembers(m, namesDown{user.NewMemoryStore()}, authz.DefaultPrivilegedRoots()),
 		"search": identity.NewClubMembers(searchFailsDown{m}, user.NewMemoryStore(), authz.DefaultPrivilegedRoots()),
 		"groups": identity.NewClubMembers(groupsDown{m}, user.NewMemoryStore(), authz.DefaultPrivilegedRoots()),
 		"core":   identity.NewClubMembers(m, accountsDown{user.NewMemoryStore()}, authz.DefaultPrivilegedRoots()),

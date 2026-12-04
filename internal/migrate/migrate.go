@@ -2608,6 +2608,12 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			SELECT count(*) FROM information_schema.columns
 			WHERE table_schema = 'public' AND table_name = 'users' AND column_name IN ('welcome_tried_at', 'welcome_try_id')
 		) = 2`,
+	// The name search's folding function and its two indexes.
+	20261206160000: `
+		SELECT 1
+		WHERE to_regprocedure('public.core_name_fold(text)') IS NOT NULL
+		  AND to_regclass('public.users_first_name_fold_idx') IS NOT NULL
+		  AND to_regclass('public.users_last_name_fold_idx') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
