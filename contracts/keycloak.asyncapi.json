@@ -22,7 +22,7 @@
       "protocolVersion": "0.9.1",
       "pathname": "/skylab",
       "title": "Production RabbitMQ",
-      "description": "Ortamın `sky-lab-production-events` iç ağındaki RabbitMQ 4.x; dışarı port yok, TLS yok (ADR-0071 karar 4 ve 7). vhost `skylab`.",
+      "description": "Ortamın iç olay ağındaki RabbitMQ 4.x; dışarı port yok, TLS yok (ADR-0071 karar 4 ve 7). vhost `skylab`.",
       "variables": {
         "host": {
           "description": "RabbitMQ'nun events ağındaki servis adı (`KK_TO_RMQ_URL`)."
