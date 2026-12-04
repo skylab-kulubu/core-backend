@@ -109,9 +109,11 @@ Upload and template publishing flag what they write themselves.
 
 Known gap: until Skyforms sends the `answer_file` purpose (stage 5), Answer
 files are still public legacy media; tracked by the media redesign.
-`GET /v1/media/{id}` answers a caller without a token with no `uploadedBy`
-and no `name`, but a signed-in caller still sees both, and the object itself
-stays reachable at its CDN address. An Answer file uploaded with its purpose
+`GET /v1/media/{id}` answers a caller without a token with the fields that
+render the Media only. A signed-in caller gets `uploadedBy`, `name` and
+`deletedBy` only as a Media manager, the uploader or the service account of
+the product that owns the purpose (data minimisation); anyone else gets the
+record without them. The object itself stays reachable at its CDN address. An Answer file uploaded with its purpose
 is private (see [Private Media](#private-media)).
 
 `X-Content-Type-Options: nosniff` cannot be stored as R2 object metadata; it

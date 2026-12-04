@@ -92,6 +92,16 @@ func (s *service) VisibleTo(p *authz.Principal, e Event) bool {
 	return p != nil && s.authz.Allow(*p, s.eventResource(e, authz.TypeEvent), authz.ReadFull)
 }
 
+// hidden is ErrNotFound when p may not see e: a change to a draft p may not
+// see is answered as if the Event did not exist (ADR 0066), before whether
+// p may make it.
+func (s *service) hidden(p authz.Principal, e Event) error {
+	if !s.VisibleTo(&p, e) {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // visible is the current Event id names, ErrNotFound when p may not see it.
 func (s *service) visible(ctx context.Context, p *authz.Principal, id uuid.UUID) (Event, error) {
 	e, err := s.store.Get(ctx, id)

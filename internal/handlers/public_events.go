@@ -93,7 +93,7 @@ func (h *EventHandler) listPast(c fiber.Ctx, team string) error {
 //	@Header			200				{string}	ETag	"Yanıtın sürümü"
 //	@Success		304				"If-None-Match'teki sürüm değişmedi"
 //	@Failure		400				{object}	openapi.Problem	"season geçersiz (event_list_filter_invalid)"
-//	@Failure		429				"İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Router			/public/events.ics [get]
 func (h *EventHandler) Calendar(c fiber.Ctx) error {
 	season, ok := seasonFilter(c)

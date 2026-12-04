@@ -14067,7 +14067,7 @@
         },
         "/audiences/resolve": {
             "post": {
-                "description": "SkyNotify bir Haber gönderiminin kime gideceğini sorar (docs/news-audience.md): type=members bütün Üyeler (teams boş), type=teams adı geçen ekipler (Group yolu ya da kimliği, en çok 32) ve onları izleyenler. newsKind duyuru ya da haber; visibility kaydın kime açık olduğu (boşsa herkes; uyeler ve ekipler yalnız NEWS_AUDIENCE_PRIVATE_VISIBILITY açıkken, ekipler visibilityTeams ister). Alıcılar kullanıcı kimliğine göre sayfa sayfa: after=next ile next null olana dek sorulur. Her alıcıda Primary e-posta, ad, girdiği kategoriler, neden satırı ve abonelikten çıkış bağlantısı; counts bütün kitlenin sayıları, skipped dışarıda kalanlar nedenleriyle. countOnly=true yalnız sayıları verir (items ve next yok). Yetki: audience:read taşıyan servis hesabı (SkyNotify). Bu uçta istemci bütçesi yok. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "SkyNotify bir Haber gönderiminin kime gideceğini sorar (docs/news-audience.md): type=members bütün Üyeler (teams boş), type=teams adı geçen ekipler (Group yolu ya da kimliği, en çok 32) ve onları izleyenler. newsKind duyuru ya da haber; visibility kaydın kime açık olduğu (boşsa herkes; uyeler ve ekipler yalnız NEWS_AUDIENCE_PRIVATE_VISIBILITY açıkken, ekipler visibilityTeams ister). Alıcılar kullanıcı kimliğine göre sayfa sayfa: after=next ile next null olana dek sorulur. Her alıcıda Primary e-posta, ad, girdiği kategoriler, neden satırı ve abonelikten çıkış bağlantısı; counts bütün kitlenin sayıları, skipped dışarıda kalanlar nedenleriyle. countOnly=true yalnız sayıları verir (items ve next yok). Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 audience_resolve_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "resolveAudience",
                 "parameters": [
                     {
@@ -14153,6 +14153,16 @@
                         },
                         "description": "Servis hesabı değil (audience_service_only) ya da audience:read yok (audience_role_missing)"
                     },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci başına bütçe aşıldı (audience_resolve_rate_limited; retryAfterSeconds)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -14184,7 +14194,7 @@
         },
         "/c/{serial}": {
             "get": {
-                "description": "/go/c/{serial} ile aynı, /v1 dışında kısa adres: https://api.yildizskylab.com/c/{serial}. Kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "/go/c/{serial} ile aynı, /v1 dışında kısa adres: https://api.yildizskylab.com/c/{serial}. Kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "openShortCertificatePage",
                 "parameters": [
                     {
@@ -14217,7 +14227,14 @@
                         }
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -15910,7 +15927,7 @@
         },
         "/certificates/verify/{serial}": {
             "get": {
-                "description": "Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "verifyCertificate",
                 "parameters": [
                     {
@@ -15945,7 +15962,14 @@
                         "description": "Seri numarası bilinmiyor"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -15957,7 +15981,7 @@
         },
         "/certificates/verify/{serial}/pdf": {
             "get": {
-                "description": "Sertifikanın PDF'i; verildiğinde çizilip saklanan dosya, her istekte yeniden çizilmez. Kulüp sitesinin /sertifika/{serial}.pdf adresi bunu okuyup aktarır; pdfUrl sitenin adresini gösterse de bu rota daha önce gönderilmiş bağlantılar için cevap vermeyi sürdürür. İptal edilmiş sertifika 404. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Sertifikanın PDF'i; verildiğinde çizilip saklanan dosya, her istekte yeniden çizilmez. Kulüp sitesinin /sertifika/{serial}.pdf adresi bunu okuyup aktarır; pdfUrl sitenin adresini gösterse de bu rota daha önce gönderilmiş bağlantılar için cevap vermeyi sürdürür. İptal edilmiş sertifika 404. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "getCertificatePDF",
                 "parameters": [
                     {
@@ -16003,7 +16027,14 @@
                         "description": "Seri numarası bilinmiyor ya da sertifika iptal edilmiş"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -16015,7 +16046,7 @@
         },
         "/certificates/verify/{serial}/qr": {
             "get": {
-                "description": "Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR, PNG. size piksel cinsinden kenar uzunluğudur: 64–1024 dışı ya da sayı olmayan değer varsayılan 256'ya döner. İptal edilmiş sertifikanın QR'ı da gelir (doğrulama sayfası iptali gösterir). Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR, PNG. size piksel cinsinden kenar uzunluğudur: 64–1024 dışı ya da sayı olmayan değer varsayılan 256'ya döner. İptal edilmiş sertifikanın QR'ı da gelir (doğrulama sayfası iptali gösterir). Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "getCertificateQR",
                 "parameters": [
                     {
@@ -16060,7 +16091,14 @@
                         "description": "Seri numarası bilinmiyor"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -16481,18 +16519,13 @@
                     },
                     "429": {
                         "content": {
-                            "text/html": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "text/plain": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -16573,18 +16606,13 @@
                     },
                     "429": {
                         "content": {
-                            "text/html": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "text/plain": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 600 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 600 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -18871,7 +18899,7 @@
         },
         "/consents": {
             "post": {
-                "description": "Ürünün servis hesabı, kişinin üründe verdiği iletişim iznini yazdığı adres için kaydeder. Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa (forms, place, guessr) eşli olmalı. emailVerified yalnız CONTACT_CONSENT_VERIFIED_CLIENTS'taki bir istemciden gelirse sayılır, izin hemen active olur; başka her izin pending döner ve kişiye giden onay e-postasındaki bağlantıyı bekler. Aynı adres ve amaç için açık izin varsa yenisi yazılmaz ve 200 döner; yeni kayıt 201. textVersion boşsa amacın güncel metni. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "Ürünün servis hesabı, kişinin üründe verdiği iletişim iznini yazdığı adres için kaydeder. Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa (forms, place, guessr) eşli olmalı. emailVerified yalnız CONTACT_CONSENT_VERIFIED_CLIENTS'taki bir istemciden gelirse sayılır, izin hemen active olur; başka her izin pending döner ve kişiye giden onay e-postasındaki bağlantıyı bekler. Aynı adres ve amaç için açık izin varsa yenisi yazılmaz ve 200 döner; yeni kayıt 201. textVersion boşsa amacın güncel metni. İstemci (azp) başına dakikada 600 istek, beş servis ucu bir bütçeyi paylaşır; aşılınca 429 consents_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "recordConsent",
                 "requestBody": {
                     "content": {
@@ -18936,6 +18964,16 @@
                         },
                         "description": "Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
                     },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -18967,7 +19005,7 @@
         },
         "/consents/audience": {
             "get": {
-                "description": "SkyNotify'ın, amacın e-postasını gönderebileceği adresler: onaylı ve açık izinler, izin kimliği sırasıyla, sayfa sayfa. Her kayıt e-postanın altına ve List-Unsubscribe başlığına konacak geri çekme bağlantısını taşır; yenileme sorusu zamanı gelen izin için renewalDue true ve renewUrl (davet yerine yenileme sorusu gönderilir). Sonraki sayfa için next, after olarak verilir; son sayfada next null. Amaç e-posta amacı olmalı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "SkyNotify'ın, amacın e-postasını gönderebileceği adresler: onaylı ve açık izinler, izin kimliği sırasıyla, sayfa sayfa. Her kayıt e-postanın altına ve List-Unsubscribe başlığına konacak geri çekme bağlantısını taşır; yenileme sorusu zamanı gelen izin için renewalDue true ve renewUrl (davet yerine yenileme sorusu gönderilir). Sonraki sayfa için next, after olarak verilir; son sayfada next null. Amaç e-posta amacı olmalı. İstemci (azp) başına dakikada 600 istek, beş servis ucu bir bütçeyi paylaşır; aşılınca 429 consents_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "listConsentAudience",
                 "parameters": [
                     {
@@ -19040,6 +19078,16 @@
                             }
                         },
                         "description": "Servis hesabı değil ya da consent:audience:read yok (consent_role_missing)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -19133,18 +19181,13 @@
                     },
                     "429": {
                         "content": {
-                            "text/html": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "text/plain": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -19240,18 +19283,13 @@
                     },
                     "429": {
                         "content": {
-                            "text/html": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "text/plain": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -19278,7 +19316,7 @@
         },
         "/consents/lookup": {
             "post": {
-                "description": "Amaç için verilen adreslerin açık izinlerinin durumu: active ya da pending; açık izni olmayan adres yanıtta yok. Adresler küçük harfe çevrilmiş olarak döner. Bir istekte en çok 500 adres. Forms, reddedilen başvurulardan hangilerini saklayabileceğini; Place ve Guessr hangi oyuncuya yazabileceğini buradan okur. Amaç e-posta amacı olmalı. Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa eşli olmalı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "Amaç için verilen adreslerin açık izinlerinin durumu: active ya da pending; açık izni olmayan adres yanıtta yok. Adresler küçük harfe çevrilmiş olarak döner. Bir istekte en çok 500 adres. Forms, reddedilen başvurulardan hangilerini saklayabileceğini; Place ve Guessr hangi oyuncuya yazabileceğini buradan okur. Amaç e-posta amacı olmalı. Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa eşli olmalı. İstemci (azp) başına dakikada 600 istek, beş servis ucu bir bütçeyi paylaşır; aşılınca 429 consents_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "lookupConsents",
                 "requestBody": {
                     "content": {
@@ -19333,6 +19371,16 @@
                         },
                         "description": "Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
                     },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -19364,7 +19412,7 @@
         },
         "/consents/renewal-requests": {
             "post": {
-                "description": "SkyNotify bu izinlere yenileme sorusunu gönderdi: yalnız amacın açık, onaylı, yenilemesi gelmiş ve bekleyen sorusu olmayan izinleri değişir; requested kaç izin değiştiğini söyler. Yanıtlanmayan soru bir süre sonra izni bitirir. Yenilenmeyen amaç (promotional) için hiçbir şey değişmez. ids 1–1000 izin kimliği (Audience'ın id'leri). Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "SkyNotify bu izinlere yenileme sorusunu gönderdi: yalnız amacın açık, onaylı, yenilemesi gelmiş ve bekleyen sorusu olmayan izinleri değişir; requested kaç izin değiştiğini söyler. Yanıtlanmayan soru bir süre sonra izni bitirir. Yenilenmeyen amaç (promotional) için hiçbir şey değişmez. ids 1–1000 izin kimliği (Audience'ın id'leri). İstemci (azp) başına dakikada 600 istek, beş servis ucu bir bütçeyi paylaşır; aşılınca 429 consents_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "requestConsentRenewal",
                 "requestBody": {
                     "content": {
@@ -19418,6 +19466,16 @@
                             }
                         },
                         "description": "Servis hesabı değil ya da consent:audience:read yok (consent_role_missing)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -19496,18 +19554,13 @@
                     },
                     "429": {
                         "content": {
-                            "text/html": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "text/plain": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -19588,18 +19641,13 @@
                     },
                     "429": {
                         "content": {
-                            "text/html": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "text/plain": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 600 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 600 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -19626,7 +19674,7 @@
         },
         "/consents/withdrawals": {
             "post": {
-                "description": "Kişi üründe kutunun işaretini kaldırdı: ürünün servis hesabı, amacın bu adrese e-posta gönderen bütün açık izinlerini bitirir. Adres yolda değil gövdede. Tekrarlanabilir; bitecek izin yoksa withdrawn false. Amaç e-posta amacı olmalı (event_invitations, promotional). Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa eşli olmalı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "Kişi üründe kutunun işaretini kaldırdı: ürünün servis hesabı, amacın bu adrese e-posta gönderen bütün açık izinlerini bitirir. Adres yolda değil gövdede. Tekrarlanabilir; bitecek izin yoksa withdrawn false. Amaç e-posta amacı olmalı (event_invitations, promotional). Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa eşli olmalı. İstemci (azp) başına dakikada 600 istek, beş servis ucu bir bütçeyi paylaşır; aşılınca 429 consents_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "withdrawConsentForAddress",
                 "requestBody": {
                     "content": {
@@ -19680,6 +19728,16 @@
                             }
                         },
                         "description": "Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -20692,7 +20750,14 @@
                         "description": "Arşivde ownerTeam'in etkinliklerini silme yetkisi yok"
                     },
                     "429": {
-                        "description": "period=past: istemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "period=past: istemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [
@@ -24260,7 +24325,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok ya da arşivde"
+                        "description": "Etkinlik yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -24429,7 +24494,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -25485,7 +25550,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok ya da Media listede değil"
+                        "description": "Etkinlik yok ya da Media listede değil; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -25577,7 +25642,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "422": {
                         "content": {
@@ -25681,7 +25746,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -26339,7 +26404,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok ya da Media galeride değil"
+                        "description": "Etkinlik yok ya da Media galeride değil; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -26431,7 +26496,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "422": {
                         "content": {
@@ -27850,7 +27915,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -27939,7 +28004,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok (event_not_found)"
+                        "description": "Etkinlik yok ya da kişi taslağı göremiyor (event_not_found)"
                     }
                 },
                 "security": [
@@ -28028,7 +28093,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok (event_not_found)"
+                        "description": "Etkinlik yok ya da kişi taslağı göremiyor (event_not_found)"
                     },
                     "422": {
                         "content": {
@@ -28321,7 +28386,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok ya da Media listede değil"
+                        "description": "Etkinlik yok ya da Media listede değil; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -28413,7 +28478,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "422": {
                         "content": {
@@ -28517,7 +28582,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -28616,7 +28681,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok ya da video etkinliğin değil"
+                        "description": "Etkinlik yok ya da video etkinliğin değil; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -28715,7 +28780,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok ya da video etkinliğin değil"
+                        "description": "Etkinlik yok ya da video etkinliğin değil; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -28856,7 +28921,7 @@
         },
         "/go/c/{serial}": {
             "get": {
-                "description": "Sertifika bağlantısı (verifyUrl, https://skyl.app/c/{serial}; kısa bağlantı alanı /v1/go'ya aktarır): kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Sertifika bağlantısı (verifyUrl, https://skyl.app/c/{serial}; kısa bağlantı alanı /v1/go'ya aktarır): kulüp sitesinin sertifika sayfasına 302 ile yönlendirir (CERTIFICATE_PUBLIC_PAGE_ORIGIN, yoksa https://yildizskylab.com/sertifika, ardından seri numarası). Seri numarası denetlenmez; bilinmeyen seriyi sayfa söyler. Giriş yok. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "openCertificatePage",
                 "parameters": [
                     {
@@ -28889,7 +28954,14 @@
                         }
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -32473,7 +32545,7 @@
                 ]
             },
             "get": {
-                "description": "Arşivde olmayan Medyanın kaydı. Token göndermeden de çağrılabilir: o zaman yalnız gösterim alanları döner (id, type, url, size, kind, width, height, sizes, coverColors, createdAt, updatedAt; yükleyen ve dosya adı yok). Özel Medya yalnız Medya yöneticisine (media:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read), amacının sahibi ürünün servis hesabına ve tarama bitene dek (pending, scanning, rejected) yükleyene görünür, başkasına 404; adresi (url) hiç yoktur.",
+                "description": "Arşivde olmayan Medyanın kaydı. Yükleyen (uploadedBy), dosya adı (name) ve arşivleyen (deletedBy) kişisel veridir: yalnız Medya yöneticisine (media:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read), yükleyene ve amacın sahibi ürünün servis hesabına döner; başka girişli kişi kaydın geri kalanını alır. Token göndermeden de çağrılabilir: o zaman yalnız gösterim alanları döner (id, type, url, size, kind, width, height, sizes, coverColors, createdAt, updatedAt). Özel Medya yalnız Medya yöneticisine (media:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read), amacının sahibi ürünün servis hesabına ve tarama bitene dek (pending, scanning, rejected) yükleyene görünür, başkasına 404; adresi (url) hiç yoktur.",
                 "operationId": "getMedia",
                 "parameters": [
                     {
@@ -32873,53 +32945,13 @@
                     },
                     "429": {
                         "content": {
-                            "application/octet-stream": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "application/pdf": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "application/zip": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "font/otf": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "font/ttf": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "font/woff2": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "image/jpeg": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            },
-                            "image/png": {
-                                "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/Problem"
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -36905,7 +36937,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -36917,7 +36949,7 @@
         },
         "/public/certificates/{serial}": {
             "get": {
-                "description": "Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "getPublicCertificate",
                 "parameters": [
                     {
@@ -36952,7 +36984,14 @@
                         "description": "Seri numarası bilinmiyor"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -37026,7 +37065,14 @@
                         "description": "season geçersiz (event_list_filter_invalid)"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -37038,7 +37084,7 @@
         },
         "/public/tickets/{key}": {
             "get": {
-                "description": "Kulüp sitesinin bilet sayfasının okuduğu JSON: etkinlik (ad, zaman, yer, harita, kapak, tema, düzenleyiciler), sahibin adı, bilet kodu, durum (state: active, event_cancelled, ended, ticket_cancelled, waitlisted), cancellable (sahibi şimdi iptal edebilir mi) ve etkin bilette QR token'ı ile QR ve PDF adresleri; iptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilette QR ve PDF gelmez. Kişinin e-postası, telefonu gelmez. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Kulüp sitesinin bilet sayfasının okuduğu JSON: etkinlik (ad, zaman, yer, harita, kapak, tema, düzenleyiciler), sahibin adı, bilet kodu, durum (state: active, event_cancelled, ended, ticket_cancelled, waitlisted), cancellable (sahibi şimdi iptal edebilir mi) ve etkin bilette QR token'ı ile QR ve PDF adresleri; iptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilette QR ve PDF gelmez. Kişinin e-postası, telefonu gelmez. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "getTicketPage",
                 "parameters": [
                     {
@@ -37083,7 +37129,14 @@
                         "description": "Sayfa kapandı (ticket_page_closed)"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -37105,7 +37158,7 @@
         },
         "/public/tickets/{key}/cancel": {
             "post": {
-                "description": "Biletin sahibi bilet sayfasından biletini iptal eder; gövde yok. Etkin bilet etkinlik başlayana dek, bekleme listesindeki etkinlik bitene dek (sonra 409 ticket_cancel_closed); yoklaması alınmış (ticket_checked_in) ve yarışma katılımcısının (ticket_in_competition) bileti iptal edilmez. Zaten iptal edilmiş bilet de aynı yanıtı alır: {\"state\":\"ticket_cancelled\"}. Bilet durum postaları açıksa sahibine söylenir, etkin biletin yeri bekleme listesine geçer. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 10 istek (aşılınca düz metin 429).",
+                "description": "Biletin sahibi bilet sayfasından biletini iptal eder; gövde yok. Etkin bilet etkinlik başlayana dek, bekleme listesindeki etkinlik bitene dek (sonra 409 ticket_cancel_closed); yoklaması alınmış (ticket_checked_in) ve yarışma katılımcısının (ticket_in_competition) bileti iptal edilmez. Zaten iptal edilmiş bilet de aynı yanıtı alır: {\"state\":\"ticket_cancelled\"}. Bilet durum postaları açıksa sahibine söylenir, etkin biletin yeri bekleme listesine geçer. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 10 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "cancelTicketFromPage",
                 "parameters": [
                     {
@@ -37160,7 +37213,14 @@
                         "description": "Sayfa kapandı (ticket_page_closed)"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 10 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 10 istek aşıldı (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [],
@@ -37172,7 +37232,7 @@
         },
         "/public/tickets/{key}/check-ins": {
             "get": {
-                "description": "Bilet sayfasının etkinlik günü açıkken yokladığı liste: biletin kendi yoklamaları, oturumun başlığı ve anıyla, en eskisi önce (kapıda sahibini karşılamak için). Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). Bütçe anahtar başına dakikada 30 (aşılınca 429 ticket_check_ins_rate_limited, Retry-After 60) ve istemci adresi başına dakikada 3000 (aşılınca düz metin 429).",
+                "description": "Bilet sayfasının etkinlik günü açıkken yokladığı liste: biletin kendi yoklamaları, oturumun başlığı ve anıyla, en eskisi önce (kapıda sahibini karşılamak için). Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). Bütçe anahtar başına dakikada 30 (aşılınca 429 ticket_check_ins_rate_limited, Retry-After 60) ve istemci adresi başına dakikada 3000 (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "listTicketPageCheckIns",
                 "parameters": [
                     {
@@ -37224,7 +37284,7 @@
                                 }
                             }
                         },
-                        "description": "Anahtar başına bütçe aşıldı (ticket_check_ins_rate_limited); istemci adresi başına bütçe aşılınca gövde düz metindir"
+                        "description": "Anahtar başına bütçe aşıldı (ticket_check_ins_rate_limited); istemci adresi başına bütçe aşıldı (rate_limited)"
                     }
                 },
                 "security": [],
@@ -37236,7 +37296,7 @@
         },
         "/public/tickets/{key}/pdf": {
             "get": {
-                "description": "Biletin PDF'i (A4; uzun program ya da açıklamada daha çok sayfa), her istekte yeniden çizilir, saklanmaz; ek olarak iner (Content-Disposition). İptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilet 410. Çizici yoksa, meşgulse ya da cevap vermiyorsa 503 ticket_pdf_unavailable (Retry-After 30). Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). Bütçe anahtar başına dakikada 5 PDF (aşılınca 429 ticket_pdf_rate_limited) ve sayfayla ortak istemci adresi başına dakikada 120 istek (aşılınca düz metin 429).",
+                "description": "Biletin PDF'i (A4; uzun program ya da açıklamada daha çok sayfa), her istekte yeniden çizilir, saklanmaz; ek olarak iner (Content-Disposition). İptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilet 410. Çizici yoksa, meşgulse ya da cevap vermiyorsa 503 ticket_pdf_unavailable (Retry-After 30). Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). Bütçe anahtar başına dakikada 5 PDF (aşılınca 429 ticket_pdf_rate_limited) ve sayfayla ortak istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "getTicketPagePDF",
                 "parameters": [
                     {
@@ -37297,7 +37357,7 @@
                                 }
                             }
                         },
-                        "description": "Anahtar başına PDF bütçesi aşıldı (ticket_pdf_rate_limited); istemci adresi başına bütçe aşılınca gövde düz metindir"
+                        "description": "Anahtar başına PDF bütçesi aşıldı (ticket_pdf_rate_limited); istemci adresi başına bütçe aşıldı (rate_limited)"
                     },
                     "503": {
                         "content": {
@@ -37319,7 +37379,7 @@
         },
         "/public/tickets/{key}/qr.png": {
             "get": {
-                "description": "Biletin kapıda okutulan QR'ı (bilet QR'ı, kid tk-e1): 512 piksel, siyah beyaz PNG; postadaki uzak görsel budur. İptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilet 410. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 1200 istek (posta sağlayıcılarının görsel vekilleri birçok kişi için az adresten ister; aşılınca düz metin 429).",
+                "description": "Biletin kapıda okutulan QR'ı (bilet QR'ı, kid tk-e1): 512 piksel, siyah beyaz PNG; postadaki uzak görsel budur. İptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilet 410. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 1200 istek (posta sağlayıcılarının görsel vekilleri birçok kişi için az adresten ister; aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "getTicketPageQR",
                 "parameters": [
                     {
@@ -37365,7 +37425,14 @@
                         "description": "Sayfa kapandı (ticket_page_closed) ya da bilette QR yok"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 1200 istek aşıldı (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 1200 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -38045,7 +38112,7 @@
                                 }
                             }
                         },
-                        "description": "Dönem ya da etkinlik yok"
+                        "description": "Dönem ya da etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -40784,7 +40851,14 @@
                         "description": "Gönderilen token geçersiz"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [
@@ -40846,7 +40920,14 @@
                         "description": "Ekip yok ya da Liderleri açık değil"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [
@@ -40908,7 +40989,14 @@
                         "description": "Ekip yok ya da listelenmiyor"
                     },
                     "429": {
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (gövde düz metin: Too Many Requests)"
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [

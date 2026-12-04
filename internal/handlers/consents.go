@@ -127,7 +127,7 @@ type grantAnswer struct {
 // any other grant answers pending and waits for the person's confirmation.
 //
 //	@Summary		İletişim iznini kaydet
-//	@Description	Ürünün servis hesabı, kişinin üründe verdiği iletişim iznini yazdığı adres için kaydeder. Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa (forms, place, guessr) eşli olmalı. emailVerified yalnız CONTACT_CONSENT_VERIFIED_CLIENTS'taki bir istemciden gelirse sayılır, izin hemen active olur; başka her izin pending döner ve kişiye giden onay e-postasındaki bağlantıyı bekler. Aynı adres ve amaç için açık izin varsa yenisi yazılmaz ve 200 döner; yeni kayıt 201. textVersion boşsa amacın güncel metni. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	Ürünün servis hesabı, kişinin üründe verdiği iletişim iznini yazdığı adres için kaydeder. Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa (forms, place, guessr) eşli olmalı. emailVerified yalnız CONTACT_CONSENT_VERIFIED_CLIENTS'taki bir istemciden gelirse sayılır, izin hemen active olur; başka her izin pending döner ve kişiye giden onay e-postasındaki bağlantıyı bekler. Aynı adres ve amaç için açık izin varsa yenisi yazılmaz ve 200 döner; yeni kayıt 201. textVersion boşsa amacın güncel metni. İstemci (azp) başına dakikada 600 istek, beş servis ucu bir bütçeyi paylaşır; aşılınca 429 consents_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				recordConsent
 //	@Tags			İletişim izinleri
 //	@Security		keycloakApp[consent:record]
@@ -140,6 +140,7 @@ type grantAnswer struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde, amaç ya da adres geçersiz (consent_invalid), metin sürümü bilinmiyor (consent_text_unknown), amaç alınmıyor (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents [post]
 func (h *ConsentHandler) Record(c fiber.Ctx) error {
@@ -188,7 +189,7 @@ type consentAddressWithdrawal struct {
 // the box in the product. The address travels in the body, not the path.
 //
 //	@Summary		Adresin iletişim iznini geri çek
-//	@Description	Kişi üründe kutunun işaretini kaldırdı: ürünün servis hesabı, amacın bu adrese e-posta gönderen bütün açık izinlerini bitirir. Adres yolda değil gövdede. Tekrarlanabilir; bitecek izin yoksa withdrawn false. Amaç e-posta amacı olmalı (event_invitations, promotional). Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa eşli olmalı. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	Kişi üründe kutunun işaretini kaldırdı: ürünün servis hesabı, amacın bu adrese e-posta gönderen bütün açık izinlerini bitirir. Adres yolda değil gövdede. Tekrarlanabilir; bitecek izin yoksa withdrawn false. Amaç e-posta amacı olmalı (event_invitations, promotional). Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa eşli olmalı. İstemci (azp) başına dakikada 600 istek, beş servis ucu bir bütçeyi paylaşır; aşılınca 429 consents_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				withdrawConsentForAddress
 //	@Tags			İletişim izinleri
 //	@Security		keycloakApp[consent:record]
@@ -200,6 +201,7 @@ type consentAddressWithdrawal struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde, amaç ya da adres geçersiz (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents/withdrawals [post]
 func (h *ConsentHandler) WithdrawForAddress(c fiber.Ctx) error {
@@ -241,7 +243,7 @@ type consentLookupResult struct {
 // grants for a purpose. An address with none open is absent.
 //
 //	@Summary		Adreslerin iletişim iznini sorgula
-//	@Description	Amaç için verilen adreslerin açık izinlerinin durumu: active ya da pending; açık izni olmayan adres yanıtta yok. Adresler küçük harfe çevrilmiş olarak döner. Bir istekte en çok 500 adres. Forms, reddedilen başvurulardan hangilerini saklayabileceğini; Place ve Guessr hangi oyuncuya yazabileceğini buradan okur. Amaç e-posta amacı olmalı. Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa eşli olmalı. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	Amaç için verilen adreslerin açık izinlerinin durumu: active ya da pending; açık izni olmayan adres yanıtta yok. Adresler küçük harfe çevrilmiş olarak döner. Bir istekte en çok 500 adres. Forms, reddedilen başvurulardan hangilerini saklayabileceğini; Place ve Guessr hangi oyuncuya yazabileceğini buradan okur. Amaç e-posta amacı olmalı. Servis hesabının istemcisi CONTACT_CONSENT_SERVICE_CLIENTS'ta bir kaynağa eşli olmalı. İstemci (azp) başına dakikada 600 istek, beş servis ucu bir bütçeyi paylaşır; aşılınca 429 consents_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				lookupConsents
 //	@Tags			İletişim izinleri
 //	@Security		keycloakApp[consent:record]
@@ -253,6 +255,7 @@ type consentLookupResult struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde ya da amaç geçersiz, 500'den çok adres (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents/lookup [post]
 func (h *ConsentHandler) Lookup(c fiber.Ctx) error {
@@ -289,7 +292,7 @@ type consentAudiencePage struct {
 // purpose's mail may go to.
 //
 //	@Summary		İzinli alıcıları listele
-//	@Description	SkyNotify'ın, amacın e-postasını gönderebileceği adresler: onaylı ve açık izinler, izin kimliği sırasıyla, sayfa sayfa. Her kayıt e-postanın altına ve List-Unsubscribe başlığına konacak geri çekme bağlantısını taşır; yenileme sorusu zamanı gelen izin için renewalDue true ve renewUrl (davet yerine yenileme sorusu gönderilir). Sonraki sayfa için next, after olarak verilir; son sayfada next null. Amaç e-posta amacı olmalı. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	SkyNotify'ın, amacın e-postasını gönderebileceği adresler: onaylı ve açık izinler, izin kimliği sırasıyla, sayfa sayfa. Her kayıt e-postanın altına ve List-Unsubscribe başlığına konacak geri çekme bağlantısını taşır; yenileme sorusu zamanı gelen izin için renewalDue true ve renewUrl (davet yerine yenileme sorusu gönderilir). Sonraki sayfa için next, after olarak verilir; son sayfada next null. Amaç e-posta amacı olmalı. İstemci (azp) başına dakikada 600 istek, beş servis ucu bir bütçeyi paylaşır; aşılınca 429 consents_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				listConsentAudience
 //	@Tags			İletişim izinleri
 //	@Security		keycloakApp[consent:audience:read]
@@ -302,6 +305,7 @@ type consentAudiencePage struct {
 //	@Failure		400		{object}	openapi.Problem	"Amaç, after ya da limit geçersiz (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:audience:read yok (consent_role_missing)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents/audience [get]
 func (h *ConsentHandler) Audience(c fiber.Ctx) error {
@@ -362,7 +366,7 @@ type consentRenewalAnswer struct {
 // renewal question to these grants.
 //
 //	@Summary		Yenileme sorusunun gönderildiğini bildir
-//	@Description	SkyNotify bu izinlere yenileme sorusunu gönderdi: yalnız amacın açık, onaylı, yenilemesi gelmiş ve bekleyen sorusu olmayan izinleri değişir; requested kaç izin değiştiğini söyler. Yanıtlanmayan soru bir süre sonra izni bitirir. Yenilenmeyen amaç (promotional) için hiçbir şey değişmez. ids 1–1000 izin kimliği (Audience'ın id'leri). Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	SkyNotify bu izinlere yenileme sorusunu gönderdi: yalnız amacın açık, onaylı, yenilemesi gelmiş ve bekleyen sorusu olmayan izinleri değişir; requested kaç izin değiştiğini söyler. Yanıtlanmayan soru bir süre sonra izni bitirir. Yenilenmeyen amaç (promotional) için hiçbir şey değişmez. ids 1–1000 izin kimliği (Audience'ın id'leri). İstemci (azp) başına dakikada 600 istek, beş servis ucu bir bütçeyi paylaşır; aşılınca 429 consents_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				requestConsentRenewal
 //	@Tags			İletişim izinleri
 //	@Security		keycloakApp[consent:audience:read]
@@ -374,6 +378,7 @@ type consentRenewalAnswer struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde ya da amaç geçersiz, kimlik yok ya da 1000'den çok (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:audience:read yok (consent_role_missing)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents/renewal-requests [post]
 func (h *ConsentHandler) RequestRenewal(c fiber.Ctx) error {
@@ -690,7 +695,7 @@ type consentConfirmForm struct {
 //	@Param			token	query		string	true	"Bağlantının imzalı token'ı"
 //	@Success		200		{string}	string	"HTML sayfa"
 //	@Failure		400		{string}	string	"Bağlantı geçersiz (HTML sayfa)"
-//	@Failure		429		{string}	string	"İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{string}	string	"İletişim izinleri kapalı (HTML sayfa)"
 //	@Router			/consents/withdraw [get]
 func (h *ConsentHandler) WithdrawPage(c fiber.Ctx) error {
@@ -732,7 +737,7 @@ func (h *ConsentHandler) WithdrawPage(c fiber.Ctx) error {
 //	@Param			body	body		consentWithdrawForm	false	"Sayfa düğmesi: token; tek tık: List-Unsubscribe=One-Click. application/x-www-form-urlencoded da okunur"
 //	@Success		200		{string}	string				"HTML sayfa ya da tek tıkta ok"
 //	@Failure		400		{string}	string				"Bağlantı geçersiz (HTML sayfa ya da invalid link)"
-//	@Failure		429		{string}	string				"İstemci adresi başına dakikada 600 istek aşıldı (düz metin)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 600 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{string}	string				"İletişim izinleri kapalı (HTML sayfa ya da unavailable)"
 //	@Router			/consents/withdraw [post]
 func (h *ConsentHandler) Withdraw(c fiber.Ctx) error {
@@ -786,7 +791,7 @@ func (h *ConsentHandler) Withdraw(c fiber.Ctx) error {
 //	@Success		200		{string}	string	"HTML sayfa"
 //	@Failure		400		{string}	string	"Bağlantı geçersiz (HTML sayfa)"
 //	@Failure		410		{string}	string	"Bağlantının süresi dolmuş ya da izin artık kayıtlı değil (HTML sayfa)"
-//	@Failure		429		{string}	string	"İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{string}	string	"İletişim izinleri kapalı (HTML sayfa)"
 //	@Router			/consents/confirm [get]
 func (h *ConsentHandler) ConfirmPage(c fiber.Ctx) error {
@@ -848,7 +853,7 @@ const (
 //	@Success		200		{string}	string				"HTML sayfa"
 //	@Failure		400		{string}	string				"Bağlantı geçersiz (HTML sayfa)"
 //	@Failure		410		{string}	string				"Bağlantının süresi dolmuş ya da izin artık kayıtlı değil (HTML sayfa)"
-//	@Failure		429		{string}	string				"İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{string}	string				"İletişim izinleri kapalı (HTML sayfa)"
 //	@Router			/consents/confirm [post]
 func (h *ConsentHandler) Confirm(c fiber.Ctx) error {
