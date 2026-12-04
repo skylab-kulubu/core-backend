@@ -323,7 +323,7 @@ func (r *Recorder) ReadMarks(ctx context.Context) (int, error) {
 		for _, t := range types {
 			r.count(func() { r.changes[t]++ })
 			wrote = true
-			r.logf(`{"event":"member_state_changed","type":%q,"subject":%q}`, t, c.sub.String())
+			r.logf(`{"event":"member_state_changed","type":%q,"subject":%q}`, coreevents.CloudType(t), c.sub.String())
 		}
 	}
 	if wrote && r.relay != nil {
@@ -457,7 +457,7 @@ func (r *Recorder) Prometheus() string {
 	var b strings.Builder
 	b.WriteString("# TYPE skylab_member_state_changes_total counter\n")
 	for _, t := range coreevents.Types {
-		fmt.Fprintf(&b, "skylab_member_state_changes_total{type=%q} %d\n", t, r.changes[t])
+		fmt.Fprintf(&b, "skylab_member_state_changes_total{type=%q} %d\n", coreevents.CloudType(t), r.changes[t])
 	}
 	fmt.Fprintf(&b, "# TYPE skylab_member_state_read_failures_total counter\nskylab_member_state_read_failures_total %d\n", r.failures)
 	b.WriteString("# TYPE skylab_member_state_passes_total counter\n")

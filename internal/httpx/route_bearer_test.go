@@ -37,6 +37,8 @@ var routesAheadOfBearer = []string{
 	"GET /v1/health",
 	"GET /v1/metrics",
 	"GET /v1/ready",
+	// The OpenAPI document (ADR-0102), public.
+	"GET /v1/openapi.json",
 	"GET /v1/go/:alias/qr",
 	"GET /v1/go/c/:serial",
 	"GET /c/:serial",
