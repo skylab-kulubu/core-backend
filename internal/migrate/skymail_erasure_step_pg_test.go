@@ -10,7 +10,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-const skyMailStepVersion = "20261205140000"
+const skyMailStepVersion = "20261206170000"
 
 // SkyMail's erasure step (ADR-0100): the step CHECK takes erase_skymail
 // beside every other step; the down refuses once a checkpoint holds it (it

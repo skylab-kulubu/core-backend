@@ -19,7 +19,7 @@ const (
 	// skyMailStepVersionInt gives erase_skymail to the new SkyMail
 	// (ADR-0100): the rename's two images and its rollback file are the
 	// world before it, so the "new image" below stops there.
-	skyMailStepVersionInt = int64(20261205140000)
+	skyMailStepVersionInt = int64(20261206170000)
 )
 
 // The rollback file the window runs by hand is the migration's down and the

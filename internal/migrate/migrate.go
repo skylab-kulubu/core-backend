@@ -2055,7 +2055,7 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			  AND convalidated AND pg_get_constraintdef(oid) LIKE '%raffle.forfeit%'
 		  )`,
 	// SkyNotify's names (ADR 0091): the step CHECK takes erase_skynotify and
-	// not erase_skymail (until 20261205140000 gives that name to the new
+	// not erase_skymail (until 20261206170000 gives that name to the new
 	// SkyMail, ADR-0100: a fresh schema checks this right after this file).
 	// The file renames the rows in the same transaction.
 	// After a rollback (db/tasima/skynotify-geri.sql) the CHECK names
@@ -2606,7 +2606,7 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		  )`,
 	// SkyMail's erasure step (ADR-0100): the step CHECK takes erase_skymail
 	// beside erase_skynotify.
-	20261205140000: `
+	20261206170000: `
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.account_deletion_steps')
 		  AND conname = 'account_deletion_steps_step_check'
