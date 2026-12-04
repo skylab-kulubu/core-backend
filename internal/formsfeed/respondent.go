@@ -2,7 +2,6 @@ package formsfeed
 
 import (
 	"context"
-	"errors"
 	"net/mail"
 	"strings"
 	"unicode"
@@ -45,7 +44,7 @@ const (
 )
 
 // ResolveRespondents is the one decision of who an answer names, for every
-// way an answer comes in (the HTTP report, a core.forms event, a pull):
+// way an answer comes in (a core.forms event, a pull):
 //
 //   - a userId: that person;
 //   - else Forms' named guest: that guest, as Forms sent it (the Ticket rule
@@ -245,19 +244,11 @@ type MappingStoreReader interface {
 	ForForm(ctx context.Context, formID uuid.UUID) ([]Mapping, error)
 }
 
-// MappedGuests reads the mappings that apply to an answer, and serves the
-// HTTP report (RecordReport). The core.forms events and the pulls take the
-// same steps in Recorder.Response.
+// MappedGuests reads the mappings that apply to an answer, for the
+// core.forms events and the pulls (Recorder.Response).
 type MappedGuests struct {
 	Store  MappingStoreReader
 	Events EventLister
-	// Forms reads an answer's mapped answers for the HTTP report; nil
-	// leaves such a report as before (no_respondent).
-	Forms Reader
-	// Respondents nil writes Tickets by the rule alone, as before; set,
-	// the report goes between the rule and the Unticketed respondents
-	// (Respondents.Route), as an event's or a pull's does.
-	Respondents *Respondents
 }
 
 // Mappings are the mappings of the form whose Event lists it now (not
@@ -322,112 +313,4 @@ func MappedFields(mappings []Mapping) []string {
 		}
 	}
 	return out
-}
-
-// RecordReport is the HTTP report's way through the mappings: an accepted
-// answer that names nobody, to a form an Event maps, is read from Forms'
-// single answer endpoint with the mapped questions (fields), and its
-// respondents are resolved and written as an event's or a pull's are; one
-// Forms names a guest of is read for the mappings' details alone, when they
-// name any, and a read of them that fails only leaves them out. Any other
-// report goes to the Ticket rule as it came. A read that finds nothing
-// (404) is OutcomeGone, a 2xx; another failed read is an error (the report
-// answers 5xx, Forms sends it again).
-func (m *MappedGuests) RecordReport(ctx context.Context, record RecordFunc, r ticket.FormResponse) (ticket.FormResponseResult, error) {
-	if m != nil && m.Respondents != nil {
-		return m.routeReport(ctx, record, r)
-	}
-	if m == nil || m.Forms == nil || r.Status != ticket.FormResponseAccepted || r.UserID != nil || r.ResponseID == uuid.Nil {
-		return record(ctx, r)
-	}
-	mappings, err := m.Mappings(ctx, r.FormID)
-	if err != nil {
-		return ticket.FormResponseResult{}, err
-	}
-	fields := mappedFields(mappings, r.Guest != nil)
-	if len(fields) == 0 {
-		return record(ctx, r)
-	}
-	got, err := m.Forms.Response(ctx, r.FormID, r.ResponseID, fields...)
-	if r.Guest != nil {
-		// The report's guest, as before; the read gives the details. They
-		// are extra: a read that fails, finds nothing or finds the answer
-		// moved on leaves them out, never holds the Ticket back.
-		var answers map[string]string
-		if err == nil && got.Status == StatusAccepted {
-			answers = got.Answers
-		}
-		respondents, _ := ResolveRespondents(nil, &Guest{FirstName: r.Guest.FirstName, LastName: r.Guest.LastName, Email: r.Guest.Email}, answers, mappings)
-		return RecordRespondents(ctx, record, r, respondents)
-	}
-	switch {
-	case errors.Is(err, ErrNotFound):
-		return ticket.FormResponseResult{Outcome: ticket.FormResponseOutcome(OutcomeGone)}, nil
-	case err != nil:
-		return ticket.FormResponseResult{}, err
-	}
-	if got.Status != StatusAccepted {
-		// Forms' answer moved on since the report; its own report follows.
-		return record(ctx, r)
-	}
-	respondents, outcome := ResolveRespondents(got.UserID, got.Guest, got.Answers, mappings)
-	if outcome != "" {
-		return ticket.FormResponseResult{Outcome: outcome}, nil
-	}
-	return RecordRespondents(ctx, record, r, respondents)
-}
-
-// routeReport is RecordReport with the Unticketed respondents on: who the
-// report names (a person, Forms' named guest with the details the mappings
-// read, or for an accepted or pending answer that names nobody the guest
-// the mappings build from Forms' single read), then Respondents.Route. A
-// report the rule refuses or that has no answer id goes to the rule as it
-// came.
-func (m *MappedGuests) routeReport(ctx context.Context, record RecordFunc, r ticket.FormResponse) (ticket.FormResponseResult, error) {
-	if r.ResponseID == uuid.Nil {
-		return record(ctx, r)
-	}
-	var guest *Guest
-	if r.Guest != nil {
-		guest = &Guest{FirstName: r.Guest.FirstName, LastName: r.Guest.LastName, Email: r.Guest.Email}
-	}
-	var answers map[string]string
-	var mappings []Mapping
-	if r.UserID == nil && m.Forms != nil &&
-		(r.Status == ticket.FormResponseAccepted || r.Status == ticket.FormResponsePending) {
-		var err error
-		if mappings, err = m.Mappings(ctx, r.FormID); err != nil {
-			return ticket.FormResponseResult{}, err
-		}
-		if fields := mappedFields(mappings, r.Guest != nil); len(fields) > 0 {
-			got, err := m.Forms.Response(ctx, r.FormID, r.ResponseID, fields...)
-			switch {
-			case r.Guest != nil:
-				// Forms named the guest; the read is for the details alone.
-				// A read that fails, finds nothing or finds the answer moved
-				// on leaves them out: the report goes on as before.
-				if err == nil && string(r.Status) == got.Status {
-					answers = got.Answers
-				}
-			case errors.Is(err, ErrNotFound):
-				return ticket.FormResponseResult{Outcome: ticket.FormResponseOutcome(OutcomeGone)}, nil
-			case err != nil:
-				return ticket.FormResponseResult{}, err
-			case string(r.Status) != got.Status:
-				// Forms' answer moved on since the report; its own report
-				// follows.
-				return record(ctx, r)
-			default:
-				answers = got.Answers
-			}
-		}
-	}
-	respondents, outcome := ResolveRespondents(r.UserID, guest, answers, mappings)
-	if outcome != "" {
-		if r.Status != ticket.FormResponsePending {
-			return ticket.FormResponseResult{Outcome: outcome}, nil
-		}
-		respondents = []Respondent{{Source: RespondentNobody}}
-	}
-	return m.Respondents.Route(ctx, record, r, respondents)
 }

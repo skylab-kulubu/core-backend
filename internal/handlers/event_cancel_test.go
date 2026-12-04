@@ -11,7 +11,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
-	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 // Cancelling an Event (ADR 0066, ticket 04): who may, on what, and what a
@@ -167,61 +166,6 @@ func TestCancelledEventWritesAndReads(t *testing.T) {
 	}
 	if checkedIn, err := e.tickets.HasCheckIn(ctx, held.ID, e.pubSession.ID); err != nil || !checkedIn {
 		t.Fatalf("check-in kept %v %v", checkedIn, err)
-	}
-}
-
-// Forms' report writes no Ticket on a cancelled Event: 200 with outcome
-// event_cancelled when every Event of the form is, still a 2xx for Forms.
-func TestFormsAnswerToACancelledEventWritesNoTicket(t *testing.T) {
-	t.Parallel()
-	events, tickets, users := event.NewMemoryStore(), ticket.NewMemoryStore(), user.NewMemoryStore()
-	az := authz.NewAuthorizer(authz.DefaultPolicy())
-	person := uuid.MustParse("c1000000-0000-0000-0000-0000000000bb")
-	seedTicketUser(t, users, person)
-	start := time.Now().Add(48 * time.Hour)
-	cancelledForm, sharedForm := uuid.New(), uuid.New()
-	create := func(name string, form uuid.UUID, cancel bool) event.Event {
-		created, err := events.Create(t.Context(), event.Event{
-			Name: name, Location: "YTÜ", OwnerTeam: "WEBLAB", StartDate: &start,
-			FormURL: "https://forms.yildizskylab.com/" + form.String(),
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cancel {
-			if _, err := events.Cancel(t.Context(), created.ID, nil, "", false); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return created
-	}
-	cancelled := create("İptal", cancelledForm, true)
-	sharedCancelled := create("Ortak iptal", sharedForm, true)
-	sharedOpen := create("Ortak açık", sharedForm, false)
-
-	th := NewTicketHandler(ticket.NewService(tickets, events, az, users))
-	app := fiber.New()
-	app.Use(func(c fiber.Ctx) error {
-		c.Locals(authn.LocalsIdentity, authn.Identity{ID: uuid.New(), Client: "forms", ServiceAccount: true, Product: authz.ProductForms, Roles: []string{"ticket:forms"}})
-		return c.Next()
-	})
-	app.Post("/v1/forms/:formId/responses", th.RecordFormResponse)
-	report := func(form uuid.UUID) (int, map[string]any) {
-		return sendEventJSON(t, app, fiber.MethodPost, "/v1/forms/"+form.String()+"/responses",
-			`{"responseId":"`+uuid.NewString()+`","status":"accepted","userId":"`+person.String()+`"}`)
-	}
-	count := func(id uuid.UUID) int {
-		listed, err := tickets.ListByEvent(t.Context(), id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return len(listed)
-	}
-	if status, body := report(cancelledForm); status != fiber.StatusOK || body["outcome"] != "event_cancelled" || count(cancelled.ID) != 0 {
-		t.Fatalf("cancelled: %d %v, %d Tickets", status, body, count(cancelled.ID))
-	}
-	if status, body := report(sharedForm); status != fiber.StatusNoContent || count(sharedOpen.ID) != 1 || count(sharedCancelled.ID) != 0 {
-		t.Fatalf("shared: %d %v, open %d cancelled %d", status, body, count(sharedOpen.ID), count(sharedCancelled.ID))
 	}
 }
 

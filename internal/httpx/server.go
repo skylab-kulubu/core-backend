@@ -86,10 +86,7 @@ type Deps struct {
 	FormRespondents handlers.FormRespondents
 	// Raffles serves an Event's raffles under /v1/events/{id}/raffles
 	// (docs/raffle.md); nil leaves them out.
-	Raffles handlers.Raffles
-	// FormResponseMapper runs the forms report through the form mappings
-	// (docs/form-mappings.md); nil takes it as before.
-	FormResponseMapper     handlers.FormResponseMapper
+	Raffles                handlers.Raffles
 	Media                  media.Service
 	URLs                   shorturl.Service
 	Certificates           certificate.Service
@@ -354,9 +351,6 @@ func New(deps Deps) *fiber.App {
 	seasons := handlers.NewSeasonHandler(deps.Seasons, deps.Events)
 	schedule := handlers.NewScheduleHandler(deps.Events)
 	tickets := handlers.NewTicketHandler(deps.Tickets)
-	if deps.FormResponseMapper != nil {
-		tickets.MapFormResponsesWith(deps.FormResponseMapper)
-	}
 	competitors := handlers.NewCompetitorHandler(deps.Competitors)
 	mediaH := handlers.NewMediaHandler(deps.Media).TrustProxies(trustedProxies)
 	urls := handlers.NewURLHandler(deps.URLs, deps.ParseToken, deps.URLAttributionGuard).TrustProxies(trustedProxies)
@@ -1054,8 +1048,9 @@ func New(deps Deps) *fiber.App {
 	app.Post("/v1/events/:eventId/exports", handlers.NewExportHandler(deps.Tickets, standings).Export)
 	app.Get("/v1/tickets", tickets.List)
 	app.Post(handlers.TicketSearchPath, tickets.Search)
-	// The forms service's account with ticket:forms reports each answer to its
-	// forms; an accepted answer to an Event's form writes its Ticket
+	// Deprecated: the forms service's old HTTP report, checked and answered
+	// 204, never read. Forms' core.forms events write the Tickets; the route
+	// and ticket:forms go once Forms stops sending it
 	// (docs/form-response-tickets.md).
 	app.Post("/v1/forms/:formId/responses", tickets.RecordFormResponse)
 	app.Post("/v1/tickets/:ticketId/sessions/:sessionId/check-in", tickets.CheckIn)

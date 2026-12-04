@@ -2,7 +2,7 @@
 // forms (ADR-0071, docs/integration-events.md "core.forms"): the core.forms
 // events, and the read of one answer from Forms' internal endpoint (claim
 // check) when an event does not carry what a Ticket needs. Every way in ends
-// in the Ticket rule the HTTP report uses (ticket.Service.RecordFormResponse),
+// in the one Ticket rule (ticket.Service.RecordFormResponse),
 // so a decision about an answer is the same whichever way it came.
 //
 // Nothing here writes a guest's name or e-mail to a log line, an error, a
@@ -111,8 +111,8 @@ func invalid(format string, args ...any) error {
 
 // DecodeResponse reads an answer. The form and answer ids, the status and
 // the version are required; a nil userId is a guest's (or nobody's) answer.
-// A submittedAt that is not an RFC 3339 time with a zone is left out, as the
-// HTTP report's is: the answer is not refused for it.
+// A submittedAt that is not an RFC 3339 time with a zone is left out: the
+// answer is not refused for it.
 func DecodeResponse(raw json.RawMessage) (Response, error) {
 	var in responseJSON
 	if err := strictJSON(raw, &in); err != nil {
