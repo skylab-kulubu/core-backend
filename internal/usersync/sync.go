@@ -51,13 +51,26 @@ type Rows interface {
 	// FillMissing writes e-mail, first and last name where the active row
 	// has none, never over a value, and reports whether it wrote.
 	FillMissing(ctx context.Context, id uuid.UUID, email, firstName, lastName string) (bool, error)
-	// ClaimWelcome marks the active row welcomed when it is not and has an
-	// e-mail, and answers the row and the mark: ok false when another pass
-	// did it first or the row cannot take the mail.
-	ClaimWelcome(ctx context.Context, id uuid.UUID) (u user.User, at time.Time, ok bool, err error)
-	// ReleaseWelcome takes back the mark at, after a mail that surely did not
-	// go, so the next pass sends it.
-	ReleaseWelcome(ctx context.Context, id uuid.UUID, at time.Time) error
+	// TryWelcome readies the Welcome mail of an active row that is not
+	// marked and has an e-mail: it notes the row's first try
+	// (welcome_tried_at) when there is none, and answers the row and the
+	// try. ok false when the row cannot take the mail (marked, no e-mail,
+	// not active).
+	TryWelcome(ctx context.Context, id uuid.UUID) (u user.User, try WelcomeTry, ok bool, err error)
+	// MarkWelcome marks the row welcomed (welcome_sent_at) and forgets its
+	// try.
+	MarkWelcome(ctx context.Context, id uuid.UUID) error
+	// ForgetWelcomeTry takes back the first try at, after it surely left
+	// nothing at SkyNotify, so the next one starts the key's time afresh.
+	ForgetWelcomeTry(ctx context.Context, id uuid.UUID, at time.Time) error
+}
+
+// WelcomeTry is a row's first try of its Welcome mail: At, and whether this
+// call noted it (First) or an earlier try did, which may have reached
+// SkyNotify.
+type WelcomeTry struct {
+	At    time.Time
+	First bool
 }
 
 const (
@@ -206,9 +219,9 @@ func (w *Worker) pass(ctx context.Context) {
 	case err != nil:
 		w.logf(`{"event":"user_sync_failed","level":"warn","stage":%q,"seen":%d,"errors":%d}`, stageOf(err), report.Seen, report.Errors)
 	case report.changed():
-		w.logf(`{"event":"user_sync_pass","seen":%d,"created":%d,"sky_number_assigned":%d,"profile_filled":%d,"welcome_sent":%d,"welcome_refused":%d,"welcome_deferred":%d,"welcome_not_sent":%d,"welcome_unknown":%d,"deferred":%d,"errors":%d}`,
+		w.logf(`{"event":"user_sync_pass","seen":%d,"created":%d,"sky_number_assigned":%d,"profile_filled":%d,"welcome_sent":%d,"welcome_refused":%d,"welcome_deferred":%d,"welcome_not_sent":%d,"welcome_unknown":%d,"welcome_expired":%d,"deferred":%d,"errors":%d}`,
 			report.Seen, report.Created, report.Assigned, report.Filled,
-			report.Welcome[mail.WelcomeSent], report.Welcome[mail.WelcomeRefused], report.Welcome[mail.WelcomeDeferred], report.Welcome[mail.WelcomeNotSent], report.Welcome[mail.WelcomeUnknown],
+			report.Welcome[mail.WelcomeSent], report.Welcome[mail.WelcomeRefused], report.Welcome[mail.WelcomeDeferred], report.Welcome[mail.WelcomeNotSent], report.Welcome[mail.WelcomeUnknown], report.Welcome[mail.WelcomeExpired],
 			report.Deferred, report.Errors)
 	}
 }
@@ -380,39 +393,65 @@ func (w *Worker) owed(p identity.Person, st State) bool {
 		p.CreatedAt != nil && !p.CreatedAt.Before(w.config.WelcomeSince)
 }
 
-// sendWelcome marks the row, then sends. The mark goes first so a crash
-// between the two loses a mail rather than sending it twice. It is taken back
-// only when no mail task can exist and a later try may succeed (deferred,
-// not_sent), or when the pass is stopped between the mark and the post. A
-// mail SkyNotify refused for good keeps its mark: it was tried, and warned
-// about once.
+// sendWelcome sends, then marks: at least once, never twice. The mail goes
+// under the person's Idempotency-Key (mail.WelcomeIdempotencyKeyPrefix), so
+// a try after one that may have gone (no answer, or a crash before the mark)
+// gets SkyNotify's first answer instead of a second mail. The row notes its
+// first try before the post (welcome_tried_at); the tries go on, a pass
+// after a pass, until SkyNotify took the mail or refused it for good, which
+// marks the row. A first try that surely left nothing at SkyNotify
+// (deferred, not_sent, or a pass stopped before the post) takes its note
+// back: a fix days later still sends. Once a first try that may have reached
+// SkyNotify is older than mail.WelcomeKeyLimit, the key may be gone there
+// and another try could mail twice: the row is marked without one (expired).
 //
 // The post does not end with the pass: a shutdown would otherwise cut a
 // request in flight and leave its outcome unknown. It has its own bound.
 func (w *Worker) sendWelcome(ctx context.Context, id uuid.UUID, report *Report) error {
-	u, at, ok, err := w.rows.ClaimWelcome(ctx, id)
+	u, try, ok, err := w.rows.TryWelcome(ctx, id)
 	if err != nil || !ok {
 		return err
 	}
+	if !try.First && !w.now().Before(try.At.Add(mail.WelcomeKeyLimit)) {
+		report.Welcome[mail.WelcomeExpired]++
+		return w.markWelcome(ctx, id)
+	}
 	if ctx.Err() != nil {
-		return w.releaseWelcome(ctx, id, at)
+		return w.forgetTry(ctx, id, try)
 	}
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), w.sendTimeout)
 	outcome := w.mailer.Welcome(sendCtx, u)
 	cancel()
 	report.Welcome[outcome]++
-	if outcome == mail.WelcomeDeferred || outcome == mail.WelcomeNotSent {
-		return w.releaseWelcome(ctx, id, at)
+	switch outcome {
+	case mail.WelcomeSent, mail.WelcomeRefused:
+		return w.markWelcome(ctx, id)
+	case mail.WelcomeDeferred, mail.WelcomeNotSent:
+		return w.forgetTry(ctx, id, try)
 	}
+	// unknown: the try stays; the next pass sends again under the same key.
 	return nil
 }
 
-// releaseWelcome takes the mark back. Not with ctx: a pass cut short still
-// takes its mark back.
-func (w *Worker) releaseWelcome(ctx context.Context, id uuid.UUID, at time.Time) error {
-	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+// markWelcome marks the row welcomed. Not with ctx: a pass cut short after
+// the post still marks; a mark that fails is the next pass's, whose try gets
+// SkyNotify's first answer.
+func (w *Worker) markWelcome(ctx context.Context, id uuid.UUID) error {
+	markCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	return w.rows.ReleaseWelcome(releaseCtx, id, at)
+	return w.rows.MarkWelcome(markCtx, id)
+}
+
+// forgetTry takes back a first try this pass noted; an earlier one stays (it
+// may have reached SkyNotify). Not with ctx: a pass cut short still takes it
+// back.
+func (w *Worker) forgetTry(ctx context.Context, id uuid.UUID, try WelcomeTry) error {
+	if !try.First {
+		return nil
+	}
+	forgetCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return w.rows.ForgetWelcomeTry(forgetCtx, id, try.At)
 }
 
 func (w *Worker) sleep(ctx context.Context, d time.Duration) {

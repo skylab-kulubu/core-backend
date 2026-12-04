@@ -73,9 +73,10 @@ func TestPostgresPass(t *testing.T) {
 	}
 }
 
-// The mark: one claim wins, a release takes back only its own mark, and a
-// row being erased cannot be claimed.
-func TestPostgresWelcomeMark(t *testing.T) {
+// The try and the mark: the first try is noted once and answered as first
+// only then; a forget takes back only its own note; the mark ends the tries;
+// a row being erased or without an e-mail is never tried.
+func TestPostgresWelcomeTryAndMark(t *testing.T) {
 	pool := testpostgres.Start(t)
 	ctx := context.Background()
 	if err := migrate.Apply(ctx, pool); err != nil {
@@ -93,28 +94,46 @@ func TestPostgresWelcomeMark(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	u, at, ok, err := rows.ClaimWelcome(ctx, id)
-	if err != nil || !ok || u.Email != "a@example.com" || u.Username != "ada.lovelace" || u.SchoolEmail != "ada@std.yildiz.edu.tr" || u.SkyNumber != "SKY-0000001" {
-		t.Fatalf("claim %+v %v %v", u, ok, err)
+	u, try, ok, err := rows.TryWelcome(ctx, id)
+	if err != nil || !ok || !try.First || try.At.IsZero() || u.Email != "a@example.com" || u.Username != "ada.lovelace" || u.SchoolEmail != "ada@std.yildiz.edu.tr" || u.SkyNumber != "SKY-0000001" {
+		t.Fatalf("first try %+v %+v %v %v", u, try, ok, err)
 	}
-	if _, _, ok, err := rows.ClaimWelcome(ctx, id); ok || err != nil {
-		t.Fatalf("second claim %v %v", ok, err)
+	_, again, ok, err := rows.TryWelcome(ctx, id)
+	if err != nil || !ok || again.First || !again.At.Equal(try.At) {
+		t.Fatalf("second try %+v %v %v (first %s)", again, ok, err, try.At)
 	}
-	if err := rows.ReleaseWelcome(ctx, id, at.Add(time.Second)); err != nil {
+	if err := rows.ForgetWelcomeTry(ctx, id, try.At.Add(time.Second)); err != nil {
 		t.Fatal(err)
+	}
+	if _, kept, _, err := rows.TryWelcome(ctx, id); err != nil || kept.First {
+		t.Fatalf("another try's forget must not clear it: %+v %v", kept, err)
+	}
+	if err := rows.ForgetWelcomeTry(ctx, id, try.At); err != nil {
+		t.Fatal(err)
+	}
+	_, fresh, ok, err := rows.TryWelcome(ctx, id)
+	if err != nil || !ok || !fresh.First {
+		t.Fatalf("try after a forget %+v %v %v", fresh, ok, err)
+	}
+	if states, err := rows.States(ctx, []uuid.UUID{id}); err != nil || states[id].Welcomed {
+		t.Fatalf("a try is no mark: %+v %v", states, err)
+	}
+	if err := rows.MarkWelcome(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	var tried *time.Time
+	if err := pool.QueryRow(ctx, `SELECT welcome_tried_at FROM users WHERE id = $1`, id).Scan(&tried); err != nil || tried != nil {
+		t.Fatalf("the mark keeps the try: %v %v", tried, err)
 	}
 	if states, err := rows.States(ctx, []uuid.UUID{id}); err != nil || !states[id].Welcomed {
-		t.Fatalf("another mark's release must not clear it: %+v %v", states, err)
+		t.Fatalf("not marked: %+v %v", states, err)
 	}
-	if err := rows.ReleaseWelcome(ctx, id, at); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, ok, err := rows.ClaimWelcome(ctx, id); !ok || err != nil {
-		t.Fatalf("claim after release %v %v", ok, err)
+	if _, _, ok, err := rows.TryWelcome(ctx, id); ok || err != nil {
+		t.Fatalf("a marked row tried: %v %v", ok, err)
 	}
 	for _, other := range []uuid.UUID{pending, noEmail} {
-		if _, _, ok, err := rows.ClaimWelcome(ctx, other); ok || err != nil {
-			t.Fatalf("%s claimed: %v %v", other, ok, err)
+		if _, _, ok, err := rows.TryWelcome(ctx, other); ok || err != nil {
+			t.Fatalf("%s tried: %v %v", other, ok, err)
 		}
 	}
 	states, err := rows.States(ctx, []uuid.UUID{id, pending, noEmail, uuid.New()})

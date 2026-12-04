@@ -2602,6 +2602,7 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema = 'public' AND table_name = 'news_publications' AND column_name = 'overwritten'
 		  )`,
+	20261206090000: `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'welcome_tried_at'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

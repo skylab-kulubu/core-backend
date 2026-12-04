@@ -47,14 +47,15 @@ type fakeRows struct {
 	next     int
 	ensures  int
 	ensureFn func(id uuid.UUID) error
-	// afterClaim runs as a claim returns.
-	afterClaim func()
+	// afterTry runs as a try returns.
+	afterTry func()
 }
 
 type row struct {
 	State
 	username string
-	at       time.Time
+	// tried is welcome_tried_at.
+	tried *time.Time
 }
 
 func newFakeRows() *fakeRows { return &fakeRows{rows: map[uuid.UUID]*row{}} }
@@ -95,22 +96,32 @@ func (r *fakeRows) FillMissing(_ context.Context, id uuid.UUID, email, first, la
 	return wrote, nil
 }
 
-func (r *fakeRows) ClaimWelcome(_ context.Context, id uuid.UUID) (user.User, time.Time, bool, error) {
-	if r.afterClaim != nil {
-		defer r.afterClaim()
+func (r *fakeRows) TryWelcome(_ context.Context, id uuid.UUID) (user.User, WelcomeTry, bool, error) {
+	if r.afterTry != nil {
+		defer r.afterTry()
 	}
 	got, ok := r.rows[id]
 	if !ok || !got.Active || got.Welcomed || got.Email == "" {
-		return user.User{}, time.Time{}, false, nil
+		return user.User{}, WelcomeTry{}, false, nil
 	}
-	got.Welcomed = true
-	got.at = time.Now()
-	return user.User{ID: id, Email: got.Email, FirstName: got.FirstName, LastName: got.LastName, SkyNumber: got.SkyNumber, Username: got.username}, got.at, true, nil
+	try := WelcomeTry{First: got.tried == nil}
+	if got.tried == nil {
+		got.tried = at(time.Now())
+	}
+	try.At = *got.tried
+	return user.User{ID: id, Email: got.Email, FirstName: got.FirstName, LastName: got.LastName, SkyNumber: got.SkyNumber, Username: got.username}, try, true, nil
 }
 
-func (r *fakeRows) ReleaseWelcome(_ context.Context, id uuid.UUID, at time.Time) error {
-	if got, ok := r.rows[id]; ok && got.Welcomed && got.at.Equal(at) {
-		got.Welcomed = false
+func (r *fakeRows) MarkWelcome(_ context.Context, id uuid.UUID) error {
+	if got, ok := r.rows[id]; ok && !got.Welcomed {
+		got.Welcomed, got.tried = true, nil
+	}
+	return nil
+}
+
+func (r *fakeRows) ForgetWelcomeTry(_ context.Context, id uuid.UUID, at time.Time) error {
+	if got, ok := r.rows[id]; ok && !got.Welcomed && got.tried != nil && got.tried.Equal(at) {
+		got.tried = nil
 	}
 	return nil
 }
@@ -287,12 +298,18 @@ func TestPassLeavesOthersAlone(t *testing.T) {
 // A mail that surely did not go and may go later (deferred, not sent) takes
 // its mark back for the next pass. One that may have gone keeps it, so nobody
 // gets it twice, and so does one SkyNotify refused for good: it was tried, and
-// trying every pass would only repeat the refusal.
-func TestPassReleasesTheMarkOnlyWhenARetryCanHelp(t *testing.T) {
+// The row is marked once SkyNotify took the mail or refused it for good.
+// After a try that may have gone (no answer) the row stays unmarked with its
+// first try noted: the next pass sends again under the same key. A first try
+// that surely left nothing at SkyNotify takes its note back.
+func TestPassMarksOnlyWhatSkyNotifyAnswered(t *testing.T) {
 	t.Parallel()
-	for outcome, keep := range map[mail.WelcomeOutcome]bool{
-		mail.WelcomeSent: true, mail.WelcomeUnknown: true, mail.WelcomeRefused: true,
-		mail.WelcomeDeferred: false, mail.WelcomeNotSent: false,
+	for outcome, want := range map[mail.WelcomeOutcome]struct{ marked, tried bool }{
+		mail.WelcomeSent:     {marked: true},
+		mail.WelcomeRefused:  {marked: true},
+		mail.WelcomeUnknown:  {tried: true},
+		mail.WelcomeDeferred: {},
+		mail.WelcomeNotSent:  {},
 	} {
 		p := person(at(cutoff.Add(time.Hour)))
 		rows := newFakeRows()
@@ -300,9 +317,74 @@ func TestPassReleasesTheMarkOnlyWhenARetryCanHelp(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if rows.rows[p.ID].Welcomed != keep || report.Welcome[outcome] != 1 {
-			t.Fatalf("%s: welcomed %v, report %+v", outcome, rows.rows[p.ID].Welcomed, report)
+		got := rows.rows[p.ID]
+		if got.Welcomed != want.marked || (got.tried != nil) != want.tried || report.Welcome[outcome] != 1 {
+			t.Fatalf("%s: welcomed %v, tried %v, report %+v", outcome, got.Welcomed, got.tried, report)
 		}
+	}
+}
+
+// A mail that may have gone is sent again at the next pass (under the same
+// key, so SkyNotify answers its first answer), and the row is marked then.
+// The first try's time stays across the passes.
+func TestPassSendsAgainAfterNoAnswer(t *testing.T) {
+	t.Parallel()
+	p := person(at(cutoff.Add(time.Hour)))
+	rows := newFakeRows()
+	mailer := &fakeMailer{outcome: mail.WelcomeUnknown}
+	if _, err := worker(&fakeDir{people: []identity.Person{p}}, rows, mailer).Pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	first := *rows.rows[p.ID].tried
+	mailer.outcome = mail.WelcomeDeferred
+	if _, err := worker(&fakeDir{people: []identity.Person{p}}, rows, mailer).Pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := rows.rows[p.ID]; got.Welcomed || got.tried == nil || !got.tried.Equal(first) {
+		t.Fatalf("after a refusal for now that follows no answer: %+v", got)
+	}
+	mailer.outcome = mail.WelcomeSent
+	report, err := worker(&fakeDir{people: []identity.Person{p}}, rows, mailer).Pass(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mailer.sent) != 3 || mailer.sent[0].ID != p.ID || mailer.sent[2].ID != p.ID || !rows.rows[p.ID].Welcomed || rows.rows[p.ID].tried != nil || report.Welcome[mail.WelcomeSent] != 1 {
+		t.Fatalf("sent %d, row %+v, report %+v", len(mailer.sent), rows.rows[p.ID], report)
+	}
+}
+
+// A first try that may have reached SkyNotify and is older than the key's
+// time there is not tried again: another try could mail twice. The row is
+// marked without a send and counted as expired.
+func TestPassGivesUpAfterTheKeyLimit(t *testing.T) {
+	t.Parallel()
+	p := person(at(cutoff.Add(time.Hour)))
+	rows := newFakeRows()
+	rows.rows[p.ID] = &row{State: State{Email: p.Email, FirstName: "Ada", LastName: "Lovelace", SkyNumber: "SKY-0000101", Active: true}}
+	var lines []string
+	w := worker(&fakeDir{people: []identity.Person{p}}, rows, &fakeMailer{})
+	w.logf = func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
+	now := time.Now()
+	w.now = func() time.Time { return now }
+
+	// Inside the limit: sent.
+	rows.rows[p.ID].tried = at(now.Add(-mail.WelcomeKeyLimit + time.Minute))
+	report, err := w.Pass(context.Background())
+	if err != nil || report.Welcome[mail.WelcomeSent] != 1 || !rows.rows[p.ID].Welcomed {
+		t.Fatalf("inside the limit: %+v %v", report, err)
+	}
+
+	// At the limit: marked, not sent.
+	rows.rows[p.ID].Welcomed = false
+	rows.rows[p.ID].tried = at(now.Add(-mail.WelcomeKeyLimit))
+	mailer := &fakeMailer{}
+	w.mailer = mailer
+	w.pass(context.Background())
+	if len(mailer.sent) != 0 || !rows.rows[p.ID].Welcomed || rows.rows[p.ID].tried != nil {
+		t.Fatalf("at the limit: sent %d, row %+v", len(mailer.sent), rows.rows[p.ID])
+	}
+	if !strings.Contains(strings.Join(lines, "\n"), `"welcome_expired":1`) || !strings.Contains(w.Prometheus(), `skylab_user_sync_welcome_total{outcome="expired"} 1`) {
+		t.Fatalf("lines %v\n%s", lines, w.Prometheus())
 	}
 }
 
@@ -462,23 +544,24 @@ func (d *countingDir) UsersPage(ctx context.Context, first, max int) ([]identity
 	return d.fakeDir.UsersPage(ctx, first, max)
 }
 
-// A pass stopped between the mark and the post takes the mark back: no
-// mail went. A pass stopped while the post is in flight does not cut it.
+// A pass stopped between the try's note and the post takes the note back:
+// no mail went. A pass stopped while the post is in flight does not cut it,
+// and marks the row after it.
 func TestPassStoppedAroundTheSend(t *testing.T) {
 	t.Parallel()
 	p := person(at(cutoff.Add(time.Hour)))
 	rows := newFakeRows()
 	mailer := &fakeMailer{}
 	ctx, cancel := context.WithCancel(context.Background())
-	rows.afterClaim = cancel
+	rows.afterTry = cancel
 	if _, err := worker(&fakeDir{people: []identity.Person{p}}, rows, mailer).Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(mailer.sent) != 0 || rows.rows[p.ID].Welcomed {
-		t.Fatalf("stopped before the post: sent %d, welcomed %v", len(mailer.sent), rows.rows[p.ID].Welcomed)
+	if len(mailer.sent) != 0 || rows.rows[p.ID].Welcomed || rows.rows[p.ID].tried != nil {
+		t.Fatalf("stopped before the post: sent %d, row %+v", len(mailer.sent), rows.rows[p.ID])
 	}
 
-	rows.afterClaim = nil
+	rows.afterTry = nil
 	ctx, cancel = context.WithCancel(context.Background())
 	defer cancel()
 	var sendErr error
