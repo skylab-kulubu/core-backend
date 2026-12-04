@@ -55,7 +55,7 @@ func newIdentityFixture(t *testing.T, mode news.Mode, watch *newsTeamWatch) iden
 		t.Fatal(err)
 	}
 	f.admin = authz.Principal{ID: adminID.String(), Groups: []string{"/ADMIN"}}
-	dir := identityDirectory(mem, f.audit, mode, watch, t.Logf)
+	dir := identityDirectory(mem, f.audit, mode, watch, nil, t.Logf)
 	f.svc = identity.NewServiceWithOptions(dir, users, authz.NewAuthorizer(authz.DefaultPolicy()),
 		identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: f.audit})
 	return f

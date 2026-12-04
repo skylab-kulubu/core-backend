@@ -29,8 +29,10 @@ const KeycloakTypePrefix = "com.yildizskylab.keycloak."
 var keycloakToken = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
 // keycloakResourcePath is the resource path of an admin event on a user or a
-// Group itself (users/<id>, groups/<id>): the only paths core keeps.
-var keycloakResourcePath = regexp.MustCompile(`^(users|groups)/[0-9a-fA-F-]{36}$`)
+// Group itself (users/<id>, groups/<id>), or on a user's membership of a
+// Group (users/<id>/groups/<id>, a GROUP_MEMBERSHIP event): the only paths
+// core keeps.
+var keycloakResourcePath = regexp.MustCompile(`^(users|groups)/[0-9a-fA-F-]{36}$|^users/[0-9a-fA-F-]{36}/groups/[0-9a-fA-F-]{36}$`)
 
 // KeycloakEvent is what core keeps of a Keycloak event: kinds and ids, never
 // the IP address, the details (a sign-up's e-mail, a change's old and new
@@ -52,7 +54,8 @@ type KeycloakEvent struct {
 	// provider); empty when the delivery had no such key. RealmID is
 	// Keycloak's id of the realm, which core does not know.
 	Realm string `json:"realm,omitempty"`
-	// ResourcePath is an admin event's users/<id> or groups/<id>; any other
+	// ResourcePath is an admin event's users/<id>, groups/<id> or
+	// users/<id>/groups/<id>; any other
 	// path is left out.
 	ResourcePath string `json:"resourcePath,omitempty"`
 	// Failed is an event Keycloak sent with an error (…ERROR… in the routing
@@ -83,7 +86,7 @@ type keycloakBody struct {
 // message-id, else the body's SHA-256 (the provider before R07 sends none:
 // the same body is the same event). time, when it is Keycloak's
 // milliseconds, is kept, and so is an admin event's resourcePath when it is
-// users/<id> or groups/<id> (any other path is left out, the event still
+// users/<id>, groups/<id> or users/<id>/groups/<id> (any other path is left out, the event still
 // read); any other field, and every personal one (ipAddress, details,
 // sessionId, representation, authDetails), is left out. The realm's name is
 // read from the routing key. The AMQP content-type, when set, must be

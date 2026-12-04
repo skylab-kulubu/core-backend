@@ -54,6 +54,7 @@ func TestConfigRefusesWhatItCannotRead(t *testing.T) {
 		"port text":     {PortEnv: "amqp"},
 		"no user":       {UsernameEnv: " "},
 		"no password":   {PasswordEnv: ""},
+		"publish flag":  {PublishEnv: "1"},
 	} {
 		values := map[string]string{}
 		for k, v := range base {
@@ -80,10 +81,30 @@ func TestConfigNeverPrintsThePassword(t *testing.T) {
 			t.Fatalf("printed the password: %s", text)
 		}
 	}
-	if got := config.String(); got != `on, rabbitmq:5672 vhost "skylab" as "core_a"` {
+	if got := config.String(); got != `on, rabbitmq:5672 vhost "skylab" as "core_a"; core's events off (EVENTS_PUBLISH_ENABLED=false)` {
 		t.Fatalf("String = %s", got)
 	}
 	if got := (Config{}).String(); !strings.Contains(got, "off") {
 		t.Fatalf("off String = %s", got)
+	}
+}
+
+// The publisher of core's own events has its own switch, off by default,
+// and shares the consumer's broker settings: on without EVENTS_ENABLED it
+// stops startup.
+func TestConfigPublish(t *testing.T) {
+	base := map[string]string{EnabledEnv: "true", HostEnv: "rabbitmq", UsernameEnv: "core_a", PasswordEnv: "p"}
+	config, err := ConfigFromEnv(env(base))
+	if err != nil || config.Publish {
+		t.Fatalf("default: publish %v, %v", config.Publish, err)
+	}
+	base[PublishEnv] = "true"
+	config, err = ConfigFromEnv(env(base))
+	if err != nil || !config.Publish || !strings.HasSuffix(config.String(), "core's events on core.events") {
+		t.Fatalf("on: %v %v %s", config.Publish, err, config)
+	}
+	_, err = ConfigFromEnv(env(map[string]string{PublishEnv: "true"}))
+	if err == nil || !strings.Contains(err.Error(), EnabledEnv) {
+		t.Fatalf("on without the consumer's settings: %v", err)
 	}
 }
