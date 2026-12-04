@@ -175,7 +175,7 @@ type Origin struct {
 //     event), and submittedAt and hidden fields, which a status change does
 //     not carry (complete false). The read is the answer's state now; a
 //     newer version than the event's is kept as the latest.
-//  4. The Ticket rule, the HTTP report's: submittedAt against the
+//  4. The Ticket rule: submittedAt against the
 //     registration closure, the davet hidden field as the feedback invite,
 //     capacity and waiting list, a declined answer's handling.
 //

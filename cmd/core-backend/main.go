@@ -1253,8 +1253,8 @@ func main() {
 		keycloakEventHandling.wakeTeams = communicationPreferences.WakeTeamCleanup
 	}
 	// core.forms' events (docs/integration-events.md "core.forms"), with
-	// EVENTS_FORMS_ENABLED=true: the HTTP report's Ticket rule, the feedback
-	// invites, the feedback forms' state.
+	// EVENTS_FORMS_ENABLED=true: the Ticket rule, the feedback invites, the
+	// feedback forms' state.
 	// Forms' internal reads (FORMS_INTERNAL_URL, core's service account):
 	// the single answer read of core.forms and the pulls
 	// (docs/form-pulls.md). Events and pulls share one recorder.

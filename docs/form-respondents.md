@@ -111,7 +111,7 @@ cancelled or ended Event, nor for a form another current Event lists
 - otherwise kept as a row, `source` `collect`, `formsStatus` as Forms says.
 
 It writes no Ticket and moves no watermark: answers after the link reach the
-routing above (event, HTTP report, daily pass). A repeat finds the same rows.
+routing above (event, daily pass). A repeat finds the same rows.
 
 Asked again while one waits or runs (the mapping first saved during the
 gathering, the button), the job is marked to run again from its first page:

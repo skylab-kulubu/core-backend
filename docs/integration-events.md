@@ -8,7 +8,7 @@ closed") without knowing who reads them. Code: `internal/events`, wired in
 Queues core reads: `core.keycloak`, whose events wake the user sync (below;
 hub ticket R09), and, with its own switch, `core.forms`, whose events write
 Tickets, mark feedback invites answered and close feedback forms' reminders
-by the HTTP report's rule (below; hub ticket R13, rabbitmq-olaylar 17).
+by the one Ticket rule (below; hub ticket R13, rabbitmq-olaylar 17).
 
 ## Off by default
 
@@ -232,7 +232,7 @@ envelope; code: `internal/formsfeed`.
 
 | Type | `data` core reads | What core does |
 | --- | --- | --- |
-| `forms.response.created` | `formId`, `responseId`, `status` (`accepted`, `pending`, `declined`), `userId` (null for a guest), `hasGuest`, `submittedAt` (RFC 3339 with a zone), `hiddenFields` (name → value), `version` | the Ticket rule of the HTTP report ([form-response-tickets.md](form-response-tickets.md)) |
+| `forms.response.created` | `formId`, `responseId`, `status` (`accepted`, `pending`, `declined`), `userId` (null for a guest), `hasGuest`, `submittedAt` (RFC 3339 with a zone), `hiddenFields` (name → value), `version` | the Ticket rule ([form-response-tickets.md](form-response-tickets.md)) |
 | `forms.response.status_changed` | `formId`, `responseId`, `status`, `userId`, `version` (`nextFormId`, `returnedQuestionCount`, `reviewedAt` are ADR-0075's, read later) | the same rule, on the answer's state now |
 | `forms.form.updated` | `formId`, `status` (`open`, `closed`, `deleted`), `closesAt` (null or RFC 3339), `version` | the feedback reminders ([event-feedback.md](event-feedback.md): a closed form's are cancelled for good) |
 | any other (`forms.workflow_run.reopened`, `forms.attempt.updated` until ADR-0075's mail moves to core) | | unrelated: acked, not recorded |
@@ -250,18 +250,19 @@ event of an older or equal version changes nothing (`outcome` `stale`). A
 `UpdatedAt`, read as its microseconds); a publisher uses one or the other.
 A row goes 30 days after its last change, hourly, with `consumed_events`.
 
-**One rule, two ways in.** An answer becomes the same
-`ticket.FormResponse` the HTTP report makes, and goes to the same
-`ticket.Service.RecordFormResponse`, with the forms service's authority (only
-Forms' RabbitMQ user may publish on `forms.events`, as only its service
-account may send the report): `submittedAt` against the registration
-closure (ADR-0071 karar 16), the `davet` hidden field as the feedback
+**One rule.** An answer becomes a `ticket.FormResponse` and goes to
+`ticket.Service.RecordFormResponse`, with the forms service's authority
+(only Forms' RabbitMQ user may publish on `forms.events`): `submittedAt`
+against the registration closure (ADR-0071 karar 16), the `davet` hidden
+field as the feedback
 invite's code, a feedback form's answers marking invites and writing no
 Ticket, capacity and the waiting list ([event-capacity.md](event-capacity.md)),
 and whatever the rule does with a declined answer. A test runs the same
-answers both ways and compares the Tickets. During the overlap with the HTTP
-report (at most one to two days, Yusuf 2026-11-24) the rule is safe to
-repeat: the second way finds the Ticket there.
+answers both ways (an event, the rule called directly) and compares the
+Tickets. The deprecated HTTP report writes no Ticket
+([form-response-tickets.md](form-response-tickets.md)); the rule is safe to
+repeat, so the later of an event and a pull of the same answer finds the
+Ticket there.
 
 **Not one transaction (a deviation on purpose).** The event's record in
 `consumed_events` and its version in `forms_record_versions` are written in
@@ -273,8 +274,8 @@ being safe to repeat: when the Tickets are written and the delivery's
 transaction then fails (a lost connection, a crash before the ack), the
 broker hands the event over again and the rule finds the Tickets there,
 writing nothing and mailing nobody a second time. Moving the rule into the
-consumer's transaction would have split it from the HTTP report's, which
-is the one thing both ways must share.
+consumer's transaction would have split it from the pulls', which is the
+one thing every way in must share.
 
 **Claim check.** An event never carries a guest's name or e-mail (ADR-0071
 karar 11). For an accepted answer to an application form (a current Event's
@@ -406,8 +407,10 @@ spans or collector): the trace id only joins log lines.
 
 `EVENTS_ENABLED=false` and a redeploy: core closes its connection and stops
 consuming; the events wait in the queues. `EVENTS_FORMS_ENABLED=false` and a
-redeploy stops `core.forms` alone; its events wait (the deprecated HTTP
-report writes no Ticket: answers wait for the events or the daily pull). `forms_record_versions`' down drops it;
+redeploy stops `core.forms` alone; its events wait. The pulls are off too,
+and the deprecated HTTP report writes no Ticket: no Ticket comes from Forms
+until the switch is on again, then the queued events and the daily pull
+close the gap. Nothing is lost. `forms_record_versions`' down drops it;
 the code before reads no version. The table stays and is cleaned up as
 before; the migration's down drops it, and the code before this change does
 not read it.
