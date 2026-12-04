@@ -203,7 +203,7 @@ internal/
 │                        # account lifecycle, cross-service erasure, periodic destruction
 ├── mail/ …mail/         # what core asks SkyNotify to send
 ├── migrate/             # applies db/migrations at start-up (advisory lock)
-└── test*/               # Docker test fixtures: testpostgres, testredis, testrabbitmq, testauth
+└── test*/               # Docker test fixtures: testpostgres, testredis, testauth (RabbitMQ: skykit-go testkit/rabbitmq)
 db/migrations/           # *.up.sql / *.down.sql, timestamped, embedded in the binary
 config/                  # embedded JSON: Media purposes, app assignments, News surfaces
 contracts/               # copies of the producers' AsyncAPI documents (Keycloak, Forms), sha256-pinned

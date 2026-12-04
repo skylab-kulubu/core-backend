@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/skylab-kulubu/core-backend/internal/events"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
 type fixedMetrics string

@@ -7,9 +7,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/coreevents"
-	"github.com/skylab-kulubu/core-backend/internal/events"
 	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
 	"github.com/skylab-kulubu/core-backend/internal/memberstate"
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
 // startEvents starts the Integration events side of core
@@ -27,8 +27,8 @@ import (
 // publishing side, EVENTS_PUBLISH_ENABLED=true; docs/core-events.md) it runs
 // the publisher's connection, the outbox's relay and the record of people's
 // relations. It returns what /v1/metrics shows and a channel that closes
-// once all have stopped. config is events.ConfigFromEnv's.
-func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, publishing *events.PublishConnection,
+// once all have stopped. config is eventsSettingsFromEnv's.
+func startEvents(ctx context.Context, pool *pgxpool.Pool, config eventsSettings, publishing *events.PublishConnection,
 	keycloak *keycloakHandling, forms *formsfeed.Recorder, core *coreEventParts) (interface{ Prometheus() string }, <-chan struct{}) {
 	store := events.NewPostgres(pool)
 	cleanup := events.NewRetention(store, log.Printf)
@@ -37,7 +37,11 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, 
 	var consumer *events.Consumer
 	consumerStopped := (<-chan struct{})(closedChannel())
 	if config.Enabled {
-		consumer = events.NewConsumer(config, store, events.Options{Logf: log.Printf, Publishing: publishing})
+		var err error
+		consumer, err = events.NewConsumer(config.Broker, store, events.Options{RetryExchange: retryExchange, Logf: log.Printf, Publishing: publishing})
+		if err != nil {
+			log.Fatal(err)
+		}
 		if keycloak.logf == nil {
 			keycloak.logf = log.Printf
 		}
@@ -55,7 +59,7 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, 
 		}
 		consumerStopped = consumer.Run(ctx)
 	} else if forms != nil {
-		log.Printf("integration events: %s=true reads no %s while %s=false; the pulls from Forms run (docs/form-pulls.md)", formsEventsEnv, formsfeed.Queue, events.EnabledEnv)
+		log.Printf("integration events: %s=true reads no %s while %s=false; the pulls from Forms run (docs/form-pulls.md)", formsEventsEnv, formsfeed.Queue, eventsEnabledEnv)
 	}
 	log.Printf("integration events: %s", config)
 	publishers := []<-chan struct{}{}
@@ -68,7 +72,7 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, 
 	}
 	if core != nil {
 		publishers = append(publishers, core.relay.Run(ctx), core.recorder.Run(ctx))
-		log.Printf("integration events: core's member events on %s (%s=true): outbox relay, hourly pass", coreevents.Exchange, events.PublishEnv)
+		log.Printf("integration events: core's member events on %s (%s=true): outbox relay, hourly pass", coreevents.Exchange, eventsPublishEnv)
 	}
 	done := make(chan struct{})
 	go func() {
@@ -94,17 +98,17 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, 
 
 // publishingFor is core's one publishing connection when the broker is on
 // (it dials when a publisher first needs it); nil when off.
-func publishingFor(config events.Config) *events.PublishConnection {
+func publishingFor(config eventsSettings) *events.PublishConnection {
 	if !config.Enabled {
 		return nil
 	}
-	return events.NewPublishConnection(config)
+	return events.NewPublishConnection(config.Broker)
 }
 
-// brokerConfig is events.ConfigFromEnv; a setting core cannot read stops
+// brokerConfig is eventsSettingsFromEnv; a setting core cannot read stops
 // startup, naming the variable and never its value.
-func brokerConfig(getenv func(string) string) events.Config {
-	config, err := events.ConfigFromEnv(getenv)
+func brokerConfig(getenv func(string) string) eventsSettings {
+	config, err := eventsSettingsFromEnv(getenv)
 	if err != nil {
 		log.Fatal(err)
 	}

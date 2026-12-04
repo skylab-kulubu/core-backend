@@ -51,6 +51,20 @@ func (h *FeedbackHandler) RemindWith(reminders FeedbackReminders) *FeedbackHandl
 // tells core so. The reminders still to go of the form's invites are
 // cancelled for good: opening the form again does not bring them back.
 // Whoever may edit the Event may; 200 {"cancelled": n}.
+//
+//	@Summary		Etkinliğin geri bildirim formunu kapat
+//	@Description	Panel etkinliğin kendi geri bildirim formunu Forms'ta kapattığında core'a bildirir: formun davetlerinin gitmemiş hatırlatmaları kalıcı olarak iptal edilir; form yeniden açılsa da geri gelmez. cancelled iptal edilen hatırlatma sayısıdır. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.
+//	@ID				closeEventFeedback
+//	@Tags			Etkinlikler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
+//	@Success		200	{object}	feedbackCloseResult
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Router			/events/{id}/feedback/close [post]
 func (h *FeedbackHandler) CloseEvent(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -122,6 +136,22 @@ func (h *FeedbackHandler) SendWith(sender FeedbackSender) *FeedbackHandler {
 }
 
 // SendEventNow is POST /v1/events/{id}/feedback/send: the Event's own form.
+//
+//	@Summary		Etkinliğin geri bildirim formunu şimdi gönder
+//	@Description	Etkinliğin kendi geri bildirim formunu biletlilere hemen postalar ("Şimdi gönder"). 202: gönderim kuyruğa alındı, recipients kuyruğa giren bilet sayısı. 200 sent false: form zamanlanmış gönderimle ya da elle zaten gönderilmişti. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.
+//	@ID				sendEventFeedback
+//	@Tags			Etkinlikler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
+//	@Success		200	{object}	feedbackSendResult	"Zaten gönderilmiş (sent false)"
+//	@Success		202	{object}	feedbackSendResult	"Kuyruğa alındı (sent true, recipients)"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		409	{object}	openapi.Problem	"Etkinliğin formu yok (feedback_form_missing) ya da gönderilemez: taslak ya da iptal edilmiş etkinlik (feedback_not_sendable)"
+//	@Router			/events/{id}/feedback/send [post]
 func (h *FeedbackHandler) SendEventNow(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -222,6 +252,20 @@ func NewFeedbackHandler(events event.Service, az authz.Authorizer, counts Feedba
 // and each Session's form went out in, and how many were answered. Who may
 // read the Event in full may (its editors, DK): the counts name nobody, but
 // they are the organizers' figures.
+//
+//	@Summary		Geri bildirim sayılarını getir
+//	@Description	Etkinliğin kendi formunun ve her oturum formunun kaç davetle gittiği ve kaçının yanıtlandığı (event: hiç gönderilmediyse boş). Kimseyi adlandırmaz. Yetki: etkinliği tam okuyabilen: düzenleyebilenler (event:manage ya da ADMIN, YK grubu; düzenleyici ekiplerden birinin Lideri; izin tablosu üyelere açık ekipte üye; Ortak düzenleyici kişi) ve Privileged okuyucu (DK, global:read).
+//	@ID				getEventFeedbackCounts
+//	@Tags			Etkinlikler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
+//	@Success		200	{object}	feedback.Counts
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği tam okuma yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Router			/events/{id}/feedback [get]
 func (h *FeedbackHandler) Counts(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {

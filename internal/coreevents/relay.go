@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/skylab-kulubu/core-backend/internal/events"
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
 // Publisher sends one message and says whether the broker confirmed it

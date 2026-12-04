@@ -451,6 +451,27 @@ func (h *SkyPassHandler) CheckInSessionSkyPass(c fiber.Ctx) error { return h.Che
 // EnterEvent is POST /v1/events/:eventId/entries/scan: today's Venue entry
 // of whatever the door scanned, no Session picked (docs/venue-entry.md).
 // As CheckInSession: the door first, then the code.
+//
+//	@Summary		Kapıda tarananla mekân girişi yaz
+//	@Description	Oturum seçmeden etkinliğin kapısı: tarayıcının okuttuğu değerle günün mekân girişini yazar (source scan): bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır) ya da öğrenci kartı UID'i kişinin etkinlikteki biletine. Önce kapı yetkisi ve kapının açık olduğu denetlenir, sonra değer okunur. Kapı taslak, iptal edilmiş, arşivlenmiş ya da bitişinden bir gün geçmiş etkinlikte kapalıdır (403 event_closed, reason). Yalnız etkin bilet girer; bugün girmiş kişi 409 already_entered (name). scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce; kapı o ana göre yargılanır): zaten yazılmış bir girişi yeniden gönderirse 200 duplicate true ve var olan giriş. Gövdenin checkIn alanı burada yok sayılır. Yanlış Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited, retryAfterSeconds). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@ID				scanEventEntry
+//	@Tags			Kapı
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			eventId	path		string			true	"Etkinlik kimliği"	format(uuid)
+//	@Param			body	body		DoorScanRequest	true	"Taranan değer"
+//	@Success		200		{object}	doorScanDuplicate	"Çevrimdışı tarama zaten kayıtlı (duplicate true, kind entry)"
+//	@Success		201		{object}	ticket.DoorEntry
+//	@Failure		400		{object}	openapi.Problem	"Kimlik, gövde, scannedAt (scanned_at_invalid), token ya da UID geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş, bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
+//	@Failure		403		{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı (event_closed; reason: event_not_published, event_cancelled, event_archived, event_ended)"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik, kişi ya da bilet yok, ya da görülemeyen taslak"
+//	@Failure		409		{object}	openapi.Problem	"Bugün zaten girmiş (already_entered; name), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
+//	@Failure		410		{object}	openapi.Problem	"Bilet yenilenmiş; eski QR (ticket_qr_superseded)"
+//	@Failure		422		{object}	openapi.Problem	"scannedAt sunucu saatinden ileride (scanned_at_in_future) ya da çok eski (scanned_at_too_old)"
+//	@Failure		429		{object}	openapi.Problem	"Yanlış Wallet kodu bütçesi aşıldı (skypass_wallet_rate_limited)"
+//	@Router			/events/{eventId}/entries/scan [post]
 func (h *SkyPassHandler) EnterEvent(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
