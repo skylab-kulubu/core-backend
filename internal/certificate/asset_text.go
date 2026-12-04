@@ -177,7 +177,7 @@ func (s *service) ConvertAssetText(ctx context.Context, p authz.Principal, id uu
 		return TextConversion{}, err
 	}
 	if s.uploads == nil {
-		return TextConversion{}, invalid(CodeAssetStorageUnavailable)
+		return TextConversion{}, notSetUp(CodeAssetStorageUnavailable)
 	}
 	pdf, text, err := s.assetPDFText(ctx, p, id)
 	if err != nil {
@@ -346,14 +346,14 @@ func uploadRefusal(err error) error {
 		case errors.Is(refusal.Err, media.ErrPurposeForbidden):
 			return ErrForbidden
 		case errors.Is(refusal.Err, media.ErrPrivateMediaDisabled):
-			return invalid(CodeAssetStorageUnavailable)
+			return notSetUp(CodeAssetStorageUnavailable)
 		case errors.Is(refusal.Err, media.ErrTooLarge):
 			return invalid(CodeBackgroundPDFTooLarge)
 		}
-		return invalid(CodeAssetStorageUnavailable)
+		return notSetUp(CodeAssetStorageUnavailable)
 	}
 	if errors.Is(err, media.ErrPrivateMediaDisabled) {
-		return invalid(CodeAssetStorageUnavailable)
+		return notSetUp(CodeAssetStorageUnavailable)
 	}
 	return err
 }

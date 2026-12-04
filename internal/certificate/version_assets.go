@@ -112,7 +112,7 @@ func (s *service) snapshotVersionAssets(ctx context.Context, versionID uuid.UUID
 		return manifest, nil
 	}
 	if s.assets == nil || s.artifacts == nil {
-		return nil, invalid(CodeAssetStorageUnavailable)
+		return nil, notSetUp(CodeAssetStorageUnavailable)
 	}
 	// The private copies this attempt has written, deleted if it fails.
 	var sealedKeys []string

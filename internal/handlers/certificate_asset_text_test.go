@@ -73,7 +73,7 @@ func TestCertificateAssetTextHTTP(t *testing.T) {
 		problem["code"] != certificate.CodeBackgroundTextSelectionEmpty {
 		t.Fatalf("nothing chosen: %d %v", status, problem)
 	}
-	if status, problem := call(fiber.MethodPost, base+"/text-conversion", `{"spanIds":["3"],"page":{"width":1123,"height":794}}`); status != fiber.StatusBadRequest ||
+	if status, problem := call(fiber.MethodPost, base+"/text-conversion", `{"spanIds":["3"],"page":{"width":1123,"height":794}}`); status != fiber.StatusServiceUnavailable ||
 		problem["code"] != certificate.CodeAssetStorageUnavailable {
 		t.Fatalf("no storage for the new PDF: %d %v", status, problem)
 	}

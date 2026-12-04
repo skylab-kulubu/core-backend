@@ -119,7 +119,8 @@ func TestOpenAPISampleUsersManagement(t *testing.T) {
 	deps := memoryDepsOver(dir, identity.Options{})
 	deps.ParseToken = keys.Parse()
 	app := httpx.New(deps)
-	yk := groupToken(t, keys, uuid.NewString(), "/UYELER/YK")
+	ykID := uuid.NewString()
+	yk := groupToken(t, keys, ykID, "/UYELER/YK")
 	member := groupToken(t, keys, uuid.NewString(), "/UYELER/ARGE/WEBLAB")
 
 	created := wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodPost, "/v1/users", `{"email":"ayse@example.com","firstName":"Ayşe","lastName":"Işık"}`),
@@ -147,6 +148,9 @@ func TestOpenAPISampleUsersManagement(t *testing.T) {
 		fiber.StatusNoContent, fiber.MethodDelete, "/users/{id}/client-roles")
 	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodPost, person+"/logout", ""), fiber.StatusNoContent, fiber.MethodPost, "/users/{id}/logout")
 	wantDocumented(t, usersSampleCall(t, app, member, fiber.MethodDelete, person, ""), fiber.StatusForbidden, fiber.MethodDelete, "/users/{id}")
+	if own := wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodDelete, "/v1/users/"+ykID, ""), fiber.StatusConflict, fiber.MethodDelete, "/users/{id}"); !strings.Contains(string(own), `"code":"own_account"`) {
+		t.Fatalf("own account: %s", own)
+	}
 }
 
 // The person card's account: ADMIN reads it and sets a temporary password;

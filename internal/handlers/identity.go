@@ -1314,7 +1314,7 @@ func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 // DeleteUser answers DELETE /v1/users/{id}: the account erasure request.
 //
 //	@Summary		Kişiyi sil
-//	@Description	Kişinin hesabı için silme isteği açar: hesabın erişimi kapanır ve hesap silme akışıyla silinir. Tekrar çağrı aynı isteği döner (204). Hesap silme kapalıyken ya da erişim kapısına yazılamazsa 503. Yetki: users:manage (Privileged okuyucu silemez).
+//	@Description	Kişinin hesabı için silme isteği açar: hesabın erişimi kapanır ve hesap silme akışıyla silinir. Tekrar çağrı aynı isteği döner (204). Çağıranın kendi hesabı 409 own_account (kendi hesabını Hesap Merkezi'nden siler). Hesap silme kapalıyken ya da erişim kapısına yazılamazsa 503. Yetki: users:manage (Privileged okuyucu silemez).
 //	@ID				deleteUser
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1325,7 +1325,7 @@ func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
-//	@Failure		409	{object}	openapi.Problem	"Kişi zaten silinmiş ya da kaydı çakışıyor"
+//	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), kişi zaten silinmiş ya da kaydı çakışıyor"
 //	@Failure		503	{object}	openapi.Problem	"Hesap silme kapalı ya da erişim kapısı yazılamadı"
 //	@Router			/users/{id} [delete]
 func (h *IdentityHandler) DeleteUser(c fiber.Ctx) error {
@@ -1338,7 +1338,7 @@ func (h *IdentityHandler) DeleteUser(c fiber.Ctx) error {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	}
 	if err := h.svc.DeleteUser(c.Context(), p, id); err != nil {
-		return identityError(c, err)
+		return accountProblem(c, err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
 }

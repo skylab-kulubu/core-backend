@@ -1265,6 +1265,11 @@ func (s *service) DeleteUser(ctx context.Context, p authz.Principal, id uuid.UUI
 	if err := s.allow(p, authz.TypeUser, authz.Delete); err != nil {
 		return err
 	}
+	// The caller's own account is erased from the Account center, as the
+	// other account writes refuse it (own_account).
+	if p.ID == id.String() {
+		return accountError(409, AccountOwn)
+	}
 	if !s.accountErasureEnabled {
 		return ErrAccountErasureDisabled
 	}

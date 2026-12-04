@@ -371,7 +371,8 @@ func TestCertificateMailWithoutQueueSendsDirectly(t *testing.T) {
 	if n, err := svc.ProcessMails(context.Background(), 10); err != nil || n != 0 {
 		t.Fatalf("process %d %v", n, err)
 	}
-	if _, err := svc.ResendEventMails(context.Background(), leader, ev.ID, certificate.ResendAll); !errors.Is(err, certificate.ErrInvalid) {
+	var unavailable *certificate.UnavailableError
+	if _, err := svc.ResendEventMails(context.Background(), leader, ev.ID, certificate.ResendAll); !errors.As(err, &unavailable) || unavailable.Code != certificate.CodeMailUnavailable {
 		t.Fatalf("resend without a queue: %v", err)
 	}
 	_ = mailer
