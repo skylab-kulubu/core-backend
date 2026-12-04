@@ -41,12 +41,56 @@ type appPreferenceSummary struct {
 	App       string    `json:"app"`
 	Keys      int       `json:"keys"`
 	UpdatedAt time.Time `json:"updatedAt"`
-}
+} //	@name	AppPreferenceSummary
 
 type appPreferenceBody struct {
 	Value         json.RawMessage `json:"value"`
 	SchemaVersion *int            `json:"schemaVersion"`
 }
+
+// appPreferenceWrite is PUT /v1/users/me/app-preferences/:app/:key's body,
+// for the document.
+type appPreferenceWrite struct {
+	// Value is any JSON but null, at most 4096 bytes compact.
+	Value any `json:"value"`
+	// SchemaVersion is the app's own version of the value's shape, 1–1000;
+	// left out it is 1.
+	SchemaVersion int `json:"schemaVersion" minimum:"1" maximum:"1000" default:"1"`
+} //	@name	AppPreferenceWrite
+
+// appPreferenceEntry is appPreferenceItem for the document: its value is
+// any JSON.
+type appPreferenceEntry struct {
+	Value         any       `json:"value"`
+	SchemaVersion int       `json:"schemaVersion" example:"1"`
+	Version       int64     `json:"version" example:"3"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+} //	@name	AppPreferenceItem
+
+// appPreferenceList is GET /v1/users/me/app-preferences/:app's answer, for
+// the document.
+type appPreferenceList struct {
+	App string `json:"app" example:"forms"`
+	// Items are the person's keys in the app; none is {}.
+	Items map[string]appPreferenceEntry `json:"items"`
+} //	@name	AppPreferenceList
+
+// appPreferenceStored is PUT /v1/users/me/app-preferences/:app/:key's
+// answer, for the document.
+type appPreferenceStored struct {
+	App           string    `json:"app" example:"forms"`
+	Key           string    `json:"key" example:"formlarim.details"`
+	Value         any       `json:"value"`
+	SchemaVersion int       `json:"schemaVersion" example:"1"`
+	Version       int64     `json:"version" example:"3"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+} //	@name	AppPreferenceStored
+
+// appPreferenceSummaries is GET /v1/users/me/app-preferences' answer, for
+// the document.
+type appPreferenceSummaries struct {
+	Items []appPreferenceSummary `json:"items"`
+} //	@name	AppPreferenceSummaries
 
 func appPreferenceCaller(c fiber.Ctx) (apppref.Caller, bool) {
 	ident, ok := c.Locals(authn.LocalsIdentity).(authn.Identity)
@@ -112,6 +156,19 @@ func (h *AppPreferenceHandler) begin(c fiber.Ctx) (apppref.Caller, bool) {
 // Get is GET /v1/users/me/app-preferences/:app: every key the person has in
 // the app, {"app", "items": {key: {value, schemaVersion, version,
 // updatedAt}}}. None is "items": {}, not 404.
+//
+//	@Summary		Uygulamadaki tercihlerini getir
+//	@Description	Girişli kişinin uygulamadaki bütün anahtarları; hiç yoksa items boş nesne (404 değil). Ad alanını token'ın azp'si (kesildiği istemci) seçer: azp, APP_PREFERENCE_CLIENTS'ta bu app'e eşli olmalı, değilse 403 (app_preference_wrong_client). Belge sayfasından denenince token api-docs istemcisinindir; api-docs APP_PREFERENCE_CLIENTS'ta bir uygulamaya eşlenmedikçe bilinen her app 403 alır. Servis hesabı 403 alır. Yanıt saklanmaz (private, no-store).
+//	@ID				getAppPreferences
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			app	path		string	true	"Uygulama adı (APP_PREFERENCE_CLIENTS'taki), ör. forms"
+//	@Success		200	{object}	appPreferenceList
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabının token'ı (app_preference_person_only) ya da token'ın istemcisi bu app'in değil (app_preference_wrong_client)"
+//	@Failure		404	{object}	openapi.Problem	"App APP_PREFERENCE_CLIENTS'ta yok (app_preference_unknown_app)"
+//	@Router			/users/me/app-preferences/{app} [get]
 func (h *AppPreferenceHandler) Get(c fiber.Ctx) error {
 	caller, ok := h.begin(c)
 	if !ok {
@@ -150,6 +207,29 @@ func parseIfMatch(header string) *apppref.Match {
 // "schemaVersion": 1} makes or replaces the key. It answers the stored item
 // with its key and an ETag of its version; an If-Match that does not hold
 // the stored version is 412.
+//
+//	@Summary		Uygulama tercihini yaz
+//	@Description	Anahtarı yazar ya da değiştirir; saklanan değeri anahtarıyla ve sürümünü ETag'de döner. If-Match verilirse saklı sürüm tutmalı ("*" anahtar var olmalı), tutmazsa 412. Sınırlar: gövde 8 KiB, değer 4096 bayt, uygulamada kişi başına 32 anahtar ve 32 KiB; kişi başına dakikada 60 yazma (yazma, silme ve sıfırlama birlikte), aşılınca 429 (Retry-After, retryAfterSeconds). Ad alanını token'ın azp'si seçer: azp, APP_PREFERENCE_CLIENTS'ta bu app'e eşli olmalı. Belge sayfasının api-docs istemcisi bir uygulamaya eşlenmedikçe 403 alır. Silinmekte ya da silinmiş hesap 403. Servis hesabı 403 alır.
+//	@ID				putAppPreference
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			app			path		string				true	"Uygulama adı (APP_PREFERENCE_CLIENTS'taki), ör. forms"
+//	@Param			key			path		string				true	"Anahtar: küçük harf, rakam, nokta, alt çizgi, tire; en çok 64 karakter"
+//	@Param			If-Match	header		string				false	"Beklenen sürüm (tırnaklı ya da tırnaksız) ya da *"
+//	@Param			body		body		appPreferenceWrite	true	"Değer ve şema sürümü"
+//	@Success		200			{object}	appPreferenceStored
+//	@Header			200			{string}	ETag	"Saklanan sürüm, tırnaklı"
+//	@Failure		400			{object}	openapi.Problem	"Gövde okunamadı, bilinmeyen alan, değer null ya da şema sürümü 1–1000 dışında (app_preference_invalid)"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Servis hesabının token'ı (app_preference_person_only), token'ın istemcisi bu app'in değil (app_preference_wrong_client), hesap silinmekte ya da silinmiş (app_preference_subject_inactive)"
+//	@Failure		404			{object}	openapi.Problem	"App APP_PREFERENCE_CLIENTS'ta yok (app_preference_unknown_app)"
+//	@Failure		412			{object}	openapi.Problem	"If-Match saklı sürümü tutmuyor (app_preference_conflict)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 8 KiB'tan büyük (app_preference_body_too_large)"
+//	@Failure		422			{object}	openapi.Problem	"Anahtar geçersiz (app_preference_invalid_key), değer 4096 bayttan büyük (app_preference_value_too_large), uygulama kotası aşıldı (app_preference_quota_exceeded)"
+//	@Failure		429			{object}	openapi.Problem	"Kişi başına dakikada 60 yazma aşıldı (app_preference_rate_limited)"
+//	@Router			/users/me/app-preferences/{app}/{key} [put]
 func (h *AppPreferenceHandler) Put(c fiber.Ctx) error {
 	caller, ok := h.begin(c)
 	if !ok {
@@ -186,6 +266,22 @@ func (h *AppPreferenceHandler) Put(c fiber.Ctx) error {
 
 // DeleteKey is DELETE /v1/users/me/app-preferences/:app/:key: the app's
 // default is back. A missing key is 204 too.
+//
+//	@Summary		Uygulama tercihini sil
+//	@Description	Anahtarı siler: uygulamanın varsayılanı geri gelir. Olmayan anahtar da 204. Kişi başına dakikada 60 yazmadan sayılır, aşılınca 429 (Retry-After, retryAfterSeconds). Ad alanını token'ın azp'si seçer: azp, APP_PREFERENCE_CLIENTS'ta bu app'e eşli olmalı. Belge sayfasının api-docs istemcisi bir uygulamaya eşlenmedikçe 403 alır. Servis hesabı 403 alır.
+//	@ID				deleteAppPreference
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			app	path	string	true	"Uygulama adı (APP_PREFERENCE_CLIENTS'taki), ör. forms"
+//	@Param			key	path	string	true	"Anahtar"
+//	@Success		204	"Silindi ya da yoktu"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabının token'ı (app_preference_person_only) ya da token'ın istemcisi bu app'in değil (app_preference_wrong_client)"
+//	@Failure		404	{object}	openapi.Problem	"App APP_PREFERENCE_CLIENTS'ta yok (app_preference_unknown_app)"
+//	@Failure		422	{object}	openapi.Problem	"Anahtar geçersiz (app_preference_invalid_key)"
+//	@Failure		429	{object}	openapi.Problem	"Kişi başına dakikada 60 yazma aşıldı (app_preference_rate_limited)"
+//	@Router			/users/me/app-preferences/{app}/{key} [delete]
 func (h *AppPreferenceHandler) DeleteKey(c fiber.Ctx) error {
 	caller, ok := h.begin(c)
 	if !ok {
@@ -200,6 +296,20 @@ func (h *AppPreferenceHandler) DeleteKey(c fiber.Ctx) error {
 
 // Reset is DELETE /v1/users/me/app-preferences/:app: every key of the app
 // goes. The app's own client and Account center may.
+//
+//	@Summary		Uygulamadaki tercihlerini sıfırla
+//	@Description	Kişinin uygulamadaki bütün anahtarlarını siler. Token'ın azp'si ya bu app'e ya da Hesap Merkezi'nin ad alanına (account) eşli olmalı (APP_PREFERENCE_CLIENTS); Hesap Merkezi her uygulamayı sıfırlayabilir. Belge sayfasının api-docs istemcisi bir uygulamaya eşlenmedikçe 403 alır. Kişi başına dakikada 60 yazmadan sayılır, aşılınca 429 (Retry-After, retryAfterSeconds). Servis hesabı 403 alır.
+//	@ID				resetAppPreferences
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			app	path	string	true	"Uygulama adı (APP_PREFERENCE_CLIENTS'taki), ör. forms"
+//	@Success		204	"Sıfırlandı"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabının token'ı (app_preference_person_only) ya da token'ın istemcisi ne bu app'in ne Hesap Merkezi'nin (app_preference_wrong_client)"
+//	@Failure		404	{object}	openapi.Problem	"App APP_PREFERENCE_CLIENTS'ta yok (app_preference_unknown_app)"
+//	@Failure		429	{object}	openapi.Problem	"Kişi başına dakikada 60 yazma aşıldı (app_preference_rate_limited)"
+//	@Router			/users/me/app-preferences/{app} [delete]
 func (h *AppPreferenceHandler) Reset(c fiber.Ctx) error {
 	caller, ok := h.begin(c)
 	if !ok {
@@ -215,6 +325,17 @@ func (h *AppPreferenceHandler) Reset(c fiber.Ctx) error {
 // Summary is GET /v1/users/me/app-preferences, Account center's only:
 // {"items": [{"app", "keys", "updatedAt"}]} for each app that holds a
 // preference. No value.
+//
+//	@Summary		Uygulama tercihlerinin özetini getir
+//	@Description	Hesap Merkezi'nin ekranı: kişinin tercih tuttuğu her uygulama için anahtar sayısı ve son değişiklik; değer yok. Yalnız token'ı Hesap Merkezi'nin ad alanına (account) eşli bir istemciye kesilmiş kişi okur (APP_PREFERENCE_CLIENTS); başka her istemci, belge sayfasının api-docs istemcisi dahil, 403 alır. Servis hesabı 403 alır.
+//	@ID				listAppPreferenceSummaries
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{object}	appPreferenceSummaries
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabının token'ı (app_preference_person_only) ya da token'ın istemcisi Hesap Merkezi'nin değil (app_preference_wrong_client)"
+//	@Router			/users/me/app-preferences [get]
 func (h *AppPreferenceHandler) Summary(c fiber.Ctx) error {
 	caller, ok := h.begin(c)
 	if !ok {
