@@ -9,10 +9,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/skylab-kulubu/core-backend/internal/coreevents"
-	"github.com/skylab-kulubu/core-backend/internal/events"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
-	"github.com/skylab-kulubu/core-backend/internal/testrabbitmq"
+	"github.com/skylab-kulubu/skykit-go/events"
+	"github.com/skylab-kulubu/skykit-go/testkit/rabbitmq"
 )
 
 // core's user on the broker, with the 2026-12-04 addendum's permissions:
@@ -22,6 +22,9 @@ const (
 	coreUser     = "core_test"
 	corePassword = "core-test-password"
 )
+
+// testBroker is core's RabbitMQ for its broker tests.
+var testBroker = rabbitmq.Fixture{Name: "core", ImageEnv: "CORE_TEST_RABBITMQ_IMAGE"}
 
 func insert(t *testing.T, pool *pgxpool.Pool, list ...coreevents.Event) []string {
 	t.Helper()
@@ -62,13 +65,13 @@ func get(t *testing.T, ch *amqp.Channel, queue string) (amqp.Delivery, bool) {
 }
 
 // publishingConnections counts core's publishing connections on the broker.
-func publishingConnections(t *testing.T, broker *testrabbitmq.Broker) int {
+func publishingConnections(t *testing.T, broker *rabbitmq.Broker) int {
 	t.Helper()
-	return strings.Count(broker.Ctl(t, "list_connections", "-p", testrabbitmq.Vhost, "client_properties"), "core-backend-publisher")
+	return strings.Count(broker.Ctl(t, "list_connections", "-p", rabbitmq.Vhost, "client_properties"), "core-backend-publisher")
 }
 
 // waitAlarm waits until the node's memory alarm is on or off.
-func waitAlarm(t *testing.T, broker *testrabbitmq.Broker, on bool) {
+func waitAlarm(t *testing.T, broker *rabbitmq.Broker, on bool) {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for {
@@ -125,10 +128,10 @@ func outboxRow(t *testing.T, pool *pgxpool.Pool, id string) (attempts int, lastE
 // write nothing outside core.events; the publisher comes back after the
 // broker drops its connection.
 func TestRelayBroker(t *testing.T) {
-	broker := testrabbitmq.Start(t)
+	broker := testBroker.Start(t)
 	// Ops' users.json: core's permissions as they are on the broker.
 	broker.AddUser(t, coreUser, corePassword, "^$", `^core\.(events|retry)$`, `^core\.(forms|keycloak)$`)
-	broker.Ctl(t, "set_topic_permissions", "-p", testrabbitmq.Vhost, coreUser, coreevents.Exchange, `^core\.`, "^$")
+	broker.Ctl(t, "set_topic_permissions", "-p", rabbitmq.Vhost, coreUser, coreevents.Exchange, `^core\.`, "^$")
 	admin := broker.Admin(t)
 	for _, x := range []struct{ name, kind string }{{coreevents.Exchange, "topic"}, {"unrouted", "fanout"}, {"forms.events", "topic"}} {
 		if err := admin.ExchangeDeclare(x.name, x.kind, true, false, false, false, nil); err != nil {
@@ -148,7 +151,7 @@ func TestRelayBroker(t *testing.T) {
 	if err := admin.QueueBind("unrouted", "", "unrouted", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	broker.Ctl(t, "set_policy", "-p", testrabbitmq.Vhost, "--apply-to", "exchanges", "events", `^[a-z]+\.events$`, `{"alternate-exchange":"unrouted"}`)
+	broker.Ctl(t, "set_policy", "-p", rabbitmq.Vhost, "--apply-to", "exchanges", "events", `^[a-z]+\.events$`, `{"alternate-exchange":"unrouted"}`)
 
 	pool := testpostgres.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -156,11 +159,11 @@ func TestRelayBroker(t *testing.T) {
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	config := events.Config{Enabled: true, Publish: true, Host: broker.Host, Port: broker.Port, Vhost: testrabbitmq.Vhost,
-		Username: coreUser, Password: corePassword}
+	config := events.Broker{Host: broker.Host, Port: broker.Port, Vhost: rabbitmq.Vhost,
+		Username: coreUser, Password: corePassword, ConnectionName: "core-backend"}
 	publishing := events.NewPublishConnection(config)
 	defer publishing.Close()
-	publisher := events.NewPublisher(publishing, coreevents.Exchange)
+	publisher := events.NewPublisher(publishing, coreevents.Exchange, "core")
 	defer publisher.Close()
 	relay := coreevents.NewRelay(pool, publisher, coreevents.RelayOptions{Logf: t.Logf})
 	at := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
@@ -196,8 +199,8 @@ func TestRelayBroker(t *testing.T) {
 	})
 
 	t.Run("returned without an alternate exchange", func(t *testing.T) {
-		broker.Ctl(t, "clear_policy", "-p", testrabbitmq.Vhost, "events")
-		defer broker.Ctl(t, "set_policy", "-p", testrabbitmq.Vhost, "--apply-to", "exchanges", "events", `^[a-z]+\.events$`, `{"alternate-exchange":"unrouted"}`)
+		broker.Ctl(t, "clear_policy", "-p", rabbitmq.Vhost, "events")
+		defer broker.Ctl(t, "set_policy", "-p", rabbitmq.Vhost, "--apply-to", "exchanges", "events", `^[a-z]+\.events$`, `{"alternate-exchange":"unrouted"}`)
 		ids := insert(t, pool, coreevents.Event{Type: "core.team.renamed", Time: at, Data: map[string]any{}})
 		if _, err := relay.Pass(ctx); err != nil {
 			t.Fatal(err)
@@ -220,7 +223,7 @@ func TestRelayBroker(t *testing.T) {
 
 	t.Run("core's user writes core.events only", func(t *testing.T) {
 		// Another job's channel on the same connection: still one.
-		other := events.NewPublisher(publishing, "forms.events")
+		other := events.NewPublisher(publishing, "forms.events", "core")
 		defer other.Close()
 		err := other.Publish(ctx, events.Publishing{ID: "x", RoutingKey: "forms.response.created", Type: "com.yildizskylab.forms.response.created", Body: []byte(`{}`), Time: at})
 		if err == nil {
@@ -242,7 +245,7 @@ func TestRelayBroker(t *testing.T) {
 	})
 
 	t.Run("reconnects", func(t *testing.T) {
-		broker.Ctl(t, "close_all_connections", "-p", testrabbitmq.Vhost, "test")
+		broker.Ctl(t, "close_all_connections", "-p", rabbitmq.Vhost, "test")
 		ids := insert(t, pool, coreevents.Event{Type: coreevents.TypeYKJoined, Time: at, Data: map[string]any{"sub": sub, "version": 4}})
 		passUntil(t, ctx, relay, pool, ids[0], 15*time.Second)
 		// The administrator's connection was closed too.

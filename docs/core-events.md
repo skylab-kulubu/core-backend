@@ -8,7 +8,7 @@ when the owner leaves YK (ADR-0100's 2026-12-03 and 2026-12-04 addenda);
 until now it learnt that by asking core every night.
 
 Code: `internal/coreevents` (the outbox, its relay, the envelope),
-`internal/events/publisher.go` (the broker side), `internal/memberstate`
+skykit-go's `events.Publisher` (the broker side), `internal/memberstate`
 (the record of people's relations, the marks, the hourly pass), wired in
 `cmd/core-backend/member_events.go` and `integration_events.go`.
 
@@ -239,7 +239,7 @@ marks before and after a write, the erasure request's trigger, a mark made
 during a read, a failed read and pass, a Keycloak that does not answer or
 hangs (every mark put off within the lease, nobody asked alone after the
 first such failure), and the outbox rows' envelopes.
-`internal/events`: `AfterCommit` runs after a committed attempt only (not
+skykit-go's `events`: `AfterCommit` runs after a committed attempt only (not
 after a rollback, a failed commit, a permanent error, a panic, an
 unrelated event or a redelivery), and in the memory alarm core's own
 events, sharing the delayed retries' connection, are refused at once, open

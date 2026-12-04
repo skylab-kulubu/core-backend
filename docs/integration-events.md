@@ -2,8 +2,11 @@
 
 Core consumes Integration events (CONTEXT "Integration event", ADR-0071): facts
 another service publishes through RabbitMQ ("a response was created", "a form
-closed") without knowing who reads them. Code: `internal/events`, wired in
-`cmd/core-backend/integration_events.go`.
+closed") without knowing who reads them. Code: the shared module
+[`github.com/skylab-kulubu/skykit-go/events`](https://github.com/skylab-kulubu/skykit-go)
+(SkyMail runs the same consumer), core's switches, connection name and retry
+exchange in `cmd/core-backend/events_settings.go`, Keycloak's format in
+`internal/keycloakevents`, wired in `cmd/core-backend/integration_events.go`.
 
 Queues core reads: `core.keycloak`, whose events wake the user sync (below;
 hub ticket R09), and, with its own switch, `core.forms`, whose events write
@@ -580,11 +583,10 @@ format, still read), `events_settle_failed`,
 
 ## Tests
 
-`internal/events` has unit tests for the settings, the envelope (both
-content modes) and its `traceparent`, Keycloak's
-format (3.4.0's CloudEvents and the legacy body), every outcome of a delivery, the masking of a handler's error in the
+skykit-go's `events` has unit tests for the settings, the envelope (both
+content modes) and its `traceparent`, every outcome of a delivery, the masking of a handler's error in the
 log, the reconnection wait and a broker that cannot be reached, and integration tests against PostgreSQL and a real RabbitMQ 4.2
-(`internal/testrabbitmq`, the image e-skylab-keycloak's tests run). The broker
+(skykit-go's `testkit/rabbitmq`, the image e-skylab-keycloak's tests run). The broker
 test sets up ADR-0071's topology (quorum queue, `delivery-limit`,
 at-least-once dead-lettering to a DLQ, wait queues with a short TTL and the
 retry exchange) and a core user without `configure` whose only `write` is
@@ -598,8 +600,9 @@ under which two copies reach the DLQ within the publish's bound and a
 shutdown ends, unrelated events, a reconnection after
 the broker drops the connection, a missing queue that leaves the others alone
 and is picked up once declared, a shutdown that returns the delivery in
-hand to its queue, Keycloak's provider format (no id; the same body twice is
-one event), and a consumer the broker cancels while both handlers are busy.
+hand to its queue, and a consumer the broker cancels while both handlers are
+busy. `internal/keycloakevents` tests Keycloak's format (3.4.0's CloudEvents
+and the legacy body; no id: the same body is the same event).
 `cmd/core-backend` tests which Keycloak events wake the user sync, the
 `EVENTS_FORMS_ENABLED` switch and that the forms events' authority passes the
 real authorizer, and reads every example of `asyncapi.json` through core's
