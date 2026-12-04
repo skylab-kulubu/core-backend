@@ -2854,7 +2854,7 @@ application for each side, in core's project and environment:
 
 - the official image `clamav/clamav:1.5.4` (pinned; it ships a signature
   database, and freshclam keeps it current);
-- the internal network only (`dokploy-network`), no published port and no
+- the platform's internal network only, no published port and no
   domain. Core reaches it at `<its appName>:3310`;
 - a named volume on `/var/lib/clamav` for the signature database;
 - clamd and freshclam configuration through the image's `CLAMD_CONF_*` and
@@ -3346,7 +3346,7 @@ on the server:
   ADR-0061's first step), whose only members are the frame service and that
   side's core. It is not `internal` (the service reads the video from R2) and
   not attachable, so no other container can join it. The frame service is
-  never on `dokploy-network` (`detachDokployNetwork`): Traefik, the event
+  never on the platform's shared network (`detachDokployNetwork`): Traefik, the event
   apps, the other side's core and any other platform container cannot
   resolve or reach it. Core sits on both networks. No published port and no
   domain. The frame wizard creates the network, moves the service onto it
@@ -3391,7 +3391,7 @@ a Dokploy application in core's project and environment:
 
 - from the GHCR image at the side's tag (`:sandbox`, `:production`); the
   package must be public, as core's is (the wizard checks, see above);
-- on the internal network only (`dokploy-network`), with no published port
+- on the platform's internal network only, with no published port
   and no domain. Core reaches it at `<its appName>:8080`;
 - 1 CPU and 512 MiB of memory at most, 256 MiB reserved (checked on the
   running Swarm service after the deploy, with the container's user,
