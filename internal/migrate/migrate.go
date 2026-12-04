@@ -2602,6 +2602,23 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema = 'public' AND table_name = 'news_publications' AND column_name = 'overwritten'
 		  )`,
+	// core's own Integration events (docs/core-events.md): the outbox, the
+	// record of people's relations, its marks and runs, and the erasure
+	// request's mark.
+	20261206140000: `
+		SELECT 1
+		WHERE to_regclass('public.core_event_outbox') IS NOT NULL
+		  AND to_regclass('public.core_event_outbox_due_idx') IS NOT NULL
+		  AND to_regclass('public.member_states') IS NOT NULL
+		  AND to_regclass('public.member_state_checks') IS NOT NULL
+		  AND to_regclass('public.member_state_checks_due_idx') IS NOT NULL
+		  AND to_regclass('public.member_state_runs') IS NOT NULL
+		  AND to_regclass('public.member_state_version') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE tgrelid = to_regclass('public.account_deletion_requests') AND tgname = 'member_state_mark_erasure'
+			  AND tgenabled = 'O' AND NOT tgisinternal
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

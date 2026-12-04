@@ -1,0 +1,424 @@
+package memberstate_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/memberstate"
+	"github.com/skylab-kulubu/core-backend/internal/migrate"
+	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
+	"github.com/skylab-kulubu/core-backend/internal/user"
+)
+
+// fakeDir answers as identity.ClubMembers would: the people it knows, the
+// rest not found; a tree; and a failure when told.
+type fakeDir struct {
+	mu      sync.Mutex
+	answers map[uuid.UUID]identity.ClubMemberStatus
+	tree    []identity.ClubTreeMember
+	fail    error
+	// during runs inside Resolve (a mark that comes while a person is read).
+	during func()
+	asked  [][]uuid.UUID
+}
+
+func (f *fakeDir) set(sub uuid.UUID, found, erasing, member, yk bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.answers[sub] = identity.ClubMemberStatus{Sub: sub, Found: found, Erasing: erasing, Member: member, YK: yk}
+}
+
+func (f *fakeDir) Resolve(_ context.Context, subs []uuid.UUID) ([]identity.ClubMemberStatus, error) {
+	f.mu.Lock()
+	during := f.during
+	f.during = nil
+	f.asked = append(f.asked, append([]uuid.UUID(nil), subs...))
+	if f.fail != nil {
+		f.mu.Unlock()
+		return nil, f.fail
+	}
+	out := make([]identity.ClubMemberStatus, len(subs))
+	for i, sub := range subs {
+		a, ok := f.answers[sub]
+		if !ok {
+			a = identity.ClubMemberStatus{Sub: sub}
+		}
+		out[i] = a
+	}
+	f.mu.Unlock()
+	if during != nil {
+		during()
+	}
+	return out, nil
+}
+
+func (f *fakeDir) Tree(context.Context) ([]identity.ClubTreeMember, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.fail != nil {
+		return nil, f.fail
+	}
+	return append([]identity.ClubTreeMember(nil), f.tree...), nil
+}
+
+func migrated(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool := testpostgres.Start(t)
+	if err := migrate.Apply(context.Background(), pool); err != nil {
+		t.Fatal(err)
+	}
+	return pool
+}
+
+type outboxRow struct {
+	Type    string
+	Sub     string
+	Version int64
+}
+
+// outbox empties the outbox and returns what it held, oldest first.
+func outbox(t *testing.T, pool *pgxpool.Pool) []outboxRow {
+	t.Helper()
+	ctx := context.Background()
+	rows, err := pool.Query(ctx, `DELETE FROM core_event_outbox RETURNING type, body, created_at, id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	type raw struct {
+		row     outboxRow
+		created time.Time
+		id      uuid.UUID
+	}
+	var got []raw
+	for rows.Next() {
+		var kind string
+		var body []byte
+		var created time.Time
+		var id uuid.UUID
+		if err := rows.Scan(&kind, &body, &created, &id); err != nil {
+			t.Fatal(err)
+		}
+		var envelope struct {
+			ID   string           `json:"id"`
+			Type string           `json:"type"`
+			Data memberstate.Data `json:"data"`
+		}
+		if err := json.Unmarshal(body, &envelope); err != nil {
+			t.Fatal(err)
+		}
+		if envelope.Type != kind || envelope.ID != id.String() {
+			t.Fatalf("row %s/%s carries %s/%s", id, kind, envelope.ID, envelope.Type)
+		}
+		got = append(got, raw{outboxRow{kind, envelope.Data.Sub, envelope.Data.Version}, created, id})
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	out := make([]outboxRow, len(got))
+	for i, r := range got {
+		out[i] = r.row
+	}
+	return out
+}
+
+func recordedState(t *testing.T, pool *pgxpool.Pool, sub uuid.UUID) string {
+	t.Helper()
+	var member, yk, erasing bool
+	err := pool.QueryRow(context.Background(), `SELECT member, yk, erasing FROM member_states WHERE sub = $1`, sub).Scan(&member, &yk, &erasing)
+	if err != nil {
+		return "none"
+	}
+	s := ""
+	for _, part := range []struct {
+		on   bool
+		name string
+	}{{member, "member"}, {yk, "yk"}, {erasing, "erasing"}} {
+		if part.on {
+			if s != "" {
+				s += "+"
+			}
+			s += part.name
+		}
+	}
+	return s
+}
+
+func count(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+type relayWakes struct{ n int }
+
+func (r *relayWakes) Wake() { r.n++ }
+
+// The record's whole life against PostgreSQL: the first pass records
+// everyone without events, marks wait for it, each change is recorded with
+// its events in one transaction (version from the sequence), the erasure
+// request marks its person in its own transaction, an erasure finished
+// leaves without an event, a mark that comes during a read survives it, a
+// failed read puts the marks off, and the hourly pass marks only what
+// disagrees.
+func TestRecorder(t *testing.T) {
+	pool := migrated(t)
+	ctx := context.Background()
+	member, yk, newcomer, stranger := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	dir := &fakeDir{answers: map[uuid.UUID]identity.ClubMemberStatus{}, tree: []identity.ClubTreeMember{
+		{Sub: member, Member: true},
+		{Sub: yk, Member: true, YK: true},
+	}}
+	dir.set(member, true, false, true, false)
+	dir.set(yk, true, false, true, true)
+	relay := &relayWakes{}
+	r := memberstate.NewRecorder(pool, dir, memberstate.Options{Relay: relay})
+
+	// A deletion request before the first pass marks nobody (nothing
+	// reads marks yet).
+	users := user.NewPostgresStore(pool)
+	if _, _, err := users.Upsert(ctx, user.User{ID: stranger, Email: "stranger@example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := users.RequestDeletion(ctx, stranger, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM member_state_checks`); n != 0 {
+		t.Fatalf("marks before the first pass: %d", n)
+	}
+	// A mark made before the first pass waits for it.
+	if err := r.MarkAfter(ctx, newcomer); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := r.ReadMarks(ctx); err != nil || n != 0 {
+		t.Fatalf("read before the first pass: %d %v", n, err)
+	}
+
+	// The first pass: everyone recorded, no event.
+	if ran, err := r.Reconcile(ctx, false); err != nil || !ran {
+		t.Fatalf("first pass: %v %v", ran, err)
+	}
+	if recordedState(t, pool, member) != "member" || recordedState(t, pool, yk) != "member+yk" {
+		t.Fatalf("baseline: %s %s", recordedState(t, pool, member), recordedState(t, pool, yk))
+	}
+	if got := outbox(t, pool); len(got) != 0 {
+		t.Fatalf("the first pass published %v", got)
+	}
+	// Not due again within the hour.
+	if ran, err := r.Reconcile(ctx, false); err != nil || ran {
+		t.Fatalf("second pass at once: %v %v", ran, err)
+	}
+
+	// The waiting mark is read now: the newcomer is nobody yet.
+	if n, err := r.ReadMarks(ctx); err != nil || n != 1 {
+		t.Fatalf("read: %d %v", n, err)
+	}
+	if got := outbox(t, pool); len(got) != 0 || recordedState(t, pool, newcomer) != "none" {
+		t.Fatalf("nobody published %v", got)
+	}
+
+	// The newcomer joins (core's own write: a mark before, one after).
+	if err := r.MarkBefore(ctx, newcomer); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := r.ReadMarks(ctx); n != 0 {
+		t.Fatal("a mark before a write was read before the write could be over")
+	}
+	dir.set(newcomer, true, false, true, false)
+	if err := r.MarkAfter(ctx, newcomer); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := r.ReadMarks(ctx); err != nil || n != 1 {
+		t.Fatalf("read: %d %v", n, err)
+	}
+	joined := outbox(t, pool)
+	if len(joined) != 1 || joined[0].Type != "core.member.joined" || joined[0].Sub != newcomer.String() || joined[0].Version < 1 {
+		t.Fatalf("joined: %+v", joined)
+	}
+	if relay.n == 0 {
+		t.Fatal("the relay was not woken")
+	}
+
+	// YK left and the club left, one change each; versions grow.
+	dir.set(yk, true, false, true, false)
+	dir.set(member, true, false, false, false)
+	if err := r.MarkIn(ctx, pool, yk, member); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadMarks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	left := outbox(t, pool)
+	types := map[string]outboxRow{}
+	for _, e := range left {
+		types[e.Type+" "+e.Sub] = e
+	}
+	ykLeft, memberLeft := types["core.yk.left "+yk.String()], types["core.member.left "+member.String()]
+	if len(left) != 2 || ykLeft.Version <= joined[0].Version || memberLeft.Version <= joined[0].Version || ykLeft.Version == memberLeft.Version {
+		t.Fatalf("left: %+v", left)
+	}
+	if recordedState(t, pool, yk) != "member" || recordedState(t, pool, member) != "none" {
+		t.Fatalf("after leaving: %s %s", recordedState(t, pool, yk), recordedState(t, pool, member))
+	}
+
+	// The erasure request marks its person in its own transaction; the
+	// erasure starts once, the Member relation held.
+	if _, _, err := users.Upsert(ctx, user.User{ID: yk, Email: "yk@example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := users.RequestDeletion(ctx, yk, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM member_state_checks WHERE sub = $1`, yk); n != 1 {
+		t.Fatalf("the erasure request did not mark: %d", n)
+	}
+	dir.set(yk, true, true, false, false)
+	if _, err := r.ReadMarks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	erasing := outbox(t, pool)
+	if len(erasing) != 1 || erasing[0].Type != "core.account.erasure_started" || recordedState(t, pool, yk) != "member+erasing" {
+		t.Fatalf("erasure: %+v %s", erasing, recordedState(t, pool, yk))
+	}
+	// Finished: the person leaves the record without an event.
+	dir.set(yk, false, false, false, false)
+	if err := r.MarkIn(ctx, pool, yk); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadMarks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := outbox(t, pool); len(got) != 0 || recordedState(t, pool, yk) != "none" {
+		t.Fatalf("erasure done: %+v %s", got, recordedState(t, pool, yk))
+	}
+
+	// A mark that comes while the person is read is not lost.
+	dir.mu.Lock()
+	dir.during = func() {
+		if err := memberstate.Mark(ctx, pool, []uuid.UUID{newcomer}, 0); err != nil {
+			t.Error(err)
+		}
+	}
+	dir.mu.Unlock()
+	if err := r.MarkIn(ctx, pool, newcomer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadMarks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM member_state_checks WHERE sub = $1 AND leased_until IS NULL`, newcomer); n != 1 {
+		t.Fatalf("a mark made during the read was lost: %d", n)
+	}
+	if n, err := r.ReadMarks(ctx); err != nil || n != 1 {
+		t.Fatalf("read again: %d %v", n, err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM member_state_checks`); n != 0 {
+		t.Fatalf("marks left: %d", n)
+	}
+
+	// A read that fails puts the marks off; nothing is recorded.
+	dir.mu.Lock()
+	dir.fail = errors.New("identity: club members unavailable")
+	dir.mu.Unlock()
+	if err := r.MarkIn(ctx, pool, newcomer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadMarks(ctx); err == nil {
+		t.Fatal("a failed read was not reported")
+	}
+	if n := count(t, pool, `SELECT count(*) FROM member_state_checks WHERE sub = $1 AND attempts = 1 AND leased_until IS NULL AND due_at > clock_timestamp()`, newcomer); n != 1 {
+		t.Fatalf("the mark was not put off: %d", n)
+	}
+	// A failed tree read marks nobody.
+	if ran, err := r.Reconcile(ctx, true); !ran || err == nil {
+		t.Fatalf("a failed pass: %v %v", ran, err)
+	}
+	dir.mu.Lock()
+	dir.fail = nil
+	dir.mu.Unlock()
+	if _, err := pool.Exec(ctx, `DELETE FROM member_state_checks`); err != nil {
+		t.Fatal(err)
+	}
+
+	// The hourly pass marks only who disagrees: someone added in the
+	// console (no event), the newcomer recorded the same is not marked.
+	console := uuid.New()
+	dir.mu.Lock()
+	dir.tree = []identity.ClubTreeMember{{Sub: newcomer, Member: true}, {Sub: console, Member: true, YK: true}}
+	dir.mu.Unlock()
+	dir.set(console, true, false, true, true)
+	if ran, err := r.Reconcile(ctx, true); err != nil || !ran {
+		t.Fatalf("pass: %v %v", ran, err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM member_state_checks`); n != 1 ||
+		count(t, pool, `SELECT count(*) FROM member_state_checks WHERE sub = $1`, console) != 1 {
+		t.Fatalf("the pass marked %d", n)
+	}
+	if _, err := r.ReadMarks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := outbox(t, pool); len(got) != 2 {
+		t.Fatalf("console change: %+v", got)
+	}
+	metrics := r.Prometheus()
+	for _, want := range []string{
+		`skylab_member_state_changes_total{type="core.member.joined"} 2`,
+		`skylab_member_state_passes_total{result="baseline"} 1`,
+		`skylab_member_state_passes_total{result="failed"} 1`,
+		`skylab_member_state_read_failures_total 1`,
+	} {
+		if !strings.Contains(metrics, want) {
+			t.Errorf("metrics lack %s:\n%s", want, metrics)
+		}
+	}
+}
+
+// Mark's two kinds: a mark before a write is due after the grace and puts
+// an immediate one off; a mark after brings it forward. Each moves the
+// generation on.
+func TestMark(t *testing.T) {
+	pool := migrated(t)
+	ctx := context.Background()
+	sub := uuid.New()
+	due := func() (time.Duration, int64) {
+		var seconds float64
+		var generation int64
+		if err := pool.QueryRow(ctx, `SELECT EXTRACT(EPOCH FROM due_at - clock_timestamp())::float8, generation FROM member_state_checks WHERE sub = $1`, sub).
+			Scan(&seconds, &generation); err != nil {
+			t.Fatal(err)
+		}
+		return time.Duration(seconds * float64(time.Second)), generation
+	}
+	if err := memberstate.Mark(ctx, pool, []uuid.UUID{sub, uuid.Nil}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if in, g := due(); in > time.Second || g != 1 {
+		t.Fatalf("immediate: %s %d", in, g)
+	}
+	if err := memberstate.Mark(ctx, pool, []uuid.UUID{sub}, memberstate.WriteGrace); err != nil {
+		t.Fatal(err)
+	}
+	if in, g := due(); in < memberstate.WriteGrace-5*time.Second || g != 2 {
+		t.Fatalf("before a write: %s %d", in, g)
+	}
+	if err := memberstate.Mark(ctx, pool, []uuid.UUID{sub}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if in, g := due(); in > time.Second || g != 3 {
+		t.Fatalf("after the write: %s %d", in, g)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM member_state_checks`); n != 1 {
+		t.Fatalf("the nil id was marked: %d", n)
+	}
+}

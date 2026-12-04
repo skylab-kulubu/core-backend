@@ -1,0 +1,102 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/coreevents"
+	"github.com/skylab-kulubu/core-backend/internal/events"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/memberstate"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
+)
+
+// coreEventParts is the publishing side of core's Integration events
+// (docs/core-events.md), with EVENTS_PUBLISH_ENABLED=true: the publisher's
+// connection, the outbox's relay and the record of people's relations
+// whose changes are the events.
+type coreEventParts struct {
+	publisher *events.Publisher
+	relay     *coreevents.Relay
+	recorder  *memberstate.Recorder
+}
+
+// newCoreEvents builds the publishing side when config turns it on; nil
+// when off. On, it needs Keycloak: the recorder reads the people it
+// publishes about (identity.ClubMembers), and without Keycloak it would read
+// everyone as gone; core does not start.
+func newCoreEvents(config events.Config, pool *pgxpool.Pool, members *identity.ClubMembers, logf func(string, ...any)) *coreEventParts {
+	if !config.Publish {
+		return nil
+	}
+	if !members.Enabled() {
+		log.Fatalf("%s=true needs Keycloak (KEYCLOAK_URL): core reads the people it publishes about", events.PublishEnv)
+	}
+	publisher := events.NewPublisher(config, coreevents.Exchange, events.PublisherOptions{Logf: logf})
+	relay := coreevents.NewRelay(pool, publisher, coreevents.RelayOptions{Logf: logf})
+	recorder := memberstate.NewRecorder(pool, members, memberstate.Options{Relay: relay, Logf: logf})
+	return &coreEventParts{publisher: publisher, relay: relay, recorder: recorder}
+}
+
+// memberMarks is what core's own membership writes tell the record
+// (memberstate.Recorder).
+type memberMarks interface {
+	MarkBefore(ctx context.Context, sub uuid.UUID) error
+	MarkAfter(ctx context.Context, sub uuid.UUID) error
+	WakeReconcile()
+}
+
+// memberWatch sits under the Team audit record (identityDirectory) and
+// marks the person of every membership write of core's (the member routes,
+// a handover, an expired term's removal): durably before the write, read at
+// once after it. A mark that cannot be written before stops the write, as
+// an audit row that cannot be opened does (teamaudit.ErrUnavailable, 503):
+// the change would otherwise go unpublished. A Group
+// moved or deleted through core moves its members' relations without a
+// write of theirs: it brings the hourly pass forward.
+type memberWatch struct {
+	identity.Directory
+	marks memberMarks
+	logf  func(string, ...any)
+}
+
+func (w *memberWatch) AddMember(ctx context.Context, groupID string, userID uuid.UUID) error {
+	return w.write(ctx, userID, func() error { return w.Directory.AddMember(ctx, groupID, userID) })
+}
+
+func (w *memberWatch) RemoveMember(ctx context.Context, groupID string, userID uuid.UUID) error {
+	return w.write(ctx, userID, func() error { return w.Directory.RemoveMember(ctx, groupID, userID) })
+}
+
+func (w *memberWatch) write(ctx context.Context, userID uuid.UUID, do func() error) error {
+	if err := w.marks.MarkBefore(ctx, userID); err != nil {
+		// As an audit row that cannot be opened: 503 audit_unavailable.
+		return fmt.Errorf("%w: member events mark: %v", teamaudit.ErrUnavailable, err)
+	}
+	err := do()
+	// Whatever the write answered (it may have happened before a timeout),
+	// the person is read now; the mark before stays if this one fails.
+	if markErr := w.marks.MarkAfter(context.WithoutCancel(ctx), userID); markErr != nil {
+		w.logf(`{"event":"member_state_mark_failed","level":"warn","subject":%q,"error":%q}`, userID.String(), markErr.Error())
+	}
+	return err
+}
+
+func (w *memberWatch) MoveGroup(ctx context.Context, id, parentID string) (identity.Group, error) {
+	moved, err := w.Directory.MoveGroup(ctx, id, parentID)
+	if err == nil {
+		w.marks.WakeReconcile()
+	}
+	return moved, err
+}
+
+func (w *memberWatch) DeleteGroup(ctx context.Context, groupID string) error {
+	err := w.Directory.DeleteGroup(ctx, groupID)
+	if err == nil {
+		w.marks.WakeReconcile()
+	}
+	return err
+}

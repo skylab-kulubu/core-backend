@@ -1,0 +1,137 @@
+// Package coreevents is core's own Integration events (ADR-0071's 2026-12-04
+// addendum, docs/core-events.md): what core writes to its outbox in the
+// transaction of the change an event reports, and the relay that publishes
+// the outbox on core.events with publisher confirms and deletes a row only
+// once the broker has confirmed it. The relay never gives up on a row: it
+// tries again with a growing wait, and the age of the oldest row is a
+// metric.
+package coreevents
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/skylab-kulubu/core-backend/internal/events"
+)
+
+const (
+	// Exchange is core's topic exchange (ADR-0071 karar 1); ops declares it.
+	Exchange = "core.events"
+	// Source is the CloudEvents source of every event core publishes.
+	Source = "/core"
+	// SchemaVersion is the data's schema version, the last part of
+	// dataschema (urn:skylab:schema:<type>:1).
+	SchemaVersion = 1
+)
+
+// The event types (ADR-0071's 2026-12-04 addendum). Each is its routing key.
+const (
+	// TypeMemberJoined: the person became a Member (a Group in /UYELER's
+	// tree).
+	TypeMemberJoined = "core.member.joined"
+	// TypeMemberLeft: the person is no Member any more (no Group left in
+	// the tree, or the account gone outside an erasure).
+	TypeMemberLeft = "core.member.left"
+	// TypeYKJoined: the person entered a YK root's tree.
+	TypeYKJoined = "core.yk.joined"
+	// TypeYKLeft: the person is in no YK root's tree any more.
+	TypeYKLeft = "core.yk.left"
+	// TypeErasureStarted: core started erasing the person's account
+	// (ADR-0051); the request is never withdrawn.
+	TypeErasureStarted = "core.account.erasure_started"
+)
+
+// Types are every type core publishes, in a stable order.
+var Types = []string{TypeMemberJoined, TypeMemberLeft, TypeYKJoined, TypeYKLeft, TypeErasureStarted}
+
+// typeFormat is a type core may publish: core.<noun>.<verb>, the routing key
+// core's RabbitMQ user may write (^core\.).
+var typeFormat = regexp.MustCompile(`^core\.[a-z]+(_[a-z]+)*\.[a-z]+(_[a-z]+)*$`)
+
+// Event is one event to write to the outbox.
+type Event struct {
+	// Type is one of Types.
+	Type string
+	// Time is when the change was recorded.
+	Time time.Time
+	// Data is the event's data, marshalled as JSON: ids and the fields a
+	// consumer decides with, never a name, an address or free text.
+	Data any
+	// TraceParent is the W3C traceparent of the request that caused the
+	// change, empty in background work.
+	TraceParent string
+}
+
+// envelope is CloudEvents 1.0 in structured JSON mode (ADR-0071 karar 5).
+type envelope struct {
+	SpecVersion     string          `json:"specversion"`
+	ID              string          `json:"id"`
+	Source          string          `json:"source"`
+	Type            string          `json:"type"`
+	Time            string          `json:"time"`
+	DataContentType string          `json:"datacontenttype"`
+	DataSchema      string          `json:"dataschema"`
+	TraceParent     string          `json:"traceparent,omitempty"`
+	Data            json.RawMessage `json:"data"`
+}
+
+// DataSchema is the dataschema of an event of type t.
+func DataSchema(t string) string {
+	return fmt.Sprintf("urn:skylab:schema:%s:%d", t, SchemaVersion)
+}
+
+// Envelope is e as the CloudEvents body published under id.
+func Envelope(id uuid.UUID, e Event) ([]byte, error) {
+	if !typeFormat.MatchString(e.Type) {
+		return nil, fmt.Errorf("coreevents: %q is not a core event type", e.Type)
+	}
+	data, err := json.Marshal(e.Data)
+	if err != nil {
+		return nil, fmt.Errorf("coreevents: %s data: %w", e.Type, err)
+	}
+	body, err := json.Marshal(envelope{
+		SpecVersion: "1.0", ID: id.String(), Source: Source, Type: e.Type,
+		Time: e.Time.UTC().Format(time.RFC3339Nano), DataContentType: "application/json",
+		DataSchema: DataSchema(e.Type), TraceParent: e.TraceParent, Data: data,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > events.MaxBody {
+		return nil, fmt.Errorf("coreevents: %s body of %d bytes is over %d", e.Type, len(body), events.MaxBody)
+	}
+	return body, nil
+}
+
+// ErrNoEvents is Insert with nothing to insert.
+var ErrNoEvents = errors.New("coreevents: no events")
+
+// Insert writes each event to the outbox in tx, under a new id, and returns
+// the ids. The relay publishes them once tx commits.
+func Insert(ctx context.Context, tx pgx.Tx, list ...Event) ([]uuid.UUID, error) {
+	if len(list) == 0 {
+		return nil, ErrNoEvents
+	}
+	ids := make([]uuid.UUID, 0, len(list))
+	for _, e := range list {
+		id, err := uuid.NewV7()
+		if err != nil {
+			return nil, err
+		}
+		body, err := Envelope(id, e)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO core_event_outbox (id, type, body) VALUES ($1, $2, $3)`, id, e.Type, body); err != nil {
+			return nil, fmt.Errorf("coreevents: outbox: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}

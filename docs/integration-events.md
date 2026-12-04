@@ -166,8 +166,9 @@ Its decoder (`events.DecodeKeycloak`) reads:
 - the type as `keycloak.register`, `keycloak.admin.user.update`;
 - `realmId`, `clientId`, `userId`, whether Keycloak sent an `error`, and
   `time` when it is Keycloak's milliseconds;
-- an admin event's `resourcePath` when it is `users/<id>` or `groups/<id>`
-  (any other path is left out; the event is still read);
+- an admin event's `resourcePath` when it is `users/<id>`, `groups/<id>`
+  or `users/<id>/groups/<id>` (a `GROUP_MEMBERSHIP` event; any other path
+  is left out, the event is still read);
 - the realm's name from the routing key's fourth word
   (`KK.EVENT.ADMIN.<realm>.…`, `KK.EVENT.CLIENT.<realm>.…`): `realmId` is
   Keycloak's internal id of the realm, which core does not know;
@@ -212,6 +213,14 @@ caught by the periodic passes, which stay. The handler:
   reaches one replica of competing consumers, and the caches refresh within a
   minute. What else a deleted Group leaves in core is in
   [group-deletion.md](group-deletion.md#what-a-deletion-leaves-in-core).
+
+- **Marks the person for core's member events** with
+  `EVENTS_PUBLISH_ENABLED=true` ([core-events.md](core-events.md)): the
+  person of a user event above, of an admin's `USER` event and of an admin
+  `GROUP_MEMBERSHIP` event (a person added to or removed from a Group;
+  ADR-0071's 2026-12-04 addendum has the provider publish it and ops bind
+  `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.*`), in the event's
+  transaction; a `GROUP DELETE` brings the hourly pass forward.
 
 A `DELETE_ACCOUNT` (deletion from Keycloak's account console, off in our
 realm) is also logged as a warning, `keycloak_account_deleted_by_user` with

@@ -377,3 +377,76 @@ func TestClubMembersRoleIsAdmin(t *testing.T) {
 		t.Fatalf("%s is %v", identity.ClubMembersRole, got)
 	}
 }
+
+// The club's trees for core's member events (docs/core-events.md): everyone
+// in /UYELER's tree is a Member, everyone in a YK root's tree YK, each once
+// with both flags; a person core is erasing is Erasing; a person core has
+// erased, a service account and the deleted-user placeholder are left out,
+// as is a Group merely named YK and everyone outside the trees.
+func TestClubMembersTree(t *testing.T) {
+	t.Parallel()
+	m, ids := clubRealm(t)
+	users := user.NewMemoryStore()
+	people := map[string]uuid.UUID{
+		"member":     putClubPerson(t, m, ids, clubPerson{groups: []string{"/UYELER/ARGE/WEBLAB"}}),
+		"ykMember":   putClubPerson(t, m, ids, clubPerson{groups: []string{"/UYELER/YK/LIDERLER", "/UYELER"}}),
+		"ykTop":      putClubPerson(t, m, ids, clubPerson{groups: []string{"/YK/BASKAN"}}),
+		"fakeYK":     putClubPerson(t, m, ids, clubPerson{groups: []string{"/UYELER/ARGE/WEBLAB/YK", "/YKX"}}),
+		"outsider":   putClubPerson(t, m, ids, clubPerson{groups: []string{"/MISAFIR"}}),
+		"erasing":    putClubPerson(t, m, ids, clubPerson{groups: []string{"/UYELER/YK"}}),
+		"anonymized": putClubPerson(t, m, ids, clubPerson{groups: []string{"/UYELER/YK"}}),
+		"service":    putClubPerson(t, m, ids, clubPerson{groups: []string{"/UYELER"}, service: true}),
+	}
+	for _, name := range []string{"erasing", "anonymized"} {
+		if _, _, err := users.Upsert(context.Background(), user.User{ID: people[name], Email: name + "@example.test"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := users.RequestDeletion(context.Background(), people[name], nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := users.AnonymizeAccount(context.Background(), people["anonymized"], time.Now(), nil); err != nil {
+		t.Fatal(err)
+	}
+	c := identity.NewClubMembers(m, users, authz.DefaultPrivilegedRoots())
+	got, err := c.Tree(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[uuid.UUID]string{}
+	for name, id := range people {
+		byName[id] = name
+	}
+	rendered := map[string]string{}
+	for i, row := range got {
+		if i > 0 && got[i-1].Sub.String() >= row.Sub.String() {
+			t.Fatalf("not in subject order at %d", i)
+		}
+		rendered[byName[row.Sub]] = fmt.Sprintf("member=%t yk=%t erasing=%t", row.Member, row.YK, row.Erasing)
+	}
+	want := map[string]string{
+		"member":   "member=true yk=false erasing=false",
+		"ykMember": "member=true yk=true erasing=false",
+		"ykTop":    "member=false yk=true erasing=false",
+		"fakeYK":   "member=true yk=false erasing=false",
+		"erasing":  "member=true yk=true erasing=true",
+	}
+	if len(rendered) != len(want) {
+		t.Fatalf("tree %v, want %v", rendered, want)
+	}
+	for name, w := range want {
+		if rendered[name] != w {
+			t.Errorf("%s: %s, want %s", name, rendered[name], w)
+		}
+	}
+	// A read that fails is no answer; a missing /UYELER is no answer.
+	down := identity.NewClubMembers(membersDown{m}, users, authz.DefaultPrivilegedRoots())
+	if got, err := down.Tree(context.Background()); !errors.Is(err, identity.ErrClubMembersUnavailable) || got != nil {
+		t.Fatalf("down: %+v %v", got, err)
+	}
+	bare := identity.NewMemory()
+	bare.PutGroup(identity.Group{ID: "g-yk", Name: "YK", Path: "/YK"})
+	if got, err := identity.NewClubMembers(bare, users, authz.DefaultPrivilegedRoots()).Tree(context.Background()); !errors.Is(err, identity.ErrClubMembersUnavailable) || got != nil {
+		t.Fatalf("no /UYELER: %+v %v", got, err)
+	}
+}

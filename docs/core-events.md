@@ -1,0 +1,216 @@
+# Core's events
+
+Core publishes Integration events of its own on `core.events` (ADR-0071's
+2026-12-04 addendum, e-skylab): a person became or stopped being a Member or
+YK, and core started erasing an account. The first consumer is SkyMail,
+which releases a club address when its owner leaves the club and asks YK
+when the owner leaves YK (ADR-0100's 2026-12-03 and 2026-12-04 addenda);
+until now it learnt that by asking core every night.
+
+Code: `internal/coreevents` (the outbox, its relay, the envelope),
+`internal/events/publisher.go` (the broker side), `internal/memberstate`
+(the record of people's relations, the marks, the hourly pass), wired in
+`cmd/core-backend/member_events.go` and `integration_events.go`.
+
+## The contract
+
+| Type | When |
+| --- | --- |
+| `core.member.joined` | The person became a Member: a Group in `/UYELER`'s tree. |
+| `core.member.left` | The person is no Member any more: no Group left in the tree, or the account deleted in Keycloak outside an erasure. |
+| `core.yk.joined` | The person entered a YK root's tree (a Privileged root whose last segment is `YK`: `/YK`, `/UYELER/YK` by default). |
+| `core.yk.left` | The person is in no YK root's tree any more. |
+| `core.account.erasure_started` | Core started erasing the account (ADR-0051). A request is never withdrawn. |
+
+Member and YK are what `POST /v1/members/resolve` answers
+([club-members.md](club-members.md)). While an erasure runs, no member or
+YK event is published for the person; when it is done, none either (the
+services hear of it by the Erasure command).
+
+**Data** (schema version 1), every type:
+
+```json
+{"sub": "5f7c2a8e-…", "version": 42}
+```
+
+Nothing else: no name, address, Group path or club address. The type says
+which relation changed. A consumer that decides about the person asks core
+what holds now (`POST /v1/members/resolve`, `members:read`): the event is a
+hint, the decision is taken on a fresh read (Microsoft Graph's basic change
+notification). `version` is one growing number (the `member_state_version`
+sequence) over every change core records; the events of one change share
+it. Order is not guaranteed: a consumer that decides on the data skips a
+person's event older than the newest it handled; a consumer that asks core
+does not need to.
+
+**Envelope**: CloudEvents 1.0, structured JSON (ADR-0071 karar 5), as
+Forms': `specversion` `1.0`, `id` (the outbox row's id, a UUIDv7, never
+changed by a retry), `source` `/core`, `type`, `time` (when the change was
+recorded), `datacontenttype` `application/json`, `dataschema`
+`urn:skylab:schema:<type>:1`, `data`. No `traceparent`: the events come
+from background work. AMQP: routing key = type, `delivery-mode 2`,
+`content-type application/cloudevents+json`, `message-id` = `id`, `type`,
+`app-id` `core`, `timestamp` (the row's time); at most 64 KiB, mandatory.
+
+## Off by default
+
+`EVENTS_PUBLISH_ENABLED` is `false` unless set. Off, core publishes nothing,
+records nothing and marks nobody; the tables stay empty. On, it needs
+`EVENTS_ENABLED=true` (the same broker settings and user,
+[integration-events.md](integration-events.md#settings)) and Keycloak
+(`KEYCLOAK_URL`); otherwise core stops, naming what is missing. Any value
+other than `true` or `false` stops core.
+
+## Where an event comes from
+
+Keycloak holds the Groups. Core keeps its own record of each person's
+relations, `member_states` (Member, YK, being erased; the version of the
+last change; no row for a person with none). Whoever changed the Groups,
+core reads the person again (`identity.ClubMembers.Resolve`, the same
+answer as the route) and, in one transaction, writes the new row and an
+outbox row per changed relation: the transactional outbox.
+
+What brings a person to be read again is a durable mark in
+`member_state_checks`:
+
+| What | When the mark is written |
+| --- | --- |
+| Core's own membership writes: the member routes, a handover, an expired term's removal (`memberWatch`, under the Team audit record) | before the write to Keycloak, due in 2 minutes (longer than the write can take); again after it, due at once. A mark that cannot be written stops the write (`503 audit_unavailable`, as an audit row that cannot be opened); a crash after the write still leaves the first mark |
+| `core.keycloak`: a sign-up, a profile or e-mail change, an account console deletion, an admin's `USER` event, and `GROUP_MEMBERSHIP` (a person added to or removed from a Group, in the console too) | in the event's transaction |
+| An erasure request | in the request's transaction (a trigger on `account_deletion_requests`, once the first pass ran) |
+| The hourly pass | for everyone the club's trees and the record disagree on |
+
+A mark that comes while its person is being read moves the mark's
+generation on, so it stays and the person is read again. Marks are leased
+(2 minutes) to one replica at a time, 100 at a time, the most one Resolve
+answers. A read that fails (Keycloak, core's rows) puts the marks off, 5 s
+doubling to 5 minutes, never given up.
+
+**The hourly pass** (`ReconcileInterval`; one replica at a time, a session
+advisory lock) walks `/UYELER`'s tree and the YK roots' trees
+(`identity.ClubMembers.Tree`: every Group's direct members) and marks
+whoever disagrees with the record: someone in the trees and not recorded
+with that relation, someone recorded and not in the trees, a person being
+erased. It only marks; the read decides. A deleted Group (`core.keycloak`'s
+`GROUP DELETE`) and a Group moved or deleted through core bring it forward
+(at most every 30 seconds). A tree that cannot be read marks nobody. Until
+Keycloak publishes `GROUP_MEMBERSHIP`, a change made in Keycloak's console
+reaches the events through this pass.
+
+**The first pass** records everyone in the trees, with no event, and opens
+the marks: before it, marks wait unread (a person without a row is not
+known yet) and an erasure request marks nobody.
+
+## Publishing
+
+The relay (`coreevents.Relay`, one per replica) takes the due outbox rows,
+20 at a time, with `FOR UPDATE SKIP LOCKED`, publishes them one by one and,
+in the same transaction, deletes each one the broker confirmed. The
+publisher (`events.Publisher`) keeps a connection of its own
+(`core-backend-publisher` in the management UI; RabbitMQ advises a
+connection either publishes or consumes) with one channel in confirm mode,
+and reconnects as the consumer does.
+
+- A row goes only on `basic.ack` for a message the broker did not return.
+- Every message is `mandatory`. A type nobody binds goes to `unrouted`
+  through the exchange's alternate exchange (ops' `events` policy):
+  RabbitMQ counts that as routed, the row goes, and the watch alarms on
+  `unrouted`. Without the alternate exchange the broker returns it
+  (`basic.return`, which comes before the ack) and the row stays.
+- `basic.nack`, a return, a closed channel and no confirm in 10 s leave
+  the row, tried again 1 s doubling to 5 minutes. **A row is never given
+  up** (ADR-0071's deviation 8 does not hold for core): the oldest row's
+  age is a metric and the watch alarms on it.
+- A row the broker confirmed whose delete is lost (the transaction fails
+  after the ack) is published again with the same id: consumers drop
+  repeats by `(source, id)`.
+
+Core's RabbitMQ user (ops, `users.json`): write `^core\.events$`, topic
+write `^core\.` on `core.events`, read `^core\.[a-z]+$`, no configure.
+Core declares nothing.
+
+## Tables
+
+Migration `20261206140000`, expand only. Ids and flags, no personal data.
+
+| Table | | Kept |
+| --- | --- | --- |
+| `core_event_outbox` | `id`, `type`, `body` (the CloudEvents JSON), `created_at`, `attempts`, `next_attempt_at`, `last_error` (a failure's label) | until the broker confirms |
+| `member_states` | `sub`, `member`, `yk`, `erasing`, `version`, `changed_at` | while the person is a Member or YK or being erased |
+| `member_state_checks` | `sub`, `generation`, `requested_at`, `due_at`, `leased_until`, `attempts` | until read |
+| `member_state_runs` | `baseline_at`, `reconciled_at` (one row) | |
+
+The sequence `member_state_version` gives the versions. The trigger
+`member_state_mark_erasure` marks an erasure request's person.
+
+## What it tells
+
+Log lines (JSON, ids only): `core_event_published` (type, id),
+`core_event_publish_failed` (type, id, reason, attempts, retry_in),
+`core_events_relay_failed`, `events_publisher_connected`,
+`events_publisher_connect_failed`, `events_publisher_connection_lost`,
+`member_state_changed` (type, subject), `member_state_read_failed`,
+`member_state_pass` (people, recorded, marked), `member_state_baseline`,
+`member_state_pass_failed`, `member_state_mark_failed`.
+
+`/v1/metrics` (internal):
+
+- `skylab_core_events_publish_enabled` (0 when off; no other series then)
+- `skylab_events_publisher_connected`, `skylab_events_publisher_connect_failures_total`
+- `skylab_core_events_published_total{type}`
+- `skylab_core_events_publish_failures_total{reason="not_connected|nacked|returned|timeout|closed"}`
+- `skylab_core_events_outbox_pending`, **`skylab_core_events_outbox_oldest_age_seconds`** (alarm when over 10 minutes)
+- `skylab_core_events_outbox_read_failures_total`
+- `skylab_member_state_changes_total{type}`, `skylab_member_state_read_failures_total`
+- `skylab_member_state_passes_total{result="baseline|ok|failed"}`, `skylab_member_state_pass_marked`
+- `skylab_member_state_checks_pending`, **`skylab_member_state_checks_oldest_age_seconds`** (alarm when over 15 minutes)
+
+## Turning it on
+
+1. Ops: `core.events` (topic, durable), core's write permission, SkyMail's
+   user, `skymail.core` with its DLQ and bindings (topology and users
+   files, the set-up wizard).
+2. Core with this change, `EVENTS_PUBLISH_ENABLED=false` (nothing happens).
+3. SkyMail's consumer, so that `skymail.core` has one before the first
+   event (no `unrouted`, no queue without a consumer).
+4. `EVENTS_PUBLISH_ENABLED=true` and a redeploy: the first pass records
+   everyone, then changes are published.
+5. `core.keycloak`'s binding for `GROUP_MEMBERSHIP`, then Keycloak's
+   provider.
+
+## Tests
+
+`internal/memberstate`: what each answer records and publishes (`Next`),
+whom the pass marks (`Stale`), and against PostgreSQL the first pass, the
+marks before and after a write, the erasure request's trigger, a mark made
+during a read, a failed read and pass, and the outbox rows' envelopes.
+`internal/coreevents`: the envelope (read back by core's own decoder) and,
+against PostgreSQL and a real RabbitMQ 4.2 with ops' topology, a bound
+type reaching its queue with the contract's properties, an unbound type
+through the alternate exchange, a return without it (the row stays, put
+off), core's user refused outside `core.events`, and a reconnection.
+`internal/identity`: the trees' walk. `cmd/core-backend`: which Keycloak
+events mark whom, and `memberWatch`.
+
+## Against the standard
+
+What matches: the transactional outbox with a relay that tries until it
+succeeds (microservices.io); RabbitMQ's publisher confirms, `mandatory`
+with a return handler and an alternate exchange, a connection that only
+publishes; CloudEvents 1.0 and `source` + `id` uniqueness; Microsoft
+Graph's basic change notification (ids only, the receiver reads the
+resource) with a periodic full comparison as the safety net (Graph's delta
+query, Entra provisioning's incremental cycle and its first cycle that
+records without acting).
+
+Deviations: Keycloak's own events, `GROUP_MEMBERSHIP` included, have no
+outbox or confirms (ADR-0071 deviation 4): one lost is caught by the hourly
+pass. There is no machine-readable catalogue (AsyncAPI) of the contract
+(deviation 10).
+
+## Rolling back
+
+`EVENTS_PUBLISH_ENABLED=false` and a redeploy: nothing is recorded or
+published; rows left in the outbox wait (on again, they go). The
+migration's down drops the tables, the sequence and the trigger; the code
+before this change reads none of them.
