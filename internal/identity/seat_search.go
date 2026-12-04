@@ -11,11 +11,11 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -457,35 +457,9 @@ func namesMatch(person Person, q string) bool {
 	return false
 }
 
-// searchFold maps the letters a Turkish name is written with to the
-// letter they are typed as without a Turkish keyboard: ı, I, İ and i all
-// match each other, so do ş and s, ğ and g, ü and u, ö and o, ç and c, and
-// the circumflexed vowels and their plain ones.
-var searchFold = map[rune]rune{
-	'ı': 'i', 'İ': 'i', 'I': 'i', 'î': 'i', 'Î': 'i',
-	'ş': 's', 'Ş': 's',
-	'ğ': 'g', 'Ğ': 'g',
-	'ü': 'u', 'Ü': 'u', 'û': 'u', 'Û': 'u',
-	'ö': 'o', 'Ö': 'o',
-	'ç': 'c', 'Ç': 'c',
-	'â': 'a', 'Â': 'a',
-	'̇': -1, // the dot above that lower-casing İ leaves
-}
-
 // foldSearch is s as a people search compares it: lower case, with the
-// Turkish letters folded (searchFold), so "Işık" matches "isik", "IŞIK" and
-// "ışık", and "isik" matches "Işık".
+// Turkish letters folded (user.FoldName, the one table), so "Işık" matches
+// "isik", "IŞIK" and "ışık", and "isik" matches "Işık".
 func foldSearch(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for _, r := range s {
-		if folded, ok := searchFold[r]; ok {
-			if folded >= 0 {
-				b.WriteRune(folded)
-			}
-			continue
-		}
-		b.WriteRune(unicode.ToLower(r))
-	}
-	return b.String()
+	return user.FoldName(s)
 }

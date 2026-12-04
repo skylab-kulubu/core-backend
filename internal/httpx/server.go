@@ -33,6 +33,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/middlewares"
 	"github.com/skylab-kulubu/core-backend/internal/news"
+	"github.com/skylab-kulubu/core-backend/internal/openapi"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
@@ -268,8 +269,8 @@ type Deps struct {
 
 	// ClubMembers answers SkyMail's service account: who of the people it
 	// names is a Member, in YK and enabled, and who is in YK
-	// (docs/club-members.md). Nil answers POST /v1/members/resolve and GET
-	// /v1/members/yk 503.
+	// (docs/club-members.md). Nil answers POST /v1/members/resolve, GET
+	// /v1/members/yk and GET /v1/members 503.
 	ClubMembers *identity.ClubMembers
 
 	// TrackingWithdrawalMetrics are the tracking withdrawals' counters and
@@ -315,6 +316,11 @@ type Deps struct {
 	// before the account access gate (internal/health). Nil leaves the
 	// gate's check alone. /v1/health (liveness) asks nothing.
 	Readiness *health.Readiness
+
+	// OpenAPIIssuer is the realm core verifies tokens against; GET
+	// /v1/openapi.json names it in the OAuth addresses. Empty leaves the
+	// production realm the document was built with.
+	OpenAPIIssuer string
 }
 
 func New(deps Deps) *fiber.App {
@@ -384,9 +390,9 @@ func New(deps Deps) *fiber.App {
 		}
 	}
 
-	app.Get("/v1/health", func(c fiber.Ctx) error {
-		return c.SendStatus(fiber.StatusNoContent)
-	})
+	app.Get("/v1/health", serveHealth)
+	// The OpenAPI document (ADR-0102), public: a budget per client, an ETag.
+	app.Get("/v1/openapi.json", perClientLimit(trustedProxies), etag.New(), serveOpenAPI(openapi.Document(deps.OpenAPIIssuer)))
 	if deps.AccountAccessMetrics != nil || deps.AccountErasureMetrics != nil || deps.GroupOverage != nil || deps.GuestApplyMetrics != nil ||
 		deps.GuestCheckInMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil ||
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
@@ -467,27 +473,7 @@ func New(deps Deps) *fiber.App {
 			return c.SendString(text)
 		})
 	}
-	app.Get("/v1/ready", func(c fiber.Ctx) error {
-		if err := deps.Readiness.Check(c.Context()); err != nil {
-			c.Set(fiber.HeaderCacheControl, "no-store")
-			c.Set(fiber.HeaderRetryAfter, "1")
-			return fiber.ErrServiceUnavailable
-		}
-		// The container's health check (core-backend healthcheck) asks
-		// with gate=skip: Swarm has one check, which restarts a task that
-		// fails it, and restarting core for a gate Redis that is down fixes
-		// nothing (core cannot start without it) while it takes down the
-		// routes that need no Redis. No route is added for it.
-		if deps.AccountAccessGate != nil && c.Query("gate") != "skip" {
-			if err := deps.AccountAccessGate.Ready(c.Context()); err != nil {
-				deps.AccountAccessMetrics.RecordReadinessFailure()
-				c.Set(fiber.HeaderCacheControl, "no-store")
-				c.Set(fiber.HeaderRetryAfter, "1")
-				return fiber.ErrServiceUnavailable
-			}
-		}
-		return c.SendStatus(fiber.StatusNoContent)
-	})
+	app.Get("/v1/ready", serveReady(deps))
 	app.Get("/v1/go/:alias/qr", urls.QR)
 	if certs != nil {
 		// These routes are unauthenticated, so the budget has to follow the
@@ -606,12 +592,13 @@ func New(deps Deps) *fiber.App {
 	app.Get(handlers.PersonTeamsPath, handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "person_teams_rate_limited"),
 		handlers.NewPersonTeamsHandler(personTeams).Get)
 	// SkyMail's service account with members:read: who is a Member, in YK
-	// and enabled, and who is in YK (docs/club-members.md); one budget per
-	// client for both routes.
+	// and enabled, who is in YK, and which Members a name finds
+	// (docs/club-members.md); one budget per client for the three routes.
 	clubMembers := handlers.NewClubMembersHandler(deps.ClubMembers)
 	clubMembersLimit := handlers.LimitClubMembers(0)
 	app.Post(handlers.ClubMembersResolvePath, clubMembersLimit, clubMembers.Resolve)
 	app.Get(handlers.ClubMembersYKPath, clubMembersLimit, clubMembers.YK)
+	app.Get(handlers.ClubMembersSearchPath, clubMembersLimit, clubMembers.Search)
 	app.Get("/", handlers.ShortLinkBareRoot)
 	app.Get("/v1/go", handlers.ShortLinkRoot)
 	app.Get("/v1/go/:alias", urls.Redirect)

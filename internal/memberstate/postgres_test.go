@@ -466,7 +466,7 @@ func TestRecorder(t *testing.T) {
 	}
 	metrics := r.Prometheus()
 	for _, want := range []string{
-		`skylab_member_state_changes_total{type="core.member.joined"} 3`,
+		`skylab_member_state_changes_total{type="com.yildizskylab.core.member.joined"} 3`,
 		`skylab_member_state_passes_total{result="baseline"} 1`,
 		`skylab_member_state_passes_total{result="failed"} 1`,
 		`skylab_member_state_read_failures_total 2`,
