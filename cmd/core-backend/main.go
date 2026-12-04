@@ -156,9 +156,10 @@ func main() {
 	if databaseURL == "" {
 		log.Fatal("DATABASE_URL is required")
 	}
-	// A proxy list that cannot be read stops startup: continuing would either
-	// believe a header any caller can write or stop believing the real proxy,
-	// and both are silent until someone reads the recorded addresses.
+	// A proxy list that is unset or cannot be read stops startup: continuing
+	// would either believe a header any caller can write or stop believing
+	// the real proxy, and both are silent until someone reads the recorded
+	// addresses. There is no default (docs/client-ip-trust.md).
 	trustedProxies, err := clientip.RangesFromEnv(os.Getenv)
 	if err != nil {
 		log.Fatal(err)

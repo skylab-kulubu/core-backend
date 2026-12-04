@@ -109,7 +109,7 @@ func newPrivateMediaHTTPWith(t *testing.T, accessLog func(*media.MemoryStore) me
 func (h privateMediaHTTP) app(t *testing.T, ident authn.Identity) *fiber.App {
 	t.Helper()
 	app := mediaServiceApp(t, ident, h.svc)
-	handler := NewMediaHandler(h.svc).TrustProxies(clientip.Default())
+	handler := NewMediaHandler(h.svc).TrustProxies(testTrustedProxies(t, clientip.LoopbackRanges))
 	handler.logf = h.logs.logf
 	app.Post("/v1/media/:id/links", handler.IssueReadLink)
 	app.Get("/v1/media/:id/content", handler.Content)

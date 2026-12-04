@@ -18,8 +18,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// siteProxies trusts the edge proxy and the club site by name, as
-// production does (TRUSTED_PROXY_RANGES=dokploy-traefik,tasks.<site>);
+// siteProxies trusts the edge proxy and the club site by name, as a
+// deployment does (TRUSTED_PROXY_RANGES=<edge proxy>,tasks.<site>);
 // app.Test dials from 0.0.0.0, which the names resolve to when listed.
 func siteProxies(t *testing.T, raw string, resolved ...string) clientip.Ranges {
 	t.Helper()
@@ -65,7 +65,7 @@ const ticketKey = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 // each visitor and one of them cannot spend everybody's.
 func TestPublicTicketLimitFollowsTheVisitorTheSiteNames(t *testing.T) {
 	t.Parallel()
-	app := ticketPageApp(t, siteProxies(t, "dokploy-traefik,tasks.site", "tasks.site"))
+	app := ticketPageApp(t, siteProxies(t, "edge-proxy,tasks.site", "tasks.site"))
 	const budget = 120
 	for i := range budget {
 		if status := visitTicket(t, app, "198.51.100.20", "/v1/public/tickets/"+ticketKey); status == fiber.StatusTooManyRequests {
@@ -91,7 +91,7 @@ func TestPublicTicketLimitFollowsTheVisitorTheSiteNames(t *testing.T) {
 // names shares one budget.
 func TestPublicTicketLimitIgnoresAnUnnamedContainer(t *testing.T) {
 	t.Parallel()
-	app := ticketPageApp(t, siteProxies(t, "dokploy-traefik,tasks.site"))
+	app := ticketPageApp(t, siteProxies(t, "edge-proxy,tasks.site"))
 	for i := range 120 {
 		visitor := netip.AddrFrom4([4]byte{198, 51, 100, byte(i)}).String()
 		if status := visitTicket(t, app, visitor, "/v1/public/tickets/"+ticketKey); status == fiber.StatusTooManyRequests {
@@ -110,7 +110,7 @@ func TestPublicTicketLimitIgnoresAnUnnamedContainer(t *testing.T) {
 // still answered. Every answer is no-store.
 func TestTicketCheckInsBudgetIsPerKey(t *testing.T) {
 	t.Parallel()
-	app := ticketPageApp(t, siteProxies(t, "dokploy-traefik,tasks.site", "tasks.site"))
+	app := ticketPageApp(t, siteProxies(t, "edge-proxy,tasks.site", "tasks.site"))
 	path := "/v1/public/tickets/" + ticketKey + "/check-ins"
 	for i := range handlers.TicketCheckInsPerKeyMinute {
 		visitor := netip.AddrFrom4([4]byte{198, 51, 100, byte(i)}).String()
@@ -141,7 +141,7 @@ func TestTicketCheckInsBudgetIsPerKey(t *testing.T) {
 // is 429, another visitor is still answered. Every answer is no-store.
 func TestTicketCancelBudgetIsPerClient(t *testing.T) {
 	t.Parallel()
-	app := ticketPageApp(t, siteProxies(t, "dokploy-traefik,tasks.site", "tasks.site"))
+	app := ticketPageApp(t, siteProxies(t, "edge-proxy,tasks.site", "tasks.site"))
 	path := "/v1/public/tickets/" + ticketKey + "/cancel"
 	post := func(visitor string) (int, string) {
 		t.Helper()
