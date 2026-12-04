@@ -29,6 +29,8 @@ switch is on, as the team workspace's settings follow theirs.
 | `news_version_media` | A version's Media by role (`cover`, `gallery`, `attachment`, `body`, `og`) and place, each `media_id` a Media (foreign key). Written by the database from the version's own fields (see [Media](#media)). |
 | `news_events` | The audit record, append-only: kind, News, version, actor, basis (`leader`, `member`, `manager`, `approver`, `system`, `import`), the Team it was done for, source, surfaces, e-mail decision, `self_approved`, note, the publisher's result, the request's id, and the News's owner Team when it was written (`owner_team_group_id`: a Team's record stays readable by Team after the trash's purge). The Team "it was done for" (`actor_via_group_id`) is the Group the right came from: for a Leader the Team whose Leader group grants it (the owner Team or one above it), for a member the owner Team, none for `news:manage`. A row is never changed but to drop its person (`actor_id`, `note` to `NULL`: account erasure) and is deleted only by the retention sweep. No foreign key: a row outlives its News. |
 
+A write's `source` (the News's on create, each audit row's) comes from the token's client (`azp`), one table in `internal/news/source.go`: `skyapp` → `skyapp`, every other client (core-frontend's panel, an unknown one) → `panel`; an import is `import`, the scheduler and publisher `system`. Audit only: no right reads it.
+
 The workflow's migration (`20261204120000`) adds `news.expired_at` (the live
 version's end passed and the scheduler took the News off the surfaces), the
 versions' `approval` (`approved` by YK, or `restricted`: a narrowing of the
