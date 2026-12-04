@@ -20,13 +20,13 @@ import (
 const ServerName = "rabbitmq.test"
 
 // tlsConf is the broker's TLS listener as ops sets it up (hub
-// ops/wizards/rabbitmq/tls.conf): AMQP over TLS on 5671, the key and the
-// certificate chain in one file, no client certificate asked for, TLS 1.3
+// ops/wizards/rabbitmq/tls.conf): AMQP over TLS on 5671, the certificate and
+// the key in files of their own, no client certificate asked for, TLS 1.3
 // and 1.2. The plain listener stays, as it does while Forms moves over.
 const tlsConf = `listeners.ssl.default = 5671
 ssl_options.cacertfile = /etc/rabbitmq/tls/ca.crt
-ssl_options.certfile = /etc/rabbitmq/tls/server.pem
-ssl_options.keyfile = /etc/rabbitmq/tls/server.pem
+ssl_options.certfile = /etc/rabbitmq/tls/cert.pem
+ssl_options.keyfile = /etc/rabbitmq/tls/key.pem
 ssl_options.verify = verify_none
 ssl_options.fail_if_no_peer_cert = false
 ssl_options.versions.1 = tlsv1.3
@@ -34,8 +34,8 @@ ssl_options.versions.2 = tlsv1.2
 `
 
 // writeTLS writes the broker's files under dir: tls/ca.crt (a new CA),
-// tls/server.pem (a key and its certificate for ServerName and 127.0.0.1,
-// signed by that CA) and 90-tls.conf. The files are readable by the
+// tls/cert.pem (a certificate for ServerName and 127.0.0.1, signed by that
+// CA), tls/key.pem (its key) and 90-tls.conf. The files are readable by the
 // image's rabbitmq user once copied in.
 func writeTLS(t testing.TB, dir string) {
 	t.Helper()
@@ -66,12 +66,11 @@ func writeTLS(t testing.TB, dir string) {
 	if err := os.Mkdir(tlsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	server := append(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8}),
-		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
 	for name, content := range map[string][]byte{
-		filepath.Join(tlsDir, "ca.crt"):     pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caCert.Raw}),
-		filepath.Join(tlsDir, "server.pem"): server,
-		filepath.Join(dir, "90-tls.conf"):   []byte(tlsConf),
+		filepath.Join(tlsDir, "ca.crt"):   pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caCert.Raw}),
+		filepath.Join(tlsDir, "cert.pem"): pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		filepath.Join(tlsDir, "key.pem"):  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8}),
+		filepath.Join(dir, "90-tls.conf"): []byte(tlsConf),
 	} {
 		// Test keys only; the broker runs as another user than the one
 		// docker cp gives the files to.
