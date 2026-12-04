@@ -54,6 +54,10 @@ var sources = map[string]source{
 	NewsPublications: {where: "state = 'pending'", due: "COALESCE(first_failed_at, next_attempt_at)"},
 	NewsNotices:      {where: "done_at IS NULL", due: "due_at"},
 	MediaCDNPurges:   {due: "queued_at"},
+	// Core's events: due when written; a mark, when first made (a mark
+	// before a write waits 2 minutes on purpose, counted in its age).
+	CoreEventOutbox:   {due: "created_at"},
+	MemberStateChecks: {due: "created_at"},
 }
 
 // Delays are the fixed waits a row is written with before it is due: the

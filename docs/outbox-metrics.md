@@ -62,6 +62,8 @@ first due time uses the column named.
 | `news_publications` | `state = 'pending'` | `first_failed_at`, or `next_attempt_at` while it has not failed (a job may be written for later) | `refused` (the job stopped) |
 | `news_notices` | `done_at IS NULL` | `due_at` | `expired` (a day) |
 | `media_cdn_purges` | every row | `queued_at` | `expired` (48 h), `refused` |
+| `core_event_outbox` | every row | `created_at` | none: tried again until the broker confirms ([core-events.md](core-events.md)) |
+| `member_state_checks` | every row | `created_at` (the first mark; a mark before a write waits 2 minutes on purpose) | none: read again until core answers |
 
 A row the worker is sending holds a lease; while it does, an untried
 scheduled row (`feedback_mails`, `door_staff_notifications`,

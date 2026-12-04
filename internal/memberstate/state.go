@@ -49,9 +49,10 @@ type Answer struct {
 //     record without an event (the erasure is done; services hear of it by
 //     the Erasure command, ADR-0051). Anyone else leaves as a Member and as
 //     YK, each one they were.
-//   - Being erased: the erasure starts once (core.account.erasure_started).
-//     Member and YK stay as they were recorded: while the erasure runs, no
-//     member or YK event is published for the person.
+//   - Being erased: the erasure starts once (core.account.erasure_started),
+//     the person's last event. Member and YK stay as they were recorded:
+//     while the erasure runs no member or YK event is published, and when
+//     it is done (not found) none either.
 //   - Otherwise each relation that changed makes its event; a person with
 //     none has no row.
 func Next(stored *State, a Answer) (*State, []string) {

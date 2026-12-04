@@ -2,6 +2,7 @@ package memberstate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -59,14 +60,11 @@ type Recorder struct {
 	pass     chan struct{}
 	interval time.Duration
 
-	mu        sync.Mutex
-	changes   map[string]int64
-	failures  int64
-	runs      map[string]int64
-	marked    int
-	pending   int64
-	oldest    float64
-	lastWoken time.Time
+	mu       sync.Mutex
+	changes  map[string]int64
+	failures int64
+	runs     map[string]int64
+	marked   int
 }
 
 // Options are a Recorder's settings.
@@ -157,6 +155,11 @@ func (r *Recorder) WakeReconcile() {
 // Run reads marks and runs the hourly pass until ctx ends. The channel
 // closes once both have stopped.
 func (r *Recorder) Run(ctx context.Context) <-chan struct{} {
+	if err := SetEnabled(ctx, r.pool, true); err != nil {
+		// The erasure request's trigger marks nobody until a later start
+		// says so; the hourly pass still finds an erasure.
+		r.logf(`{"event":"member_state_enable_failed","level":"warn","error":%q}`, err.Error())
+	}
 	done := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Go(func() { r.readLoop(ctx) })
@@ -176,7 +179,6 @@ func (r *Recorder) readLoop(ctx context.Context) {
 		if err != nil && ctx.Err() == nil {
 			r.logf(`{"event":"member_state_read_failed","level":"warn","error":%q}`, err.Error())
 		}
-		r.observe(ctx)
 		if err == nil && n == checkBatch {
 			continue
 		}
@@ -191,29 +193,53 @@ func (r *Recorder) readLoop(ctx context.Context) {
 func (r *Recorder) passLoop(ctx context.Context) {
 	ticker := time.NewTicker(reconcileTick)
 	defer ticker.Stop()
+	// A wake that comes within reconcileWakeGap of the last forced pass is
+	// put off until the gap is over, never dropped.
+	var deferred <-chan time.Time
+	var lastForced time.Time
 	force := false // a missing baseline runs whatever force says
 	for ctx.Err() == nil {
+		if force {
+			lastForced = r.now()
+		}
 		if _, err := r.Reconcile(ctx, force); err != nil && ctx.Err() == nil {
 			r.logf(`{"event":"member_state_pass_failed","level":"warn","error":%q}`, err.Error())
 		}
-		force = false
+		force = r.waitPass(ctx, ticker.C, &deferred, lastForced)
+	}
+}
+
+// waitPass waits for the next pass: the tick (not forced), a wake (forced,
+// or put off until reconcileWakeGap after lastForced), or the wake put off
+// before (forced).
+func (r *Recorder) waitPass(ctx context.Context, tick <-chan time.Time, deferred *<-chan time.Time, lastForced time.Time) bool {
+	for {
 		select {
 		case <-ctx.Done():
-		case <-ticker.C:
+			return false
+		case <-tick:
+			return false
+		case <-*deferred:
+			*deferred = nil
+			return true
 		case <-r.pass:
-			r.mu.Lock()
-			if r.now().Sub(r.lastWoken) >= reconcileWakeGap {
-				force = true
-				r.lastWoken = r.now()
+			wait := reconcileWakeGap - r.now().Sub(lastForced)
+			if wait <= 0 {
+				return true
 			}
-			r.mu.Unlock()
+			if *deferred == nil {
+				*deferred = time.After(wait)
+			}
 		}
 	}
 }
 
 // ReadMarks reads at most one batch of due marks and records what changed.
 // Before the first pass recorded everyone, it reads none (a person without
-// a row is not known yet). It returns how many marks it took.
+// a row is not known yet). One person core cannot answer for, or whose
+// change cannot be recorded, is put off alone: when the batch's question
+// fails, each person is asked on their own. It returns how many marks it
+// took.
 func (r *Recorder) ReadMarks(ctx context.Context) (int, error) {
 	base, err := r.store.baselined(ctx)
 	if err != nil || base.IsZero() {
@@ -223,32 +249,42 @@ func (r *Recorder) ReadMarks(ctx context.Context) (int, error) {
 	if err != nil || len(checks) == 0 {
 		return 0, err
 	}
-	subs := make([]uuid.UUID, len(checks))
-	for i, c := range checks {
-		subs[i] = c.sub
-	}
-	answers, err := r.dir.Resolve(ctx, subs)
-	if err == nil && len(answers) != len(subs) {
-		err = fmt.Errorf("memberstate: %d answers for %d people", len(answers), len(subs))
-	}
+	var firstErr error
+	answers, err := r.resolve(ctx, checks)
 	if err != nil {
-		r.count(func() { r.failures++ })
-		if postponeErr := r.store.postpone(context.WithoutCancel(ctx), checks); postponeErr != nil {
-			return len(checks), fmt.Errorf("%w (and the marks stay leased: %v)", err, postponeErr)
+		// Asked one by one: only who cannot be answered waits.
+		answers = make([]*identity.ClubMemberStatus, len(checks))
+		for i, c := range checks {
+			one, oneErr := r.resolve(ctx, checks[i:i+1])
+			if oneErr != nil {
+				r.count(func() { r.failures++ })
+				r.putOff(ctx, c)
+				if firstErr == nil {
+					firstErr = oneErr
+				}
+				continue
+			}
+			answers[i] = one[0]
 		}
-		// identity's errors name no person.
-		return len(checks), err
 	}
 	at := r.now().UTC()
 	wrote := false
 	for i, c := range checks {
 		a := answers[i]
-		if a.Sub != c.sub {
-			return len(checks), fmt.Errorf("memberstate: an answer about someone else")
+		if a == nil {
+			continue
 		}
 		types, err := r.store.record(ctx, c, Answer{Found: a.Found, Erasing: a.Erasing, Member: a.Member, YK: a.YK}, at)
-		if err != nil {
-			return len(checks), err
+		switch {
+		case errors.Is(err, errLeaseLost):
+			continue
+		case err != nil:
+			r.count(func() { r.failures++ })
+			r.putOff(ctx, c)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
 		for _, t := range types {
 			r.count(func() { r.changes[t]++ })
@@ -259,7 +295,39 @@ func (r *Recorder) ReadMarks(ctx context.Context) (int, error) {
 	if wrote && r.relay != nil {
 		r.relay.Wake()
 	}
-	return len(checks), nil
+	return len(checks), firstErr
+}
+
+// resolve asks core's question for checks' people (identity's errors name
+// nobody): one answer each, in order.
+func (r *Recorder) resolve(ctx context.Context, checks []check) ([]*identity.ClubMemberStatus, error) {
+	subs := make([]uuid.UUID, len(checks))
+	for i, c := range checks {
+		subs[i] = c.sub
+	}
+	got, err := r.dir.Resolve(ctx, subs)
+	if err != nil {
+		return nil, err
+	}
+	if len(got) != len(subs) {
+		return nil, fmt.Errorf("memberstate: %d answers for %d people", len(got), len(subs))
+	}
+	out := make([]*identity.ClubMemberStatus, len(got))
+	for i := range got {
+		if got[i].Sub != subs[i] {
+			return nil, errors.New("memberstate: an answer about someone else")
+		}
+		out[i] = &got[i]
+	}
+	return out, nil
+}
+
+// putOff gives c back for a later read, logging a failure to do so (the
+// lease then runs out and the mark is read again anyway).
+func (r *Recorder) putOff(ctx context.Context, c check) {
+	if err := r.store.postpone(context.WithoutCancel(ctx), c); err != nil {
+		r.logf(`{"event":"member_state_postpone_failed","level":"warn","error":%q}`, err.Error())
+	}
 }
 
 // Reconcile runs the hourly pass when it is due, or with force, holding its
@@ -342,18 +410,10 @@ func (r *Recorder) count(f func()) {
 	f()
 }
 
-func (r *Recorder) observe(ctx context.Context) {
-	pending, oldest, err := r.store.backlog(ctx)
-	if err != nil {
-		return
-	}
-	r.count(func() { r.pending, r.oldest = pending, oldest })
-}
-
 // Prometheus is the recorder's metrics: the changes it recorded (one per
 // event written), failed reads, the hourly pass's runs and how many it
-// marked last, and the marks waiting with the oldest one's age (the
-// watch's alarm, beside the outbox's).
+// marked last. The marks waiting and the oldest one's age are the outbox
+// families' (internal/outbox: member_state_checks).
 func (r *Recorder) Prometheus() string {
 	if r == nil {
 		return ""
@@ -371,7 +431,5 @@ func (r *Recorder) Prometheus() string {
 		fmt.Fprintf(&b, "skylab_member_state_passes_total{result=%q} %d\n", result, r.runs[result])
 	}
 	fmt.Fprintf(&b, "# TYPE skylab_member_state_pass_marked gauge\nskylab_member_state_pass_marked %d\n", r.marked)
-	fmt.Fprintf(&b, "# TYPE skylab_member_state_checks_pending gauge\nskylab_member_state_checks_pending %d\n", r.pending)
-	fmt.Fprintf(&b, "# TYPE skylab_member_state_checks_oldest_age_seconds gauge\nskylab_member_state_checks_oldest_age_seconds %.0f\n", r.oldest)
 	return b.String()
 }

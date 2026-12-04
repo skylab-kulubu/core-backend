@@ -1,9 +1,11 @@
 package memberstate
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -107,5 +109,33 @@ func TestRetryWait(t *testing.T) {
 		if got := RetryWait(attempts).String(); got != want {
 			t.Errorf("%d: %s, want %s", attempts, got, want)
 		}
+	}
+}
+
+// A wake of the hourly pass within the gap after a forced pass is put off
+// until the gap is over, never dropped; past the gap it forces a pass at
+// once; a tick does not force.
+func TestWaitPass(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	r := &Recorder{pass: make(chan struct{}, 1), now: func() time.Time { return now }}
+	ctx := context.Background()
+	var deferred <-chan time.Time
+	r.WakeReconcile()
+	if !r.waitPass(ctx, nil, &deferred, now.Add(-time.Hour)) {
+		t.Fatal("a wake past the gap did not force a pass")
+	}
+	r.WakeReconcile()
+	started := time.Now()
+	if !r.waitPass(ctx, nil, &deferred, now.Add(-reconcileWakeGap+150*time.Millisecond)) {
+		t.Fatal("a wake within the gap was dropped")
+	}
+	if waited := time.Since(started); waited < 100*time.Millisecond {
+		t.Fatalf("a wake within the gap was not put off (%s)", waited)
+	}
+	tick := make(chan time.Time, 1)
+	tick <- now
+	if r.waitPass(ctx, tick, &deferred, now) {
+		t.Fatal("a tick forced a pass")
 	}
 }

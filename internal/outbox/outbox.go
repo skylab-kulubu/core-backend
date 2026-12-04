@@ -45,6 +45,11 @@ const (
 	NewsPublications         = "news_publications"
 	NewsNotices              = "news_notices"
 	MediaCDNPurges           = "media_cdn_purges"
+	// CoreEventOutbox is core's own events (docs/core-events.md).
+	CoreEventOutbox = "core_event_outbox"
+	// MemberStateChecks are the people to read again for core's member
+	// events: the work that writes CoreEventOutbox.
+	MemberStateChecks = "member_state_checks"
 )
 
 // Outbox is one outbox and the reasons its worker can give up for.
@@ -76,6 +81,10 @@ var (
 		// A notice Notify does not take is tried for a day.
 		{NewsNotices, []Reason{Expired}},
 		{MediaCDNPurges, expiredOrRefused},
+		// Never given up: tried again until the broker confirms
+		// (docs/core-events.md), and read again until core answers.
+		{CoreEventOutbox, nil},
+		{MemberStateChecks, nil},
 	}
 )
 

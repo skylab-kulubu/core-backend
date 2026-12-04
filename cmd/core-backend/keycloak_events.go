@@ -108,7 +108,9 @@ func keycloakEvents(k *keycloakHandling) events.Subscription {
 					if err := k.members.MarkIn(ctx, tx, person); err != nil {
 						return fmt.Errorf("marking the person for core's member events: %w", err)
 					}
-					k.members.Wake()
+					// The reader finds the mark once the event's
+					// transaction has committed.
+					events.AfterCommit(ctx, k.members.Wake)
 					acted = true
 				}
 				if kc.Admin && kc.ResourceType == "GROUP" && kc.OperationType == "DELETE" {

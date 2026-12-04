@@ -25,6 +25,8 @@ type fakeDir struct {
 	answers map[uuid.UUID]identity.ClubMemberStatus
 	tree    []identity.ClubTreeMember
 	fail    error
+	// failFor fails every question that names it.
+	failFor uuid.UUID
 	// during runs inside Resolve (a mark that comes while a person is read).
 	during func()
 	asked  [][]uuid.UUID
@@ -44,6 +46,12 @@ func (f *fakeDir) Resolve(_ context.Context, subs []uuid.UUID) ([]identity.ClubM
 	if f.fail != nil {
 		f.mu.Unlock()
 		return nil, f.fail
+	}
+	for _, sub := range subs {
+		if f.failFor != uuid.Nil && sub == f.failFor {
+			f.mu.Unlock()
+			return nil, errors.New("identity: club members unavailable: person")
+		}
 	}
 	out := make([]identity.ClubMemberStatus, len(subs))
 	for i, sub := range subs {
@@ -272,8 +280,24 @@ func TestRecorder(t *testing.T) {
 		t.Fatalf("after leaving: %s %s", recordedState(t, pool, yk), recordedState(t, pool, member))
 	}
 
-	// The erasure request marks its person in its own transaction; the
-	// erasure starts once, the Member relation held.
+	// The erasure request marks its person in its own transaction while
+	// the recorder is on (Run says so at startup); off, nobody.
+	if err := memberstate.SetEnabled(ctx, pool, false); err != nil {
+		t.Fatal(err)
+	}
+	offPerson := uuid.New()
+	if _, _, err := users.Upsert(ctx, user.User{ID: offPerson, Email: "off@example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := users.RequestDeletion(ctx, offPerson, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM member_state_checks WHERE sub = $1`, offPerson); n != 0 {
+		t.Fatalf("marked while off: %d", n)
+	}
+	if err := memberstate.SetEnabled(ctx, pool, true); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := users.Upsert(ctx, user.User{ID: yk, Email: "yk@example.test"}); err != nil {
 		t.Fatal(err)
 	}
@@ -327,6 +351,60 @@ func TestRecorder(t *testing.T) {
 		t.Fatalf("marks left: %d", n)
 	}
 
+	// A reader whose lease went to another changes nothing.
+	dir.set(newcomer, true, false, false, false)
+	dir.mu.Lock()
+	dir.during = func() {
+		if _, err := pool.Exec(ctx, `UPDATE member_state_checks SET lease = gen_random_uuid()`); err != nil {
+			t.Error(err)
+		}
+	}
+	dir.mu.Unlock()
+	if err := r.MarkIn(ctx, pool, newcomer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadMarks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := outbox(t, pool); len(got) != 0 || recordedState(t, pool, newcomer) != "member" {
+		t.Fatalf("a lost lease recorded %+v %s", got, recordedState(t, pool, newcomer))
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM member_state_checks`); err != nil {
+		t.Fatal(err)
+	}
+	dir.set(newcomer, true, false, true, false)
+
+	// One person core cannot answer for waits alone: the others are
+	// recorded.
+	stuck := uuid.New()
+	dir.set(stuck, true, false, true, false)
+	dir.mu.Lock()
+	dir.failFor = stuck
+	dir.mu.Unlock()
+	alone := uuid.New()
+	dir.set(alone, true, false, true, true)
+	if err := r.MarkIn(ctx, pool, stuck, alone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadMarks(ctx); err == nil {
+		t.Fatal("the person core could not answer for was not reported")
+	}
+	if got := outbox(t, pool); len(got) != 2 || recordedState(t, pool, alone) != "member+yk" || recordedState(t, pool, stuck) != "none" {
+		t.Fatalf("isolation: %+v %s %s", got, recordedState(t, pool, alone), recordedState(t, pool, stuck))
+	}
+	if n := count(t, pool, `SELECT count(*) FROM member_state_checks WHERE sub = $1 AND attempts = 1 AND lease IS NULL`, stuck); n != 1 {
+		t.Fatalf("the person core could not answer for was not put off alone: %d", n)
+	}
+	dir.mu.Lock()
+	dir.failFor = uuid.Nil
+	dir.mu.Unlock()
+	if _, err := pool.Exec(ctx, `DELETE FROM member_state_checks`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM member_states WHERE sub = $1`, alone); err != nil {
+		t.Fatal(err)
+	}
+
 	// A read that fails puts the marks off; nothing is recorded.
 	dir.mu.Lock()
 	dir.fail = errors.New("identity: club members unavailable")
@@ -373,10 +451,10 @@ func TestRecorder(t *testing.T) {
 	}
 	metrics := r.Prometheus()
 	for _, want := range []string{
-		`skylab_member_state_changes_total{type="core.member.joined"} 2`,
+		`skylab_member_state_changes_total{type="core.member.joined"} 3`,
 		`skylab_member_state_passes_total{result="baseline"} 1`,
 		`skylab_member_state_passes_total{result="failed"} 1`,
-		`skylab_member_state_read_failures_total 1`,
+		`skylab_member_state_read_failures_total 2`,
 	} {
 		if !strings.Contains(metrics, want) {
 			t.Errorf("metrics lack %s:\n%s", want, metrics)

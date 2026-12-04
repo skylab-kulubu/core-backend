@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/events"
 )
@@ -58,9 +57,6 @@ type Relay struct {
 	mu        sync.Mutex
 	published map[string]int64
 	failures  map[string]int64
-	pending   int64
-	oldest    float64
-	readFails int64
 }
 
 // RelayOptions are a Relay's settings; zero values take the defaults.
@@ -112,7 +108,6 @@ func (r *Relay) Run(ctx context.Context) <-chan struct{} {
 			if err != nil && ctx.Err() == nil {
 				r.logf(`{"event":"core_events_relay_failed","level":"warn","error":%q}`, err.Error())
 			}
-			r.observe(ctx)
 			if err == nil && taken == r.batch {
 				continue
 			}
@@ -202,35 +197,9 @@ func (r *Relay) count(m map[string]int64, key string) {
 	m[key]++
 }
 
-// observe reads how many rows wait and the oldest one's age, for the
-// metrics.
-func (r *Relay) observe(ctx context.Context) {
-	pending, oldest, err := Backlog(ctx, r.db)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if err != nil {
-		if ctx.Err() == nil {
-			r.readFails++
-		}
-		return
-	}
-	r.pending, r.oldest = pending, oldest
-}
-
-// Backlog is how many rows wait in the outbox and the age of the oldest, in
-// seconds (0 when none).
-func Backlog(ctx context.Context, q interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}) (int64, float64, error) {
-	var pending int64
-	var oldest float64
-	err := q.QueryRow(ctx, `SELECT count(*), COALESCE(EXTRACT(EPOCH FROM clock_timestamp() - min(created_at)), 0)::float8
-		FROM core_event_outbox`).Scan(&pending, &oldest)
-	return pending, oldest, err
-}
-
-// Prometheus is the relay's metrics: published and failed publishes, the
-// outbox's backlog and its oldest row's age (the watch's alarm).
+// Prometheus is the relay's metrics: published and failed publishes. The
+// outbox's backlog and its oldest row's age are the outbox families'
+// (internal/outbox: core_event_outbox, which the watch alarms on).
 func (r *Relay) Prometheus() string {
 	if r == nil {
 		return ""
@@ -246,8 +215,5 @@ func (r *Relay) Prometheus() string {
 	for _, reason := range events.PublishFailures {
 		fmt.Fprintf(&b, "skylab_core_events_publish_failures_total{reason=%q} %d\n", reason, r.failures[reason])
 	}
-	fmt.Fprintf(&b, "# TYPE skylab_core_events_outbox_pending gauge\nskylab_core_events_outbox_pending %d\n", r.pending)
-	fmt.Fprintf(&b, "# TYPE skylab_core_events_outbox_oldest_age_seconds gauge\nskylab_core_events_outbox_oldest_age_seconds %.0f\n", r.oldest)
-	fmt.Fprintf(&b, "# TYPE skylab_core_events_outbox_read_failures_total counter\nskylab_core_events_outbox_read_failures_total %d\n", r.readFails)
 	return b.String()
 }

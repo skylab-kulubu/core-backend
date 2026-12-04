@@ -9,6 +9,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/coreevents"
 	"github.com/skylab-kulubu/core-backend/internal/events"
 	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
+	"github.com/skylab-kulubu/core-backend/internal/memberstate"
 )
 
 // startEvents starts the Integration events side of core
@@ -58,6 +59,13 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config events.Config, 
 	}
 	log.Printf("integration events: %s", config)
 	publishers := []<-chan struct{}{}
+	if core == nil {
+		// Off: the erasure request's trigger marks nobody
+		// (docs/core-events.md "Off by default").
+		if err := memberstate.SetEnabled(ctx, pool, false); err != nil {
+			log.Printf(`{"event":"member_state_disable_failed","level":"warn","error":%q}`, err.Error())
+		}
+	}
 	if core != nil {
 		publishers = append(publishers, core.relay.Run(ctx), core.recorder.Run(ctx))
 		log.Printf("integration events: core's member events on %s (%s=true): outbox relay, hourly pass", coreevents.Exchange, events.PublishEnv)

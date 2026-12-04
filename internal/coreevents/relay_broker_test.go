@@ -248,9 +248,9 @@ func TestRelayBroker(t *testing.T) {
 		if d, ok := get(t, broker.Admin(t), "skymail.core"); !ok || d.MessageId != ids[0] {
 			t.Fatalf("after the reconnection: %v %s", ok, d.MessageId)
 		}
-		pending, oldest, err := coreevents.Backlog(ctx, pool)
-		if err != nil || pending != 0 || oldest != 0 {
-			t.Fatalf("backlog %d %f %v", pending, oldest, err)
+		var pending int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM core_event_outbox`).Scan(&pending); err != nil || pending != 0 {
+			t.Fatalf("backlog %d %v", pending, err)
 		}
 	})
 
@@ -285,10 +285,13 @@ func TestRelayBroker(t *testing.T) {
 		if took := time.Since(started); took > 2*time.Second {
 			t.Fatalf("a publish on the blocked connection took %s", took)
 		}
-		for _, id := range []string{first[0], second[0]} {
-			if attempts, last, present := outboxRow(t, pool, id); !present || attempts < 1 || (last != "blocked" && last != "timeout") {
-				t.Fatalf("row %s: present %v attempts %d last %q", id, present, attempts, last)
-			}
+		// The first row was tried twice, the second time refused at once
+		// (blocked), and the pass left the second row for later.
+		if attempts, last, present := outboxRow(t, pool, first[0]); !present || attempts != 2 || last != "blocked" {
+			t.Fatalf("first row: present %v attempts %d last %q", present, attempts, last)
+		}
+		if _, _, present := outboxRow(t, pool, second[0]); !present {
+			t.Fatal("the second row is gone")
 		}
 		if !strings.Contains(publishing.Prometheus(), "skylab_events_publishing_blocked 1") {
 			t.Fatalf("not shown blocked:\n%s", publishing.Prometheus())

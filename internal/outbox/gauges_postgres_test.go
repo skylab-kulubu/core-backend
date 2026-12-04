@@ -123,6 +123,12 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 				[]any{id(), id(), ago(30 * time.Hour), ago(6 * time.Hour)}},
 			{`INSERT INTO media_cdn_purges (url, queued_at, next_attempt_at, attempts) VALUES ('https://cdn.example/a.webp', $1, $2, 5)`,
 				[]any{ago(2 * time.Hour), now.Add(time.Hour)}},
+			// core's events: a row waiting since it was written, put off
+			// after failures; a mark first made two hours ago, due later.
+			{`INSERT INTO core_event_outbox (id, type, body, created_at, next_attempt_at, attempts) VALUES ($1, 'core.member.left', '\x7b7d', $2, $3, 4)`,
+				[]any{id(), ago(2 * time.Hour), now.Add(time.Minute)}},
+			{`INSERT INTO member_state_checks (sub, created_at, requested_at, due_at, attempts) VALUES ($1, $2, $3, $4, 3)`,
+				[]any{id(), ago(2 * time.Hour), ago(time.Minute), now.Add(time.Minute)}},
 		} {
 			if _, err := tx.Exec(ctx, s.sql, s.args...); err != nil {
 				return &insertError{sql: s.sql, err: err}
@@ -157,6 +163,8 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 		NewsPublications:         {2, 2 * time.Hour},
 		NewsNotices:              {2, 2 * time.Hour},
 		MediaCDNPurges:           {1, 2 * time.Hour},
+		CoreEventOutbox:          {1, 2 * time.Hour},
+		MemberStateChecks:        {1, 2 * time.Hour},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("readings %+v", got)

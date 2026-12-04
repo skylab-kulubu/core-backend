@@ -2614,6 +2614,11 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		  AND to_regclass('public.member_state_checks_due_idx') IS NOT NULL
 		  AND to_regclass('public.member_state_runs') IS NOT NULL
 		  AND to_regclass('public.member_state_version') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND (table_name, column_name) IN
+			  (('member_state_checks', 'lease'), ('member_state_checks', 'created_at'), ('member_state_runs', 'enabled'))
+		  ) = 3
 		  AND EXISTS (
 			SELECT 1 FROM pg_trigger
 			WHERE tgrelid = to_regclass('public.account_deletion_requests') AND tgname = 'member_state_mark_erasure'

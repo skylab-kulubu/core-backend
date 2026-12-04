@@ -189,9 +189,33 @@ func (c *Consumer) attempt(ctx context.Context, s *subscription, event Event) (d
 			duplicate, err = false, panicError{r}
 		}
 	}()
-	return c.store.Consume(ctx, s.Consumer, event.Source, event.ID, func(tx pgx.Tx) error {
+	hooks := &afterCommit{}
+	ctx = context.WithValue(ctx, afterCommitKey{}, hooks)
+	duplicate, err = c.store.Consume(ctx, s.Consumer, event.Source, event.ID, func(tx pgx.Tx) error {
 		return s.Handle(ctx, tx, event)
 	})
+	if err == nil && !duplicate {
+		for _, fn := range hooks.fns {
+			fn()
+		}
+	}
+	return duplicate, err
+}
+
+type afterCommitKey struct{}
+
+// afterCommit is what a handler asked to run once its transaction commits.
+type afterCommit struct{ fns []func() }
+
+// AfterCommit has fn run once the handler's transaction has committed (not
+// on a rollback, a duplicate or an unrelated event): a wake of work that
+// reads what the transaction wrote. Outside a delivery, fn runs at once.
+func AfterCommit(ctx context.Context, fn func()) {
+	if hooks, ok := ctx.Value(afterCommitKey{}).(*afterCommit); ok {
+		hooks.fns = append(hooks.fns, fn)
+		return
+	}
+	fn()
 }
 
 func (c *Consumer) ackFailed(s *subscription, err error) {

@@ -23,9 +23,14 @@ Code: `internal/coreevents` (the outbox, its relay, the envelope),
 | `core.account.erasure_started` | Core started erasing the account (ADR-0051). A request is never withdrawn. |
 
 Member and YK are what `POST /v1/members/resolve` answers
-([club-members.md](club-members.md)). While an erasure runs, no member or
-YK event is published for the person; when it is done, none either (the
-services hear of it by the Erasure command).
+([club-members.md](club-members.md)). `core.account.erasure_started` is
+the last event of an erased person: while the erasure runs, no member or YK
+event is published for them, and when it is done none either (no
+`core.member.left` or `core.yk.left` follows; the services hear of the end
+by the Erasure command). A consumer treats `erasure_started` as the person
+going: core answers them as erasing (`erasing: true`, no relations). A
+person deleted in Keycloak outside an erasure is different: they leave as
+a Member and as YK (`core.member.left`, `core.yk.left`).
 
 **Data** (schema version 1), every type:
 
@@ -61,7 +66,9 @@ most 64 KiB, mandatory. The table above names the types by routing key.
 ## Off by default
 
 `EVENTS_PUBLISH_ENABLED` is `false` unless set. Off, core publishes nothing,
-records nothing and marks nobody; the tables stay empty. On, it needs
+records nothing and marks nobody: at startup it writes the flag the erasure
+request's trigger reads (`member_state_runs.enabled`) off, and the trigger
+marks only while it is on (on, the recorder writes it on as it starts). On, it needs
 `EVENTS_ENABLED=true` (the same broker settings and user,
 [integration-events.md](integration-events.md#settings)) and Keycloak
 (`KEYCLOAK_URL`); otherwise core stops, naming what is missing. Any value
@@ -83,14 +90,18 @@ What brings a person to be read again is a durable mark in
 | --- | --- |
 | Core's own membership writes: the member routes, a handover, an expired term's removal (`memberWatch`, under the Team audit record) | before the write to Keycloak, due in 2 minutes (longer than the write can take); again after it, due at once. A mark that cannot be written stops the write (`503 audit_unavailable`, as an audit row that cannot be opened); a crash after the write still leaves the first mark |
 | `core.keycloak`: a sign-up, a profile or e-mail change, an account console deletion, an admin's `USER` event, and `GROUP_MEMBERSHIP` (a person added to or removed from a Group, in the console too) | in the event's transaction |
-| An erasure request | in the request's transaction (a trigger on `account_deletion_requests`, once the first pass ran) |
+| An erasure request | in the request's transaction (a trigger on `account_deletion_requests`, while the recorder is on and has run its first pass) |
 | The hourly pass | for everyone the club's trees and the record disagree on |
 
 A mark that comes while its person is being read moves the mark's
 generation on, so it stays and the person is read again. Marks are leased
 (2 minutes) to one replica at a time, 100 at a time, the most one Resolve
-answers. A read that fails (Keycloak, core's rows) puts the marks off, 5 s
-doubling to 5 minutes, never given up.
+answers, under a token of the lease: a reader whose lease ran out and went
+to another replica records nothing of it. A read that fails (Keycloak,
+core's rows) is asked again one person at a time, so only who cannot be
+answered waits; a mark that waits is put off 5 s doubling to 5 minutes,
+never given up. A Keycloak event wakes the reader once its transaction has
+committed (`events.AfterCommit`).
 
 **The hourly pass** (`ReconcileInterval`; one replica at a time, a session
 advisory lock) walks `/UYELER`'s tree and the YK roots' trees
@@ -98,8 +109,9 @@ advisory lock) walks `/UYELER`'s tree and the YK roots' trees
 whoever disagrees with the record: someone in the trees and not recorded
 with that relation, someone recorded and not in the trees, a person being
 erased. It only marks; the read decides. A deleted Group (`core.keycloak`'s
-`GROUP DELETE`) and a Group moved or deleted through core bring it forward
-(at most every 30 seconds). A tree that cannot be read marks nobody. Until
+`GROUP DELETE`) and a Group moved or deleted through core bring it forward;
+a wake within 30 seconds of the last one is put off until they are over,
+never dropped. A tree that cannot be read marks nobody. Until
 Keycloak publishes `GROUP_MEMBERSHIP`, a change made in Keycloak's console
 reaches the events through this pass.
 
@@ -158,7 +170,7 @@ Migration `20261206140000`, expand only. Ids and flags, no personal data.
 | --- | --- | --- |
 | `core_event_outbox` | `id`, `type`, `body` (the CloudEvents JSON), `created_at`, `attempts`, `next_attempt_at`, `last_error` (a failure's label) | until the broker confirms |
 | `member_states` | `sub`, `member`, `yk`, `erasing`, `version`, `changed_at` | while the person is a Member or YK or being erased |
-| `member_state_checks` | `sub`, `generation`, `requested_at`, `due_at`, `leased_until`, `attempts` | until read |
+| `member_state_checks` | `sub`, `generation`, `created_at` (the first mark), `requested_at`, `due_at`, `lease` (the reader's token), `leased_until`, `attempts` | until read |
 | `member_state_runs` | `baseline_at`, `reconciled_at` (one row) | |
 
 The sequence `member_state_version` gives the versions. The trigger
@@ -178,11 +190,15 @@ Log lines (JSON, ids only): `core_event_published` (type, id),
 - `skylab_events_publishing_connected`, `skylab_events_publishing_blocked` (the shared publishing connection; 0 until something publishes)
 - `skylab_core_events_published_total{type}`
 - `skylab_core_events_publish_failures_total{reason="not_connected|blocked|nacked|returned|timeout|closed"}`
-- `skylab_core_events_outbox_pending`, **`skylab_core_events_outbox_oldest_age_seconds`** (alarm when over 10 minutes)
-- `skylab_core_events_outbox_read_failures_total`
+- the outbox families ([outbox-metrics.md](outbox-metrics.md)):
+  `skylab_outbox_pending{outbox="core_event_outbox"}`,
+  `skylab_outbox_oldest_pending_seconds{outbox="core_event_outbox"}`, and the
+  same for `member_state_checks`; neither is ever given up. The watch alarms
+  on any outbox's oldest pending row past `OUTBOX_AGE_MAX` (an hour; hub
+  `ops/wizards/rabbitmq/watch`): a broker or a Keycloak that keeps an event
+  from going for that long.
 - `skylab_member_state_changes_total{type}`, `skylab_member_state_read_failures_total`
 - `skylab_member_state_passes_total{result="baseline|ok|failed"}`, `skylab_member_state_pass_marked`
-- `skylab_member_state_checks_pending`, **`skylab_member_state_checks_oldest_age_seconds`** (alarm when over 15 minutes)
 
 ## Turning it on
 
@@ -228,8 +244,7 @@ records without acting).
 
 Deviations: Keycloak's own events, `GROUP_MEMBERSHIP` included, have no
 outbox or confirms (ADR-0071 deviation 4): one lost is caught by the hourly
-pass. There is no machine-readable catalogue (AsyncAPI) of the contract
-(deviation 10).
+pass.
 
 ## Rolling back
 

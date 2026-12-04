@@ -59,16 +59,26 @@ type Store struct {
 // NewStore keeps the record in pool.
 func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
-// check is a mark a reader has leased.
+// check is a mark a reader has leased, with the lease's token.
 type check struct {
 	sub        uuid.UUID
 	generation int64
 	attempts   int
+	lease      uuid.UUID
 }
 
-// lease takes at most limit due marks for lease: another reader skips them
-// until it ends.
+// errLeaseLost is a mark whose lease ran out and went to another reader (or
+// whose row is gone): this reader changes nothing of it.
+var errLeaseLost = errors.New("memberstate: the mark's lease is no longer this reader's")
+
+// lease takes at most limit due marks for lease, under a token of its own:
+// another reader skips them until it ends, and once it has ended only the
+// reader that holds the token changes them.
 func (s *Store) lease(ctx context.Context, limit int, lease time.Duration) ([]check, error) {
+	token, err := uuid.NewRandom()
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.pool.Query(ctx, `WITH due AS (
 			SELECT sub FROM member_state_checks
 			WHERE due_at <= clock_timestamp() AND (leased_until IS NULL OR leased_until < clock_timestamp())
@@ -76,16 +86,16 @@ func (s *Store) lease(ctx context.Context, limit int, lease time.Duration) ([]ch
 			LIMIT $1
 			FOR UPDATE SKIP LOCKED
 		)
-		UPDATE member_state_checks c SET leased_until = clock_timestamp() + make_interval(secs => $2)
+		UPDATE member_state_checks c SET leased_until = clock_timestamp() + make_interval(secs => $2), lease = $3
 		FROM due WHERE c.sub = due.sub
-		RETURNING c.sub, c.generation, c.attempts`, limit, lease.Seconds())
+		RETURNING c.sub, c.generation, c.attempts`, limit, lease.Seconds(), token)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []check
 	for rows.Next() {
-		var c check
+		c := check{lease: token}
 		if err := rows.Scan(&c.sub, &c.generation, &c.attempts); err != nil {
 			return nil, err
 		}
@@ -94,17 +104,14 @@ func (s *Store) lease(ctx context.Context, limit int, lease time.Duration) ([]ch
 	return out, rows.Err()
 }
 
-// postpone gives the leased marks back after a read that failed, each to be
-// tried again after RetryWait.
-func (s *Store) postpone(ctx context.Context, checks []check) error {
-	for _, c := range checks {
-		if _, err := s.pool.Exec(ctx, `UPDATE member_state_checks
-			SET attempts = attempts + 1, leased_until = NULL, due_at = clock_timestamp() + make_interval(secs => $2)
-			WHERE sub = $1`, c.sub, RetryWait(c.attempts+1).Seconds()); err != nil {
-			return err
-		}
-	}
-	return nil
+// postpone gives a leased mark back after a read that failed, to be tried
+// again after RetryWait; a mark whose lease went to another reader is left
+// to it.
+func (s *Store) postpone(ctx context.Context, c check) error {
+	_, err := s.pool.Exec(ctx, `UPDATE member_state_checks
+		SET attempts = attempts + 1, leased_until = NULL, lease = NULL, due_at = clock_timestamp() + make_interval(secs => $3)
+		WHERE sub = $1 AND lease = $2`, c.sub, c.lease, RetryWait(c.attempts+1).Seconds())
+	return err
 }
 
 // RetryWait is the wait before a mark whose read failed attempts times is
@@ -128,6 +135,16 @@ func (s *Store) record(ctx context.Context, c check, a Answer, at time.Time) ([]
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	// The mark, locked: still this reader's lease? A mark made meanwhile
+	// waits for this transaction and moves the generation on after it.
+	var held int64
+	switch err := tx.QueryRow(ctx, `SELECT generation FROM member_state_checks WHERE sub = $1 AND lease = $2 FOR UPDATE`,
+		c.sub, c.lease).Scan(&held); {
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil, errLeaseLost
+	case err != nil:
+		return nil, err
+	}
 	var stored *State
 	var st State
 	err = tx.QueryRow(ctx, `SELECT member, yk, erasing, version FROM member_states WHERE sub = $1 FOR UPDATE`, c.sub).
@@ -167,13 +184,14 @@ func (s *Store) record(ctx context.Context, c check, a Answer, at time.Time) ([]
 			}
 		}
 	}
-	tag, err := tx.Exec(ctx, `DELETE FROM member_state_checks WHERE sub = $1 AND generation = $2`, c.sub, c.generation)
+	tag, err := tx.Exec(ctx, `DELETE FROM member_state_checks WHERE sub = $1 AND generation = $2 AND lease = $3`, c.sub, c.generation, c.lease)
 	if err != nil {
 		return nil, err
 	}
 	if tag.RowsAffected() == 0 {
 		// Marked again while it was read: read again.
-		if _, err := tx.Exec(ctx, `UPDATE member_state_checks SET leased_until = NULL WHERE sub = $1`, c.sub); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE member_state_checks SET leased_until = NULL, lease = NULL WHERE sub = $1 AND lease = $2`,
+			c.sub, c.lease); err != nil {
 			return nil, err
 		}
 	}
@@ -271,12 +289,11 @@ func (s *Store) recorded(ctx context.Context) (map[uuid.UUID]State, error) {
 	return out, rows.Err()
 }
 
-// backlog is how many marks wait and the age of the oldest request, in
-// seconds (0 when none).
-func (s *Store) backlog(ctx context.Context) (int64, float64, error) {
-	var pending int64
-	var oldest float64
-	err := s.pool.QueryRow(ctx, `SELECT count(*), COALESCE(EXTRACT(EPOCH FROM clock_timestamp() - min(requested_at)), 0)::float8
-		FROM member_state_checks`).Scan(&pending, &oldest)
-	return pending, oldest, err
+// SetEnabled records whether the recorder runs (EVENTS_PUBLISH_ENABLED): the
+// erasure request's trigger marks only while it does. Core writes it at
+// startup, on or off.
+func SetEnabled(ctx context.Context, q Execer, on bool) error {
+	_, err := q.Exec(ctx, `INSERT INTO member_state_runs (singleton, enabled) VALUES (true, $1)
+		ON CONFLICT (singleton) DO UPDATE SET enabled = EXCLUDED.enabled`, on)
+	return err
 }

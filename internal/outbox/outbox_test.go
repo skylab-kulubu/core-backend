@@ -18,7 +18,9 @@ func TestGivenUpIsDeclaredAtZero(t *testing.T) {
 		t.Fatalf("no TYPE line:\n%s", text)
 	}
 	for _, o := range Outboxes {
-		if len(o.Reasons) == 0 {
+		// Core's events and their marks are never given up
+		// (docs/core-events.md); every other outbox has a reason.
+		if len(o.Reasons) == 0 && o.Name != CoreEventOutbox && o.Name != MemberStateChecks {
 			t.Fatalf("%s gives up for no reason", o.Name)
 		}
 		for _, r := range o.Reasons {
