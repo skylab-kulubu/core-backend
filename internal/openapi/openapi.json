@@ -44993,7 +44993,7 @@
         },
         "/users/{id}": {
             "delete": {
-                "description": "Kişinin hesabı için silme isteği açar: hesabın erişimi kapanır ve hesap silme akışıyla silinir. Tekrar çağrı aynı isteği döner (204). Hesap silme kapalıyken ya da erişim kapısına yazılamazsa 503. Yetki: users:manage (Privileged okuyucu silemez).",
+                "description": "Kişinin hesabı için silme isteği açar: hesabın erişimi kapanır ve hesap silme akışıyla silinir. Tekrar çağrı aynı isteği döner (204). Çağıranın kendi hesabı 409 own_account (kendi hesabını Hesap Merkezi'nden siler). Hesap silme kapalıyken ya da erişim kapısına yazılamazsa 503. Yetki: users:manage (Privileged okuyucu silemez).",
                 "operationId": "deleteUser",
                 "parameters": [
                     {
@@ -45059,7 +45059,7 @@
                                 }
                             }
                         },
-                        "description": "Kişi zaten silinmiş ya da kaydı çakışıyor"
+                        "description": "Kendi hesabı (own_account), kişi zaten silinmiş ya da kaydı çakışıyor"
                     },
                     "503": {
                         "content": {
