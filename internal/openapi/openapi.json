@@ -4496,7 +4496,8 @@
                 "security": [
                     {
                         "keycloak": []
-                    }
+                    },
+                    {}
                 ],
                 "summary": "Oturumu getir",
                 "tags": [
@@ -4860,7 +4861,8 @@
                 "security": [
                     {
                         "keycloak": []
-                    }
+                    },
+                    {}
                 ],
                 "summary": "Oturum QR'ını PNG olarak al",
                 "tags": [
@@ -5060,7 +5062,8 @@
                 "security": [
                     {
                         "keycloak": []
-                    }
+                    },
+                    {}
                 ],
                 "summary": "Misafir yoklaması al",
                 "tags": [

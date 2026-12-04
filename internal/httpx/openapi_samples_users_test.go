@@ -25,9 +25,9 @@ import (
 // assignment routes (api-belge 07): each is called for real and its answer
 // checked against the document.
 
-// sampleCall sends method path with token and body (JSON when it starts
+// usersSampleCall sends method path with token and body (JSON when it starts
 // with { or [) and returns the answer.
-func sampleCall(t *testing.T, app *fiber.App, token, method, path, body string) *http.Response {
+func usersSampleCall(t *testing.T, app *fiber.App, token, method, path, body string) *http.Response {
 	t.Helper()
 	var reader io.Reader
 	if body != "" {
@@ -69,12 +69,12 @@ func TestOpenAPISampleUsersMe(t *testing.T) {
 		"sub": id.String(), "email": "ayse@example.com", "given_name": "Ayşe", "family_name": "Işık", "groups": []string{"/UYELER/YK"},
 	})
 
-	wantDocumented(t, sampleCall(t, app, token, fiber.MethodGet, "/v1/users/me", ""), fiber.StatusOK, fiber.MethodGet, "/users/me")
-	wantDocumented(t, sampleCall(t, app, token, fiber.MethodPatch, "/v1/users/me", `{"linkedin":"https://www.linkedin.com/in/ornek"}`),
+	wantDocumented(t, usersSampleCall(t, app, token, fiber.MethodGet, "/v1/users/me", ""), fiber.StatusOK, fiber.MethodGet, "/users/me")
+	wantDocumented(t, usersSampleCall(t, app, token, fiber.MethodPatch, "/v1/users/me", `{"linkedin":"https://www.linkedin.com/in/ornek"}`),
 		fiber.StatusOK, fiber.MethodPatch, "/users/me")
-	wantDocumented(t, sampleCall(t, app, token, fiber.MethodPut, "/v1/users/me", `{"firstName":"Ayşe","lastName":"Işık"}`),
+	wantDocumented(t, usersSampleCall(t, app, token, fiber.MethodPut, "/v1/users/me", `{"firstName":"Ayşe","lastName":"Işık"}`),
 		fiber.StatusOK, fiber.MethodPut, "/users/me")
-	wantDocumented(t, sampleCall(t, app, token, fiber.MethodPatch, "/v1/users/me", `{`),
+	wantDocumented(t, usersSampleCall(t, app, token, fiber.MethodPatch, "/v1/users/me", `{`),
 		fiber.StatusBadRequest, fiber.MethodPatch, "/users/me")
 
 	var form bytes.Buffer
@@ -97,14 +97,14 @@ func TestOpenAPISampleUsersMe(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantDocumented(t, resp, fiber.StatusOK, fiber.MethodPost, "/users/me/profile-picture")
-	wantDocumented(t, sampleCall(t, app, token, fiber.MethodDelete, "/v1/users/me/profile-picture", ""),
+	wantDocumented(t, usersSampleCall(t, app, token, fiber.MethodDelete, "/v1/users/me/profile-picture", ""),
 		fiber.StatusNoContent, fiber.MethodDelete, "/users/me/profile-picture")
 
-	wantDocumented(t, sampleCall(t, app, token, fiber.MethodGet, "/v1/users/me/capabilities", ""),
+	wantDocumented(t, usersSampleCall(t, app, token, fiber.MethodGet, "/v1/users/me/capabilities", ""),
 		fiber.StatusOK, fiber.MethodGet, "/users/me/capabilities")
-	wantDocumented(t, sampleCall(t, app, token, fiber.MethodGet, "/v1/users/me/managed-groups", ""),
+	wantDocumented(t, usersSampleCall(t, app, token, fiber.MethodGet, "/v1/users/me/managed-groups", ""),
 		fiber.StatusOK, fiber.MethodGet, "/users/me/managed-groups")
-	wantDocumented(t, sampleCall(t, app, "", fiber.MethodGet, "/v1/users/me", ""),
+	wantDocumented(t, usersSampleCall(t, app, "", fiber.MethodGet, "/v1/users/me", ""),
 		fiber.StatusUnauthorized, fiber.MethodGet, "/users/me")
 }
 
@@ -122,7 +122,7 @@ func TestOpenAPISampleUsersManagement(t *testing.T) {
 	yk := groupToken(t, keys, uuid.NewString(), "/UYELER/YK")
 	member := groupToken(t, keys, uuid.NewString(), "/UYELER/ARGE/WEBLAB")
 
-	created := wantDocumented(t, sampleCall(t, app, yk, fiber.MethodPost, "/v1/users", `{"email":"ayse@example.com","firstName":"Ayşe","lastName":"Işık"}`),
+	created := wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodPost, "/v1/users", `{"email":"ayse@example.com","firstName":"Ayşe","lastName":"Işık"}`),
 		fiber.StatusCreated, fiber.MethodPost, "/users")
 	var got identity.Person
 	if err := json.Unmarshal(created, &got); err != nil {
@@ -131,22 +131,22 @@ func TestOpenAPISampleUsersManagement(t *testing.T) {
 	id := got.ID.String()
 	person := "/v1/users/" + id
 
-	wantDocumented(t, sampleCall(t, app, yk, fiber.MethodGet, "/v1/users?q=ay", ""), fiber.StatusOK, fiber.MethodGet, "/users")
-	wantDocumented(t, sampleCall(t, app, yk, fiber.MethodGet, "/v1/users/directory?size=10", ""), fiber.StatusOK, fiber.MethodGet, "/users/directory")
-	wantDocumented(t, sampleCall(t, app, yk, fiber.MethodGet, "/v1/users/directory?page=0", ""), fiber.StatusBadRequest, fiber.MethodGet, "/users/directory")
-	wantDocumented(t, sampleCall(t, app, yk, fiber.MethodPatch, person, `{"phone":"+905550000000","department":"Bilgisayar Mühendisliği"}`),
+	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodGet, "/v1/users?q=ay", ""), fiber.StatusOK, fiber.MethodGet, "/users")
+	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodGet, "/v1/users/directory?size=10", ""), fiber.StatusOK, fiber.MethodGet, "/users/directory")
+	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodGet, "/v1/users/directory?page=0", ""), fiber.StatusBadRequest, fiber.MethodGet, "/users/directory")
+	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodPatch, person, `{"phone":"+905550000000","department":"Bilgisayar Mühendisliği"}`),
 		fiber.StatusOK, fiber.MethodPatch, "/users/{id}")
-	wantDocumented(t, sampleCall(t, app, yk, fiber.MethodGet, person, ""), fiber.StatusOK, fiber.MethodGet, "/users/{id}")
-	wantDocumented(t, sampleCall(t, app, yk, fiber.MethodGet, "/v1/users/not-an-id", ""), fiber.StatusBadRequest, fiber.MethodGet, "/users/{id}")
-	wantDocumented(t, sampleCall(t, app, member, fiber.MethodGet, person, ""), fiber.StatusForbidden, fiber.MethodGet, "/users/{id}")
-	wantDocumented(t, sampleCall(t, app, member, fiber.MethodGet, "/v1/users", ""), fiber.StatusForbidden, fiber.MethodGet, "/users")
+	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodGet, person, ""), fiber.StatusOK, fiber.MethodGet, "/users/{id}")
+	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodGet, "/v1/users/not-an-id", ""), fiber.StatusBadRequest, fiber.MethodGet, "/users/{id}")
+	wantDocumented(t, usersSampleCall(t, app, member, fiber.MethodGet, person, ""), fiber.StatusForbidden, fiber.MethodGet, "/users/{id}")
+	wantDocumented(t, usersSampleCall(t, app, member, fiber.MethodGet, "/v1/users", ""), fiber.StatusForbidden, fiber.MethodGet, "/users")
 	// A person is given no role directly while DIRECT_USER_ROLES is off.
-	wantDocumented(t, sampleCall(t, app, yk, fiber.MethodPost, person+"/client-roles", `{"clientId":"forms","role":"skyforms:access"}`),
+	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodPost, person+"/client-roles", `{"clientId":"forms","role":"skyforms:access"}`),
 		fiber.StatusForbidden, fiber.MethodPost, "/users/{id}/client-roles")
-	wantDocumented(t, sampleCall(t, app, yk, fiber.MethodDelete, person+"/client-roles?clientId=forms&role=skyforms:access", ""),
+	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodDelete, person+"/client-roles?clientId=forms&role=skyforms:access", ""),
 		fiber.StatusNoContent, fiber.MethodDelete, "/users/{id}/client-roles")
-	wantDocumented(t, sampleCall(t, app, yk, fiber.MethodPost, person+"/logout", ""), fiber.StatusNoContent, fiber.MethodPost, "/users/{id}/logout")
-	wantDocumented(t, sampleCall(t, app, member, fiber.MethodDelete, person, ""), fiber.StatusForbidden, fiber.MethodDelete, "/users/{id}")
+	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodPost, person+"/logout", ""), fiber.StatusNoContent, fiber.MethodPost, "/users/{id}/logout")
+	wantDocumented(t, usersSampleCall(t, app, member, fiber.MethodDelete, person, ""), fiber.StatusForbidden, fiber.MethodDelete, "/users/{id}")
 }
 
 // The person card's account: ADMIN reads it and sets a temporary password;
@@ -169,13 +169,13 @@ func TestOpenAPISampleUsersAccount(t *testing.T) {
 	admin := groupToken(t, keys, adminID, "/ADMIN")
 	person := "/v1/users/" + target.String()
 
-	wantDocumented(t, sampleCall(t, app, admin, fiber.MethodGet, person+"/account", ""), fiber.StatusOK, fiber.MethodGet, "/users/{id}/account")
-	wantDocumented(t, sampleCall(t, app, admin, fiber.MethodPost, person+"/password", ""), fiber.StatusOK, fiber.MethodPost, "/users/{id}/password")
-	wantDocumented(t, sampleCall(t, app, admin, fiber.MethodPut, person+"/required-actions", `{"actions":["UPDATE_PASSWORD"]}`),
+	wantDocumented(t, usersSampleCall(t, app, admin, fiber.MethodGet, person+"/account", ""), fiber.StatusOK, fiber.MethodGet, "/users/{id}/account")
+	wantDocumented(t, usersSampleCall(t, app, admin, fiber.MethodPost, person+"/password", ""), fiber.StatusOK, fiber.MethodPost, "/users/{id}/password")
+	wantDocumented(t, usersSampleCall(t, app, admin, fiber.MethodPut, person+"/required-actions", `{"actions":["UPDATE_PASSWORD"]}`),
 		fiber.StatusNoContent, fiber.MethodPut, "/users/{id}/required-actions")
-	wantDocumented(t, sampleCall(t, app, admin, fiber.MethodPut, "/v1/users/"+adminID+"/enabled", `{"enabled":false}`),
+	wantDocumented(t, usersSampleCall(t, app, admin, fiber.MethodPut, "/v1/users/"+adminID+"/enabled", `{"enabled":false}`),
 		fiber.StatusConflict, fiber.MethodPut, "/users/{id}/enabled")
-	wantDocumented(t, sampleCall(t, app, admin, fiber.MethodPut, person+"/email", `{"address":"ayse@std.yildiz.edu.tr"}`),
+	wantDocumented(t, usersSampleCall(t, app, admin, fiber.MethodPut, person+"/email", `{"address":"ayse@std.yildiz.edu.tr"}`),
 		fiber.StatusUnprocessableEntity, fiber.MethodPut, "/users/{id}/email")
 }
 
@@ -189,12 +189,12 @@ func TestOpenAPISampleClientRoles(t *testing.T) {
 	deps.ParseToken = keys.Parse()
 	app := httpx.New(deps)
 
-	body := wantDocumented(t, sampleCall(t, app, groupToken(t, keys, uuid.NewString(), "/UYELER/DK"), fiber.MethodGet, "/v1/client-roles", ""),
+	body := wantDocumented(t, usersSampleCall(t, app, groupToken(t, keys, uuid.NewString(), "/UYELER/DK"), fiber.MethodGet, "/v1/client-roles", ""),
 		fiber.StatusOK, fiber.MethodGet, "/client-roles")
 	if !strings.Contains(string(body), "skyforms:access") {
 		t.Fatalf("roles %s", body)
 	}
-	wantDocumented(t, sampleCall(t, app, groupToken(t, keys, uuid.NewString(), "/UYELER/ARGE/WEBLAB"), fiber.MethodGet, "/v1/client-roles", ""),
+	wantDocumented(t, usersSampleCall(t, app, groupToken(t, keys, uuid.NewString(), "/UYELER/ARGE/WEBLAB"), fiber.MethodGet, "/v1/client-roles", ""),
 		fiber.StatusForbidden, fiber.MethodGet, "/client-roles")
 }
 
@@ -205,23 +205,23 @@ func TestOpenAPISampleApps(t *testing.T) {
 	e := newAppsEnv(t, true)
 	admin, member := e.appToken("admin"), e.appToken("member")
 
-	wantDocumented(t, sampleCall(t, e.app, admin, fiber.MethodGet, "/v1/apps", ""), fiber.StatusOK, fiber.MethodGet, "/apps")
-	wantDocumented(t, sampleCall(t, e.app, member, fiber.MethodGet, "/v1/apps", ""), fiber.StatusForbidden, fiber.MethodGet, "/apps")
+	wantDocumented(t, usersSampleCall(t, e.app, admin, fiber.MethodGet, "/v1/apps", ""), fiber.StatusOK, fiber.MethodGet, "/apps")
+	wantDocumented(t, usersSampleCall(t, e.app, member, fiber.MethodGet, "/v1/apps", ""), fiber.StatusForbidden, fiber.MethodGet, "/apps")
 	target := groupTarget(e, "/UYELER/ARGE/WEBLAB", "skyforms:access")
-	wantDocumented(t, sampleCall(t, e.app, admin, fiber.MethodPost, "/v1/apps/forms/assignments", target),
+	wantDocumented(t, usersSampleCall(t, e.app, admin, fiber.MethodPost, "/v1/apps/forms/assignments", target),
 		fiber.StatusCreated, fiber.MethodPost, "/apps/{clientId}/assignments")
-	wantDocumented(t, sampleCall(t, e.app, admin, fiber.MethodPost, "/v1/apps/forms/assignments", target),
+	wantDocumented(t, usersSampleCall(t, e.app, admin, fiber.MethodPost, "/v1/apps/forms/assignments", target),
 		fiber.StatusOK, fiber.MethodPost, "/apps/{clientId}/assignments")
-	wantDocumented(t, sampleCall(t, e.app, admin, fiber.MethodGet, "/v1/apps/forms/assignments", ""),
+	wantDocumented(t, usersSampleCall(t, e.app, admin, fiber.MethodGet, "/v1/apps/forms/assignments", ""),
 		fiber.StatusOK, fiber.MethodGet, "/apps/{clientId}/assignments")
-	wantDocumented(t, sampleCall(t, e.app, admin, fiber.MethodGet, "/v1/apps/forms/audit", ""),
+	wantDocumented(t, usersSampleCall(t, e.app, admin, fiber.MethodGet, "/v1/apps/forms/audit", ""),
 		fiber.StatusOK, fiber.MethodGet, "/apps/{clientId}/audit")
-	wantDocumented(t, sampleCall(t, e.app, admin, fiber.MethodGet, "/v1/apps/forms/targets?type=group&q=web", ""),
+	wantDocumented(t, usersSampleCall(t, e.app, admin, fiber.MethodGet, "/v1/apps/forms/targets?type=group&q=web", ""),
 		fiber.StatusOK, fiber.MethodGet, "/apps/{clientId}/targets")
-	wantDocumented(t, sampleCall(t, e.app, admin, fiber.MethodGet, "/v1/apps/forms/targets?type=user&q=a", ""),
+	wantDocumented(t, usersSampleCall(t, e.app, admin, fiber.MethodGet, "/v1/apps/forms/targets?type=user&q=a", ""),
 		fiber.StatusBadRequest, fiber.MethodGet, "/apps/{clientId}/targets")
-	wantDocumented(t, sampleCall(t, e.app, admin, fiber.MethodDelete, "/v1/apps/forms/assignments", target),
+	wantDocumented(t, usersSampleCall(t, e.app, admin, fiber.MethodDelete, "/v1/apps/forms/assignments", target),
 		fiber.StatusNoContent, fiber.MethodDelete, "/apps/{clientId}/assignments")
-	wantDocumented(t, sampleCall(t, e.app, admin, fiber.MethodGet, "/v1/apps/nope/assignments", ""),
+	wantDocumented(t, usersSampleCall(t, e.app, admin, fiber.MethodGet, "/v1/apps/nope/assignments", ""),
 		fiber.StatusNotFound, fiber.MethodGet, "/apps/{clientId}/assignments")
 }
