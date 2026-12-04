@@ -16,7 +16,12 @@ import (
 type lookupBody struct {
 	OnBehalfOf string   `json:"onBehalfOf"`
 	Addresses  []string `json:"addresses"`
-}
+} //	@name	MediaLookupRequest
+
+// lookupAnswer is POST /v1/media/lookup's answer, for the document.
+type lookupAnswer struct {
+	Results []media.AddressMatch `json:"results"`
+} //	@name	MediaLookupAnswer
 
 // maxLookupBodyBytes is the largest lookup body read: 100 addresses of the
 // longest the lookup reads (2 048 characters) with room for JSON's quoting.
@@ -33,6 +38,23 @@ var errLookupBodyTooLarge = errors.New("handlers: the lookup body is larger than
 // The body is read only once the service has authorized the caller: a
 // person always gets 403, whatever they sent. It is read as it came, not
 // decoded from a Content-Encoding, and not at all past maxLookupBodyBytes.
+//
+//	@Summary		Medya adreslerini çöz
+//	@Description	Ürünün servis hesabı, içeriğinin sakladığı eski CDN adreslerinin hangi Medyayı gösterdiğini sorar (adres sorgusu), bir kişi adına (onBehalfOf zorunlu). Her adres için, gönderilen sırayla, bir sonuç döner: Medya kimliği, amacı ve durumu yalnız ürünün o kişi adına bağlayabileceği Medya için dolar (Medya ilişiği kuralı); başkası hiçbir Medyayı göstermeyen adres gibi null döner. linkable, Medyanın şimdi bağlanabilir olduğunu söyler. Bir sorguda en çok 100 adres, gövde en çok 256 KiB. Ürün başına dakikada 60 sorgu (sunucuda değişebilir); aşılınca 429 media_lookup_rate_limited (Retry-After; maxLookups, windowSeconds, retryAfterSeconds). Gövde yalnız yetki denetiminden sonra okunur. Kişinin token'ı rolü taşısa da 403 alır.
+//	@ID				lookUpMediaAddresses
+//	@Tags			Medya
+//	@Security		keycloakApp[media:attach]
+//	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		lookupBody		true	"Kimin adına (onBehalfOf) ve adresler"
+//	@Success		200		{object}	lookupAnswer
+//	@Failure		400		{object}	openapi.Problem	"Gövde JSON değil, onBehalfOf ya da addresses yok; 100'den çok adres (media_lookup_too_many, maxAddresses)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da media:attach yok (media_attach_forbidden)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'tan büyük (media_lookup_too_large, maxBytes, maxAddresses)"
+//	@Failure		429		{object}	openapi.Problem	"Ürünün sorgu bütçesi aşıldı (media_lookup_rate_limited)"
+//	@Router			/media/lookup [post]
 func (h *MediaHandler) LookUp(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {

@@ -640,6 +640,35 @@
                 },
                 "type": "object"
             },
+            "DirectUploadCompletion": {
+                "properties": {
+                    "parts": {
+                        "items": {
+                            "$ref": "#/components/schemas/media.UploadedPart"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "DirectUploadStart": {
+                "properties": {
+                    "limits": {
+                        "$ref": "#/components/schemas/media.NarrowedLimits"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "purpose": {
+                        "type": "string"
+                    },
+                    "size": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "DoorQRWithSVG": {
                 "properties": {
                     "eventId": {
@@ -1537,6 +1566,85 @@
                 },
                 "type": "object"
             },
+            "MediaAttachRequest": {
+                "properties": {
+                    "onBehalfOf": {
+                        "type": "string"
+                    },
+                    "owner": {
+                        "properties": {
+                            "id": {
+                                "type": "string"
+                            },
+                            "service": {
+                                "type": "string"
+                            },
+                            "type": {
+                                "type": "string"
+                            }
+                        },
+                        "type": "object"
+                    },
+                    "role": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "MediaLookupAnswer": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/media.AddressMatch"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "MediaLookupRequest": {
+                "properties": {
+                    "addresses": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "onBehalfOf": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "MediaReadLinkRequest": {
+                "properties": {
+                    "onBehalfOf": {
+                        "description": "OnBehalfOf is the person the link is for: a product names them, an\nadmin sends no body or no key.",
+                        "example": "5f7c2a8e-0000-4000-8000-000000000001",
+                        "format": "uuid",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "MediaUploadForm": {
+                "properties": {
+                    "file": {
+                        "format": "binary",
+                        "type": "string"
+                    },
+                    "purpose": {
+                        "example": "cms_image",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "file"
+                ],
+                "type": "object"
+            },
             "MemberApplyRequest": {
                 "properties": {
                     "joinWaitlist": {
@@ -2410,6 +2518,19 @@
                 "x-enum-varnames": [
                     "LevelLeader",
                     "LevelMember"
+                ]
+            },
+            "authz.Product": {
+                "enum": [
+                    "core",
+                    "forms",
+                    "cms"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "ProductCore",
+                    "ProductForms",
+                    "ProductCMS"
                 ]
             },
             "authz.ScopeCapabilities": {
@@ -5530,6 +5651,96 @@
                     "StatusRetired"
                 ]
             },
+            "media.AddressMatch": {
+                "properties": {
+                    "address": {
+                        "description": "Address is the address as the product sent it.",
+                        "type": "string"
+                    },
+                    "linkable": {
+                        "description": "Linkable reports whether the Media may take a new Media attachment\nnow: it is not archived, no purge has started and its expiry has not\npassed. Always false without a MediaID.",
+                        "type": "boolean"
+                    },
+                    "mediaId": {
+                        "description": "MediaID, Purpose and Status are nil when the address names no Media\nthe product may link for the person.",
+                        "type": "string"
+                    },
+                    "purpose": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/media.Status"
+                    }
+                },
+                "type": "object"
+            },
+            "media.Attachment": {
+                "properties": {
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "mediaId": {
+                        "type": "string"
+                    },
+                    "owner": {
+                        "$ref": "#/components/schemas/media.Owner"
+                    },
+                    "role": {
+                        "$ref": "#/components/schemas/media.Role"
+                    }
+                },
+                "type": "object"
+            },
+            "media.DirectUpload": {
+                "properties": {
+                    "expiresAt": {
+                        "description": "ExpiresAt is when the upload must be completed by.",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "partCount": {
+                        "type": "integer"
+                    },
+                    "partSize": {
+                        "type": "integer"
+                    },
+                    "partUrlsExpireAt": {
+                        "description": "PartURLsExpireAt is when the part addresses stop working; ask for new\nones after.",
+                        "type": "string"
+                    },
+                    "parts": {
+                        "description": "Parts are the parts still to send: PUT exactly Size bytes to URL.",
+                        "items": {
+                            "$ref": "#/components/schemas/media.PartAddress"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "purpose": {
+                        "type": "string"
+                    },
+                    "size": {
+                        "type": "integer"
+                    },
+                    "uploaded": {
+                        "description": "Uploaded are the parts storage holds already, with their ETags.",
+                        "items": {
+                            "$ref": "#/components/schemas/media.UploadedPart"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
             "media.ImageAddress": {
                 "properties": {
                     "height": {
@@ -5544,8 +5755,191 @@
                 },
                 "type": "object"
             },
+            "media.Media": {
+                "properties": {
+                    "blobPurgeStartedAt": {
+                        "type": "string"
+                    },
+                    "blobPurgedAt": {
+                        "type": "string"
+                    },
+                    "coverColors": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "deletedAt": {
+                        "type": "string"
+                    },
+                    "deletedBy": {
+                        "type": "string"
+                    },
+                    "expiresAt": {
+                        "description": "ExpiresAt is when a Media no Media attachment keeps is purged: a\npending Media when its purpose's pending TTL runs out, a detached one\n30 days after its last Media attachment was removed. Nil keeps the\nMedia: it is attached, or legacy (a legacy Media never gets an expiry).",
+                        "type": "string"
+                    },
+                    "height": {
+                        "type": "integer"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "purpose": {
+                        "description": "Purpose is the Media purpose the file was uploaded for; legacy for\nMedia uploaded without a purpose and for Media stored before purposes\nexisted.",
+                        "type": "string"
+                    },
+                    "scanResult": {
+                        "$ref": "#/components/schemas/media.ScanResult"
+                    },
+                    "size": {
+                        "type": "integer"
+                    },
+                    "sizes": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/media.ImageAddress"
+                        },
+                        "description": "Sizes are the addresses of a raster image's sizes (SizeCard,\nSizePage), by size name: every size its purpose names in the\ncatalogue (image.sizes). Built when the Media is answered, from the\nconfigured base and address mode.",
+                        "type": "object"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/media.Status"
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    },
+                    "uploadedBy": {
+                        "type": "string"
+                    },
+                    "url": {
+                        "type": "string"
+                    },
+                    "visibility": {
+                        "$ref": "#/components/schemas/media.Visibility"
+                    },
+                    "width": {
+                        "description": "Width and Height are an image's size in pixels as shown (upright):\nafter re-encoding for a purpose that re-encodes. Zero when core does\nnot know it: not an image, uploaded without a purpose, or stored\nbefore core recorded sizes.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "media.NarrowedLimits": {
+                "properties": {
+                    "maxBytes": {
+                        "type": "integer"
+                    },
+                    "types": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "media.Owner": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "service": {
+                        "$ref": "#/components/schemas/authz.Product"
+                    },
+                    "type": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "media.PartAddress": {
+                "properties": {
+                    "partNumber": {
+                        "type": "integer"
+                    },
+                    "size": {
+                        "type": "integer"
+                    },
+                    "url": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "media.ReadLink": {
+                "properties": {
+                    "expiresAt": {
+                        "type": "string"
+                    },
+                    "url": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "media.Role": {
+                "enum": [
+                    "event_cover",
+                    "event_gallery",
+                    "profile_picture",
+                    "certificate_asset",
+                    "event_file",
+                    "event_video",
+                    "event_video_poster",
+                    "event_video_frame",
+                    "event_map",
+                    "event_ticket_image",
+                    "certificate_font",
+                    "team_submission",
+                    "news_cover",
+                    "news_gallery",
+                    "news_body",
+                    "news_og",
+                    "news_attachment",
+                    "answer",
+                    "image",
+                    "file"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "RoleEventCover",
+                    "RoleEventGallery",
+                    "RoleProfilePicture",
+                    "RoleCertificateAsset",
+                    "RoleEventFile",
+                    "RoleEventVideo",
+                    "RoleEventVideoPoster",
+                    "RoleEventVideoFrame",
+                    "RoleEventMap",
+                    "RoleEventTicketImage",
+                    "RoleCertificateFont",
+                    "RoleTeamSubmission",
+                    "RoleNewsCover",
+                    "RoleNewsGallery",
+                    "RoleNewsBody",
+                    "RoleNewsOG",
+                    "RoleNewsAttachment",
+                    "RoleFormsAnswer",
+                    "RoleCMSImage",
+                    "RoleCMSFile"
+                ]
+            },
             "media.ScanResult": {
-                "description": "ScanResult is why the malware scan rejected it: only on a rejected\nitem, which only the Event's organizers see.",
+                "description": "ScanResult is how the malware scan ended: clean, or, on a rejected\nMedia, why it was rejected. Empty for a Media that needs no scan or\nis still waiting for it.",
                 "enum": [
                     "clean",
                     "infected",
@@ -5569,7 +5963,7 @@
                 ]
             },
             "media.Status": {
-                "description": "Status is the Media's: attached once it can be served, scanning while\nits malware scan runs, rejected once the scan rejected it.",
+                "description": "Status is pending until a Media attachment links the Media to a\nrecord, attached while one does, and detached once the last one is\nremoved. A Media of a purpose that needs a malware scan is scanning\nuntil its scan ends: clean, it takes the status its Media attachments\ngive it; otherwise it is rejected, and its object is deleted. Archive\nand purge are recorded apart (DeletedAt, BlobPurgedAt).",
                 "enum": [
                     "pending",
                     "attached",
@@ -5584,6 +5978,32 @@
                     "StatusDetached",
                     "StatusScanning",
                     "StatusRejected"
+                ]
+            },
+            "media.UploadedPart": {
+                "properties": {
+                    "etag": {
+                        "type": "string"
+                    },
+                    "partNumber": {
+                        "type": "integer"
+                    },
+                    "size": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "media.Visibility": {
+                "description": "Visibility is where the Media's object is: the public bucket, served\nfrom the CDN, or the private bucket, encrypted, read only through a\nread link. It is fixed when the Media is stored.",
+                "enum": [
+                    "public",
+                    "private"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "VisibilityPublic",
+                    "VisibilityPrivate"
                 ]
             },
             "membershipterm.ExpiredMembership": {
@@ -20202,6 +20622,1062 @@
                 ]
             }
         },
+        "/media": {
+            "get": {
+                "description": "Bütün Medya kayıtları, sayfasız. lifecycle ile arşivdekiler de istenebilir. Yetki: media:manage (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read); servis hesabı listeleyemez.",
+                "operationId": "listMedia",
+                "parameters": [
+                    {
+                        "description": "current: güncel; inactive: arşiv; all: ikisi",
+                        "in": "query",
+                        "name": "lifecycle",
+                        "schema": {
+                            "default": "current",
+                            "enum": [
+                                "current",
+                                "inactive",
+                                "all"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/media.Media"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "lifecycle geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Medyaları listeleme yetkisi yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Medyaları listele",
+                "tags": [
+                    "Medya"
+                ]
+            },
+            "post": {
+                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB) ve cms_file (PDF; 20 MiB) her kişi, news_image (resim; 10 MiB; haber yazarı), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
+                "operationId": "uploadMedia",
+                "requestBody": {
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/MediaUploadForm",
+                                "description": "Dosya (file) ve isteğe bağlı amaç (purpose)"
+                            }
+                        }
+                    },
+                    "description": "Dosya (file) ve isteğe bağlı amaç (purpose)",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/media.Media"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya yok ya da boş ya da eski kurallara uymuyor; amaç bilinmiyor (purpose_unknown), amaç Doğrudan yüklemeyle gönderilir (purpose_requires_direct_upload), dosya adı geçersiz (media_name_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi bu amaçla yükleyemez (purpose_forbidden) ya da hesap silinmekte"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya amacın sınırından büyük (media_too_large, maxBytes) ya da resim piksel sınırını aşıyor (media_image_too_large, maxPixels)"
+                    },
+                    "415": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosyanın türü amaca uymuyor (media_type_not_allowed, allowedTypes)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Medya kapalı (private_media_disabled) ya da amaç burada kullanılamıyor: bağlayacak ürün yok ya da tarayıcı yok (purpose_not_available)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin yükleme bütçesi aşıldı (media_rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "core başka resimleri çözüyor, yeniden deneyin (media_busy, retryAfterSeconds) ya da özel Medya deposuna ulaşılamıyor (private_media_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Medya yükle",
+                "tags": [
+                    "Medya"
+                ]
+            }
+        },
+        "/media/lookup": {
+            "post": {
+                "description": "Ürünün servis hesabı, içeriğinin sakladığı eski CDN adreslerinin hangi Medyayı gösterdiğini sorar (adres sorgusu), bir kişi adına (onBehalfOf zorunlu). Her adres için, gönderilen sırayla, bir sonuç döner: Medya kimliği, amacı ve durumu yalnız ürünün o kişi adına bağlayabileceği Medya için dolar (Medya ilişiği kuralı); başkası hiçbir Medyayı göstermeyen adres gibi null döner. linkable, Medyanın şimdi bağlanabilir olduğunu söyler. Bir sorguda en çok 100 adres, gövde en çok 256 KiB. Ürün başına dakikada 60 sorgu (sunucuda değişebilir); aşılınca 429 media_lookup_rate_limited (Retry-After; maxLookups, windowSeconds, retryAfterSeconds). Gövde yalnız yetki denetiminden sonra okunur. Kişinin token'ı rolü taşısa da 403 alır.",
+                "operationId": "lookUpMediaAddresses",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/MediaLookupRequest",
+                                "description": "Kimin adına (onBehalfOf) ve adresler"
+                            }
+                        }
+                    },
+                    "description": "Kimin adına (onBehalfOf) ve adresler",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MediaLookupAnswer"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde JSON değil, onBehalfOf ya da addresses yok; 100'den çok adres (media_lookup_too_many, maxAddresses)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı değil ya da media:attach yok (media_attach_forbidden)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'tan büyük (media_lookup_too_large, maxBytes, maxAddresses)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ürünün sorgu bütçesi aşıldı (media_lookup_rate_limited)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloakApp": [
+                            "media:attach"
+                        ]
+                    }
+                ],
+                "summary": "Medya adreslerini çöz",
+                "tags": [
+                    "Medya"
+                ],
+                "x-badges": [
+                    {
+                        "name": "Uygulama izni (yalnız servis hesabı)"
+                    }
+                ]
+            }
+        },
+        "/media/{id}": {
+            "delete": {
+                "description": "Medyayı arşive alır; dosyası silinme süresi dolana dek durur ve POST /media/{id}/restore ile geri alınabilir. Arşivdekini yeniden arşivlemek de 204. Yetki: media:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK) ve servis hesabı arşivleyemez.",
+                "operationId": "deleteMedia",
+                "parameters": [
+                    {
+                        "description": "Medya kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Arşivlendi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Medya yönetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Medya yok"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Medyayı arşivle",
+                "tags": [
+                    "Medya"
+                ]
+            },
+            "get": {
+                "description": "Arşivde olmayan Medyanın kaydı. Token göndermeden de çağrılabilir: o zaman yalnız gösterim alanları döner (id, type, url, size, kind, width, height, sizes, coverColors, createdAt, updatedAt; yükleyen ve dosya adı yok). Özel Medya yalnız Medya yöneticisine (media:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read), amacının sahibi ürünün servis hesabına ve tarama bitene dek (pending, scanning, rejected) yükleyene görünür, başkasına 404; adresi (url) hiç yoktur.",
+                "operationId": "getMedia",
+                "parameters": [
+                    {
+                        "description": "Medya kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/media.Media"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gönderilen token geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Medya yok, arşivde ya da görülemeyen özel Medya"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    },
+                    {}
+                ],
+                "summary": "Medyayı getir",
+                "tags": [
+                    "Medya"
+                ]
+            }
+        },
+        "/media/{id}/attachments": {
+            "post": {
+                "description": "Ürünün servis hesabı Medyayı kendi kaydına (owner: service ürünün kendisi, type küçük harf snake_case, id en çok 200 karakter) bir rolle bağlar (Medya ilişiği); kişi adına bağlıyorsa onBehalfOf o kişinin kimliğidir (konuk yanıtında boş). Yeni ilişik 201, aynı bağ zaten varsa o ilişik 200 ile döner. Bağlanabilen Medya: ürünün kendi amaçlarından biri (kişisel amaçlar answer_file ve answer_file_large yalnız yükleyeni adına) ya da eski (legacy) Medya, yükleyeni adına ya da ürün zaten bağlamışsa; başkası yokmuş gibi 422 media_not_linkable. Arşivlenmiş, silinmekte ya da süresi geçmiş Medya da bağlanamaz. Bağlanan Medyanın silinme süresi durur. Kişinin token'ı rolü taşısa da 403 alır.",
+                "operationId": "attachMedia",
+                "parameters": [
+                    {
+                        "description": "Medya kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/MediaAttachRequest",
+                                "description": "Kayıt (owner), rol ve kimin adına (onBehalfOf)"
+                            }
+                        }
+                    },
+                    "description": "Kayıt (owner), rol ve kimin adına (onBehalfOf)",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/media.Attachment"
+                                }
+                            }
+                        },
+                        "description": "Bu bağ zaten vardı"
+                    },
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/media.Attachment"
+                                }
+                            }
+                        },
+                        "description": "Bağlandı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik, gövde, owner ya da onBehalfOf geçersiz; rol ürünün kayıtlarının rolü değil (media_role_unknown, role)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı değil ya da media:attach yok (media_attach_forbidden); kayıt başka ürünün (media_attach_wrong_service)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Medya bağlanamaz (media_not_linkable) ya da amacı bu role uymuyor (media_purpose_mismatch, purpose); gövde mediaId ve role taşır"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloakApp": [
+                            "media:attach"
+                        ]
+                    }
+                ],
+                "summary": "Medyayı ürünün kaydına bağla",
+                "tags": [
+                    "Medya"
+                ],
+                "x-badges": [
+                    {
+                        "name": "Uygulama izni (yalnız servis hesabı)"
+                    }
+                ]
+            }
+        },
+        "/media/{id}/attachments/{attachmentId}": {
+            "delete": {
+                "description": "Ürünün servis hesabı kendi kaydındaki Medya ilişiğini kaldırır; ilişik yoksa (artık yoksa) da 204, yeniden denenebilir. Medyanın son ilişiğiyse Medya ayrılır ve yeniden bağlanmazsa 30 gün sonra silinir (eski Medya süresiz kalır). Kişinin token'ı rolü taşısa da 403 alır.",
+                "operationId": "detachMedia",
+                "parameters": [
+                    {
+                        "description": "Medya kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "İlişik kimliği",
+                        "in": "path",
+                        "name": "attachmentId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Kaldırıldı ya da zaten yoktu"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı değil ya da media:attach yok (media_attach_forbidden); ilişik başka ürünün (media_attach_wrong_service)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloakApp": [
+                            "media:attach"
+                        ]
+                    }
+                ],
+                "summary": "Medya ilişiğini kaldır",
+                "tags": [
+                    "Medya"
+                ],
+                "x-badges": [
+                    {
+                        "name": "Uygulama izni (yalnız servis hesabı)"
+                    }
+                ]
+            }
+        },
+        "/media/{id}/content": {
+            "get": {
+                "description": "POST /media/{id}/links'in verdiği bağlantıyı açar: giriş gerekmez, token yetkinin kendisidir ve beş dakika geçerlidir. Dosya çözülerek akıtılır ve her zaman indirilir (Content-Disposition attachment, Content-Type Medyanın türü); her açılış istemci adresiyle erişim kaydına yazılır. İstemci adresi başına dakikada 120 istek.",
+                "operationId": "downloadMediaContent",
+                "parameters": [
+                    {
+                        "description": "Medya kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Okuma bağlantısının token'ı",
+                        "in": "query",
+                        "name": "token",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/octet-stream": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            },
+                            "application/pdf": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            },
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            },
+                            "application/zip": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            },
+                            "font/otf": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            },
+                            "font/ttf": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            },
+                            "font/woff2": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            },
+                            "image/jpeg": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            },
+                            "image/png": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Dosya",
+                        "headers": {
+                            "Content-Disposition": {
+                                "description": "attachment; filename*=UTF-8''…",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token bu Medya için geçerli değil (media_link_invalid) ya da süresi geçti (media_link_expired)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Medya yok ya da arşivde"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Virüs taraması sürüyor (media_scanning, retryAfterSeconds)"
+                    },
+                    "410": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Tarama dosyayı reddetti, dosya silindi (media_rejected, scanResult)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Medya kapalı (private_media_disabled)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/octet-stream": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "application/pdf": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "application/zip": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "font/otf": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "font/ttf": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "font/woff2": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "image/jpeg": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "image/png": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (düz metin)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Medya deposuna ulaşılamıyor, sonra yeniden deneyin (private_media_unavailable)"
+                    }
+                },
+                "security": [],
+                "summary": "Okuma bağlantısıyla özel Medyayı indir",
+                "tags": [
+                    "Medya"
+                ]
+            }
+        },
+        "/media/{id}/links": {
+            "post": {
+                "description": "Özel Medyanın içeriğini beş dakika açan bağlantı (url, GET /media/{id}/content?token=…) ve bitiş anı. Yetki: amacın sahibi ürünün media:attach taşıyan servis hesabı, kendi özel amacındaki Medya için, bağlantıyı açacak kişinin adına (onBehalfOf zorunlu; core'da kaydı olmayan kişi Keycloak'tan alınır, etkin olmayan hesap 422); ya da media:private:read (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read) olan kişi, core'un özel Medyası (sertifika dosyaları) için kendi adına (onBehalfOf gönderilmez, \"\" ya da null da gönderilmez). Taranan amaçta Medya ancak temiz bulununca açılır. Her bağlantı verilmeden önce erişim kaydına yazılır. Gövde yalnız yetki denetiminden sonra okunur; özel Medya kapalıysa her çağrıya 422 private_media_disabled.",
+                "operationId": "createMediaReadLink",
+                "parameters": [
+                    {
+                        "description": "Medya kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/MediaReadLinkRequest",
+                                "description": "Kimin adına (yalnız servis hesabı)"
+                            }
+                        }
+                    },
+                    "description": "Kimin adına (yalnız servis hesabı)"
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/media.ReadLink"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik ya da gövde geçersiz, onBehalfOf eksik ya da (yönetici için) fazla"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ürünün media:attach taşıyan servis hesabı ya da özel Medya okuma yetkisi olan kişi değil (media_link_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Medya yok, özel değil ya da çağıranın amacından değil"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Virüs taraması sürüyor; bekleyip yeniden deneyin (media_scanning, retryAfterSeconds)"
+                    },
+                    "410": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Tarama dosyayı reddetti, dosya silindi (media_rejected, scanResult)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Medya kapalı (private_media_disabled) ya da onBehalfOf etkin bir hesap değil (media_link_subject_inactive)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "onBehalfOf'un hesabı şu an kurulamıyor, sonra yeniden deneyin (media_link_subject_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Özel Medyaya okuma bağlantısı al",
+                "tags": [
+                    "Medya"
+                ]
+            }
+        },
+        "/media/{id}/restore": {
+            "post": {
+                "description": "Arşivlenmiş Medyayı geri alır ve kaydını döner; arşivde değilse olduğu gibi döner. Geri alınan Medyanın bağlanmamışsa silinme süresi amacına göre yeniden başlar. Dosyası silinmişse 410, silinmekteyse 409. Yetki: media:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK) ve servis hesabı geri alamaz.",
+                "operationId": "restoreMedia",
+                "parameters": [
+                    {
+                        "description": "Medya kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/media.Media"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Medya yönetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Medya yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosyası silinmekte"
+                    },
+                    "410": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosyası silinmiş"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Medyayı arşivden geri al",
+                "tags": [
+                    "Medya"
+                ]
+            }
+        },
         "/members": {
             "get": {
                 "description": "Adında q'nun her kelimesi geçen etkin Üyeler (Türkçe harfli ya da harfsiz yazılabilir), soyada, ada ve kimliğe göre; okul e-postası maskeli. Kulüp adresi verilecek kişiyi seçmek için (SkyMail). İstemci başına dakikada bütçe; aşılınca 429 members_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.",
@@ -25107,6 +26583,345 @@
                 "summary": "Bileti oturumda yoklamaya al",
                 "tags": [
                     "Başvurular ve biletler"
+                ]
+            }
+        },
+        "/uploads": {
+            "post": {
+                "description": "Büyük dosyayı tarayıcıdan doğrudan depoya gönderme (Doğrudan yükleme) başlatır: 201 ile yükleme ve her parça için imzalı adres (16 MiB'lık parçalar; her parçaya tam size bayt PUT edilir, yanıttaki ETag saklanır). Parça adresleri bir saat, yükleme 12 saat geçerli; yanıt önbelleğe alınmaz. Amaçlar: club_file (PDF, ZIP; 1 GiB) ve video (MP4; 2 GiB) etkinlik oluşturabilen ya da Ortak düzenleyici, news_file (PDF; 50 MiB) haber yazarı; yalnız sunucuda açılmış olanlar (MEDIA_DIRECT_UPLOAD_PURPOSES), özel amaçlar henüz değil. limits amacın türlerini ve en büyük boyutunu yalnız daraltabilir. size dosyanın tam bayt sayısıdır. Kişi başına Doğrudan yükleme bütçesi (aynı anda 3 açık yükleme, günde 10 GiB; sunucuda değişebilir) tek adımlı yüklemeninkinden ayrıdır; aşılınca 429 media_rate_limited (Retry-After; limit, maxOpenUploads, maxDailyBytes, retryAfterSeconds).",
+                "operationId": "startDirectUpload",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DirectUploadStart",
+                                "description": "Amaç, dosya adı, boyut ve isteğe bağlı daraltılmış sınırlar"
+                            }
+                        }
+                    },
+                    "description": "Amaç, dosya adı, boyut ve isteğe bağlı daraltılmış sınırlar",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/media.DirectUpload"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde ya da boyut geçersiz; amaç bilinmiyor (purpose_unknown), amaç POST /media ile yüklenir (purpose_requires_single_step), sınırlar amacınkinden geniş (media_limits_too_wide, allowedTypes, maxBytes), dosya adı geçersiz (media_name_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi bu amaçla yükleyemez (purpose_forbidden) ya da hesap silinmekte"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Boyut amacın ya da daraltılmış sınırın üstünde (media_too_large, maxBytes)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Amaç burada Doğrudan yüklemeye açık değil ya da kullanılamıyor (purpose_not_available), özel Medya kapalı (private_media_disabled)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin Doğrudan yükleme bütçesi aşıldı (media_rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Doğrudan yükleme bu core'da yok (direct_upload_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Doğrudan yüklemeyi başlat",
+                "tags": [
+                    "Medya"
+                ]
+            }
+        },
+        "/uploads/{id}/complete": {
+            "post": {
+                "description": "Gönderilen parçaları (her biri, sırayla, PUT yanıtındaki ETag'le) birleştirir; boyutu ve dosyanın türünü (ilk baytlarından) denetler, Medyayı oluşturur ve POST /media gibi 201 ile döner. Yanıtı kaybolan tamamlamanın tekrarı aynı Medyayı döner. Virüs taramalı amaçta Medya scanning durumunda başlar ve temiz bulununca sunulur. Amacın reddettiği dosya yüklemeyi sonlandırır; yeni yükleme başlatılmalı. Yalnız yüklemeyi başlatan kişi tamamlar.",
+                "operationId": "completeDirectUpload",
+                "parameters": [
+                    {
+                        "description": "Yükleme kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DirectUploadCompletion",
+                                "description": "Bütün parçalar, sırayla, ETag'leriyle"
+                            }
+                        }
+                    },
+                    "description": "Bütün parçalar, sırayla, ETag'leriyle",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/media.Media"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde geçersiz; parçalar depodakiler değil (upload_parts_mismatch); amaç artık bilinmiyor (purpose_unknown)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi bu amaçla artık yükleyemez (purpose_forbidden) ya da hesap silinmekte"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yükleme yok, kişinin değil ya da bitti"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başka bir istek tamamlıyor; birkaç saniye sonra yeniden deneyin (upload_completing, retryAfterSeconds)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Boyut amacın sınırının üstünde (media_too_large, maxBytes)"
+                    },
+                    "415": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosyanın türü amaca uymuyor (media_type_not_allowed, allowedTypes)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Depodaki dosya bildirilen boyutta değil (upload_size_mismatch, declaredSize, size); amaç kullanılamıyor (purpose_not_available)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Tamamlama süresini aştı, yeniden deneyin (upload_claim_lost, retryAfterSeconds); Doğrudan yükleme bu core'da yok (direct_upload_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Doğrudan yüklemeyi tamamla",
+                "tags": [
+                    "Medya"
+                ]
+            }
+        },
+        "/uploads/{id}/parts": {
+            "post": {
+                "description": "Kesilen Doğrudan yüklemeyi sürdürmek için: depodaki parçalar (uploaded, ETag'leriyle) ve kalan parçalara yeni imzalı adresler. Yalnız yüklemeyi başlatan kişi görür; başkasının, biten ya da süresi geçen yükleme 404. Amaç sunucuda kapatıldıysa yükleme sonlanır (422 purpose_not_available). Yanıt önbelleğe alınmaz.",
+                "operationId": "listDirectUploadParts",
+                "parameters": [
+                    {
+                        "description": "Yükleme kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/media.DirectUpload"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yükleme yok, kişinin değil ya da bitti"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yükleme şu an tamamlanıyor (upload_completing, retryAfterSeconds)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Amaç Doğrudan yüklemeye artık açık değil, yükleme sonlandı (purpose_not_available)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Doğrudan yükleme bu core'da yok (direct_upload_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yüklemenin parçalarını yeniden al",
+                "tags": [
+                    "Medya"
                 ]
             }
         },
