@@ -3,10 +3,13 @@ package certificate
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
+	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"math"
@@ -207,9 +210,33 @@ func TestLegacyLayoutIsStoredAndPrintedAsBefore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if html != string(golden) {
+	if samePixels(t, html) != samePixels(t, string(golden)) {
 		t.Fatalf("a layout without a placement prints differently:\n%s", html)
 	}
+}
+
+var pngDataURL = regexp.MustCompile(`data:image/png;base64,([A-Za-z0-9+/=]+)`)
+
+// samePixels replaces every PNG data URL by its decoded pixels' digest. The
+// page must print as before, pixel for pixel; the PNG encoder's bytes are
+// Go's to change (compress/flate's output changed in Go 1.27).
+func samePixels(t *testing.T, html string) string {
+	t.Helper()
+	return pngDataURL.ReplaceAllStringFunc(html, func(url string) string {
+		data, err := base64.StdEncoding.DecodeString(pngDataURL.FindStringSubmatch(url)[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		bounds := img.Bounds()
+		pixels := image.NewNRGBA(bounds)
+		draw.Draw(pixels, bounds, img, bounds.Min, draw.Src)
+		sum := sha256.Sum256(pixels.Pix)
+		return fmt.Sprintf("data:image/png;pixels=%dx%d:%s", bounds.Dx(), bounds.Dy(), hex.EncodeToString(sum[:]))
+	})
 }
 
 var placedImage = regexp.MustCompile(`<main class="page"><img alt="" aria-hidden="true" style="position:absolute;left:([-0-9.e+]+)px;top:([-0-9.e+]+)px;width:([0-9.e+]+)px;height:([0-9.e+]+)px" src="data:image/png;base64,`)

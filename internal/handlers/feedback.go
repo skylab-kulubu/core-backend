@@ -69,6 +69,20 @@ func (h *FeedbackHandler) CloseEvent(c fiber.Ctx) error {
 
 // CloseSession is POST /v1/sessions/{id}/feedback/close: the same for the
 // Session's form.
+//
+//	@Summary		Oturumun geri bildirim formunu kapat
+//	@Description	Panel oturumun geri bildirim formunu Forms'ta kapattığında core'a bildirir: formun davetlerinin gitmemiş hatırlatmaları kalıcı olarak iptal edilir; form yeniden açılsa da geri gelmez. cancelled iptal edilen hatırlatma sayısıdır. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.
+//	@ID				closeSessionFeedback
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Oturum kimliği"	format(uuid)
+//	@Success		200	{object}	feedbackCloseResult
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok, ya da görülemeyen taslağın"
+//	@Router			/sessions/{id}/feedback/close [post]
 func (h *FeedbackHandler) CloseSession(c fiber.Ctx) error {
 	p, ev, t, done, err := h.sessionTarget(c)
 	if done {
@@ -87,6 +101,19 @@ func (h *FeedbackHandler) close(c fiber.Ctx, p authz.Principal, ev event.Event, 
 	}
 	return c.JSON(fiber.Map{"cancelled": n})
 }
+
+// feedbackSendResult is the answer of a feedback form's "Şimdi gönder", for
+// the document: sent, and on 202 how many Tickets were queued.
+type feedbackSendResult struct {
+	Sent       bool `json:"sent"`
+	Recipients int  `json:"recipients,omitempty"`
+} //	@name	FeedbackSendResult
+
+// feedbackCloseResult is the answer of a closed feedback form, for the
+// document: how many reminders were cancelled.
+type feedbackCloseResult struct {
+	Cancelled int `json:"cancelled"`
+} //	@name	FeedbackCloseResult
 
 // SendWith gives the handler its "Şimdi gönder".
 func (h *FeedbackHandler) SendWith(sender FeedbackSender) *FeedbackHandler {
@@ -113,6 +140,22 @@ func (h *FeedbackHandler) SendEventNow(c fiber.Ctx) error {
 
 // SendSessionNow is POST /v1/sessions/{id}/feedback/send: the Session's
 // form.
+//
+//	@Summary		Oturumun geri bildirim formunu şimdi gönder
+//	@Description	Oturumun geri bildirim formunu biletlilere hemen postalar ("Şimdi gönder"). 202: gönderim kuyruğa alındı, recipients kuyruğa giren bilet sayısı. 200 sent false: form zamanlanmış gönderimle ya da elle zaten gönderilmişti. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.
+//	@ID				sendSessionFeedback
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Oturum kimliği"	format(uuid)
+//	@Success		200	{object}	feedbackSendResult	"Zaten gönderilmiş (sent false)"
+//	@Success		202	{object}	feedbackSendResult	"Kuyruğa alındı (sent true, recipients)"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok, ya da görülemeyen taslağın"
+//	@Failure		409	{object}	openapi.Problem	"Oturumun formu yok (feedback_form_missing) ya da gönderilemez: taslak, iptal edilmiş etkinlik ya da oturum (feedback_not_sendable)"
+//	@Router			/sessions/{id}/feedback/send [post]
 func (h *FeedbackHandler) SendSessionNow(c fiber.Ctx) error {
 	p, ev, t, done, err := h.sessionTarget(c)
 	if done {

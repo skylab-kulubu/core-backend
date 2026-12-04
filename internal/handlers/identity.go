@@ -44,10 +44,22 @@ type addMemberBody struct {
 }
 
 type createUserBody struct {
-	Email     string `json:"email"`
-	FirstName string `json:"firstName"`
-	LastName  string `json:"lastName"`
-}
+	Email     string `json:"email" validate:"required" example:"ayse@example.com"`
+	FirstName string `json:"firstName" example:"Ayşe"`
+	LastName  string `json:"lastName" example:"Işık"`
+} //	@name	UserCreate
+
+// userPatchBody is PATCH /v1/users/{id}'s body, for the document: a field
+// left out keeps its value.
+type userPatchBody struct {
+	FirstName  *string `json:"firstName" example:"Ayşe"`
+	LastName   *string `json:"lastName" example:"Işık"`
+	Linkedin   *string `json:"linkedin"`
+	University *string `json:"university"`
+	Faculty    *string `json:"faculty"`
+	Department *string `json:"department"`
+	Phone      *string `json:"phone" example:"+905550000000"`
+} //	@name	UserPatch
 
 func caller(c fiber.Ctx) (authz.Principal, error) {
 	ident, ok := c.Locals(authn.LocalsIdentity).(authn.Identity)
@@ -433,6 +445,16 @@ func (h *IdentityHandler) Members(c fiber.Ctx) error {
 
 // ManagedGroups answers GET /v1/users/me/managed-groups: the Teams the
 // caller manages, as a tree (docs/team-delegation.md).
+//
+//	@Summary		Yönettiğim ekipleri getir
+//	@Description	Girişli kişinin yönettiği ekipler, ağaç olarak: Privileged kişiye bütün ekipler (Privileged okuyucuya yalnız okuma kararıyla), ekip yetkilendirmesi açıksa Lidere kendi ekipleri, başkasına ve servis hesabına boş liste. Her düğümde kişinin o ekipteki kararları (can: group.read, members.write, leaders.write). Yalnız arayüz ipucudur; her istek yeniden karar verilir.
+//	@ID				listMyManagedGroups
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{array}	identity.ManagedNode
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Router			/users/me/managed-groups [get]
 func (h *IdentityHandler) ManagedGroups(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -547,6 +569,18 @@ func (h *IdentityHandler) RemoveMember(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
+// ListClientRoles answers GET /v1/client-roles.
+//
+//	@Summary		Client rollerini listele
+//	@Description	Keycloak'taki client'ların rolleri (Keycloak'ın kendi client'ları hariç), client ve rol adına göre sıralı. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur.
+//	@ID				listClientRoles
+//	@Tags			Kişiler
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{array}	identity.ClientRole
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Kişileri okuma yetkisi yok"
+//	@Router			/client-roles [get]
 func (h *IdentityHandler) ListClientRoles(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -559,6 +593,22 @@ func (h *IdentityHandler) ListClientRoles(c fiber.Ctx) error {
 	return c.JSON(roles)
 }
 
+// ListUsers answers GET /v1/users?q=&role=.
+//
+//	@Summary		Kişileri listele
+//	@Description	Keycloak'taki kişiler; silinmiş ya da silinmekte olanlar listede yok, ötekiler status active ile döner. q ad, soyad ve e-postada arar. role=skyforms:… verilirse yalnız o Forms rolünü taşıyanlar. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur. users:manage ve Privileged okuyucu kaydın tamamını, yalnız users:read taşıyan sınırlı kaydı (id, e-posta, ad, soyad, fotoğraf, status, displayName) görür. Okuma yetkisi olmayan üye ya da Forms koltuğu sahibi yalnız role=skyforms:access ile koltuk sahiplerini arar (açıksa): q en az 3 harf (daha kısası boş liste), en çok 10 kişi, e-posta q'nun kendisi değilse maskeli, kişi başına dakikada 30 arama (aşılınca 429 rate_limited).
+//	@ID				listUsers
+//	@Tags			Kişiler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			q	query	string	false	"Aranan metin: ad, soyad ya da e-posta"
+//	@Param			role	query	string	false	"Yalnız bu Forms rolünü taşıyanlar; skyforms: ile başlar"
+//	@Success		200	{array}	identity.Person
+//	@Failure		400	{object}	openapi.Problem	"role skyforms: ile başlamıyor"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Kişileri okuma yetkisi yok ve koltuk araması da yapamaz"
+//	@Failure		429	{object}	openapi.Problem	"Koltuk araması bütçesi aşıldı (rate_limited)"
+//	@Router			/users [get]
 func (h *IdentityHandler) ListUsers(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -582,6 +632,22 @@ func (h *IdentityHandler) ListUsers(c fiber.Ctx) error {
 // holds, newest first (docs/user-accounts.md "The user list"). page counts
 // from 1, size is 50 by default and at most 100; a page or size it cannot
 // read is 400 once the caller may read users.
+//
+//	@Summary		Kişi dizinini sayfala
+//	@Description	core'un kendi kayıtlarındaki etkin kişiler, en yeni önce; Keycloak okunmaz. page 1'den sayar; size varsayılan 50, en çok 100 (daha büyüğü 100 sayılır). filter no_school_email okul e-postası olmayanları, new bu ay (İstanbul saatiyle) kaydı açılanları verir. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read). Yalnız users:read taşıyan sınırlı kaydı görür, createdAt görmez, q yalnız e-posta ve adlarda arar ve filter kullanamaz (403).
+//	@ID				listUserDirectory
+//	@Tags			Kişiler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			q	query	string	false	"Aranan metin"
+//	@Param			filter	query	string	false	"Süzgeç"	Enums(no_school_email,new)
+//	@Param			page	query	int	false	"Sayfa, 1'den"	default(1)	minimum(1)	maximum(1000000)
+//	@Param			size	query	int	false	"Sayfa boyu; 100'den büyüğü 100 sayılır"	default(50)	minimum(1)
+//	@Success		200	{object}	identity.UserDirectoryPage
+//	@Failure		400	{object}	openapi.Problem	"page, size ya da filter geçersiz; page 1000000'u aşıyor (page_invalid)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Kişileri okuma yetkisi yok ya da sınırlı okuyucu filter kullandı"
+//	@Router			/users/directory [get]
 func (h *IdentityHandler) UserDirectory(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -614,6 +680,21 @@ func (h *IdentityHandler) UserDirectory(c fiber.Ctx) error {
 	return c.JSON(page)
 }
 
+// GetUser answers GET /v1/users/{id}: the person card.
+//
+//	@Summary		Kişi kartını getir
+//	@Description	Kişinin kartı. users:manage ya da Privileged okuyucu (global:read) kartın tamamını görür: profil alanları, telefon, öğrenci kartı, gruplar, gruplardan gelen ve doğrudan verilen client rolleri. Yalnız users:read taşıyan sınırlı kartı (id, e-posta, ad, soyad, fotoğraf) görür. Silinmiş ya da silinmekte olan kişi 200 ile yalnız id, status ve Silinmiş kullanıcı adıyla döner. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur.
+//	@ID				getUser
+//	@Tags			Kişiler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
+//	@Success		200	{object}	identity.UserCard
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Kişileri okuma yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Kişi yok"
+//	@Router			/users/{id} [get]
 func (h *IdentityHandler) GetUser(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -630,6 +711,27 @@ func (h *IdentityHandler) GetUser(c fiber.Ctx) error {
 	return c.JSON(card)
 }
 
+// PatchUser answers PATCH /v1/users/{id}: the person's profile, and the
+// names in Keycloak too.
+//
+//	@Summary		Kişinin profilini değiştir
+//	@Description	Verilen alanları yazar; verilmeyen alan kalır. Ad ve soyad önce kişinin Keycloak hesabına yazılır (token, e-posta ve Hesap merkezi oradan okur): değişen ad kişinin kendi hesabında yazılamaz (409 own_account; Hesap merkezi kullanılır), servis hesabında da (409 service_account); Privileged kişinin adını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). YTÜ bağlı kişinin üniversite, fakülte ve bölümü değişmez (409 ytu_managed_field). Ad değişikliği Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yanıt GET /users/{id} kartıdır. Yetki: users:manage (Privileged okuyucu yazamaz).
+//	@ID				updateUser
+//	@Tags			Kişiler
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
+//	@Param			body	body	userPatchBody	true	"Değişecek alanlar"
+//	@Success		200	{object}	identity.UserCard
+//	@Failure		400	{object}	openapi.Problem	"id ya da gövde geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
+//	@Failure		404	{object}	openapi.Problem	"Kişi yok"
+//	@Failure		409	{object}	openapi.Problem	"Kendi hesabının adı (own_account), servis hesabı (service_account), YTÜ alanı (ytu_managed_field) ya da hesap durumu çakışıyor"
+//	@Failure		422	{object}	openapi.Problem	"Keycloak adı reddetti (name_invalid, account_invalid)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
+//	@Router			/users/{id} [patch]
 func (h *IdentityHandler) PatchUser(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -705,6 +807,23 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
+// AddUserExtraRole answers POST /v1/users/{id}/client-roles {clientId, role}.
+//
+//	@Summary		Kişiye client rolü ver
+//	@Description	Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Yetki: users:manage.
+//	@ID				addUserClientRole
+//	@Tags			Kişiler
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
+//	@Param			body	body	identity.ClientRole	true	"Verilecek rol"
+//	@Success		204	"Rol verildi"
+//	@Failure		400	{object}	openapi.Problem	"id ya da gövde geçersiz, clientId ya da role boş"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"users:manage yok, kişiye doğrudan rol kapalı (direct_role_not_allowed) ya da Keycloak yönetim rolü (keycloak_admin_role)"
+//	@Failure		404	{object}	openapi.Problem	"Kişi, client ya da rol yok"
+//	@Router			/users/{id}/client-roles [post]
 func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -724,6 +843,23 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
+// RemoveUserExtraRole answers DELETE /v1/users/{id}/client-roles?clientId=&role=.
+//
+//	@Summary		Kişiden client rolünü al
+//	@Description	Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Yetki: users:manage.
+//	@ID				removeUserClientRole
+//	@Tags			Kişiler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
+//	@Param			clientId	query	string	true	"Rolün client'ı"
+//	@Param			role	query	string	true	"Rolün adı"
+//	@Success		204	"Rol kaldırıldı"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		404	{object}	openapi.Problem	"Kişi, client ya da rol yok"
+//	@Router			/users/{id}/client-roles [delete]
 func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -740,6 +876,22 @@ func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
+// CreateUser answers POST /v1/users {email, firstName, lastName}.
+//
+//	@Summary		Kişi oluştur
+//	@Description	Keycloak'ta etkin bir hesap açar (kullanıcı adı e-posta), core kaydını ve Sky numarasını verir; hoş geldin e-postasını kullanıcı eşitlemesi gönderir. email zorunlu. Yetki: users:manage (Privileged okuyucu yazamaz).
+//	@ID				createUser
+//	@Tags			Kişiler
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body	createUserBody	true	"Yeni kişi"
+//	@Success		201	{object}	identity.Person
+//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, email yok ya da Keycloak hesabı reddetti (adres kullanımda)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		409	{object}	openapi.Problem	"core kaydı başka bir hesapla çakışıyor"
+//	@Router			/users [post]
 func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -760,6 +912,23 @@ func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(created)
 }
 
+// DeleteUser answers DELETE /v1/users/{id}: the account erasure request.
+//
+//	@Summary		Kişiyi sil
+//	@Description	Kişinin hesabı için silme isteği açar: hesabın erişimi kapanır ve hesap silme akışıyla silinir. Tekrar çağrı aynı isteği döner (204). Hesap silme kapalıyken ya da erişim kapısına yazılamazsa 503. Yetki: users:manage (Privileged okuyucu silemez).
+//	@ID				deleteUser
+//	@Tags			Kişiler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
+//	@Success		204	"Silme isteği açıldı"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		404	{object}	openapi.Problem	"Kişi yok"
+//	@Failure		409	{object}	openapi.Problem	"Kişi zaten silinmiş ya da kaydı çakışıyor"
+//	@Failure		503	{object}	openapi.Problem	"Hesap silme kapalı ya da erişim kapısı yazılamadı"
+//	@Router			/users/{id} [delete]
 func (h *IdentityHandler) DeleteUser(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -775,6 +944,21 @@ func (h *IdentityHandler) DeleteUser(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
+// LogoutAllSessions answers POST /v1/users/{id}/logout.
+//
+//	@Summary		Kişinin oturumlarını kapat
+//	@Description	Kişinin bütün Keycloak oturumlarını sonlandırır. Yetki: users:manage.
+//	@ID				logoutUser
+//	@Tags			Kişiler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
+//	@Success		204	"Oturumlar kapandı"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		404	{object}	openapi.Problem	"Kişi yok"
+//	@Router			/users/{id}/logout [post]
 func (h *IdentityHandler) LogoutAllSessions(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
