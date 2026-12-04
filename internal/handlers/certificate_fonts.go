@@ -18,6 +18,21 @@ const fontCacheControl = "private, max-age=86400"
 // (docs/certificate-fonts.md); without team, the club's. With
 // ?template={id}, that template's editor's list: its team's and the club's,
 // and the fonts its draft keeps (draftOnly).
+//
+//	@Summary		Sertifika yazı tiplerini listele
+//	@Description	team verilirse o ekibin ve kulübün güncel sertifika yazı tipleri, verilmezse yalnız kulübünkiler; kişinin kullanabildikleri. template verilirse o şablonun düzenleyicisinin listesi: şablonun ekibinin ve kulübün yazı tipleri, ardından taslağın kullandığı başka (arşivdeki ya da başka ekibin) yazı tipleri draftOnly ile (team yok sayılır). Yanıt önbelleğe alınmaz. Yetki: ekibin yazı tiplerini o ekibin şablonlarını okuyabilen ya da etkinliklerini düzenleyebilen; kulübünküleri bir şablon okuyabilen ya da certificate_asset yükleyebilen kullanır; template ile o şablonu yazabilen.
+//	@ID				listCertificateFonts
+//	@Tags			Sertifika şablonları
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			team	query	string	false	"Ekip kodu"
+//	@Param			template	query	string	false	"Düzenlenen şablon"	format(uuid)
+//	@Success		200	{array}	certificate.Font
+//	@Failure		400	{object}	openapi.Problem	"template uuid değil"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Ekibin ya da hiçbir yazı tipini kullanma yetkisi yok; template'deki şablonu yazma yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"template'deki şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
+//	@Router			/certificate-fonts [get]
 func (h *CertificateHandler) ListFonts(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -42,6 +57,23 @@ func (h *CertificateHandler) ListFonts(c fiber.Ctx) error {
 // CreateFont answers POST /v1/certificate-fonts {mediaId, ownerTeam}: the
 // caller's certificate_font upload, checked by pdf-tools, kept as the
 // team's (or the club's) font. 201 with the font.
+//
+//	@Summary		Sertifika yazı tipi ekle
+//	@Description	Kişinin kendi certificate_font yüklemesini (TTF, OTF, WOFF2; en çok 10 MiB) pdf-tools'ta denetletir, WOFF2 olarak saklar ve ekibin (ownerTeam boşsa kulübün) yazı tipi olarak 201 ile döner. Aile adı, kalınlık ve eğiklik dosyadan okunur; ekibin aynı yüzü zaten varsa 409 font_exists (fontId ile). missingTurkish yazı tipinde olmayan harfleri söyler. Yetki: ekibin şablonlarını oluşturabilen (certificate:manage, ya da ADMIN, YK grubu; ekibin Lideri, üst ekibin Lideri dahil; certificate:template:manage rolüyle ekibin üyesi); kulübünkini yalnız certificate:manage.
+//	@ID				createCertificateFont
+//	@Tags			Sertifika şablonları
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body	certificate.FontInput	true	"Yüklenen dosyanın Media id'si ve ekip"
+//	@Success		201	{object}	certificate.Font
+//	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz ya da mediaId yok; dosya okunamıyor (font_unreadable), çok büyük (font_too_large), desteklenmiyor (font_unsupported) ya da gömülmesine izin vermiyor (font_embedding_restricted); depo kurulu değil (asset_storage_unavailable); pdf-tools başka bir nedenle reddetti (render_failed)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Ekibin yazı tiplerini yönetme yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Media yok, certificate_font değil ya da kişinin değil"
+//	@Failure		409	{object}	openapi.Problem	"Ekibin aynı yüzü var (font_exists: fontId)"
+//	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable)"
+//	@Router			/certificate-fonts [post]
 func (h *CertificateHandler) CreateFont(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -60,6 +92,19 @@ func (h *CertificateHandler) CreateFont(c fiber.Ctx) error {
 
 // FontFile answers GET /v1/certificate-fonts/{id}/file: the font's checked
 // WOFF2, which the editor loads with the FontFace API.
+//
+//	@Summary		Sertifika yazı tipinin dosyasını al
+//	@Description	Yazı tipinin denetlenmiş WOFF2 dosyası; düzenleyici FontFace ile yükler. Arşivdeki yazı tipinin de dosyası döner. Kişinin tarayıcısında bir gün tutulur (private, max-age=86400; nosniff). Yetki: yazı tipini kullanabilen (listeleme kuralı) ya da onu kullanan bir şablonu okuyabilen; başkasına 404.
+//	@ID				getCertificateFontFile
+//	@Tags			Sertifika şablonları
+//	@Security		keycloak
+//	@Produce		font/woff2
+//	@Param			id	path	string	true	"Yazı tipi"	format(uuid)
+//	@Success		200	{file}	binary	"WOFF2 yazı tipi"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil; dosya WOFF2 değil (asset_type_unsupported), boş (asset_empty) ya da çok büyük (asset_too_large); depo kurulu değil (asset_storage_unavailable)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		404	{object}	openapi.Problem	"Yazı tipi ya da dosyası yok veya kişi kullanamıyor"
+//	@Router			/certificate-fonts/{id}/file [get]
 func (h *CertificateHandler) FontFile(c fiber.Ctx) error {
 	p, id, err := certificateTemplateCaller(c)
 	if err != nil {
@@ -78,6 +123,19 @@ func (h *CertificateHandler) FontFile(c fiber.Ctx) error {
 // ArchiveFont answers DELETE /v1/certificate-fonts/{id}: the font is
 // archived, not deleted (204). Drafts and versions that use it go on
 // printing it; no new element may.
+//
+//	@Summary		Sertifika yazı tipini arşivle
+//	@Description	Yazı tipini arşivler, silmez: onu kullanan taslaklar ve sürümler basmaya devam eder, yeni öğe seçemez. Zaten arşivdeyse de 204. Yetki: ekleme kuralı (ekibin şablonlarını oluşturabilen; kulübünkini yalnız certificate:manage). Kullanabilen ama yönetemeyen 403, ikisi de olmayan 404.
+//	@ID				archiveCertificateFont
+//	@Tags			Sertifika şablonları
+//	@Security		keycloak
+//	@Param			id	path	string	true	"Yazı tipi"	format(uuid)
+//	@Success		204	"Yazı tipi arşivlendi"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Yazı tipini kullanabiliyor ama yönetemiyor"
+//	@Failure		404	{object}	openapi.Problem	"Yazı tipi yok ya da kişi kullanamıyor"
+//	@Router			/certificate-fonts/{id} [delete]
 func (h *CertificateHandler) ArchiveFont(c fiber.Ctx) error {
 	p, id, err := certificateTemplateCaller(c)
 	if err != nil {
