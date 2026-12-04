@@ -2,12 +2,14 @@ package memberstate
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/coreevents"
 )
 
 func render(s *State) string {
@@ -137,5 +139,28 @@ func TestWaitPass(t *testing.T) {
 	tick <- now
 	if r.waitPass(ctx, tick, &deferred, now) {
 		t.Fatal("a tick forced a pass")
+	}
+}
+
+// The recorder's metrics name an event by its CloudEvents type, as the
+// relay's and every consumer's do (one form), every type's series there
+// from the start.
+func TestRecorderMetricsAreByCloudEventsType(t *testing.T) {
+	t.Parallel()
+	r := NewRecorder(nil, nil, Options{})
+	r.changes[coreevents.TypeYKLeft] = 2
+	metrics := r.Prometheus()
+	for _, typ := range coreevents.Types {
+		want := 0
+		if typ == coreevents.TypeYKLeft {
+			want = 2
+		}
+		series := fmt.Sprintf("skylab_member_state_changes_total{type=%q} %d\n", coreevents.CloudType(typ), want)
+		if !strings.Contains(metrics, series) {
+			t.Errorf("no %q in:\n%s", series, metrics)
+		}
+	}
+	if strings.Contains(metrics, `{type="core.`) {
+		t.Errorf("a routing key as the type:\n%s", metrics)
 	}
 }

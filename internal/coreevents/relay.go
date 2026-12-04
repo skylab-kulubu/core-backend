@@ -166,7 +166,7 @@ func (r *Relay) Pass(ctx context.Context) (int, error) {
 				return i, err
 			}
 			r.count(r.published, x.kind)
-			r.logf(`{"event":"core_event_published","type":%q,"id":%q}`, x.kind, x.id.String())
+			r.logf(`{"event":"core_event_published","type":%q,"id":%q}`, CloudType(x.kind), x.id.String())
 			continue
 		}
 		reason := events.PublishFailure(err)
@@ -178,7 +178,7 @@ func (r *Relay) Pass(ctx context.Context) (int, error) {
 			return i, dbErr
 		}
 		r.logf(`{"event":"core_event_publish_failed","level":"warn","type":%q,"id":%q,"reason":%q,"attempts":%d,"retry_in":%q}`,
-			x.kind, x.id.String(), reason, x.attempts+1, wait.String())
+			CloudType(x.kind), x.id.String(), reason, x.attempts+1, wait.String())
 		if ctx.Err() != nil || reason == "not_connected" || reason == "blocked" || reason == "closed" || reason == "timeout" {
 			// The broker or the channel: the rest wait for the next
 			// pass, untouched.
@@ -209,7 +209,7 @@ func (r *Relay) Prometheus() string {
 	var b strings.Builder
 	b.WriteString("# TYPE skylab_core_events_published_total counter\n")
 	for _, t := range Types {
-		fmt.Fprintf(&b, "skylab_core_events_published_total{type=%q} %d\n", t, r.published[t])
+		fmt.Fprintf(&b, "skylab_core_events_published_total{type=%q} %d\n", CloudType(t), r.published[t])
 	}
 	b.WriteString("# TYPE skylab_core_events_publish_failures_total counter\n")
 	for _, reason := range events.PublishFailures {
