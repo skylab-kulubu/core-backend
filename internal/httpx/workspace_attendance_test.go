@@ -212,7 +212,7 @@ func TestWorkspaceAttendance(t *testing.T) {
 		t.Errorf("rows after the close %v", statuses)
 	}
 	wantStatus(t, "a closed meeting's code", e.checkIn("dk", last), fiber.StatusConflict, workspace.CodeMeetingClosed)
-	wantStatus(t, "notice after the close", e.send("nlpMember", fiber.MethodDelete, meeting+"/absence-notice", ""), fiber.StatusNotFound, "")
+	wantStatus(t, "notice after the close", e.send("nlpMember", fiber.MethodDelete, meeting+"/absence-notice", ""), fiber.StatusConflict, workspace.CodeMeetingNotEditable)
 	e.now = e.now.Add(time.Minute)
 	wantStatus(t, "a mark after the close", mark("leader", "dk", "present"), fiber.StatusOK, "")
 	wantStatus(t, "joined later", mark("leader", "outsider", "present"), fiber.StatusConflict, workspace.CodeAttendanceNotRecorded)
