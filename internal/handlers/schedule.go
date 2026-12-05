@@ -129,7 +129,7 @@ func (h *ScheduleHandler) ListDays(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Günü geri alma yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Gün ya da etkinliği yok"
+//	@Failure		404	{object}	openapi.Problem	"Gün ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Etkinlik arşivde ya da bir oturumun formu başka yerde (form_in_use)"
 //	@Router			/event-days/{id}/restore [post]
 func (h *ScheduleHandler) RestoreDay(c fiber.Ctx) error {
@@ -189,7 +189,7 @@ func (h *ScheduleHandler) GetDay(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Gövde okunamadı ya da eventId yok"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğe gün ekleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da arşivde"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
 //	@Router			/event-days [post]
 func (h *ScheduleHandler) CreateDay(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -224,7 +224,7 @@ func (h *ScheduleHandler) CreateDay(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Günü düzenleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Gün ya da etkinliği yok ya da arşivde"
+//	@Failure		404		{object}	openapi.Problem	"Gün ya da etkinliği yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
 //	@Router			/event-days/{id} [put]
 func (h *ScheduleHandler) UpdateDay(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -260,7 +260,7 @@ func (h *ScheduleHandler) UpdateDay(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Günü silme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Gün ya da etkinliği yok"
+//	@Failure		404	{object}	openapi.Problem	"Gün ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
 //	@Router			/event-days/{id} [delete]
 func (h *ScheduleHandler) DeleteDay(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -334,7 +334,7 @@ func (h *ScheduleHandler) ListSessions(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Oturumu geri alma yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok"
+//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Etkinlik ya da gün arşivde, saatler geçersiz ya da form başka yerde (form_in_use)"
 //	@Router			/sessions/{id}/restore [post]
 func (h *ScheduleHandler) RestoreSession(c fiber.Ctx) error {
@@ -471,7 +471,7 @@ func (h *ScheduleHandler) SessionQR(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Gövde okunamadı ya da alan eksik, geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğe oturum ekleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Gün ya da etkinliği yok"
+//	@Failure		404		{object}	openapi.Problem	"Gün ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409		{object}	openapi.Problem	"Geri bildirim formu başka yerde kullanılıyor (form_in_use)"
 //	@Router			/sessions [post]
 func (h *ScheduleHandler) CreateSession(c fiber.Ctx) error {
@@ -515,7 +515,7 @@ func (h *ScheduleHandler) CreateSession(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, alan eksik"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Oturumu düzenleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok"
+//	@Failure		404		{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409		{object}	openapi.Problem	"Geri bildirim formu başka yerde kullanılıyor (form_in_use)"
 //	@Router			/sessions/{id} [put]
 func (h *ScheduleHandler) UpdateSession(c fiber.Ctx) error {
@@ -554,7 +554,7 @@ func (h *ScheduleHandler) UpdateSession(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Oturumu silme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok"
+//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
 //	@Router			/sessions/{id} [delete]
 func (h *ScheduleHandler) DeleteSession(c fiber.Ctx) error {
 	p, err := caller(c)

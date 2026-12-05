@@ -100,7 +100,8 @@ func TestCoOrganizersInTheEventDecisions(t *testing.T) {
 	if _, err := svc.Get(ctx, &weblabMember, draft.ID); !errors.Is(err, event.ErrNotFound) {
 		t.Errorf("a member of a leaders team sees the draft: %v", err)
 	}
-	if _, err := svc.Update(ctx, weblabMember, draft.ID, event.Event{Name: "x", Location: "YTÜ", OwnerTeam: "YK"}); !errors.Is(err, event.ErrForbidden) {
+	// The draft they may not see does not exist to them (ADR 0066).
+	if _, err := svc.Update(ctx, weblabMember, draft.ID, event.Event{Name: "x", Location: "YTÜ", OwnerTeam: "YK"}); !errors.Is(err, event.ErrNotFound) {
 		t.Errorf("a member of a leaders team edits: %v", err)
 	}
 	if _, err := svc.Publish(ctx, coLeader, draft.ID, false); err != nil {

@@ -89,7 +89,7 @@ type walkInBody struct {
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Bilet bekleme listesinde (ticket_waitlisted) ya da iptal (ticket_cancelled), etkinlik dolu (event_full; waitlistEnabled), bugün zaten girmiş (already_entered; name)"
 //	@Failure		429		{object}	openapi.Problem	"Token öznesinin bütçesi aşıldı (walk_in_rate_limited)"
-//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable)"
+//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/entries/walk-in [post]
 func (h *TicketHandler) WalkIn(c fiber.Ctx) error {
 	p, err := caller(c)

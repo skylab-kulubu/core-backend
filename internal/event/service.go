@@ -495,6 +495,9 @@ func (s *service) update(ctx context.Context, p authz.Principal, id uuid.UUID, b
 	if err != nil {
 		return Event{}, err
 	}
+	if err := s.hidden(p, existing); err != nil {
+		return Event{}, err
+	}
 	if !s.authz.Allow(p, s.eventResource(existing, authz.TypeEvent), authz.Update) {
 		return Event{}, ErrForbidden
 	}
@@ -874,6 +877,9 @@ func (s *service) CreateDay(ctx context.Context, p authz.Principal, d Day) (Day,
 	if err != nil {
 		return Day{}, err
 	}
+	if err := s.hidden(p, ev); err != nil {
+		return Day{}, err
+	}
 	if !s.authz.Allow(p, s.eventResource(ev, authz.TypeEventDay), authz.Create) {
 		return Day{}, ErrForbidden
 	}
@@ -887,6 +893,9 @@ func (s *service) UpdateDay(ctx context.Context, p authz.Principal, id uuid.UUID
 	}
 	ev, err := s.eventOf(ctx, existing.EventID)
 	if err != nil {
+		return Day{}, err
+	}
+	if err := s.hidden(p, ev); err != nil {
 		return Day{}, err
 	}
 	if !s.authz.Allow(p, s.eventResource(ev, authz.TypeEventDay), authz.Update) {
@@ -904,6 +913,9 @@ func (s *service) DeleteDay(ctx context.Context, p authz.Principal, id uuid.UUID
 	}
 	ev, err := s.store.GetIncludingArchived(ctx, existing.EventID)
 	if err != nil {
+		return err
+	}
+	if err := s.hidden(p, ev); err != nil {
 		return err
 	}
 	if !s.authz.Allow(p, s.eventResource(ev, authz.TypeEventDay), authz.Delete) {
@@ -947,6 +959,9 @@ func (s *service) RestoreDay(ctx context.Context, p authz.Principal, id uuid.UUI
 	}
 	ev, err := s.store.GetIncludingArchived(ctx, existing.EventID)
 	if err != nil {
+		return Day{}, err
+	}
+	if err := s.hidden(p, ev); err != nil {
 		return Day{}, err
 	}
 	if !s.authz.Allow(p, s.eventResource(ev, authz.TypeEventDay), authz.Delete) {
@@ -1040,6 +1055,9 @@ func (s *service) CreateSession(ctx context.Context, p authz.Principal, sess Ses
 	if err != nil {
 		return Session{}, err
 	}
+	if err := s.hidden(p, ev); err != nil {
+		return Session{}, err
+	}
 	if !s.authz.Allow(p, s.eventResource(ev, authz.TypeSession), authz.Create) {
 		return Session{}, ErrForbidden
 	}
@@ -1075,6 +1093,9 @@ func (s *service) UpdateSession(ctx context.Context, p authz.Principal, id uuid.
 	}
 	ev, err := s.sessionEvent(ctx, existing.EventDayID)
 	if err != nil {
+		return Session{}, err
+	}
+	if err := s.hidden(p, ev); err != nil {
 		return Session{}, err
 	}
 	if !s.authz.Allow(p, s.eventResource(ev, authz.TypeSession), authz.Update) {
@@ -1124,6 +1145,9 @@ func (s *service) DeleteSession(ctx context.Context, p authz.Principal, id uuid.
 	if err != nil {
 		return err
 	}
+	if err := s.hidden(p, ev); err != nil {
+		return err
+	}
 	if !s.authz.Allow(p, s.eventResource(ev, authz.TypeSession), authz.Delete) {
 		return ErrForbidden
 	}
@@ -1149,6 +1173,9 @@ func (s *service) RestoreSession(ctx context.Context, p authz.Principal, id uuid
 	}
 	ev, err := s.store.GetIncludingArchived(ctx, day.EventID)
 	if err != nil {
+		return Session{}, err
+	}
+	if err := s.hidden(p, ev); err != nil {
 		return Session{}, err
 	}
 	if !s.authz.Allow(p, s.eventResource(ev, authz.TypeSession), authz.Delete) {
