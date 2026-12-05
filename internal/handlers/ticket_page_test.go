@@ -248,3 +248,37 @@ func TestTicketPageCancelRoute(t *testing.T) {
 		}
 	}
 }
+
+// No Ticket QR signer: the page and the QR answer 503 ticket_qr_unavailable
+// with Retry-After; the PDF's code stays ticket_pdf_unavailable.
+func TestTicketPageQRUnavailable(t *testing.T) {
+	t.Parallel()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	signer := ticketqr.NewSigner(ticketqr.DeriveKey(key), ticketqr.Config{})
+	store, events, users := ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore()
+	svc := ticket.NewService(store, events, authz.NewAuthorizer(authz.DefaultPolicy()), users, signer)
+	ev, err := events.Create(t.Context(), event.Event{Name: "Kamp", Location: "YTÜ", OwnerTeam: "AILAB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, err := svc.ApplyGuest(t.Context(), authz.Principal{ID: "lead", Groups: []string{"/UYELER/ARGE/AILAB/LIDERLER"}}, ev.ID,
+		ticket.GuestInfo{FirstName: "Elif", LastName: "Yılmaz", Email: "elif@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := NewTicketPageHandler(ticketpage.New(store, events, users, nil, failingPDF{}, nil, ticketpage.Config{Page: ticket.PageConfig{Grace: ticket.DefaultPageGrace}}))
+	app := fiber.New(fiber.Config{ErrorHandler: ErrorHandler})
+	app.Get("/v1/public/tickets/:key", page.Page)
+	app.Get("/v1/public/tickets/:key/qr.png", page.QR)
+	base := "/v1/public/tickets/" + applied.Ticket.AccessKey
+	for _, path := range []string{base, base + "/qr.png"} {
+		resp, err := app.Test(httptest.NewRequest(fiber.MethodGet, path, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != fiber.StatusServiceUnavailable || resp.Header.Get("Retry-After") != "30" || !strings.Contains(string(body), `"code":"ticket_qr_unavailable"`) {
+			t.Fatalf("%s: %d %s", path, resp.StatusCode, body)
+		}
+	}
+}

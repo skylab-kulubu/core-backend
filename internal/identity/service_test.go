@@ -749,6 +749,18 @@ func TestService_ListClientRolesForbiddenForMember(t *testing.T) {
 	}
 }
 
+// Taking a client role needs both its client and its name, as giving one
+// does: an empty one is ErrInvalid (400), not a call to Keycloak.
+func TestServiceRemoveUserExtraRoleNeedsTheRole(t *testing.T) {
+	t.Parallel()
+	_, _, svc := setup(t)
+	for _, role := range []identity.ClientRole{{}, {ClientID: "forms"}, {Role: "skyforms:access"}} {
+		if err := svc.RemoveUserExtraRole(context.Background(), privileged(), uuid.New(), role); !errors.Is(err, identity.ErrInvalid) {
+			t.Fatalf("%+v: %v", role, err)
+		}
+	}
+}
+
 // An admin's own account is not erased through DELETE /v1/users/{id}: 409
 // own_account, as the other account writes refuse it, and nothing is
 // requested.

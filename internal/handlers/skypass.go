@@ -155,7 +155,7 @@ func skypassError(c fiber.Ctx, err error) error {
 	case errors.Is(err, skypass.ErrConflict):
 		return problem(c, fiber.StatusConflict, "Conflict")
 	case errors.Is(err, skypass.ErrExpired):
-		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
+		return problemDetailCode(c, fiber.StatusUnauthorized, "Unauthorized", "SkyPass kodunun süresi dolmuş.", "skypass_qr_expired")
 	case errors.Is(err, skypass.ErrInvalid):
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	default:
@@ -321,7 +321,7 @@ func (h *SkyPassHandler) Mint(c fiber.Ctx) error {
 //	@Param			body	body		SkyPassVerifyRequest	true	"Okutulan değer"
 //	@Success		200		{object}	skypass.Holder
 //	@Failure		400		{object}	openapi.Problem	"Gövde, token ya da Wallet kodu geçersiz"
-//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz, ya da SkyPass token'ının süresi dolmuş"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz, ya da SkyPass token'ının süresi dolmuş (skypass_qr_expired)"
 //	@Failure		403		{object}	openapi.Problem	"ticket:validate yok"
 //	@Failure		404		{object}	openapi.Problem	"Sahibi yok ya da hesabı etkin değil"
 //	@Failure		409		{object}	openapi.Problem	"Wallet kodu kullanılmış (skypass_wallet_code_used)"
@@ -358,7 +358,7 @@ func (h *SkyPassHandler) Verify(c fiber.Ctx) error {
 //	@Success		200			{object}	doorScanDuplicate	"Çevrimdışı tarama zaten kayıtlı (duplicate true)"
 //	@Success		201			{object}	ticket.CheckIn
 //	@Failure		400			{object}	openapi.Problem	"Kimlik, gövde, scannedAt (scanned_at_invalid), token ya da UID geçersiz, oturum biletin etkinliğinde değil (session_not_in_event)"
-//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş, bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş (skypass_qr_expired), bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
 //	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum, kişi ya da bilet yok, ya da görülemeyen taslağın"
 //	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in) ya da bugün girmiş (already_entered), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
@@ -438,7 +438,7 @@ func (h *SkyPassHandler) CheckInSession(c fiber.Ctx) error {
 //	@Success		200			{object}	doorScanDuplicate	"Çevrimdışı tarama zaten kayıtlı (duplicate true)"
 //	@Success		201			{object}	ticket.CheckIn
 //	@Failure		400			{object}	openapi.Problem	"Kimlik, gövde, scannedAt (scanned_at_invalid), token ya da UID geçersiz, oturum biletin etkinliğinde değil (session_not_in_event)"
-//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş, bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş (skypass_qr_expired), bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
 //	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum, kişi ya da bilet yok, ya da görülemeyen taslağın"
 //	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in) ya da bugün girmiş (already_entered), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
@@ -464,7 +464,7 @@ func (h *SkyPassHandler) CheckInSessionSkyPass(c fiber.Ctx) error { return h.Che
 //	@Success		200		{object}	doorScanDuplicate	"Çevrimdışı tarama zaten kayıtlı (duplicate true, kind entry)"
 //	@Success		201		{object}	ticket.DoorEntry
 //	@Failure		400		{object}	openapi.Problem	"Kimlik, gövde, scannedAt (scanned_at_invalid), token ya da UID geçersiz"
-//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş, bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş (skypass_qr_expired), bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
 //	@Failure		403		{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı (event_closed; reason: event_not_published, event_cancelled, event_archived, event_ended)"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik, kişi ya da bilet yok, ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Bugün zaten girmiş (already_entered; name), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
