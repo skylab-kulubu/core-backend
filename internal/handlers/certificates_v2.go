@@ -262,7 +262,7 @@ func (h *CertificateHandler) ListBatches(c fiber.Ctx) error {
 // GetBatch is GET /v1/certificate-batches/{id}.
 //
 //	@Summary		Sertifika partisini al
-//	@Description	Bir sertifika üretim partisi, sayıları ve işleriyle (jobs). Yetki: partinin etkinliğinde certificate:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da certificate:issue veya certificate:revoke rolüyle düzenleyici ekibin üyesi.
+//	@Description	Bir sertifika üretim partisi, sayıları ve işleriyle (jobs). Yetki: partinin etkinliğinde certificate:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da certificate:issue veya certificate:revoke rolüyle düzenleyici ekibin üyesi. Panel partileri etkinliğin parti listesinden okur ve yeniden dener; bu tekli okumayı bugün çağıran istemci yok, API kullanıcıları için açık.
 //	@ID				getCertificateBatch
 //	@Tags			Sertifika şablonları
 //	@Security		keycloak
