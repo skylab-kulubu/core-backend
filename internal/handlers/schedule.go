@@ -151,7 +151,7 @@ func (h *ScheduleHandler) RestoreDay(c fiber.Ctx) error {
 // GetDay is GET /v1/event-days/{id}.
 //
 //	@Summary		Günü getir
-//	@Description	Arşivde olmayan günü döner. Token göndermeden de çağrılabilir; taslak etkinliğin günü yalnız taslağı görebilene (düzenleyebilenler, Privileged okuyucu) döner, başkasına 404.
+//	@Description	Arşivde olmayan günü döner. Token göndermeden de çağrılabilir; taslak etkinliğin günü yalnız taslağı görebilene (düzenleyebilenler, Privileged okuyucu) döner, başkasına 404. Panel günleri etkinliğin gün listesinden (GET /events/{id}/days) okur; bu tekli okumayı bugün çağıran istemci yok, API kullanıcıları için açık.
 //	@ID				getEventDay
 //	@Tags			Etkinlik günleri
 //	@Security		keycloak

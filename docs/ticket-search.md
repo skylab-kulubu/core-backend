@@ -13,8 +13,9 @@ Cheat Sheet, "Sensitive information in HTTP requests").
 `GET /v1/tickets?email=` still answers, for a client that has not moved, and
 says it is deprecated (RFC 9745): `Deprecation: @1795478400` (2026-11-24)
 and `Link: </v1/tickets/search>; rel="successor-version"`. `?userId=` alone
-is not deprecated. The panel's `ticketsApi.list` is the only known client
-and no screen calls it today.
+is not deprecated. The panel's person card (Kişi › Biletler) calls
+`POST /v1/tickets/search`, by `userId` and by the person's e-mail; nothing
+calls `GET /v1/tickets` today.
 
 A problem body's `instance` is the request path without its query string,
 on every route: the body no longer hands back an e-mail or a share token

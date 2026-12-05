@@ -548,7 +548,7 @@ func (h *URLHandler) Restore(c fiber.Ctx) error {
 // ListHits is GET /v1/urls/{id}/hits: the link's clicks, one by one.
 //
 //	@Summary		Kısa bağlantının tıklamalarını listele
-//	@Description	Bağlantının son 90 gündeki tıklamaları tek tek: zaman, istemci adresi, tarayıcı, yönlendiren, UTM etiketleri ve tıklayan giriş yapmışsa kimliği. Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read.
+//	@Description	Bağlantının son 90 gündeki tıklamaları tek tek: zaman, istemci adresi, tarayıcı, yönlendiren, UTM etiketleri ve tıklayan giriş yapmışsa kimliği. Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read. Panel tıklamaları tek tek göstermez, yalnız GET /urls/{id}/stats özetini; bu liste (istemci adresi ve tarayıcı gibi kişisel alanlarla) moderasyon incelemesi için API'den okunur, bilerek panelsizdir.
 //	@ID				listShortLinkHits
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
