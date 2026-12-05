@@ -156,6 +156,7 @@ func ticketError(c fiber.Ctx, err error) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Bilet zaten var (kodsuz), bekleme listesinde (ticket_waitlisted), etkinlik dolu (event_full; waitlistEnabled), taslak (event_not_published), iptal edilmiş (event_cancelled) ya da başvuru kapalı (registration_closed)"
+//	@Failure		503		{object}	openapi.Problem	"Bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/applications/me [post]
 func (h *TicketHandler) Apply(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -196,6 +197,7 @@ func (h *TicketHandler) Apply(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğe kişi ekleme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da kişi yok, ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Kişinin etkin bileti zaten var (kodsuz) ya da etkinlik iptal edilmiş (event_cancelled)"
+//	@Failure		503		{object}	openapi.Problem	"Bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/applications/users/{userId} [post]
 func (h *TicketHandler) ApplyForOther(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -333,7 +335,7 @@ type guestApplied struct {
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak; token'sız istek gövdesiz 404 alır"
 //	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled)"
 //	@Failure		429		{object}	openapi.Problem	"Token öznesinin bütçesi aşıldı (guest_apply_rate_limited)"
-//	@Failure		503		{object}	openapi.Problem	"Bilet yazıldı ama iletişim izni kaydedilemedi (consent_not_recorded)"
+//	@Failure		503		{object}	openapi.Problem	"Bilet yazıldı ama iletişim izni kaydedilemedi (consent_not_recorded); bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/applications/guest [post]
 func (h *TicketHandler) ApplyGuest(c fiber.Ctx) error {
 	eventID, err := uuid.Parse(c.Params("eventId"))

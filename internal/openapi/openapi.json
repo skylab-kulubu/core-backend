@@ -20137,7 +20137,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok ya da arşivde"
+                        "description": "Etkinlik yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -20209,7 +20209,7 @@
                                 }
                             }
                         },
-                        "description": "Gün ya da etkinliği yok"
+                        "description": "Gün ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -20366,7 +20366,7 @@
                                 }
                             }
                         },
-                        "description": "Gün ya da etkinliği yok ya da arşivde"
+                        "description": "Gün ya da etkinliği yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -20524,7 +20524,7 @@
                                 }
                             }
                         },
-                        "description": "Gün ya da etkinliği yok"
+                        "description": "Gün ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -21208,7 +21208,7 @@
                                 }
                             }
                         },
-                        "description": "Bilet yazıldı ama iletişim izni kaydedilemedi (consent_not_recorded)"
+                        "description": "Bilet yazıldı ama iletişim izni kaydedilemedi (consent_not_recorded); bilet deposu durum tutmuyor (ticket_status_unavailable)"
                     }
                 },
                 "security": [],
@@ -21295,6 +21295,16 @@
                             }
                         },
                         "description": "Bilet zaten var (kodsuz), bekleme listesinde (ticket_waitlisted), etkinlik dolu (event_full; waitlistEnabled), taslak (event_not_published), iptal edilmiş (event_cancelled) ya da başvuru kapalı (registration_closed)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bilet deposu durum tutmuyor (ticket_status_unavailable)"
                     }
                 },
                 "security": [
@@ -21394,6 +21404,16 @@
                             }
                         },
                         "description": "Kişinin etkin bileti zaten var (kodsuz) ya da etkinlik iptal edilmiş (event_cancelled)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bilet deposu durum tutmuyor (ticket_status_unavailable)"
                     }
                 },
                 "security": [
@@ -24118,7 +24138,7 @@
                                 }
                             }
                         },
-                        "description": "Denetim kaydı açılamadı (audit_unavailable)"
+                        "description": "Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
                     }
                 },
                 "security": [
@@ -24861,7 +24881,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -24980,7 +25000,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik yok"
+                        "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -38480,7 +38500,7 @@
                                 }
                             }
                         },
-                        "description": "Gün ya da etkinliği yok"
+                        "description": "Gün ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -38562,7 +38582,7 @@
                                 }
                             }
                         },
-                        "description": "Oturum, günü ya da etkinliği yok"
+                        "description": "Oturum, günü ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
                     }
                 },
                 "security": [
@@ -38719,7 +38739,7 @@
                                 }
                             }
                         },
-                        "description": "Oturum, günü ya da etkinliği yok"
+                        "description": "Oturum, günü ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
@@ -39074,7 +39094,7 @@
                                 }
                             }
                         },
-                        "description": "Oturum, günü ya da etkinliği yok"
+                        "description": "Oturum, günü ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
                     },
                     "409": {
                         "content": {
