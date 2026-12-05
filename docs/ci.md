@@ -1,7 +1,8 @@
 # CI and the release line
 
 Two workflows: **Checks** (`.github/workflows/checks.yml`) tests, **GHCR**
-(`.github/workflows/ghcr.yml`) builds the images and deploys.
+(`.github/workflows/ghcr.yml`) builds the images and deploys sandbox;
+**Sürüm** (`surum.yml`) adds a release's version tags.
 
 ## Checks
 
@@ -62,14 +63,20 @@ A tree is **tested** when a push, schedule or manual run of Checks whose
 so they do not count). `production` is a squash of `main`, so the tree is
 compared, not the commit.
 
-1. Merge into `main`: Checks runs full; GHCR builds `:latest`, `:sandbox`,
-   `:<sha>` and `:tree-<tree>` and deploys sandbox.
+1. Merge into `main`: Checks runs full; GHCR (e-skylab's shared workflow,
+   ADR 0103) builds the images once for linux/amd64 and linux/arm64 as
+   `:sha-<7>`, `:<sha>` and `:tree-<tree>` (SBOM, provenance, Trivy scan),
+   moves `:sandbox` and deploys sandbox. `:latest` moves only with a release.
 2. Release PR into `production` (the same tree): `scope` finds `main`'s
    green full run and promotes; `gate` passes without testing again.
 3. Push to `production`: GHCR's `tested` job waits until the tree is tested,
-   then `image` copies `main`'s `:tree-<tree>` image to `:production` and
-   `:<sha>` (`docker buildx imagetools create`: same digest, no build) and
-   calls the Dokploy production hook as before.
+   then `image` copies `main`'s `:tree-<tree>` image to `:production`,
+   `:sha-<7>` and `:<sha>` (`docker buildx imagetools create`: same digest, no
+   build). The production applications pin the image by digest: the release
+   wizard writes the new digest and deploys.
+4. After the deploy is verified, the release wizard opens the GitHub Release
+   `vX.Y.Z` on the `main` commit; `surum.yml` adds `vX.Y.Z` (and `vX.Y`, `vX`,
+   `latest`) to the three images, without building (ADR 0103).
 
 A hotfix (a tree `main` never had): the PR into `production` tests in full;
 the push to `production` runs Checks in full again (a push run is the
