@@ -171,8 +171,11 @@ func (s *Service) transitionOf(ctx context.Context, p authz.Principal, id uuid.U
 		return View{}, err
 	}
 	v, err := s.view(ctx, c, saved, a)
+	if err != nil {
+		return View{}, err
+	}
 	v.Warnings = warnings
-	return v, err
+	return s.named(ctx, v)
 }
 
 func notArchived(w *wtx) error {
