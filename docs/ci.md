@@ -10,8 +10,8 @@ Two workflows: **Checks** (`.github/workflows/checks.yml`) tests, **GHCR**
 |---|---|---|
 | Pull request into `main` | fast | `lint` unless only Markdown changed; the tests of the packages the change can affect |
 | Pull request into `main` labelled `full-ci` | full | everything |
-| Push to `main`, nightly 02:17 UTC, `gh workflow run checks.yml --ref <branch>` | full | everything |
-| Pull request into `production`, push to `production` | full, or promoted | nothing again when a full run already tested the tree, else everything |
+| Nightly 02:17 UTC, `gh workflow run checks.yml --ref <branch>` | full | everything |
+| Push to `main`, pull request into `production`, push to `production` | full, or promoted | nothing again when a full run already tested the tree, else everything |
 
 - **`scope (full|fast)`** decides and plans. Affected packages
   (`go run ./scripts/ci/testplan affected`): a changed file marks its
@@ -23,7 +23,7 @@ Two workflows: **Checks** (`.github/workflows/checks.yml`) tests, **GHCR**
   and every migration) run on any change.
 - **`lint`**: `gofmt`, `go vet`, the event contract (`asyncapi.json` against the AsyncAPI parser, its examples against their schemas and the CloudEvents rule: `scripts/asyncapi`, pinned in its lockfile), the two binaries the Dockerfiles build.
   Not run when only Markdown or `pdf-tools/` changed.
-- **`openapi`**: the OpenAPI document (`docs/openapi.md`, ADR-0102) through e-skylab's OpenAPI gate, pinned to a commit: `make docs` must change nothing, the document must follow the contract (Redocly), and a breaking change against the base branch is a warning and a PR comment, never red. When `lint` runs.
+- The OpenAPI document (`docs/openapi.md`, ADR-0102), in the `lint` job: e-skylab's OpenAPI gate, pinned to a commit: `make docs` must change nothing, the document must follow the contract (Redocly), and a breaking change against the base branch is a warning and a PR comment, never red.
 - **`pdf-tools`**: the PDF service (`pdf-tools/README.md`). Builds its test
   and service images, runs its pytest in the test image under the service's
   limits (read-only root, 0.5 CPU, 512 MiB, no network), then starts the
@@ -47,12 +47,17 @@ Two workflows: **Checks** (`.github/workflows/checks.yml`) tests, **GHCR**
   then dropped with its connections), instead of a container of its own.
   Locally, without the variable, every test still gets its own container.
 - **`gate`** is the one check to require. It fails when a job fails or is
-  cancelled, and in a full run that tested when any job was skipped.
-- Pushes, the schedule and manual runs are never cancelled; a newer push to
-  a pull request cancels its older run.
+  cancelled, and in a full run that tested when any job was skipped. After
+  the shards passed it also merges their timings into the `test-timings-*`
+  cache for the next plan; those steps never fail it.
+- A newer push to a pull request cancels its older run, and a newer manual
+  run of a branch (not `main`, not `production`) cancels that branch's older
+  manual run. Pushes, the schedule and the manual runs of `main` and
+  `production` are never cancelled: a release waits for its commit's run.
 - Caches (Actions): the module cache by `go.sum` and the build cache (with
   the `-race` test builds) are saved by `lint` on `main`'s pushes and the
-  nightly run, and every job restores them. The test cache is not used
+  nightly run, and every job restores them; after a `go.sum` change a job
+  starts from the latest module cache (`restore-keys`) instead of none. The test cache is not used
   (`-count=1`): the database and Docker tests depend on what Go does not see.
 
 ## Promotion and the release line
@@ -67,8 +72,13 @@ compared, not the commit.
    ADR 0103) builds the images once for linux/amd64 and linux/arm64 as
    `:sha-<7>`, `:<sha>` and `:tree-<tree>` (SBOM, provenance, Trivy scan),
    moves `:sandbox` and deploys sandbox. `:latest` moves only with a release.
-2. Release PR into `production` (the same tree): `scope` finds `main`'s
-   green full run and promotes; `gate` passes without testing again.
+   When a manual run (`gh workflow run checks.yml --ref <branch>`) already
+   tested the branch in full and the branch is squashed onto `main` unchanged
+   (it was up to date with `main`), `main`'s tree is that tree: Checks
+   promotes instead of testing it again.
+2. Release PR into `production` (the same tree): `scope` finds the green
+   full run of the tree (`main`'s push run, or the manual run `main`
+   promoted from) and promotes; `gate` passes without testing again.
 3. Push to `production`: GHCR's `tested` job waits until the tree is tested,
    then `image` copies `main`'s `:tree-<tree>` image to `:production`,
    `:sha-<7>` and `:<sha>` (`docker buildx imagetools create`: same digest, no
