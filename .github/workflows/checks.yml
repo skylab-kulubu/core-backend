@@ -184,6 +184,10 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      # The promotion script (GHCR's tested job waits on it), with a fake gh.
+      - name: scripts/ci/tested-tree.sh
+        run: bash scripts/ci/tested-tree_test.sh
+
       # The RabbitMQ event catalog (ADR-0071, 2026-12-04 addendum): the
       # document, every example against its schemas and the CloudEvents rule.
       # cmd/core-backend's test reads every example through core's decoders.
