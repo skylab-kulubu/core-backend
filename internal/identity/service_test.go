@@ -748,3 +748,34 @@ func TestService_ListClientRolesForbiddenForMember(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// Taking a client role needs both its client and its name, as giving one
+// does: an empty one is ErrInvalid (400), not a call to Keycloak.
+func TestServiceRemoveUserExtraRoleNeedsTheRole(t *testing.T) {
+	t.Parallel()
+	_, _, svc := setup(t)
+	for _, role := range []identity.ClientRole{{}, {ClientID: "forms"}, {Role: "skyforms:access"}} {
+		if err := svc.RemoveUserExtraRole(context.Background(), privileged(), uuid.New(), role); !errors.Is(err, identity.ErrInvalid) {
+			t.Fatalf("%+v: %v", role, err)
+		}
+	}
+}
+
+// An admin's own account is not erased through DELETE /v1/users/{id}: 409
+// own_account, as the other account writes refuse it, and nothing is
+// requested.
+func TestServiceDeleteUserRefusesTheCallersOwnAccount(t *testing.T) {
+	t.Parallel()
+	dir, store, svc := setup(t)
+	ctx := context.Background()
+	self := uuid.New()
+	dir.PutUser(identity.Person{ID: self, Email: "yk@example.test"})
+	caller := authz.Principal{ID: self.String(), Groups: []string{"/UYELER/YK"}}
+	var refused *identity.AccountError
+	if err := svc.DeleteUser(ctx, caller, self); !errors.As(err, &refused) || refused.Status != 409 || refused.Code != identity.AccountOwn {
+		t.Fatalf("own account: %v", err)
+	}
+	if _, err := store.DeletionRequest(ctx, self); err == nil {
+		t.Fatal("a deletion was requested for the caller's own account")
+	}
+}

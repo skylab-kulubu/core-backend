@@ -43,11 +43,11 @@ func (h *SkyPassHandler) WithTicketQRKeys(keys TicketQRKeys) *SkyPassHandler {
 type cardBindBody struct {
 	UID    string     `json:"uid"`
 	UserID *uuid.UUID `json:"userId"`
-}
+} //	@name	SkyPassCardBindRequest
 
 type verifyBody struct {
 	Token string `json:"token"`
-}
+} //	@name	SkyPassVerifyRequest
 
 type settleBody struct {
 	Token string `json:"token"`
@@ -59,7 +59,22 @@ type settleBody struct {
 	// in the venue mode too (docs/venue-entry.md); the Event's door
 	// ignores it.
 	CheckIn bool `json:"checkIn"`
-}
+} //	@name	DoorScanRequest
+
+// doorScanDuplicate is offlineDuplicate's answer, for the document: the
+// record already there for a scan sent later.
+type doorScanDuplicate struct {
+	Duplicate bool `json:"duplicate"`
+	// Kind is check_in, or entry for the day's Venue entry.
+	Kind string `json:"kind" example:"check_in"`
+	// ScannedAt is null for a scan core took as it came.
+	ScannedAt *time.Time `json:"scannedAt"`
+	// ID and CreatedAt are the record's, when it could be read.
+	ID        *uuid.UUID `json:"id,omitempty"`
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+	// Name is the person's, on a Venue entry.
+	Name string `json:"name,omitempty"`
+} //	@name	DoorScanDuplicate
 
 // scanContext is ctx carrying the body's scannedAt, checked against core's
 // clock: 400 scanned_at_invalid for one that is not RFC 3339, 422
@@ -140,7 +155,7 @@ func skypassError(c fiber.Ctx, err error) error {
 	case errors.Is(err, skypass.ErrConflict):
 		return problem(c, fiber.StatusConflict, "Conflict")
 	case errors.Is(err, skypass.ErrExpired):
-		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
+		return problemDetailCode(c, fiber.StatusUnauthorized, "Unauthorized", "SkyPass kodunun süresi dolmuş.", "skypass_qr_expired")
 	case errors.Is(err, skypass.ErrInvalid):
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	default:
@@ -151,6 +166,15 @@ func skypassError(c fiber.Ctx, err error) error {
 // JWKS is SkyPass's key (sp-e1) and the Ticket QR's (tk-e1, and the
 // previous one during a rotation's window): a scanner picks the key by the
 // token's kid (docs/ticket-qr.md). Also served as /v1/door/jwks.
+//
+//	@Summary		SkyPass ve bilet QR'ı açık anahtarlarını al
+//	@Description	Kapı tarayıcısının çevrimdışı doğrulama için okuduğu ES256 açık anahtarlar (JWKS): SkyPass'ın (kid sp-e1) ve bilet QR'ının (kid tk-e1; anahtar değişiminde bir önceki de). Tarayıcı anahtarı token'ın kid'iyle seçer. Kimliksiz; GET /door/jwks ile aynı.
+//	@ID				getSkyPassJWKS
+//	@Tags			SkyPass
+//	@Security
+//	@Produce		json
+//	@Success		200	{object}	skypass.JWKS
+//	@Router			/skypass/jwks [get]
 func (h *SkyPassHandler) JWKS(c fiber.Ctx) error {
 	set := h.svc.JWKS()
 	if h.ticketKeys != nil {
@@ -161,6 +185,37 @@ func (h *SkyPassHandler) JWKS(c fiber.Ctx) error {
 	return c.JSON(set)
 }
 
+// DoorJWKS is JWKS under its other name, /v1/door/jwks: the keys a door
+// checks SkyPass's and the Ticket QR's tokens with.
+//
+//	@Summary		Kapının doğrulama anahtarlarını al
+//	@Description	GET /skypass/jwks ile aynı anahtar takımı, kapının adıyla: SkyPass (kid sp-e1) ve bilet QR'ı (kid tk-e1) ES256 açık anahtarları. Kimliksiz.
+//	@ID				getDoorJWKS
+//	@Tags			SkyPass
+//	@Security
+//	@Produce		json
+//	@Success		200	{object}	skypass.JWKS
+//	@Router			/door/jwks [get]
+func (h *SkyPassHandler) DoorJWKS(c fiber.Ctx) error { return h.JWKS(c) }
+
+// BindCard is POST /v1/skypass/card-bind: the caller binds their Student
+// card's UID; an admin clears another person's.
+//
+//	@Summary		Öğrenci kartını bağla
+//	@Description	Girişli kişi öğrenci kartının UID'ini SkyPass'ına bağlar (onaltılık 8–20 hane, çift sayıda; ":", "-" ve boşluk yok sayılır); boş uid kendi kartını kaldırır. userId başka bir kişiyi gösterirse yalnız kartı kaldırmak içindir (uid boş) ve users:manage (ya da ADMIN, YK grubu) ister; başkasına kart bağlanamaz. Kart başka kişiye bağlıysa 409. Yanıt kişinin güncel kaydıdır.
+//	@ID				bindSkyPassCard
+//	@Tags			SkyPass
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		SkyPassCardBindRequest	true	"Kart UID'i, isteğe bağlı kişi"
+//	@Success		200		{object}	user.User
+//	@Failure		400		{object}	openapi.Problem	"Gövde ya da UID geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Başkasının kartına dokunma yetkisi yok ya da başkasına kart bağlanmak istendi"
+//	@Failure		404		{object}	openapi.Problem	"Kişi yok ya da hesabı etkin değil"
+//	@Failure		409		{object}	openapi.Problem	"Kart başka bir kişiye bağlı"
+//	@Router			/skypass/card-bind [post]
 func (h *SkyPassHandler) BindCard(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -178,6 +233,17 @@ func (h *SkyPassHandler) BindCard(c fiber.Ctx) error {
 }
 
 // UnbindCard removes the caller's own bound card (docs/skypass-card.md).
+//
+//	@Summary		Öğrenci kartını kaldır
+//	@Description	Girişli kişinin SkyPass'ına bağlı öğrenci kartını kaldırır; bağlı kart yoksa da 204. Yetki: girişli her kişi, yalnız kendi kartı.
+//	@ID				unbindSkyPassCard
+//	@Tags			SkyPass
+//	@Security		keycloak
+//	@Success		204	"Kaldırıldı"
+//	@Failure		400	{object}	openapi.Problem	"Token'ın öznesi kimlik değil"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		404	{object}	openapi.Problem	"Kişinin etkin kaydı yok"
+//	@Router			/skypass/card-bind [delete]
 func (h *SkyPassHandler) UnbindCard(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -189,6 +255,22 @@ func (h *SkyPassHandler) UnbindCard(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
+// LookupCard is GET /v1/skypass/card?uid=: whose Student card the door
+// read.
+//
+//	@Summary		Kartın sahibini bul
+//	@Description	Kapıda okunan öğrenci kartı UID'inin sahibini döner. Yetki: ticket:validate (ya da ADMIN, YK grubu).
+//	@ID				lookupSkyPassCard
+//	@Tags			SkyPass
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			uid	query		string	true	"Kart UID'i, onaltılık 8–20 hane"
+//	@Success		200	{object}	skypass.Holder
+//	@Failure		400	{object}	openapi.Problem	"UID yok ya da geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"ticket:validate yok"
+//	@Failure		404	{object}	openapi.Problem	"Karta bağlı kişi yok"
+//	@Router			/skypass/card [get]
 func (h *SkyPassHandler) LookupCard(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -201,6 +283,19 @@ func (h *SkyPassHandler) LookupCard(c fiber.Ctx) error {
 	return c.JSON(got)
 }
 
+// Mint is POST /v1/skypass/qr: the caller's SkyPass QR token.
+//
+//	@Summary		SkyPass QR'ı üret
+//	@Description	Girişli kişinin uygulamada gösterdiği SkyPass QR'ının değeri: 60 saniye geçerli, ES256 imzalı token (kid sp-e1); exp bitiş anı. Yetki: etkin kaydı olan girişli her kişi.
+//	@ID				mintSkyPassQR
+//	@Tags			SkyPass
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{object}	skypass.Token
+//	@Failure		400	{object}	openapi.Problem	"Token'ın öznesi kimlik değil ya da imza anahtarı yok"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		404	{object}	openapi.Problem	"Kişinin etkin kaydı yok"
+//	@Router			/skypass/qr [post]
 func (h *SkyPassHandler) Mint(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -213,6 +308,25 @@ func (h *SkyPassHandler) Mint(c fiber.Ctx) error {
 	return c.JSON(tok)
 }
 
+// Verify is POST /v1/skypass/verify: whose SkyPass the door scanned,
+// without a check-in.
+//
+//	@Summary		SkyPass'ı doğrula
+//	@Description	Okutulan SkyPass QR token'ının ya da Google Wallet kodunun sahibini döner; yoklama almaz, Wallet kodunu harcamaz. Tarayıcı başına ve pas başına yanlış Wallet kodları bütçelidir: aşılınca 429 (skypass_wallet_rate_limited, retryAfterSeconds). Yetki: ticket:validate (ya da ADMIN, YK grubu).
+//	@ID				verifySkyPass
+//	@Tags			SkyPass
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		SkyPassVerifyRequest	true	"Okutulan değer"
+//	@Success		200		{object}	skypass.Holder
+//	@Failure		400		{object}	openapi.Problem	"Gövde, token ya da Wallet kodu geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz, ya da SkyPass token'ının süresi dolmuş (skypass_qr_expired)"
+//	@Failure		403		{object}	openapi.Problem	"ticket:validate yok"
+//	@Failure		404		{object}	openapi.Problem	"Sahibi yok ya da hesabı etkin değil"
+//	@Failure		409		{object}	openapi.Problem	"Wallet kodu kullanılmış (skypass_wallet_code_used)"
+//	@Failure		429		{object}	openapi.Problem	"Yanlış Wallet kodu bütçesi aşıldı (skypass_wallet_rate_limited)"
+//	@Router			/skypass/verify [post]
 func (h *SkyPassHandler) Verify(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -229,6 +343,29 @@ func (h *SkyPassHandler) Verify(c fiber.Ctx) error {
 	return c.JSON(got)
 }
 
+// CheckInSession is POST /v1/sessions/{sessionId}/check-in/scan: a check-in
+// from whatever the door scanned (docs/ticket-qr.md).
+//
+//	@Summary		Kapıda tarananla yoklama al
+//	@Description	Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır) ya da öğrenci kartı UID'i kişinin biletine. Önce kapı yetkisi denetlenir, sonra değer okunur. Mekân girişi kipinde (venue) günün mekân girişini yazar (kind entry); checkIn true oturumun yoklamasını da ister. scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce): zaten alınmış bir kaydı yeniden gönderirse 200 duplicate true ve var olan kayıt. Yanlış Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@ID				scanCheckIn
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			sessionId	path		string			true	"Oturum kimliği"	format(uuid)
+//	@Param			body		body		DoorScanRequest	true	"Taranan değer"
+//	@Success		200			{object}	doorScanDuplicate	"Çevrimdışı tarama zaten kayıtlı (duplicate true)"
+//	@Success		201			{object}	ticket.CheckIn
+//	@Failure		400			{object}	openapi.Problem	"Kimlik, gövde, scannedAt (scanned_at_invalid), token ya da UID geçersiz, oturum biletin etkinliğinde değil (session_not_in_event)"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş (skypass_qr_expired), bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
+//	@Failure		404			{object}	openapi.Problem	"Oturum, kişi ya da bilet yok, ya da görülemeyen taslağın"
+//	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in) ya da bugün girmiş (already_entered), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
+//	@Failure		410			{object}	openapi.Problem	"Bilet yenilenmiş; eski QR (ticket_qr_superseded)"
+//	@Failure		422			{object}	openapi.Problem	"scannedAt sunucu saatinden ileride (scanned_at_in_future) ya da çok eski (scanned_at_too_old)"
+//	@Failure		429			{object}	openapi.Problem	"Yanlış Wallet kodu bütçesi aşıldı (skypass_wallet_rate_limited)"
+//	@Router			/sessions/{sessionId}/check-in/scan [post]
 func (h *SkyPassHandler) CheckInSession(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -284,9 +421,57 @@ func (h *SkyPassHandler) CheckInSession(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(ci)
 }
 
+// CheckInSessionSkyPass is CheckInSession under its other name,
+// /v1/sessions/{sessionId}/check-in/skypass: the old one the released
+// sky-app calls, kept as is.
+//
+//	@Summary		Kapıda tarananla yoklama al (eski ad)
+//	@Description	POST /sessions/{sessionId}/check-in/scan'in eski adı: yayımlanmış sky-app bunu çağırıyor; yeni istemci check-in/scan kullanır. Davranış aynı. Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır) ya da öğrenci kartı UID'i kişinin biletine. Önce kapı yetkisi denetlenir, sonra değer okunur. Mekân girişi kipinde (venue) günün mekân girişini yazar (kind entry); checkIn true oturumun yoklamasını da ister. scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce): zaten alınmış bir kaydı yeniden gönderirse 200 duplicate true ve var olan kayıt. Yanlış Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@ID				checkInBySkyPass
+//	@Tags			Oturumlar
+//	@Security		keycloak
+//	@Deprecated
+//	@Accept			json
+//	@Produce		json
+//	@Param			sessionId	path		string			true	"Oturum kimliği"	format(uuid)
+//	@Param			body		body		DoorScanRequest	true	"Taranan değer"
+//	@Success		200			{object}	doorScanDuplicate	"Çevrimdışı tarama zaten kayıtlı (duplicate true)"
+//	@Success		201			{object}	ticket.CheckIn
+//	@Failure		400			{object}	openapi.Problem	"Kimlik, gövde, scannedAt (scanned_at_invalid), token ya da UID geçersiz, oturum biletin etkinliğinde değil (session_not_in_event)"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş (skypass_qr_expired), bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
+//	@Failure		404			{object}	openapi.Problem	"Oturum, kişi ya da bilet yok, ya da görülemeyen taslağın"
+//	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in) ya da bugün girmiş (already_entered), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
+//	@Failure		410			{object}	openapi.Problem	"Bilet yenilenmiş; eski QR (ticket_qr_superseded)"
+//	@Failure		422			{object}	openapi.Problem	"scannedAt sunucu saatinden ileride (scanned_at_in_future) ya da çok eski (scanned_at_too_old)"
+//	@Failure		429			{object}	openapi.Problem	"Yanlış Wallet kodu bütçesi aşıldı (skypass_wallet_rate_limited)"
+//	@Router			/sessions/{sessionId}/check-in/skypass [post]
+func (h *SkyPassHandler) CheckInSessionSkyPass(c fiber.Ctx) error { return h.CheckInSession(c) }
+
 // EnterEvent is POST /v1/events/:eventId/entries/scan: today's Venue entry
 // of whatever the door scanned, no Session picked (docs/venue-entry.md).
 // As CheckInSession: the door first, then the code.
+//
+//	@Summary		Kapıda tarananla mekân girişi yaz
+//	@Description	Oturum seçmeden etkinliğin kapısı: tarayıcının okuttuğu değerle günün mekân girişini yazar (source scan): bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır) ya da öğrenci kartı UID'i kişinin etkinlikteki biletine. Önce kapı yetkisi ve kapının açık olduğu denetlenir, sonra değer okunur. Kapı taslak, iptal edilmiş, arşivlenmiş ya da bitişinden bir gün geçmiş etkinlikte kapalıdır (403 event_closed, reason). Yalnız etkin bilet girer; bugün girmiş kişi 409 already_entered (name). scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce; kapı o ana göre yargılanır): zaten yazılmış bir girişi yeniden gönderirse 200 duplicate true ve var olan giriş. Gövdenin checkIn alanı burada yok sayılır. Yanlış Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited, retryAfterSeconds). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@ID				scanEventEntry
+//	@Tags			Kapı
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			eventId	path		string			true	"Etkinlik kimliği"	format(uuid)
+//	@Param			body	body		DoorScanRequest	true	"Taranan değer"
+//	@Success		200		{object}	doorScanDuplicate	"Çevrimdışı tarama zaten kayıtlı (duplicate true, kind entry)"
+//	@Success		201		{object}	ticket.DoorEntry
+//	@Failure		400		{object}	openapi.Problem	"Kimlik, gövde, scannedAt (scanned_at_invalid), token ya da UID geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz, SkyPass token'ının süresi dolmuş (skypass_qr_expired), bilet kodu geçersiz (ticket_qr_invalid) ya da süresi dolmuş (ticket_qr_expired)"
+//	@Failure		403		{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı (event_closed; reason: event_not_published, event_cancelled, event_archived, event_ended)"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik, kişi ya da bilet yok, ya da görülemeyen taslak"
+//	@Failure		409		{object}	openapi.Problem	"Bugün zaten girmiş (already_entered; name), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
+//	@Failure		410		{object}	openapi.Problem	"Bilet yenilenmiş; eski QR (ticket_qr_superseded)"
+//	@Failure		422		{object}	openapi.Problem	"scannedAt sunucu saatinden ileride (scanned_at_in_future) ya da çok eski (scanned_at_too_old)"
+//	@Failure		429		{object}	openapi.Problem	"Yanlış Wallet kodu bütçesi aşıldı (skypass_wallet_rate_limited)"
+//	@Router			/events/{eventId}/entries/scan [post]
 func (h *SkyPassHandler) EnterEvent(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -351,6 +536,18 @@ func ticketQRError(c fiber.Ctx, err error) error {
 
 // WalletStatus tells the caller's app whether to offer "Add to Google
 // Wallet" (docs/skypass-google-wallet.md).
+//
+//	@Summary		Google Wallet durumunu al
+//	@Description	Uygulamaya "Google Wallet'a ekle" düğmesini gösterip göstermeyeceğini söyler: google.available Google Wallet kapalıyken false, google.issued kişinin kapıyı açan bir pası varken true (telefona kaydedildiğini söylemez). Yetki: etkin kaydı olan girişli her kişi.
+//	@ID				getSkyPassWallet
+//	@Tags			SkyPass
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{object}	skypass.WalletStatus
+//	@Failure		400	{object}	openapi.Problem	"Token'ın öznesi kimlik değil"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		404	{object}	openapi.Problem	"Kişinin etkin kaydı yok"
+//	@Router			/skypass/wallet [get]
 func (h *SkyPassHandler) WalletStatus(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -365,6 +562,21 @@ func (h *SkyPassHandler) WalletStatus(c fiber.Ctx) error {
 }
 
 // GoogleWalletLink answers the caller's "Add to Google Wallet" link.
+//
+//	@Summary		Google Wallet'a ekleme bağlantısı al
+//	@Description	Kişinin pasını güncel adı ve SKY numarasıyla Google'a yazar (yoksa yeni pas) ve "Google Wallet'a ekle" bağlantısını döner. Kişi başına dakikada 10 istek (iptalle ortak); aşılınca 429 (skypass_wallet_link_rate_limited, retryAfterSeconds). Yetki: etkin kaydı olan girişli her kişi.
+//	@ID				createGoogleWalletLink
+//	@Tags			SkyPass
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{object}	skypass.WalletLink
+//	@Failure		400	{object}	openapi.Problem	"Token'ın öznesi kimlik değil"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		404	{object}	openapi.Problem	"Kişinin etkin kaydı yok"
+//	@Failure		429	{object}	openapi.Problem	"Kişi başına bütçe aşıldı (skypass_wallet_link_rate_limited)"
+//	@Failure		502	{object}	openapi.Problem	"Google Wallet cevap vermedi (skypass_google_wallet_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Google Wallet kurulu değil (skypass_google_wallet_off)"
+//	@Router			/skypass/wallet/google [post]
 func (h *SkyPassHandler) GoogleWalletLink(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -379,6 +591,20 @@ func (h *SkyPassHandler) GoogleWalletLink(c fiber.Ctx) error {
 }
 
 // RevokeGoogleWallet ends the caller's Wallet pass.
+//
+//	@Summary		Google Wallet pasını iptal et
+//	@Description	Kişinin Wallet pasını bitirir: kodları hemen geçmez, Google'daki kopyası etkisizleşir; sonraki bağlantı yeni bir pastır (kayıp telefon). Kişi başına dakikada 10 istek (bağlantıyla ortak); aşılınca 429 (skypass_wallet_link_rate_limited). Yetki: etkin kaydı olan girişli her kişi.
+//	@ID				revokeGoogleWallet
+//	@Tags			SkyPass
+//	@Security		keycloak
+//	@Success		204	"İptal edildi"
+//	@Failure		400	{object}	openapi.Problem	"Token'ın öznesi kimlik değil"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		404	{object}	openapi.Problem	"Kişinin etkin kaydı yok"
+//	@Failure		429	{object}	openapi.Problem	"Kişi başına bütçe aşıldı (skypass_wallet_link_rate_limited)"
+//	@Failure		502	{object}	openapi.Problem	"Google Wallet cevap vermedi (skypass_google_wallet_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Google Wallet kurulu değil ya da paslar Google'dan geri çekilmeyi bekliyor (skypass_google_wallet_off)"
+//	@Router			/skypass/wallet/google [delete]
 func (h *SkyPassHandler) RevokeGoogleWallet(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {

@@ -317,7 +317,7 @@ func mailBackoff(attempts int) time.Duration {
 func (s *service) ResendMail(ctx context.Context, p authz.Principal, serial string) (MailResend, error) {
 	queue, _, ok := s.mailQueue()
 	if !ok {
-		return MailResend{}, ErrInvalid
+		return MailResend{}, notSetUp(CodeMailUnavailable)
 	}
 	cert, _, err := s.store.GetBySerial(ctx, serial)
 	if err != nil {
@@ -350,7 +350,10 @@ func (s *service) ResendMail(ctx context.Context, p authz.Principal, serial stri
 // twice.
 func (s *service) ResendEventMails(ctx context.Context, p authz.Principal, eventID uuid.UUID, scope string) (MailResend, error) {
 	queue, _, ok := s.mailQueue()
-	if !ok || (scope != ResendFailed && scope != ResendAll) {
+	if !ok {
+		return MailResend{}, notSetUp(CodeMailUnavailable)
+	}
+	if scope != ResendFailed && scope != ResendAll {
 		return MailResend{}, ErrInvalid
 	}
 	ev, err := s.visibleEvent(ctx, p, eventID)

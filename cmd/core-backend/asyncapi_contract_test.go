@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/skylab-kulubu/core-backend/internal/events"
 	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
+	"github.com/skylab-kulubu/core-backend/internal/keycloakevents"
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
 // asyncAPIDocument is the part of an AsyncAPI document these tests read: the
@@ -160,14 +161,14 @@ func TestProducerExamplesAreReadByCore(t *testing.T) {
 
 func readKeycloakExample(t *testing.T, label string, m events.Message) {
 	t.Helper()
-	e, err := events.DecodeKeycloak(m)
+	e, err := keycloakevents.Decode(m)
 	if err != nil {
 		t.Fatalf("%s: %v", label, err)
 	}
-	if e.Legacy || !strings.HasPrefix(e.Type, events.KeycloakTypePrefix) || !strings.HasPrefix(e.Source, "https://") {
+	if e.Legacy || !strings.HasPrefix(e.Type, keycloakevents.TypePrefix) || !strings.HasPrefix(e.Source, "https://") {
 		t.Fatalf("%s: read as %+v", label, e)
 	}
-	if _, err := events.KeycloakOf(e); err != nil {
+	if _, err := keycloakevents.Of(e); err != nil {
 		t.Fatalf("%s: %v", label, err)
 	}
 }

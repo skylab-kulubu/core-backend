@@ -52,13 +52,31 @@ type ticketCancelBody struct {
 	// Notify tells the holder (event.ticket-cancelled while
 	// TICKET_STATUS_MAIL is on); an operator's choice, off when left out.
 	Notify bool `json:"notify"`
-}
+} //	@name	TicketCancelRequest
 
 // CancelTicket is POST /v1/tickets/{id}/cancel {reason?, notify?}: the
 // Ticket's holder cancels it themselves (until the Event starts, 409
 // ticket_cancel_closed after; the body is not read for them), or an
 // operator cancels it, telling the holder when notify. A Ticket already
 // cancelled answers 200 as it is.
+//
+//	@Summary		Bileti iptal et
+//	@Description	Biletin sahibi kendi biletini iptal eder: etkin bileti etkinlik başlayana dek, bekleme listesindekini etkinlik bitene dek (sonra 409 ticket_cancel_closed); gövde okunmaz; bilet postaları açıksa sahibine söylenir, etkin biletin yeri bekleme listesine geçer. Başkasının biletini işletmeci iptal eder: etkinlik bitene dek (sonra 409 event_ended); reason isteğe bağlı (en çok 500 karakter), notify true sahibine postayla söyler (bilet durum postaları açıkken). Yoklaması alınmış bilet (ticket_checked_in) ve yarışma katılımcısının bileti (ticket_in_competition) iptal edilmez. Zaten iptal edilmiş bilet olduğu gibi 200 döner. İşletmecinin iptali ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable. Bileti okuyamayan kişi 404 alır (bilet yokmuş gibi). Yetki: biletin sahibi, ya da etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) ve servis hesabı yazamaz.
+//	@ID				cancelTicket
+//	@Tags			Başvurular ve biletler
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string				true	"Bilet kimliği"	format(uuid)
+//	@Param			body	body		TicketCancelRequest	false	"İşletmecinin nedeni ve bildirim isteği"
+//	@Success		200		{object}	ticket.Ticket
+//	@Failure		400		{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, neden 500 karakterden uzun (cancel_reason_too_long; max)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Bileti okuyabilir ama iptal edemez (ör. Privileged okuyucu)"
+//	@Failure		404		{object}	openapi.Problem	"Bilet yok, okunamıyor ya da görülemeyen taslağın"
+//	@Failure		409		{object}	openapi.Problem	"Sahibi için iptal süresi geçti (ticket_cancel_closed), etkinlik bitti (event_ended), yoklaması alınmış (ticket_checked_in) ya da yarışma katılımcısının (ticket_in_competition)"
+//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Router			/tickets/{id}/cancel [post]
 func (h *TicketHandler) CancelTicket(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -89,6 +107,22 @@ func (h *TicketHandler) CancelTicket(c fiber.Ctx) error {
 // RestoreTicket is POST /v1/tickets/{id}/restore: an operator takes a
 // cancellation back (a new link and QR, the mail again). An active Ticket
 // answers 200 as it is.
+//
+//	@Summary		Bilet iptalini geri al
+//	@Description	İptal edilmiş bileti yeniden etkin yapar: yeni bağlantı ve QR, "Biletin hazır" postası yeniden (bilet postaları açıkken). Etkinlik bitene dek (sonra 409 event_ended). Etkin bilet olduğu gibi 200 döner; bekleme listesindeki 409 ticket_waitlisted (öne alınır, geri alınmaz). Ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) ve servis hesabı yazamaz.
+//	@ID				restoreTicket
+//	@Tags			Başvurular ve biletler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Bilet kimliği"	format(uuid)
+//	@Success		200	{object}	ticket.Ticket
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Bilet yok ya da görülemeyen taslağın"
+//	@Failure		409	{object}	openapi.Problem	"Bilet bekleme listesinde (ticket_waitlisted) ya da etkinlik bitti (event_ended)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Router			/tickets/{id}/restore [post]
 func (h *TicketHandler) RestoreTicket(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -110,6 +144,22 @@ func (h *TicketHandler) RestoreTicket(c fiber.Ctx) error {
 // waitlisted Ticket to active ("Öne al", docs/event-capacity.md), past the
 // capacity if it must (overCapacity in the answer). An active Ticket
 // answers 200 as it is; a cancelled one is 409 ticket_cancelled.
+//
+//	@Summary		Bekleme listesindeki bileti öne al
+//	@Description	Panelin "Öne al"ı: bekleme listesindeki bilet etkin olur, gerekirse kapasite aşılarak (yanıtta overCapacity), postası gider. Etkinlik bitene dek, iptal edilmiş etkinlikte hiç. Etkin bilet olduğu gibi 200 döner; iptal edilmiş bilet 409 ticket_cancelled (onun iptali geri alınır: POST /tickets/{id}/restore). Ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) ve servis hesabı yazamaz.
+//	@ID				promoteTicket
+//	@Tags			Başvurular ve biletler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Bilet kimliği"	format(uuid)
+//	@Success		200	{object}	ticket.Ticket
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Bilet yok ya da görülemeyen taslağın"
+//	@Failure		409	{object}	openapi.Problem	"Bilet iptal (ticket_cancelled), etkinlik iptal edilmiş (event_cancelled) ya da bitti (event_ended)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Router			/tickets/{id}/promote [post]
 func (h *TicketHandler) PromoteTicket(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {

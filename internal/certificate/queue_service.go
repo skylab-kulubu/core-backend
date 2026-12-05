@@ -152,8 +152,11 @@ func (s *service) Attendance(ctx context.Context, p authz.Principal, eventID uui
 }
 
 func (s *service) Finalize(ctx context.Context, p authz.Principal, eventID uuid.UUID) (Batch, error) {
-	if s.jobs == nil || s.templates == nil {
-		return Batch{}, ErrInvalid
+	if s.jobs == nil {
+		return Batch{}, notSetUp(CodeQueueUnavailable)
+	}
+	if s.templates == nil {
+		return Batch{}, notSetUp(CodeTemplatesUnavailable)
 	}
 	ev, err := s.visibleEvent(ctx, p, eventID)
 	if err != nil {
@@ -266,7 +269,7 @@ func (s *service) queueResolved(ctx context.Context, p authz.Principal, ev event
 
 func (s *service) GetBatch(ctx context.Context, p authz.Principal, id uuid.UUID) (Batch, error) {
 	if s.jobs == nil {
-		return Batch{}, ErrInvalid
+		return Batch{}, notSetUp(CodeQueueUnavailable)
 	}
 	batch, err := s.jobs.GetBatch(ctx, id)
 	if err != nil {
@@ -284,7 +287,7 @@ func (s *service) GetBatch(ctx context.Context, p authz.Principal, id uuid.UUID)
 
 func (s *service) ListBatches(ctx context.Context, p authz.Principal, eventID uuid.UUID) ([]Batch, error) {
 	if s.jobs == nil {
-		return nil, ErrInvalid
+		return nil, notSetUp(CodeQueueUnavailable)
 	}
 	ev, err := s.visibleEvent(ctx, p, eventID)
 	if err != nil {

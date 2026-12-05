@@ -640,6 +640,11 @@ func (s *Service) DeleteNotice(ctx context.Context, p authz.Principal, groupID s
 	if !a.InScope {
 		return ErrForbidden
 	}
+	// A closed or cancelled meeting's notices stay as they were: 409, as
+	// PutNotice answers, not the 404 of a notice that is not there.
+	if m.Status != StatusScheduled && m.Status != StatusOpen {
+		return problem(http.StatusConflict, CodeMeetingNotEditable, "the meeting's attendance is closed or the meeting cancelled")
+	}
 	return s.store.DeleteNotice(ctx, m.ID, c.id)
 }
 

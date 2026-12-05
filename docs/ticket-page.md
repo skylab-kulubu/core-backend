@@ -53,7 +53,7 @@ for many people at once. A key that is not 26 characters of `A`–`Z` and
 
 - Exactly these fields: **no e-mail, phone, Sky number or ticket type**.
 - `organizerName` is who organizes the Event as the page and the PDF show
-  it (Yusuf, 2026-11-23): "SKY LAB: Bilgisayar Bilimleri Kulübü" for an
+  it: "SKY LAB: Bilgisayar Bilimleri Kulübü" for an
   Event of YK, DK or ADMIN or of no Owner team, else the Owner team's code
   and Turkish name as core's mails name a Team ("WEBLAB · Web Geliştirme";
   the code alone while the name is unknown or unreadable). The names are
@@ -80,7 +80,7 @@ for many people at once. A key that is not 26 characters of `A`–`Z` and
   `kurumsal` or `artlab`; `accent` the page's accent: the Event's
   `ticketAccentColor`, else its theme's own colour (a theme other than
   Kurumsal: ARTLAB's `#FF8A1F`), else the cover's first colour, else the
-  club's purple `#8B5CF6` (Yusuf's order). Kurumsal's PDF keeps its own
+  club's purple `#8B5CF6` (the club's choice). Kurumsal's PDF keeps its own
   purple rule (`#7C3AED`, the v5 design).
 - `ticketAccentColor`: the Event's own ticket colour, `#RRGGBB`, `null`
   for none.
@@ -130,7 +130,7 @@ and keeps nothing; a renamed holder gets the new name.
 ### `GET /v1/public/tickets/{key}/check-ins`
 
 What the page asks for while it is open on the Event's day, so it can greet
-its holder the moment the door lets them in (Yusuf, 2026-11-24):
+its holder the moment the door lets them in:
 
 ```json
 {"checkIns": [{"session": "Açılış", "at": "2026-12-12T07:05:00Z"}]}
@@ -160,7 +160,7 @@ its holder the moment the door lets them in (Yusuf, 2026-11-24):
 ### `POST /v1/public/tickets/{key}/cancel`
 
 The holder cancels the Ticket from the page, after the site's confirmation
-(kontenjan-iptal-hatirlatma 03; Yusuf, 2026-11-24: a guest too, with the
+(kontenjan-iptal-hatirlatma 03: a guest too, with the
 link). The key is the right, as it is to read the Ticket (ADR 0082): a link
 passed on lets its reader cancel too, which an operator can take back
 ([ticket-cancellation.md](ticket-cancellation.md), restore).
@@ -204,7 +204,7 @@ minute per key besides) follows the client address Core resolves
 
 ## The PDF
 
-PDF v5 (Yusuf, 2026-11-22). Drawn by core with the certificate's Gotenberg
+PDF v5. Drawn by core with the certificate's Gotenberg
 (Chromium) client, at most two at once, as a **tagged PDF**
 (`generateTaggedPdf`): Turkish (`lang="tr"`), titled "Etkinlik Giriş Bileti
 <code>", each QR an image with its alternative text ("Bilet QR kodu", "Yol
@@ -249,7 +249,7 @@ tarifi QR kodu"), the code real text.
      `directionsUrl` the name, the address, the map and the QR with its
      caption are links to it, the caption underlined in the theme's
      accent. A ticket note ([ticket-note.md](ticket-note.md#in-the-pdf-ticket))
-     comes before it, in its own section, "Duyuru" (Yusuf, 2026-11-26): Chromium keeps an
+     comes before it, in its own section, "Duyuru": Chromium keeps an
      `<a href>` as a PDF link annotation, so a tap on the PDF opens the
      directions too;
   6. the footnote, two plain lines: "Bu bilet kişiye özeldir. Düzenlenme:

@@ -22,10 +22,24 @@ type organizersBody struct {
 		Visibility *event.Visibility `json:"visibility"`
 	} `json:"teams"`
 	People []uuid.UUID `json:"people"`
-}
+} //	@name	EventOrganizersRequest
 
 // Organizers is GET /v1/events/{id}/organizers: the Owner team, its rule
 // and the Co-organizers, for who may edit the Event.
+//
+//	@Summary		Düzenleyenleri getir
+//	@Description	Etkinliğin Owner team'i ve kuralı (ownerRule: ekipte kim düzenler), Ortak düzenleyici ekipleri (yönetim ve görünürlük seçimleriyle) ve Ortak düzenleyici kişileri (hakların bitişiyle). canManage listeleri değiştirebilip değiştiremeyeceğini söyler; kişilerin e-postasını yalnız değiştirebilen görür. Taslağı göremeyen 404 alır. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi.
+//	@ID				getEventOrganizers
+//	@Tags			Etkinlikler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
+//	@Success		200	{object}	event.Organizers
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Router			/events/{id}/organizers [get]
 func (h *EventHandler) Organizers(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -44,6 +58,24 @@ func (h *EventHandler) Organizers(c fiber.Ctx) error {
 
 // SetOrganizers is PUT /v1/events/{id}/organizers: it replaces the
 // Co-organizer lists and answers them as GET does.
+//
+//	@Summary		Düzenleyenleri değiştir
+//	@Description	Ortak düzenleyici listelerini gövdedekilerle değiştirir ve GET gibi döner. teams: ekip kodu, management (leaders ya da members) ve visibility; people: kişi kimlikleri (nesne değil). Bilinmeyen alan 400. Reddedilen liste 400 event_organizers_invalid: field (teams ya da people), index (listenin kendisi için yok) ve reason (too_many, duplicate, invalid_code, owner_team, privileged_team, unknown_team, invalid_management, invalid_visibility, invalid_person, inactive_person). Her değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa hiçbir şey değişmez (503 audit_unavailable). Listeler okunduktan sonra başka istekle değiştiyse 409. EVENT_CO_ORGANIZERS_WRITE kapalıyken 403 co_organizers_disabled. Taslağı göremeyen 404 alır. Yetki: event:manage (ya da ADMIN, YK grubu) ya da Owner team'in Lideri (üstündeki ekibin Lideri de); Ortak düzenleyiciler değiştiremez. Privileged okuyucu (DK, global:read) yazamaz.
+//	@ID				setEventOrganizers
+//	@Tags			Etkinlikler
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
+//	@Param			body	body		organizersBody	true	"Ortak düzenleyici ekipler ve kişiler, listelerin tamamı"
+//	@Success		200	{object}	event.Organizers
+//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; liste reddedildi (event_organizers_invalid: field, index, reason)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Listeleri değiştirme yetkisi yok ya da yazımlar kapalı (co_organizers_disabled)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		409	{object}	openapi.Problem	"Listeler ya da Owner team bu arada değişti (kodsuz)"
+//	@Failure		503	{object}	openapi.Problem	"Ekip denetim kaydı açılamadı, değişiklik yapılmadı (audit_unavailable)"
+//	@Router			/events/{id}/organizers [put]
 func (h *EventHandler) SetOrganizers(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {

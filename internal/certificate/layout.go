@@ -265,7 +265,7 @@ func assetDataURI(ctx context.Context, assets AssetReader, id uuid.UUID) (string
 // imageAsset reads an image Media and its data URI.
 func imageAsset(ctx context.Context, assets AssetReader, id uuid.UUID) (Asset, string, error) {
 	if assets == nil {
-		return Asset{}, "", invalid(CodeAssetStorageUnavailable)
+		return Asset{}, "", notSetUp(CodeAssetStorageUnavailable)
 	}
 	asset, err := assets.ReadAsset(ctx, id)
 	if err != nil {

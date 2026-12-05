@@ -1,0 +1,78 @@
+# core-backend from GHCR with its database: the README's Quick start.
+#
+#   export POSTGRES_PASSWORD=change-me      # letters and digits: it goes into DATABASE_URL
+#   docker compose -f examples/docker-compose.yml up -d
+#   curl -i http://localhost:8080/v1/ready  # 204 once core listens
+#
+# The certificate PDF tools (pdf-tools and Gotenberg) are the "certs" profile:
+#   PDF_TOOLS_URL=http://pdf-tools:8080 docker compose -f examples/docker-compose.yml --profile certs up -d
+#
+# Without Keycloak (KEYCLOAK_URL unset) core serves its public routes and answers
+# every token 401. Every other setting: ../.env.example.
+name: core-backend-example
+
+services:
+  postgres:
+    # The major version production and CI run.
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: core
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: core
+    volumes:
+      # PostgreSQL 18 images keep their data under /var/lib/postgresql.
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U core -d core"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  core:
+    # latest: main's newest build. Pin a commit SHA (or production) for anything lasting.
+    image: ghcr.io/skylab-kulubu/core-backend:${CORE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://core:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/core?sslmode=disable
+      PORT: "8080"
+      # A P-256 PEM private key on one line (\n for line breaks). Unset, the
+      # next line makes core start with a random key: development only.
+      SKYPASS_EC_PRIVATE_KEY: ${SKYPASS_EC_PRIVATE_KEY:-}
+      SKYPASS_EPHEMERAL_KEY: ${SKYPASS_EPHEMERAL_KEY:-true}
+      # Keycloak: set all four, or none.
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-}
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
+      # Unset: the certificate PDF features answer 503 pdf_tools_unavailable.
+      PDF_TOOLS_URL: ${PDF_TOOLS_URL:-}
+      GOTENBERG_URL: ${GOTENBERG_URL:-http://gotenberg:3000}
+    ports:
+      - "8080:8080"
+
+  # The PDF tools (../pdf-tools/README.md), with the limits production runs it with.
+  pdf-tools:
+    image: ghcr.io/skylab-kulubu/core-pdf-tools:${CORE_TAG:-latest}
+    profiles: ["certs"]
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    pids_limit: 64
+    mem_limit: 512m
+    cpus: 0.5
+
+  gotenberg:
+    image: gotenberg/gotenberg:8.37.0
+    profiles: ["certs"]
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

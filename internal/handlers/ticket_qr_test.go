@@ -39,7 +39,9 @@ type ticketQRDoor struct {
 	scans    *ticket.DoorScanMetrics
 }
 
-func newTicketQRDoor(t *testing.T) *ticketQRDoor {
+// newTicketQRDoor is the door over memory stores; extras go to
+// ticket.NewService after its own (a ticket.Clock, say).
+func newTicketQRDoor(t *testing.T, extras ...any) *ticketQRDoor {
 	t.Helper()
 	users := user.NewMemoryStore()
 	events := event.NewMemoryStore()
@@ -51,7 +53,7 @@ func newTicketQRDoor(t *testing.T) *ticketQRDoor {
 	az := authz.NewAuthorizer(authz.DefaultPolicy())
 	signer := ticketqr.NewSigner(ticketqr.DeriveKey(passKey), ticketqr.Config{})
 	scans := &ticket.DoorScanMetrics{}
-	svc := ticket.NewService(tickets, events, az, users, signer, scans)
+	svc := ticket.NewService(tickets, events, az, append([]any{users, signer, scans}, extras...)...)
 	staffID := uuid.New()
 	memberID := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(t.Context(), memberID, user.Profile{Email: "grace@example.com", FirstName: "Grace", LastName: "Hopper"}); err != nil {

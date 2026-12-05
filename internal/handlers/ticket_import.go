@@ -30,7 +30,7 @@ type importBody struct {
 	// PastCapacity writes every new Ticket active past the capacity, as
 	// "Katılımcı ekle" does; off when left out.
 	PastCapacity bool `json:"pastCapacity"`
-}
+} //	@name	AttendeeImportRequest
 
 // importError answers a refused preview or import.
 func importError(c fiber.Ctx, err error) error {
@@ -93,6 +93,25 @@ func readImport(c fiber.Ctx) (uuid.UUID, ticket.ImportInput, error) {
 }
 
 // PreviewImport says what importing the list would do, writing nothing.
+//
+//	@Summary		Katılımcı listesini önizle
+//	@Description	Başka bir üründe (Microsoft Forms, hesap tablosu) toplanan katılımcı listesini içe aktarmanın ne yapacağını söyler, hiçbir şey yazmaz (imported false). Liste text alanındadır: CSV dosyasının metni ya da hesap tablosundan yapıştırılan satırlar; ilk satır başlıktır, e-posta sütunu zorunlu, ad ve soyad sütunları okunur, oturum sütunu adları eşlenir (bileti değiştirmez). En çok 2 MB ve 1000 satır (413 import_too_large, import_too_many_rows; maxBytes, maxRows). Her satırın sonucu: active, waitlisted, full (etkinlik dolu, bekleme listesi kapalı), existing (kişinin bileti zaten var; olduğu gibi kalır), duplicate (e-posta listede daha önce var), invalid (problem nedenini söyler). Hesabı olan e-postanın bileti üyenin, olmayanınki misafirindir. sendMail varsayılan true: yeni biletlerin postası kuyruğa girer; pastCapacity true her yeni bileti kapasiteyi aşarak etkin yazar. Core listeden hiçbir şey saklamaz; denetim kaydına yalnız sayılar yazılır, kayıt açılamazsa 503 audit_unavailable. İptal edilmiş etkinlik 409 event_cancelled. Yetki: etkinliği yürüten kişi ("Katılımcı ekle" sunulan): event:manage ya da ticket:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, etkinliği düzenleyebilen üye ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) ve servis hesabı yazamaz.
+//	@ID				previewAttendeeImport
+//	@Tags			Başvurular ve biletler
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			eventId	path		string					true	"Etkinlik kimliği"	format(uuid)
+//	@Param			body	body		AttendeeImportRequest	true	"Liste ve seçenekler"
+//	@Success		200		{object}	ticket.ImportReport
+//	@Failure		400		{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; listede satır yok (import_empty), e-posta sütunu yok (import_no_email_column), birden çok e-posta sütunu (import_ambiguous_email_column; columns) ya da liste okunamadı (import_unreadable)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Etkinliği yürütme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled)"
+//	@Failure		413		{object}	openapi.Problem	"Liste 2 MB'tan büyük (import_too_large; maxBytes) ya da 1000 satırdan uzun (import_too_many_rows; maxRows)"
+//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Router			/events/{eventId}/attendee-imports/preview [post]
 func (h *TicketHandler) PreviewImport(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -111,6 +130,25 @@ func (h *TicketHandler) PreviewImport(c fiber.Ctx) error {
 }
 
 // ImportAttendees writes the list's Tickets and answers what each row did.
+//
+//	@Summary		Katılımcı listesini içe aktar
+//	@Description	Katılımcı listesinin biletlerini yazar ve her satırın ne yaptığını döner (imported true): yeni satır etkinliğin kapasitesi ve bekleme listesiyle (pastCapacity true ise kapasiteyi aşarak) yazılır; önizlemeden sonra bileti olan kişinin satırı existing, yeri kalmayan satır full olur. Aynı liste ikinci kez bir şey yazmaz. Liste text alanındadır: CSV dosyasının metni ya da hesap tablosundan yapıştırılan satırlar; ilk satır başlıktır, e-posta sütunu zorunlu, ad ve soyad sütunları okunur, oturum sütunu adları eşlenir (bileti değiştirmez). En çok 2 MB ve 1000 satır (413 import_too_large, import_too_many_rows; maxBytes, maxRows). Her satırın sonucu: active, waitlisted, full (etkinlik dolu, bekleme listesi kapalı), existing (kişinin bileti zaten var; olduğu gibi kalır), duplicate (e-posta listede daha önce var), invalid (problem nedenini söyler). Hesabı olan e-postanın bileti üyenin, olmayanınki misafirindir. sendMail varsayılan true: yeni biletlerin postası kuyruğa girer; pastCapacity true her yeni bileti kapasiteyi aşarak etkin yazar. Core listeden hiçbir şey saklamaz; denetim kaydına yalnız sayılar yazılır, kayıt açılamazsa 503 audit_unavailable. İptal edilmiş etkinlik 409 event_cancelled. Yetki: etkinliği yürüten kişi ("Katılımcı ekle" sunulan): event:manage ya da ticket:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, etkinliği düzenleyebilen üye ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) ve servis hesabı yazamaz.
+//	@ID				importAttendees
+//	@Tags			Başvurular ve biletler
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			eventId	path		string					true	"Etkinlik kimliği"	format(uuid)
+//	@Param			body	body		AttendeeImportRequest	true	"Liste ve seçenekler"
+//	@Success		200		{object}	ticket.ImportReport
+//	@Failure		400		{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; listede satır yok (import_empty), e-posta sütunu yok (import_no_email_column), birden çok e-posta sütunu (import_ambiguous_email_column; columns) ya da liste okunamadı (import_unreadable)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Etkinliği yürütme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled)"
+//	@Failure		413		{object}	openapi.Problem	"Liste 2 MB'tan büyük (import_too_large; maxBytes) ya da 1000 satırdan uzun (import_too_many_rows; maxRows)"
+//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Router			/events/{eventId}/attendee-imports [post]
 func (h *TicketHandler) ImportAttendees(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {

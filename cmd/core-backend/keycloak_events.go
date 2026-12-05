@@ -12,8 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
-	"github.com/skylab-kulubu/core-backend/internal/events"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/keycloakevents"
+	"github.com/skylab-kulubu/core-backend/internal/memberstate"
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
 // keycloakQueue is the queue of Keycloak's events for core (ADR-0071 §5).
@@ -41,7 +43,16 @@ type keycloakHandling struct {
 	// wakeTeams wakes the communication preference cleanup's deleted teams
 	// part.
 	wakeTeams func()
-	logf      func(string, ...any)
+	// members marks the people an event names to be read again for core's
+	// member events (docs/core-events.md), in the event's transaction, and
+	// brings the hourly pass forward on a deleted Group; nil when
+	// EVENTS_PUBLISH_ENABLED is off.
+	members interface {
+		MarkIn(ctx context.Context, q memberstate.Execer, subs ...uuid.UUID) error
+		Wake()
+		WakeReconcile()
+	}
+	logf func(string, ...any)
 
 	outsideErasure atomic.Int64
 }
@@ -61,6 +72,11 @@ type keycloakHandling struct {
 //   - A deleted Group wakes the communication preference cleanup's deleted
 //     teams part, which reads the whole Group list (a deleted Group's
 //     sub-Groups get no event of their own).
+//   - With core's member events on (docs/core-events.md), the person of a
+//     user event, of an admin's USER event and of a GROUP_MEMBERSHIP event
+//     (a membership changed, in the console too) is marked to be read again,
+//     in the event's transaction; a deleted Group brings the hourly pass
+//     forward.
 //
 // A deletion from the account console (off in SKY LAB's realm) is logged as
 // a warning too. Any other event, a failed one, one of another realm, and
@@ -68,9 +84,9 @@ type keycloakHandling struct {
 func keycloakEvents(k *keycloakHandling) events.Subscription {
 	return events.Subscription{
 		Queue:  keycloakQueue,
-		Decode: events.DecodeKeycloak,
+		Decode: keycloakevents.Decode,
 		Handle: func(ctx context.Context, tx pgx.Tx, e events.Event) error {
-			kc, err := events.KeycloakOf(e)
+			kc, err := keycloakevents.Of(e)
 			if err != nil {
 				return events.Permanent(err)
 			}
@@ -87,6 +103,21 @@ func keycloakEvents(k *keycloakHandling) events.Subscription {
 			if kc.Admin && kc.ResourceType == "GROUP" && kc.OperationType == "DELETE" && k.wakeTeams != nil {
 				k.wakeTeams()
 				acted = true
+			}
+			if k.members != nil {
+				if person, ok := memberEventPerson(kc); ok {
+					if err := k.members.MarkIn(ctx, tx, person); err != nil {
+						return fmt.Errorf("marking the person for core's member events: %w", err)
+					}
+					// The reader finds the mark once the event's
+					// transaction has committed.
+					events.AfterCommit(ctx, k.members.Wake)
+					acted = true
+				}
+				if kc.Admin && kc.ResourceType == "GROUP" && kc.OperationType == "DELETE" {
+					k.members.WakeReconcile()
+					acted = true
+				}
 			}
 			if wakesUserSync(kc) {
 				if !kc.Admin && kc.Type == "DELETE_ACCOUNT" {
@@ -140,8 +171,9 @@ func (k *keycloakHandling) String() string {
 		}
 		return "off"
 	}
-	return fmt.Sprintf("(realm %q): user sync wake %s, deleted person cleanup %s, deleted team cleanup wake %s",
-		k.realm, state(k.wakeUserSync != nil), state(k.people != nil && k.requested != nil && k.erase != nil), state(k.wakeTeams != nil))
+	return fmt.Sprintf("(realm %q): user sync wake %s, deleted person cleanup %s, deleted team cleanup wake %s, member event marks %s",
+		k.realm, state(k.wakeUserSync != nil), state(k.people != nil && k.requested != nil && k.erase != nil), state(k.wakeTeams != nil),
+		state(k.members != nil))
 }
 
 // prometheus is the count of people deleted in Keycloak outside the erasure
@@ -152,7 +184,7 @@ func (k *keycloakHandling) prometheus() string {
 
 // deletedPerson is the person a deletion event names: an admin's USER
 // DELETE by its resource path, a DELETE_ACCOUNT by its user id.
-func deletedPerson(kc events.KeycloakEvent) (uuid.UUID, bool) {
+func deletedPerson(kc keycloakevents.Event) (uuid.UUID, bool) {
 	var raw string
 	switch {
 	case kc.Admin && kc.ResourceType == "USER" && kc.OperationType == "DELETE":
@@ -168,6 +200,42 @@ func deletedPerson(kc events.KeycloakEvent) (uuid.UUID, bool) {
 	}
 	id, err := uuid.Parse(raw)
 	return id, err == nil
+}
+
+// memberEventPerson is the person whose relations an event may have
+// changed: a user event's user (a sign-up, a change of profile or e-mail, a
+// deletion from the account console), an admin's USER event by its
+// users/<id> path, and a GROUP_MEMBERSHIP event (a person added to or
+// removed from a Group) by its users/<id>/groups/<id> path.
+func memberEventPerson(kc keycloakevents.Event) (uuid.UUID, bool) {
+	var raw string
+	switch {
+	case kc.Admin && kc.ResourceType == "USER":
+		id, ok := strings.CutPrefix(kc.ResourcePath, "users/")
+		if !ok || strings.Contains(id, "/") {
+			return uuid.UUID{}, false
+		}
+		raw = id
+	case kc.Admin && kc.ResourceType == "GROUP_MEMBERSHIP":
+		rest, ok := strings.CutPrefix(kc.ResourcePath, "users/")
+		if !ok {
+			return uuid.UUID{}, false
+		}
+		id, _, ok := strings.Cut(rest, "/groups/")
+		if !ok {
+			return uuid.UUID{}, false
+		}
+		raw = id
+	case !kc.Admin && wakesUserSync(kc):
+		raw = kc.UserID
+	default:
+		return uuid.UUID{}, false
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil || id == uuid.Nil {
+		return uuid.UUID{}, false
+	}
+	return id, true
 }
 
 // erasureRequested says whether core has an erasure request for person, in
@@ -192,7 +260,7 @@ func keycloakRoutingRealm(realm string) string {
 
 // wakesUserSync says whether a Keycloak event changes what the user sync
 // reads: an account, its e-mail or its names.
-func wakesUserSync(kc events.KeycloakEvent) bool {
+func wakesUserSync(kc keycloakevents.Event) bool {
 	if kc.Admin {
 		if kc.ResourceType != "USER" {
 			return false
