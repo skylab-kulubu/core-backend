@@ -19,7 +19,7 @@ import (
 // never among the others: docs/certificate-event-templates.md).
 func (s *service) ListTemplates(ctx context.Context, p authz.Principal, filter TemplateFilter) ([]Template, error) {
 	if s.templates == nil {
-		return nil, ErrInvalid
+		return nil, notSetUp(CodeTemplatesUnavailable)
 	}
 	if filter.EventID != nil {
 		ev, err := s.templateEvent(ctx, p, *filter.EventID)
@@ -46,7 +46,7 @@ func (s *service) ListTemplates(ctx context.Context, p authz.Principal, filter T
 
 func (s *service) GetTemplate(ctx context.Context, p authz.Principal, id uuid.UUID) (Template, error) {
 	if s.templates == nil {
-		return Template{}, ErrInvalid
+		return Template{}, notSetUp(CodeTemplatesUnavailable)
 	}
 	item, err := s.templates.GetTemplate(ctx, id)
 	if err != nil {
@@ -60,7 +60,7 @@ func (s *service) GetTemplate(ctx context.Context, p authz.Principal, id uuid.UU
 
 func (s *service) CreateTemplate(ctx context.Context, p authz.Principal, in TemplateDraft) (Template, error) {
 	if s.templates == nil {
-		return Template{}, ErrInvalid
+		return Template{}, notSetUp(CodeTemplatesUnavailable)
 	}
 	if err := checkTemplateDraft(in); err != nil {
 		return Template{}, err
@@ -81,7 +81,7 @@ func (s *service) CreateTemplate(ctx context.Context, p authz.Principal, in Temp
 
 func (s *service) UpdateTemplate(ctx context.Context, p authz.Principal, id uuid.UUID, in TemplateDraft) (Template, error) {
 	if s.templates == nil {
-		return Template{}, ErrInvalid
+		return Template{}, notSetUp(CodeTemplatesUnavailable)
 	}
 	if err := checkTemplateDraft(in); err != nil {
 		return Template{}, err
@@ -352,7 +352,7 @@ func (s *service) projectResolution(p authz.Principal, ev event.Event, resolved 
 
 func (s *service) ListBindings(ctx context.Context, p authz.Principal) ([]Binding, error) {
 	if s.templates == nil {
-		return nil, ErrInvalid
+		return nil, notSetUp(CodeTemplatesUnavailable)
 	}
 	bindings, err := s.templates.ListBindings(ctx)
 	if err != nil {
@@ -408,7 +408,10 @@ func (s *service) resolveForEvent(ctx context.Context, ev event.Event) (Resolved
 }
 
 func (s *service) SetBinding(ctx context.Context, p authz.Principal, in Binding) (Binding, error) {
-	if s.templates == nil || in.TemplateID == uuid.Nil || !validScope(in.Scope) {
+	if s.templates == nil {
+		return Binding{}, notSetUp(CodeTemplatesUnavailable)
+	}
+	if in.TemplateID == uuid.Nil || !validScope(in.Scope) {
 		return Binding{}, ErrInvalid
 	}
 	item, err := s.templates.GetTemplate(ctx, in.TemplateID)
@@ -450,7 +453,10 @@ func (s *service) SetBinding(ctx context.Context, p authz.Principal, in Binding)
 }
 
 func (s *service) ClearBinding(ctx context.Context, p authz.Principal, scope, scopeKey string) error {
-	if s.templates == nil || !validScope(scope) || scope == ScopeClub {
+	if s.templates == nil {
+		return notSetUp(CodeTemplatesUnavailable)
+	}
+	if !validScope(scope) || scope == ScopeClub {
 		return ErrInvalid
 	}
 	owner, key, ev, err := s.bindingScope(ctx, p, scope, scopeKey)

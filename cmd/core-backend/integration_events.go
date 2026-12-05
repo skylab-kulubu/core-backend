@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/skylab-kulubu/core-backend/internal/events"
+	"github.com/skylab-kulubu/core-backend/internal/coreevents"
 	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
+	"github.com/skylab-kulubu/core-backend/internal/memberstate"
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
 // startEvents starts the Integration events side of core
@@ -20,15 +23,13 @@ import (
 // (EVENTS_FORMS_ENABLED=true) it reads core.forms too, whose events write
 // Tickets, mark feedback invites answered and close feedback forms' reminders
 // by the one Ticket rule (formsfeed). The hourly cleanup of
-// forms_record_versions runs always, as consumed_events'. It returns what
-// /v1/metrics shows and a channel that closes once all have stopped. A
-// setting core cannot read stops startup, naming the variable and never its
-// value.
-func startEvents(ctx context.Context, pool *pgxpool.Pool, getenv func(string) string, keycloak *keycloakHandling, forms *formsfeed.Recorder) (interface{ Prometheus() string }, <-chan struct{}) {
-	config, err := events.ConfigFromEnv(getenv)
-	if err != nil {
-		log.Fatal(err)
-	}
+// forms_record_versions runs always, as consumed_events'. With core (the
+// publishing side, EVENTS_PUBLISH_ENABLED=true; docs/core-events.md) it runs
+// the publisher's connection, the outbox's relay and the record of people's
+// relations. It returns what /v1/metrics shows and a channel that closes
+// once all have stopped. config is eventsSettingsFromEnv's.
+func startEvents(ctx context.Context, pool *pgxpool.Pool, config eventsSettings, publishing *events.PublishConnection,
+	keycloak *keycloakHandling, forms *formsfeed.Recorder, core *coreEventParts) (interface{ Prometheus() string }, <-chan struct{}) {
 	store := events.NewPostgres(pool)
 	cleanup := events.NewRetention(store, log.Printf)
 	cleanupStopped := cleanup.Run(ctx)
@@ -36,7 +37,11 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, getenv func(string) st
 	var consumer *events.Consumer
 	consumerStopped := (<-chan struct{})(closedChannel())
 	if config.Enabled {
-		consumer = events.NewConsumer(config, store, events.Options{Logf: log.Printf})
+		var err error
+		consumer, err = events.NewConsumer(config.Broker, store, events.Options{RetryExchange: retryExchange, Logf: log.Printf, Publishing: publishing})
+		if err != nil {
+			log.Fatal(err)
+		}
 		if keycloak.logf == nil {
 			keycloak.logf = log.Printf
 		}
@@ -54,21 +59,60 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, getenv func(string) st
 		}
 		consumerStopped = consumer.Run(ctx)
 	} else if forms != nil {
-		log.Printf("integration events: %s=true reads no %s while %s=false; the pulls from Forms run (docs/form-pulls.md)", formsEventsEnv, formsfeed.Queue, events.EnabledEnv)
+		log.Printf("integration events: %s=true reads no %s while %s=false; the pulls from Forms run (docs/form-pulls.md)", formsEventsEnv, formsfeed.Queue, eventsEnabledEnv)
 	}
 	log.Printf("integration events: %s", config)
+	publishers := []<-chan struct{}{}
+	if core == nil {
+		// Off: the erasure request's trigger marks nobody
+		// (docs/core-events.md "Off by default").
+		if err := memberstate.SetEnabled(ctx, pool, false); err != nil {
+			log.Printf(`{"event":"member_state_disable_failed","level":"warn","error":%q}`, err.Error())
+		}
+	}
+	if core != nil {
+		publishers = append(publishers, core.relay.Run(ctx), core.recorder.Run(ctx))
+		log.Printf("integration events: core's member events on %s (%s=true): outbox relay, hourly pass", coreevents.Exchange, eventsPublishEnv)
+	}
 	done := make(chan struct{})
 	go func() {
 		<-consumerStopped
 		<-cleanupStopped
 		<-versionsStopped
+		for _, stopped := range publishers {
+			<-stopped
+		}
+		// Everything that publishes has stopped.
+		if core != nil {
+			core.publisher.Close()
+		}
+		publishing.Close()
 		close(done)
 	}()
-	metrics := eventsMetrics{consumer: consumer, cleanup: cleanup}
+	metrics := eventsMetrics{consumer: consumer, cleanup: cleanup, core: core, publishing: publishing}
 	if consumer != nil {
 		metrics.keycloak = keycloak
 	}
 	return metrics, done
+}
+
+// publishingFor is core's one publishing connection when the broker is on
+// (it dials when a publisher first needs it); nil when off.
+func publishingFor(config eventsSettings) *events.PublishConnection {
+	if !config.Enabled {
+		return nil
+	}
+	return events.NewPublishConnection(config.Broker)
+}
+
+// brokerConfig is eventsSettingsFromEnv; a setting core cannot read stops
+// startup, naming the variable and never its value.
+func brokerConfig(getenv func(string) string) eventsSettings {
+	config, err := eventsSettingsFromEnv(getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return config
 }
 
 func closedChannel() chan struct{} {
@@ -82,9 +126,11 @@ func closedChannel() chan struct{} {
 // deleted outside the erasure saga. core.forms' counters are formsMetrics'
 // (the pulls share its recorder).
 type eventsMetrics struct {
-	consumer *events.Consumer
-	cleanup  *events.Retention
-	keycloak *keycloakHandling
+	consumer   *events.Consumer
+	cleanup    *events.Retention
+	keycloak   *keycloakHandling
+	core       *coreEventParts
+	publishing *events.PublishConnection
 }
 
 func (m eventsMetrics) Prometheus() string {
@@ -92,5 +138,11 @@ func (m eventsMetrics) Prometheus() string {
 	if m.keycloak != nil {
 		out += m.keycloak.prometheus()
 	}
-	return out
+	publish := 0
+	if m.core != nil {
+		publish = 1
+		out += m.core.relay.Prometheus() + m.core.recorder.Prometheus()
+	}
+	out += m.publishing.Prometheus()
+	return out + fmt.Sprintf("# TYPE skylab_core_events_publish_enabled gauge\nskylab_core_events_publish_enabled %d\n", publish)
 }

@@ -1,0 +1,26 @@
+# Weekly, one grouped pull request per ecosystem (ADR-0064, karar 4: the
+# update bot is Dependabot). gomod covers the service and the erasure
+# harness's stubs; docker the golang builder images (tag and digest) and the
+# runtime images of the same Dockerfiles.
+version: 2
+updates:
+  - package-ecosystem: "gomod"
+    directories:
+      - "/"
+      - "/test/erasure-harness/stubs"
+    schedule:
+      interval: "weekly"
+    groups:
+      go-modules:
+        patterns:
+          - "*"
+  - package-ecosystem: "docker"
+    directories:
+      - "/"
+      - "/test/erasure-harness/stubs"
+    schedule:
+      interval: "weekly"
+    groups:
+      docker-images:
+        patterns:
+          - "*"

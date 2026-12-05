@@ -13,14 +13,18 @@
 # Needs GH_TOKEN (actions: read) and GITHUB_REPOSITORY; reads 21 days back.
 # A call lists the runs (a page per 100) and reads the jobs of a run of the
 # tree only: the run's own head_commit.tree_id names its tree, so polling it
-# stays far below the token's 1,000 requests an hour.
+# once a minute stays below the token's 1,000 requests an hour.
+#
+# Success is filtered here, not with the API's status= filter: that list
+# leaves some green runs out for hours (2026-12-04: a green run was missing
+# from it, so a production push could wait for a run it never saw).
 set -euo pipefail
 
 tree=${1:?usage: tested-tree.sh TREE}
 since=$(date -u -d '21 days ago' +%Y-%m-%d)
 runs=$(gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs" \
-  -f status=success -f "created=>=$since" -f per_page=100 \
-  --jq '.workflow_runs[] | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | "\(.id) \(.head_sha) \(.head_commit.tree_id)"')
+  -f "created=>=$since" -f per_page=100 \
+  --jq '.workflow_runs[] | select(.status == "completed" and .conclusion == "success") | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch") | "\(.id) \(.head_sha) \(.head_commit.tree_id)"')
 while read -r run_id head_sha run_tree; do
   [[ $run_id =~ ^[0-9]+$ && $head_sha =~ ^[0-9a-f]{40}$ ]] || continue
   [[ $run_tree == "$tree" ]] || continue

@@ -2,8 +2,11 @@
 
 Core consumes Integration events (CONTEXT "Integration event", ADR-0071): facts
 another service publishes through RabbitMQ ("a response was created", "a form
-closed") without knowing who reads them. Code: `internal/events`, wired in
-`cmd/core-backend/integration_events.go`.
+closed") without knowing who reads them. Code: the shared module
+[`github.com/skylab-kulubu/skykit-go/events`](https://github.com/skylab-kulubu/skykit-go)
+(SkyMail runs the same consumer), core's switches, connection name and retry
+exchange in `cmd/core-backend/events_settings.go`, Keycloak's format in
+`internal/keycloakevents`, wired in `cmd/core-backend/integration_events.go`.
 
 Queues core reads: `core.keycloak`, whose events wake the user sync (below;
 hub ticket R09), and, with its own switch, `core.forms`, whose events write
@@ -30,7 +33,9 @@ connected.
 | --- | --- | --- |
 | `EVENTS_ENABLED` | `false` | `true` turns the consumer on. Any other value stops core. |
 | `RABBITMQ_HOST` | none | The broker's host name on the environment's events network. Required when on. |
-| `RABBITMQ_PORT` | `5672` | AMQP without TLS (ADR-0071: no TLS on the internal network yet). |
+| `RABBITMQ_PORT` | `5672`, `5671` with TLS | The broker's AMQP port. With TLS, `5672` (plain AMQP's) stops core: leave it unset. |
+| `RABBITMQ_TLS` | `false` | `true`: AMQP over TLS (below, "TLS"). Any other value stops core. |
+| `RABBITMQ_CA_CERT_FILE` | none | With TLS, the PEM file of the CA certificates trusted for the broker (in a deployment the platform's internal root CA, a Dokploy File Mount at `/etc/skylab/rabbitmq/ca.crt`). Unset: the system's roots. |
 | `RABBITMQ_VHOST` | `skylab` | The vhost ops sets up. |
 | `RABBITMQ_USERNAME` | none | Core's user, `core_a` or `core_b` (the rotation alternates them). Required when on. |
 | `RABBITMQ_PASSWORD` | none | Its password. Required when on. |
@@ -43,8 +48,10 @@ had proposed no new variable): production runs `EVENTS_ENABLED=true` for
 must not open Forms' events by itself. Ops turns it on, same image, once
 Forms publishes (hub ticket B8).
 
-In a deployment the five `RABBITMQ_*` are OpenBao references (`kv/<env>/core/RABBITMQ_*`,
-ADR-0049). The password is sent as SASL PLAIN on the connection, never put in a
+In a deployment `RABBITMQ_HOST`, `RABBITMQ_VHOST`, `RABBITMQ_USERNAME` and
+`RABBITMQ_PASSWORD` are OpenBao references (`kv/<env>/core/RABBITMQ_*`,
+ADR-0049); `RABBITMQ_TLS`, `RABBITMQ_PORT` and `RABBITMQ_CA_CERT_FILE` are
+plain lines (hub `ops/wizards/rabbitmq-tls-wizard.sh` writes them). The password is sent as SASL PLAIN on the connection, never put in a
 URL, and never written to a log line, an error or a metric (an error that
 quoted it would show `[redacted]`). A setting core cannot read stops startup
 with the variable's name, never its value.
@@ -54,7 +61,9 @@ with the variable's name, never its value.
 Core's user has no `configure` permission, `read` of the queues it consumes,
 by name (`^core\.(forms|keycloak)$`, ADR-0071 §4.1; not its exchanges, not
 the DLQs or the wait queues), and `write` of `core.retry`, which takes a
-delivery's copy to its wait queue for a delayed retry (below). Through
+delivery's copy to its wait queue for a delayed retry (below), and of
+`core.events`, with `core.`-prefixed routing keys only, for its own events
+([core-events.md](core-events.md)). Through
 `core.retry` it reaches its wait queues and, by their way back (the binding
 `core.retry` → each queue by its name), the queues it consumes; it cannot
 publish to their DLQs, `dlx` or a publisher's exchange. Core declares nothing: ops sets up the exchanges, the
@@ -82,22 +91,55 @@ experimental recovery is left off), so core does:
   closes, or a consumer the broker cancels, while both are busy (two handlers
   in their six seconds of in-process retries, or publishing a copy to a wait
   queue) stops them at once, not after their retries;
-- a second connection, `core-backend-retry`, publishes the delayed retries'
-  copies (below), one at a time on one confirm channel. It is opened when the
-  first copy needs it and again after it is lost, and closed at shutdown with
-  a 2-second deadline. Publishing on a connection of its own is RabbitMQ's
-  advice: a resource alarm blocks a connection that publishes, and the
-  consumer's must keep acking. While the broker says it is blocked
-  (`connection.blocked`: a memory or disk alarm) a copy fails at once; no call
-  on it (opening the channel, confirm mode, the publish and its confirm)
-  waits longer than 10 seconds, and one the broker leaves unanswered
-  otherwise costs the connection.
+- core's one publishing connection, `core-backend-publisher`
+  (`events.PublishConnection`), publishes the delayed retries' copies
+  (below), one at a time on one long-lived confirm channel, and core's own
+  events on a confirm channel of theirs ([core-events.md](core-events.md)).
+  It is opened when the first copy or event needs it and again after it is
+  lost, and closed at shutdown with a 2-second deadline. Publishing on a
+  connection of its own is RabbitMQ's advice: a resource alarm blocks a
+  connection that publishes, and the consumer's must keep acking. While the
+  broker says it is blocked (`connection.blocked`: a memory or disk alarm)
+  a copy and an event fail at once; no call on it (opening a channel,
+  confirm mode, the publish and its confirm) waits longer than 10 seconds,
+  and one the broker leaves unanswered otherwise costs the connection.
 
 When a connection or a channel is lost, the handlers running on it are
 stopped: their transactions roll back, their deliveries were not acked, and
 the broker delivers them again. A shutdown does the same: core stops the
 consumer after the HTTP drain and before the database pool closes
 ([health-and-shutdown.md](health-and-shutdown.md)).
+
+## TLS
+
+ADR-0071's 2026-12-04 addendum: connections to the broker are AMQP over TLS
+(CloudEvents' "protocol level security"). The broker listens on 5671 with a
+certificate from the platform's internal CA (OpenBao PKI, 30 days, renewed
+by ops without a restart) whose name is the broker's host name on the events
+network, the value of `RABBITMQ_HOST`. With `RABBITMQ_TLS=true`:
+
+- every connection, the consumer's and the publishing one (all go through
+  `dialAs`), is `amqps`, TLS 1.2 at least (the broker offers 1.3 and 1.2);
+- core verifies the broker's certificate chain against
+  `RABBITMQ_CA_CERT_FILE` (else the system's roots) and its name against
+  `RABBITMQ_HOST`; nothing skips the check. A broker that fails either is
+  refused like one that is down: the log says why (`events_connect_failed`),
+  `skylab_events_connect_failures_total` grows, and core dials again with the
+  growing wait;
+- the CA file is read at startup, and a file that cannot be read or holds no
+  certificate stops core with the variable's name; it is read again at every
+  dial, so a CA file replaced in place is taken without a restart;
+- `RABBITMQ_PORT=5672` with TLS stops core at startup (a TLS handshake on the
+  plain listener never succeeds); unset, the port is 5671;
+- the CA file may hold the root alone: the broker presents its certificate
+  with the intermediate CA, and the certificate names the broker by its host
+  name, not an address;
+- the TLS handshake shares the dial's 10-second bound;
+- no client certificate: core's identity on the broker is its user and
+  password, sent inside TLS (the addendum says why).
+
+Off (the default) core speaks plain AMQP, as it did before; the broker keeps
+its plain listener only until the last publisher (Forms) moves to TLS.
 
 ## A delivery
 
@@ -263,8 +305,9 @@ body, as from the legacy format:
   `keycloak.admin.user.update`;
 - `realmId`, `clientId`, `userId`, whether Keycloak sent an `error`, and
   `time` when it is Keycloak's milliseconds;
-- an admin event's `resourcePath` when it is `users/<id>` or `groups/<id>`
-  (any other path is left out; the event is still read);
+- an admin event's `resourcePath` when it is `users/<id>`, `groups/<id>`
+  or `users/<id>/groups/<id>` (a `GROUP_MEMBERSHIP` event; any other path
+  is left out, the event is still read);
 - the realm's name from the routing key's fourth word
   (`KK.EVENT.ADMIN.<realm>.…`, `KK.EVENT.CLIENT.<realm>.…`): `realmId` is
   Keycloak's internal id of the realm, which core does not know;
@@ -309,6 +352,14 @@ caught by the periodic passes, which stay. The handler:
   reaches one replica of competing consumers, and the caches refresh within a
   minute. What else a deleted Group leaves in core is in
   [group-deletion.md](group-deletion.md#what-a-deletion-leaves-in-core).
+
+- **Marks the person for core's member events** with
+  `EVENTS_PUBLISH_ENABLED=true` ([core-events.md](core-events.md)): the
+  person of a user event above, of an admin's `USER` event and of an admin
+  `GROUP_MEMBERSHIP` event (a person added to or removed from a Group;
+  ADR-0071's 2026-12-04 addendum has the provider publish it and ops bind
+  `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.*`), in the event's
+  transaction; a `GROUP DELETE` brings the hourly pass forward.
 
 A `DELETE_ACCOUNT` (deletion from Keycloak's account console, off in our
 realm) is also logged as a warning, `keycloak_account_deleted_by_user` with
@@ -532,11 +583,10 @@ format, still read), `events_settle_failed`,
 
 ## Tests
 
-`internal/events` has unit tests for the settings, the envelope (both
-content modes) and its `traceparent`, Keycloak's
-format (3.4.0's CloudEvents and the legacy body), every outcome of a delivery, the masking of a handler's error in the
+skykit-go's `events` has unit tests for the settings, the envelope (both
+content modes) and its `traceparent`, every outcome of a delivery, the masking of a handler's error in the
 log, the reconnection wait and a broker that cannot be reached, and integration tests against PostgreSQL and a real RabbitMQ 4.2
-(`internal/testrabbitmq`, the image e-skylab-keycloak's tests run). The broker
+(skykit-go's `testkit/rabbitmq`, the image e-skylab-keycloak's tests run). The broker
 test sets up ADR-0071's topology (quorum queue, `delivery-limit`,
 at-least-once dead-lettering to a DLQ, wait queues with a short TTL and the
 retry exchange) and a core user without `configure` whose only `write` is
@@ -550,8 +600,9 @@ under which two copies reach the DLQ within the publish's bound and a
 shutdown ends, unrelated events, a reconnection after
 the broker drops the connection, a missing queue that leaves the others alone
 and is picked up once declared, a shutdown that returns the delivery in
-hand to its queue, Keycloak's provider format (no id; the same body twice is
-one event), and a consumer the broker cancels while both handlers are busy.
+hand to its queue, and a consumer the broker cancels while both handlers are
+busy. `internal/keycloakevents` tests Keycloak's format (3.4.0's CloudEvents
+and the legacy body; no id: the same body is the same event).
 `cmd/core-backend` tests which Keycloak events wake the user sync, the
 `EVENTS_FORMS_ENABLED` switch and that the forms events' authority passes the
 real authorizer, and reads every example of `asyncapi.json` through core's

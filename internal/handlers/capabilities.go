@@ -82,7 +82,7 @@ type capabilityFeatures struct {
 	// but sends nothing.
 	AttendanceWelcomeMail  bool `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail bool `json:"attendanceRecordedMail"`
-}
+} //	@name	CapabilityFeatures
 
 // ExpiredMembershipsSource answers a person's management memberships whose
 // term has expired while they are still in the Group
@@ -144,10 +144,20 @@ type capabilitiesAnswer struct {
 	// target (docs/news-workflow.md): the panel's News menu. A hint: every
 	// request is decided again.
 	News news.Capabilities `json:"news"`
-}
+} //	@name	MyCapabilities
 
 // Get answers GET /v1/users/me/capabilities. It is the caller's own answer,
 // so no cache keeps it.
+//
+//	@Summary		Yeteneklerimi getir
+//	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
+//	@ID				getMyCapabilities
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{object}	capabilitiesAnswer
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Router			/users/me/capabilities [get]
 func (h *CapabilitiesHandler) Get(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {

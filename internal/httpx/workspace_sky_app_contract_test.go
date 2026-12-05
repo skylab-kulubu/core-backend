@@ -434,6 +434,8 @@ func TestSkyAppContract(t *testing.T) {
 	wantContractProblem(t, "a closed meeting's code", checkIn("cvMember", `{"code":"`+last+`"}`), fiber.StatusConflict, workspace.CodeMeetingClosed, nil)
 	wantContractProblem(t, "a notice after the close", e.call("nlpMember", fiber.MethodPut, notice, `{"note":"Geç kaldım"}`),
 		fiber.StatusConflict, workspace.CodeMeetingNotEditable, nil)
+	wantContractProblem(t, "a notice taken back after the close", e.call("nlpMember", fiber.MethodDelete, notice, ""),
+		fiber.StatusConflict, workspace.CodeMeetingNotEditable, nil)
 
 	e.now = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	wantContractProblem(t, "past the close", e.call("member", fiber.MethodPost, closing+"/submission", `{}`), fiber.StatusConflict, workspace.CodeSubmissionClosed, nil)

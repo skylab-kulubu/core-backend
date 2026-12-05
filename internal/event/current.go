@@ -23,7 +23,8 @@ func ResolveCurrent(sessions []Session, at time.Time) Current {
 		match := overlapping[0]
 		return Current{Session: &match, Candidates: overlapping, ClockMatch: true}
 	case 0:
-		candidates := append([]Session(nil), sessions...)
+		// Never null: a day without Sessions answers [].
+		candidates := append(make([]Session, 0, len(sessions)), sessions...)
 		return Current{Candidates: candidates, ClockMatch: false}
 	default:
 		return Current{Candidates: overlapping, ClockMatch: false}

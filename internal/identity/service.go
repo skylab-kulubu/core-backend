@@ -1215,6 +1215,9 @@ func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
 		return err
 	}
+	if role.ClientID == "" || role.Role == "" {
+		return ErrInvalid
+	}
 	return s.dir.RemoveUserExtraRole(ctx, id, role)
 }
 
@@ -1261,6 +1264,11 @@ func (s *service) LogoutAllSessions(ctx context.Context, p authz.Principal, id u
 func (s *service) DeleteUser(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 	if err := s.allow(p, authz.TypeUser, authz.Delete); err != nil {
 		return err
+	}
+	// The caller's own account is erased from the Account center, as the
+	// other account writes refuse it (own_account).
+	if p.ID == id.String() {
+		return accountError(409, AccountOwn)
 	}
 	if !s.accountErasureEnabled {
 		return ErrAccountErasureDisabled

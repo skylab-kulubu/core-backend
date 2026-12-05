@@ -1,0 +1,223 @@
+package httpx_test
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/testauth"
+)
+
+// The sample answers of the competition module and the old competitor
+// routes (api-belge 08 C): each is called for real and its answer checked
+// against the document.
+
+// competitionsSampleCall sends method target with token (none when empty)
+// and a JSON body (none when empty) and returns the answer unread.
+func competitionsSampleCall(t *testing.T, app *fiber.App, token, method, target, body string) *http.Response {
+	t.Helper()
+	var reader io.Reader
+	if body != "" {
+		reader = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, target, reader)
+	if body != "" {
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+	}
+	if token != "" {
+		req.Header.Set(fiber.HeaderAuthorization, "Bearer "+token)
+	}
+	resp, err := app.Test(req, slowRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+// competitionsSampleStatus checks resp against the document's operation
+// method path and that it answered want; it returns the body.
+func competitionsSampleStatus(t *testing.T, method, path string, resp *http.Response, want int) []byte {
+	t.Helper()
+	body := documentedResponse(t, method, path, resp)
+	if resp.StatusCode != want {
+		t.Fatalf("%s %s: %d, want %d: %s", method, path, resp.StatusCode, want, body)
+	}
+	return body
+}
+
+// competitionsSampleField reads a top-level string field of a JSON object
+// body, or of the first element of a JSON array body.
+func competitionsSampleField(t *testing.T, body []byte, field string) string {
+	t.Helper()
+	var value any
+	if err := json.Unmarshal(body, &value); err != nil {
+		t.Fatalf("%s: %v", body, err)
+	}
+	if list, ok := value.([]any); ok && len(list) > 0 {
+		value = list[0]
+	}
+	object, _ := value.(map[string]any)
+	got, _ := object[field].(string)
+	if got == "" {
+		t.Fatalf("no %s in %s", field, body)
+	}
+	return got
+}
+
+// competitionsSampleEvent creates a published Event of WEBLAB as yk and
+// returns its id.
+func competitionsSampleEvent(t *testing.T, app *fiber.App, yk string) string {
+	t.Helper()
+	created := sendJSON(t, app, yk, fiber.MethodPost, "/v1/events", `{"name":"Hack","location":"YTÜ","ownerTeam":"WEBLAB"}`)
+	if created.status != fiber.StatusCreated {
+		t.Fatalf("event %d %v", created.status, created.body)
+	}
+	return created.body["id"].(string)
+}
+
+// A YK member runs a Competition through its life: creates it, adds a
+// guest's Ticket as an Entrant, moves its status, writes, corrects and
+// revokes a score, cancels, archives and restores it.
+func TestOpenAPISampleCompetitions(t *testing.T) {
+	t.Parallel()
+	keys := testauth.New(t)
+	app := memoryApp(keys.Parse())
+	yk := groupToken(t, keys, uuid.NewString(), "/UYELER/YK")
+	eventID := competitionsSampleEvent(t, app, yk)
+	if applied := sendJSON(t, app, yk, fiber.MethodPost, "/v1/events/"+eventID+"/applications/guest",
+		`{"firstName":"Ada","lastName":"Lovelace","email":"ada@example.com"}`); applied.status != fiber.StatusCreated && applied.status != fiber.StatusOK {
+		t.Fatalf("guest apply %d %v", applied.status, applied.body)
+	}
+	call := func(token, method, target, body string) *http.Response {
+		return competitionsSampleCall(t, app, token, method, target, body)
+	}
+	const (
+		get, post, patch = fiber.MethodGet, fiber.MethodPost, fiber.MethodPatch
+	)
+	byEvent := "/v1/events/" + eventID + "/competitions"
+
+	created := competitionsSampleStatus(t, post, "/events/{eventId}/competitions",
+		call(yk, post, byEvent, `{"name":"AGC Hafta 1","description":"İlk hafta"}`), fiber.StatusCreated)
+	id := competitionsSampleField(t, created, "id")
+	competitionsSampleStatus(t, post, "/events/{eventId}/competitions",
+		call(yk, post, byEvent, `{"name":"Takım","entrantMode":"team"}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, get, "/events/{eventId}/competitions", call(yk, get, byEvent+"?lifecycle=all", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/events/{eventId}/competitions", call(yk, get, byEvent+"?lifecycle=gone", ""), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, get, "/events/{eventId}/competitions", call("", get, byEvent, ""), fiber.StatusUnauthorized)
+	competitionsSampleStatus(t, get, "/events/{eventId}/competitions",
+		call(groupToken(t, keys, uuid.NewString()), get, byEvent, ""), fiber.StatusForbidden)
+
+	one := "/v1/competitions/" + id
+	competitionsSampleStatus(t, get, "/competitions/{id}", call(yk, get, one, ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/competitions/{id}", call(yk, get, "/v1/competitions/"+uuid.NewString(), ""), fiber.StatusNotFound)
+	competitionsSampleStatus(t, patch, "/competitions/{id}", call(yk, patch, one, `{"name":"AGC Hafta 1 (final)"}`), fiber.StatusOK)
+
+	candidates := competitionsSampleStatus(t, get, "/competitions/{id}/entrant-candidates",
+		call(yk, get, one+"/entrant-candidates?q=ada&checkedIn=false", ""), fiber.StatusOK)
+	ticketID := competitionsSampleField(t, candidates, "ticketId")
+	competitionsSampleStatus(t, get, "/competitions/{id}/entrant-candidates",
+		call(yk, get, one+"/entrant-candidates?checkedIn=yes", ""), fiber.StatusBadRequest)
+	added := competitionsSampleStatus(t, post, "/competitions/{id}/entrants",
+		call(yk, post, one+"/entrants", `{"ticketIds":["`+ticketID+`"]}`), fiber.StatusCreated)
+	entrantID := competitionsSampleField(t, added, "id")
+	competitionsSampleStatus(t, post, "/competitions/{id}/entrants",
+		call(yk, post, one+"/entrants", `{"ticketIds":["`+ticketID+`"]}`), fiber.StatusConflict)
+	competitionsSampleStatus(t, get, "/competitions/{id}/entrants", call(yk, get, one+"/entrants", ""), fiber.StatusOK)
+
+	for _, step := range []struct{ action, path string }{
+		{"open", "/competitions/{id}/open"},
+		{"start", "/competitions/{id}/start"},
+		{"close", "/competitions/{id}/close"},
+		{"reopen", "/competitions/{id}/reopen"},
+	} {
+		competitionsSampleStatus(t, post, step.path, call(yk, post, one+"/"+step.action, ""), fiber.StatusOK)
+	}
+	competitionsSampleStatus(t, post, "/competitions/{id}/open", call(yk, post, one+"/open", ""), fiber.StatusConflict)
+
+	scored := competitionsSampleStatus(t, post, "/competitions/{id}/scores",
+		call(yk, post, one+"/scores", `{"entrantId":"`+entrantID+`","points":50.5}`), fiber.StatusCreated)
+	entryID := competitionsSampleField(t, scored, "id")
+	competitionsSampleStatus(t, post, "/competitions/{id}/scores",
+		call(yk, post, one+"/scores", `{"entrantId":"`+entrantID+`","points":60}`), fiber.StatusConflict)
+	competitionsSampleStatus(t, post, "/competitions/{id}/scores",
+		call(yk, post, one+"/scores", `{"entrantId":"`+entrantID+`","points":"60"}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, get, "/competitions/{id}/leaderboard", call(yk, get, one+"/leaderboard", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, post, "/competitions/{id}/entries/{entryId}/revoke",
+		call(yk, post, one+"/entries/"+entryID+"/revoke", `{"reason":"Yanlış girildi"}`), fiber.StatusOK)
+	competitionsSampleStatus(t, post, "/competitions/{id}/entries/{entryId}/revoke",
+		call(yk, post, one+"/entries/"+entryID+"/revoke", `{"reason":"Yanlış girildi"}`), fiber.StatusConflict)
+	competitionsSampleStatus(t, get, "/competitions/{id}/entries", call(yk, get, one+"/entries", ""), fiber.StatusOK)
+
+	competitionsSampleStatus(t, post, "/competitions/{id}/cancel", call(yk, post, one+"/cancel", `{"reason":""}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, post, "/competitions/{id}/cancel", call(yk, post, one+"/cancel", `{"reason":"Etkinlik ertelendi"}`), fiber.StatusOK)
+	competitionsSampleStatus(t, patch, "/competitions/{id}", call(yk, patch, one, `{"name":"x"}`), fiber.StatusConflict)
+	competitionsSampleStatus(t, post, "/competitions/{id}/archive", call(yk, post, one+"/archive", ""), fiber.StatusNoContent)
+	competitionsSampleStatus(t, get, "/competitions/{id}/leaderboard", call(yk, get, one+"/leaderboard", ""), fiber.StatusNotFound)
+	competitionsSampleStatus(t, post, "/competitions/{id}/restore", call(yk, post, one+"/restore", ""), fiber.StatusOK)
+}
+
+// The old competitor rows: a person enters themselves, a YK member enters
+// someone else with a score and a win, reads them every way, edits,
+// withdraws and reinstates one.
+func TestOpenAPISampleCompetitors(t *testing.T) {
+	t.Parallel()
+	keys := testauth.New(t)
+	app := memoryApp(keys.Parse())
+	yk := groupToken(t, keys, uuid.NewString(), "/UYELER/YK")
+	memberID := uuid.NewString()
+	member := groupToken(t, keys, memberID)
+	eventID := competitionsSampleEvent(t, app, yk)
+	call := func(token, method, target, body string) *http.Response {
+		return competitionsSampleCall(t, app, token, method, target, body)
+	}
+	const (
+		get, post, put, del = fiber.MethodGet, fiber.MethodPost, fiber.MethodPut, fiber.MethodDelete
+	)
+
+	competitionsSampleStatus(t, post, "/competitors",
+		call(member, post, "/v1/competitors", `{"userId":"`+memberID+`","eventId":"`+eventID+`"}`), fiber.StatusCreated)
+	otherID := uuid.NewString()
+	created := competitionsSampleStatus(t, post, "/competitors",
+		call(yk, post, "/v1/competitors", `{"userId":"`+otherID+`","eventId":"`+eventID+`","score":42.5,"isWinner":true}`), fiber.StatusCreated)
+	id := competitionsSampleField(t, created, "id")
+	competitionsSampleStatus(t, post, "/competitors",
+		call(yk, post, "/v1/competitors", `{"userId":"`+otherID+`","eventId":"`+eventID+`"}`), fiber.StatusConflict)
+	competitionsSampleStatus(t, post, "/competitors", call(yk, post, "/v1/competitors", `{"eventId":"`+eventID+`"}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, post, "/competitors", call("", post, "/v1/competitors", `{}`), fiber.StatusUnauthorized)
+
+	competitionsSampleStatus(t, get, "/competitors", call(yk, get, "/v1/competitors", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/competitors", call(member, get, "/v1/competitors", ""), fiber.StatusForbidden)
+	competitionsSampleStatus(t, get, "/competitors", call(yk, get, "/v1/competitors?lifecycle=sometimes", ""), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, get, "/competitors/me", call(member, get, "/v1/competitors/me", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/competitors/{id}", call(yk, get, "/v1/competitors/"+id, ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/competitors/{id}", call(member, get, "/v1/competitors/"+id, ""), fiber.StatusForbidden)
+	competitionsSampleStatus(t, get, "/competitors/{id}", call(yk, get, "/v1/competitors/"+uuid.NewString(), ""), fiber.StatusNotFound)
+	competitionsSampleStatus(t, get, "/events/{eventId}/competitors",
+		call(yk, get, "/v1/events/"+eventID+"/competitors", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/events/{eventId}/competitors/winner",
+		call(yk, get, "/v1/events/"+eventID+"/competitors/winner", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/competitors/user/{userId}",
+		call(member, get, "/v1/competitors/user/"+memberID, ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/competitors/user/{userId}",
+		call(member, get, "/v1/competitors/user/"+otherID, ""), fiber.StatusForbidden)
+	competitionsSampleStatus(t, get, "/competitors/team/{ownerTeam}",
+		call(yk, get, "/v1/competitors/team/WEBLAB", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/competitors/leaderboard/team/{ownerTeam}",
+		call(yk, get, "/v1/competitors/leaderboard/team/WEBLAB", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/competitors/leaderboard/season/{seasonId}/team/{ownerTeam}",
+		call(yk, get, "/v1/competitors/leaderboard/season/"+uuid.NewString()+"/team/WEBLAB", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/competitors/leaderboard/season/{seasonId}/team/{ownerTeam}",
+		call(yk, get, "/v1/competitors/leaderboard/season/spring/team/WEBLAB", ""), fiber.StatusBadRequest)
+
+	competitionsSampleStatus(t, put, "/competitors/{id}",
+		call(yk, put, "/v1/competitors/"+id, `{"score":10.25,"isWinner":false}`), fiber.StatusOK)
+	competitionsSampleStatus(t, del, "/competitors/{id}", call(yk, del, "/v1/competitors/"+id, ""), fiber.StatusNoContent)
+	competitionsSampleStatus(t, get, "/competitors", call(yk, get, "/v1/competitors?lifecycle=inactive", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, post, "/competitors/{id}/reinstate",
+		call(yk, post, "/v1/competitors/"+id+"/reinstate", ""), fiber.StatusOK)
+}

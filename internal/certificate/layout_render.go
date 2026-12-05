@@ -16,7 +16,7 @@ func (s *service) renderLayoutPDF(ctx context.Context, layout Layout, data Previ
 	var backgroundPDF []byte
 	if layout.BackgroundMediaID != nil {
 		if assets == nil {
-			return nil, invalid(CodeAssetStorageUnavailable)
+			return nil, notSetUp(CodeAssetStorageUnavailable)
 		}
 		asset, err := assets.ReadAsset(ctx, *layout.BackgroundMediaID)
 		if err != nil {

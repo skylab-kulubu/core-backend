@@ -33,6 +33,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/middlewares"
 	"github.com/skylab-kulubu/core-backend/internal/news"
+	"github.com/skylab-kulubu/core-backend/internal/openapi"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
@@ -268,8 +269,8 @@ type Deps struct {
 
 	// ClubMembers answers SkyMail's service account: who of the people it
 	// names is a Member, in YK and enabled, and who is in YK
-	// (docs/club-members.md). Nil answers POST /v1/members/resolve and GET
-	// /v1/members/yk 503.
+	// (docs/club-members.md). Nil answers POST /v1/members/resolve, GET
+	// /v1/members/yk and GET /v1/members 503.
 	ClubMembers *identity.ClubMembers
 
 	// TrackingWithdrawalMetrics are the tracking withdrawals' counters and
@@ -315,6 +316,11 @@ type Deps struct {
 	// before the account access gate (internal/health). Nil leaves the
 	// gate's check alone. /v1/health (liveness) asks nothing.
 	Readiness *health.Readiness
+
+	// OpenAPIIssuer is the realm core verifies tokens against; GET
+	// /v1/openapi.json names it in the OAuth addresses. Empty leaves the
+	// production realm the document was built with.
+	OpenAPIIssuer string
 }
 
 func New(deps Deps) *fiber.App {
@@ -384,9 +390,9 @@ func New(deps Deps) *fiber.App {
 		}
 	}
 
-	app.Get("/v1/health", func(c fiber.Ctx) error {
-		return c.SendStatus(fiber.StatusNoContent)
-	})
+	app.Get("/v1/health", serveHealth)
+	// The OpenAPI document (ADR-0102), public: a budget per client, an ETag.
+	app.Get("/v1/openapi.json", perClientLimit(trustedProxies), etag.New(), serveOpenAPI(openapi.Document(deps.OpenAPIIssuer)))
 	if deps.AccountAccessMetrics != nil || deps.AccountErasureMetrics != nil || deps.GroupOverage != nil || deps.GuestApplyMetrics != nil ||
 		deps.GuestCheckInMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil ||
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
@@ -467,35 +473,15 @@ func New(deps Deps) *fiber.App {
 			return c.SendString(text)
 		})
 	}
-	app.Get("/v1/ready", func(c fiber.Ctx) error {
-		if err := deps.Readiness.Check(c.Context()); err != nil {
-			c.Set(fiber.HeaderCacheControl, "no-store")
-			c.Set(fiber.HeaderRetryAfter, "1")
-			return fiber.ErrServiceUnavailable
-		}
-		// The container's health check (core-backend healthcheck) asks
-		// with gate=skip: Swarm has one check, which restarts a task that
-		// fails it, and restarting core for a gate Redis that is down fixes
-		// nothing (core cannot start without it) while it takes down the
-		// routes that need no Redis. No route is added for it.
-		if deps.AccountAccessGate != nil && c.Query("gate") != "skip" {
-			if err := deps.AccountAccessGate.Ready(c.Context()); err != nil {
-				deps.AccountAccessMetrics.RecordReadinessFailure()
-				c.Set(fiber.HeaderCacheControl, "no-store")
-				c.Set(fiber.HeaderRetryAfter, "1")
-				return fiber.ErrServiceUnavailable
-			}
-		}
-		return c.SendStatus(fiber.StatusNoContent)
-	})
+	app.Get("/v1/ready", serveReady(deps))
 	app.Get("/v1/go/:alias/qr", urls.QR)
 	if certs != nil {
 		// These routes are unauthenticated, so the budget has to follow the
 		// person holding the certificate link (perClientLimit).
 		publicCertificateLimit := perClientLimit(trustedProxies)
 		app.Get("/v1/go/c/:serial", publicCertificateLimit, certs.PublicPage)
-		app.Get("/c/:serial", publicCertificateLimit, certs.PublicPage)
-		app.Get("/v1/public/certificates/:serial", publicCertificateLimit, certs.Verify)
+		app.Get("/c/:serial", publicCertificateLimit, certs.ShortPublicPage)
+		app.Get("/v1/public/certificates/:serial", publicCertificateLimit, certs.PublicVerify)
 		app.Get("/v1/certificates/verify/:serial/pdf", publicCertificateLimit, certs.Download)
 		app.Get("/v1/certificates/verify/:serial/qr", publicCertificateLimit, certs.QR)
 		app.Get("/v1/certificates/verify/:serial", publicCertificateLimit, certs.Verify)
@@ -527,7 +513,7 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/skypass/jwks", pass.JWKS)
 		// The same keys under the door's name: SkyPass's and the Ticket
 		// QR's (docs/ticket-qr.md).
-		app.Get("/v1/door/jwks", pass.JWKS)
+		app.Get("/v1/door/jwks", pass.DoorJWKS)
 	}
 	if deps.SelfDeletion != nil {
 		selfDeletion := handlers.NewAccountDeletionHandler(deps.SelfDeletion, deps.ParseSelfDeleteContext, deps.ParseSelfDeleteSudo, deps.ParseSelfDeleteBearer)
@@ -606,12 +592,26 @@ func New(deps Deps) *fiber.App {
 	app.Get(handlers.PersonTeamsPath, handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "person_teams_rate_limited"),
 		handlers.NewPersonTeamsHandler(personTeams).Get)
 	// SkyMail's service account with members:read: who is a Member, in YK
-	// and enabled, and who is in YK (docs/club-members.md); one budget per
-	// client for both routes.
+	// and enabled, who is in YK, and which Members a name finds
+	// (docs/club-members.md); one budget per client for the three routes.
 	clubMembers := handlers.NewClubMembersHandler(deps.ClubMembers)
 	clubMembersLimit := handlers.LimitClubMembers(0)
 	app.Post(handlers.ClubMembersResolvePath, clubMembersLimit, clubMembers.Resolve)
 	app.Get(handlers.ClubMembersYKPath, clubMembersLimit, clubMembers.YK)
+	app.Get(handlers.ClubMembersSearchPath, clubMembersLimit, clubMembers.Search)
+	// A product's service account with consent:record; SkyNotify's with
+	// consent:audience:read (docs/contact-consents.md). One budget per
+	// client for the five routes.
+	consentsLimit := handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "consents_rate_limited")
+	app.Post("/v1/consents", consentsLimit, consents.Record)
+	app.Post("/v1/consents/withdrawals", consentsLimit, consents.WithdrawForAddress)
+	app.Post("/v1/consents/lookup", consentsLimit, consents.Lookup)
+	app.Get("/v1/consents/audience", consentsLimit, consents.Audience)
+	app.Post("/v1/consents/renewal-requests", consentsLimit, consents.RequestRenewal)
+	// SkyNotify's service account with audience:read: who a News send goes
+	// to (docs/news-audience.md).
+	app.Post("/v1/audiences/resolve", handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "audience_resolve_rate_limited"),
+		handlers.NewAudienceHandler(deps.Audience).Resolve)
 	app.Get("/", handlers.ShortLinkBareRoot)
 	app.Get("/v1/go", handlers.ShortLinkRoot)
 	app.Get("/v1/go/:alias", urls.Redirect)
@@ -665,15 +665,6 @@ func New(deps Deps) *fiber.App {
 		app.Put(handlers.AppPreferencePath+"/:app/:key", appPreferences.Put)
 		app.Delete(handlers.AppPreferencePath+"/:app/:key", appPreferences.DeleteKey)
 	}
-	// A product's service account with consent:record; SkyNotify's with
-	// consent:audience:read.
-	app.Post("/v1/consents", consents.Record)
-	app.Post("/v1/consents/withdrawals", consents.WithdrawForAddress)
-	app.Post("/v1/consents/lookup", consents.Lookup)
-	app.Get("/v1/consents/audience", consents.Audience)
-	app.Post("/v1/consents/renewal-requests", consents.RequestRenewal)
-	// SkyNotify's service account with audience:read: who a News send goes to.
-	app.Post("/v1/audiences/resolve", handlers.NewAudienceHandler(deps.Audience).Resolve)
 
 	app.Get("/v1/users/me", me.GetMe)
 	app.Put("/v1/users/me", me.PutMe)
@@ -885,7 +876,7 @@ func New(deps Deps) *fiber.App {
 	app.Post("/v1/events", events.Create)
 	app.Get("/v1/events/:id", events.Get)
 	app.Put("/v1/events/:id", events.Update)
-	app.Patch("/v1/events/:id", events.Update)
+	app.Patch("/v1/events/:id", events.Patch)
 	app.Delete("/v1/events/:id", events.Delete)
 	app.Post("/v1/events/:id/restore", events.Restore)
 	app.Post("/v1/events/:id/publish", events.Publish)
@@ -939,12 +930,12 @@ func New(deps Deps) *fiber.App {
 	}
 	app.Post("/v1/events/:id/images", events.AddImages)
 	app.Delete("/v1/events/:id/images", events.RemoveImages)
-	app.Post("/v1/events/:id/files", events.AddFiles(event.Files))
-	app.Delete("/v1/events/:id/files", events.RemoveFiles(event.Files))
-	app.Put("/v1/events/:id/files/order", events.OrderFiles(event.Files))
-	app.Post("/v1/events/:id/videos", events.AddFiles(event.Videos))
-	app.Delete("/v1/events/:id/videos", events.RemoveFiles(event.Videos))
-	app.Put("/v1/events/:id/videos/order", events.OrderFiles(event.Videos))
+	app.Post("/v1/events/:id/files", events.AddEventFiles)
+	app.Delete("/v1/events/:id/files", events.RemoveEventFiles)
+	app.Put("/v1/events/:id/files/order", events.OrderEventFiles)
+	app.Post("/v1/events/:id/videos", events.AddEventVideos)
+	app.Delete("/v1/events/:id/videos", events.RemoveEventVideos)
+	app.Put("/v1/events/:id/videos/order", events.OrderEventVideos)
 	app.Put("/v1/events/:id/videos/:mediaId/poster", events.SetVideoPoster)
 	app.Delete("/v1/events/:id/videos/:mediaId/poster", events.ClearVideoPoster)
 	if deps.TicketImages != nil {
@@ -1009,7 +1000,7 @@ func New(deps Deps) *fiber.App {
 	app.Post("/v1/seasons", seasons.Create)
 	app.Get("/v1/seasons/:id", seasons.Get)
 	app.Put("/v1/seasons/:id", seasons.Update)
-	app.Patch("/v1/seasons/:id", seasons.Update)
+	app.Patch("/v1/seasons/:id", seasons.Patch)
 	app.Delete("/v1/seasons/:id", seasons.Delete)
 	app.Post("/v1/seasons/:id/restore", seasons.Restore)
 	app.Get("/v1/seasons/:id/events", seasons.ListEvents)
@@ -1091,7 +1082,7 @@ func New(deps Deps) *fiber.App {
 		// One route for whatever the door scanned (docs/ticket-qr.md):
 		// check-in/scan is its name, check-in/skypass the old one the
 		// released sky-app calls, kept as is.
-		app.Post("/v1/sessions/:sessionId/check-in/skypass", pass.CheckInSession)
+		app.Post("/v1/sessions/:sessionId/check-in/skypass", pass.CheckInSessionSkyPass)
 		app.Post("/v1/sessions/:sessionId/check-in/scan", pass.CheckInSession)
 		app.Post("/v1/events/:eventId/entries/scan", pass.EnterEvent)
 	}
@@ -1116,9 +1107,11 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/events/:eventId/competitions", comps.Create)
 		app.Get("/v1/competitions/:id", comps.Get)
 		app.Patch("/v1/competitions/:id", comps.Update)
-		for _, action := range []string{"open", "start", "close", "reopen", "cancel"} {
-			app.Post("/v1/competitions/:id/"+action, comps.Transition(action))
-		}
+		app.Post("/v1/competitions/:id/open", comps.OpenCompetition)
+		app.Post("/v1/competitions/:id/start", comps.StartCompetition)
+		app.Post("/v1/competitions/:id/close", comps.CloseCompetition)
+		app.Post("/v1/competitions/:id/reopen", comps.ReopenCompetition)
+		app.Post("/v1/competitions/:id/cancel", comps.CancelCompetition)
 		app.Post("/v1/competitions/:id/archive", comps.Archive)
 		app.Post("/v1/competitions/:id/restore", comps.Restore)
 		app.Get("/v1/competitions/:id/entrants", comps.Entrants)
@@ -1186,7 +1179,8 @@ const consentWithdrawLimit = 600
 
 // perClientLimitOf is perClientLimit with max requests a minute, in a budget
 // of its own. A request skip picks (nil for none) passes without spending
-// it: a route whose other requests have no budget.
+// it: a route whose other requests have no budget. A spent budget is a 429
+// problem (rate_limited, Retry-After), as every other budget answers.
 func perClientLimitOf(trustedProxies clientip.Ranges, max int, skip func(fiber.Ctx) bool) fiber.Handler {
 	return limiter.New(limiter.Config{
 		Max:        max,
@@ -1194,7 +1188,8 @@ func perClientLimitOf(trustedProxies clientip.Ranges, max int, skip func(fiber.C
 		KeyGenerator: func(c fiber.Ctx) string {
 			return clientip.FromCtx(c, trustedProxies)
 		},
-		Next: skip,
+		Next:         skip,
+		LimitReached: handlers.ClientAddressLimitReached(max),
 	})
 }
 
