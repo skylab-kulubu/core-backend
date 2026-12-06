@@ -2182,6 +2182,9 @@
                         },
                         "type": "array",
                         "uniqueItems": false
+                    },
+                    "people": {
+                        "$ref": "#/components/schemas/news.People"
                     }
                 },
                 "type": "object"
@@ -2204,6 +2207,9 @@
                         },
                         "type": "array",
                         "uniqueItems": false
+                    },
+                    "people": {
+                        "$ref": "#/components/schemas/news.People"
                     }
                 },
                 "type": "object"
@@ -8961,6 +8967,66 @@
                     },
                     "nextCursor": {
                         "type": "string"
+                    },
+                    "people": {
+                        "$ref": "#/components/schemas/news.People"
+                    }
+                },
+                "type": "object"
+            },
+            "news.PendingSummary": {
+                "properties": {
+                    "changeNote": {
+                        "type": "string"
+                    },
+                    "emailRequested": {
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "leaderReviewedAt": {
+                        "type": "string"
+                    },
+                    "leaderReviewedBy": {
+                        "type": "string"
+                    },
+                    "number": {
+                        "type": "integer"
+                    },
+                    "state": {
+                        "type": "string"
+                    },
+                    "submittedAt": {
+                        "type": "string"
+                    },
+                    "submittedBy": {
+                        "type": "string"
+                    },
+                    "surfaces": {
+                        "description": "Surfaces and EmailRequested are what the version itself asks for\n(not YK's terms).",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "news.People": {
+                "additionalProperties": {
+                    "$ref": "#/components/schemas/news.Person"
+                },
+                "type": "object"
+            },
+            "news.Person": {
+                "properties": {
+                    "displayName": {
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -9155,6 +9221,10 @@
                     "createdBy": {
                         "type": "string"
                     },
+                    "failingSince": {
+                        "description": "FailingSince is since when its publication to inscribed fails (the\npanel's \"Yayın bekliyor\").",
+                        "type": "string"
+                    },
                     "id": {
                         "type": "string"
                     },
@@ -9170,7 +9240,14 @@
                     "ownerTeamId": {
                         "type": "string"
                     },
+                    "pending": {
+                        "$ref": "#/components/schemas/news.PendingSummary"
+                    },
                     "pendingState": {
+                        "type": "string"
+                    },
+                    "publication": {
+                        "description": "Publication is where the News stands with its readers, as GET\n/v1/news/{id} answers it.",
                         "type": "string"
                     },
                     "publishAt": {
@@ -9716,6 +9793,9 @@
                     },
                     "pendingVersionId": {
                         "type": "string"
+                    },
+                    "people": {
+                        "$ref": "#/components/schemas/news.People"
                     },
                     "publication": {
                         "description": "Publication is where the News stands with its readers: none,\nscheduled (approved for later), live, expired, unpublished or\narchived.",
@@ -33728,7 +33808,7 @@
         },
         "/news": {
             "get": {
-                "description": "Kişinin görebildiği haberler, en son değişen önce; sayfa doluysa nextCursor sonraki sayfanın cursor'ıdır. view: mine (varsayılan) kişinin yazdıkları; team Lideri olduğu ekiplerin (ve altlarındakilerin) haberleri; review Lider kararı bekleyen üye sürümleri (Lideri olduğu ekipler; news:manage ve news:approve için bütün ekipler); queue YK kararı bekleyen sürümler (yalnız news:approve); all bütün haberler (news:manage, news:approve, DK, global:read). queue ve all'u alamayan 403 news_view_not_allowed. state son sürümün durumuna (çöptekiler için trashed) göre süzer; team sahibi ekibe, season sezona, kind türe göre. Okuyamadığı haber listede yer almaz. Servis hesabı 403 alır. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Kişinin görebildiği haberler, en son değişen önce; sayfa doluysa nextCursor sonraki sayfanın cursor'ıdır. view: mine (varsayılan) kişinin yazdıkları; team Lideri olduğu ekiplerin (ve altlarındakilerin) haberleri; review Lider kararı bekleyen üye sürümleri (Lideri olduğu ekipler; news:manage ve news:approve için bütün ekipler); queue YK kararı bekleyen sürümler (yalnız news:approve); all bütün haberler (news:manage, news:approve, DK, global:read). queue ve all'u alamayan 403 news_view_not_allowed. state son sürümün durumuna (çöptekiler için trashed) göre süzer; team sahibi ekibe, season sezona, kind türe göre. Okuyamadığı haber listede yer almaz. Her öğe okurlardaki durumu (publication: GET /v1/news/{id} ile aynı), yayının inscribed'a ne zamandan beri yazılamadığını (failingSince) ve bekleyen sürüm varsa özetini (pending: numarası, durumu, başlığı, kendi istediği yüzeyler, e-posta isteği, değişiklik notu, kim ne zaman sundu ve Lider ne zaman gözden geçirdi) taşır. people, sayfanın andığı kişilerin (createdBy, pending.submittedBy, pending.leaderReviewedBy) core'daki adlarıdır: kimliğe göre displayName; engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi haritada yok. Servis hesabı 403 alır. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "listNews",
                 "parameters": [
                     {
@@ -34137,7 +34217,7 @@
         },
         "/news/{id}": {
             "get": {
-                "description": "Haberin kaydı, taslağı, bekleyen ve yayındaki sürümü, sahibi ekibi (Keycloak'taki adıyla), durumu (state, pendingState), okurlardaki durumu (publication), son geri dönen sürümü notuyla (lastDecided) ve kişinin yapabildikleri (can: panel düğmeleri için ipucu; her istek yeniden karar verilir). ETag yazma isteklerinin If-Match'idir. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Haberin kaydı, taslağı, bekleyen ve yayındaki sürümü, sahibi ekibi (Keycloak'taki adıyla), durumu (state, pendingState), okurlardaki durumu (publication), son geri dönen sürümü notuyla (lastDecided), kişinin yapabildikleri (can: panel düğmeleri için ipucu; her istek yeniden karar verilir) ve andığı kişilerin core'daki adlarını (people: kaydın createdBy'ı ile taslağın, bekleyen, yayındaki ve son geri dönen sürümün createdBy, updatedBy, submittedBy, leaderReviewedBy ve decidedBy'ı; kimliğe göre displayName, engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi haritada yok; haber dönen her yazma ve geçiş yanıtında da). ETag yazma isteklerinin If-Match'idir. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "getNews",
                 "parameters": [
                     {
@@ -34824,7 +34904,7 @@
         },
         "/news/{id}/events": {
             "get": {
-                "description": "Haberin denetim kayıtları, en eskisi önce: kim (kimlik ve dayanağı: leader, member, manager, approver, system, import), ne zaman, hangi sürümde ne yaptı, notu ve yayıncı kayıtlarında inscribed sonucu (sync). Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Haberin denetim kayıtları, en eskisi önce: kim (kimlik ve dayanağı: leader, member, manager, approver, system, import), ne zaman, hangi sürümde ne yaptı, notu ve yayıncı kayıtlarında inscribed sonucu (sync). people, satırların actorId'lerinin core'daki adlarıdır: kimliğe göre displayName; engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi (sistem satırı dahil) haritada yok. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "listNewsEvents",
                 "parameters": [
                     {
@@ -36633,7 +36713,7 @@
         },
         "/news/{id}/versions": {
             "get": {
-                "description": "Haberin bütün sürümleri, en yenisi önce; gövdesiz özet (durum, başlık, değişiklik notu, yüzeyler: onaylanmış sürümde YK'nınkiler, kim gönderdi ve karar verdi). Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Haberin bütün sürümleri, en yenisi önce; gövdesiz özet (durum, başlık, değişiklik notu, yüzeyler: onaylanmış sürümde YK'nınkiler, kim gönderdi ve karar verdi). people, sürümlerin andığı kişilerin (createdBy, submittedBy, leaderReviewedBy, decidedBy) core'daki adlarıdır: kimliğe göre displayName; engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi haritada yok. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "listNewsVersions",
                 "parameters": [
                     {

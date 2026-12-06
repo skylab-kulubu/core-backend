@@ -148,11 +148,23 @@ Every route is `Cache-Control: no-store`. A News answer carries
 | Route | What |
 |---|---|
 | `POST /v1/news` | `{kind, ownerTeamId?, title, …fields}` → `201` with the News and its first draft. Surfaces left out are the default (the owner Team's own sites, `ana-site`, `uygulama`); a duyuru's `expiresAt` left out is 30 days after its publication (or now). A `created` audit row. |
-| `GET /v1/news?view=&state=&team=&kind=&season=&limit=&cursor=` | `{items, nextCursor}`, the latest change first, 50 a page (at most 100). `view`: `mine` (the default: the caller's own), `team` (the Teams the caller leads and those below), `review` (members' versions waiting for a Leader: the caller's Teams; every Team's for YK), `queue` (versions waiting for YK: `news:approve`, else `403 news_view_not_allowed`), `all` (YK, DK, else `403 news_view_not_allowed`). `state` is the state an answer shows: the latest version's (the draft, else the waiting one, else the live one) or `trashed`; the trash is left out otherwise. An item also carries `pendingState` (the waiting version's), by which `review` and `queue` list. |
-| `GET /v1/news/{id}` | the News with its `draft`, `pending` and `live` versions, `ownerTeam`, `state` and `can` (`read`, `write`, `trash`, `leaderReview`, `approve`, `manage`). |
+| `GET /v1/news?view=&state=&team=&kind=&season=&limit=&cursor=` | `{items, nextCursor}`, the latest change first, 50 a page (at most 100). `view`: `mine` (the default: the caller's own), `team` (the Teams the caller leads and those below), `review` (members' versions waiting for a Leader: the caller's Teams; every Team's for YK), `queue` (versions waiting for YK: `news:approve`, else `403 news_view_not_allowed`), `all` (YK, DK, else `403 news_view_not_allowed`). `state` is the state an answer shows: the latest version's (the draft, else the waiting one, else the live one) or `trashed`; the trash is left out otherwise. An item also carries `pendingState` (the waiting version's), by which `review` and `queue` list; `publication` (as `GET /v1/news/{id}`); `failingSince` (the record's `inscribed.failingSince`, when its publication fails); and, when a version waits, `pending`: `{id, number, state, title, surfaces, emailRequested, changeNote, submittedBy?, submittedAt?, leaderReviewedBy?, leaderReviewedAt?}` (the surfaces and the e-mail the version itself asks for, `[]` and `false` when none). The page's `people` names its items' `createdBy`, `pending.submittedBy` and `pending.leaderReviewedBy` ([People](#people)). |
+| `GET /v1/news/{id}` | the News with its `draft`, `pending` and `live` versions, `ownerTeam`, `state`, `can` (`read`, `write`, `trash`, `leaderReview`, `approve`, `manage`) and `people`: the record's `createdBy` and the draft's, the waiting, the live and `lastDecided`'s `createdBy`, `updatedBy`, `submittedBy`, `leaderReviewedBy`, `decidedBy` ([People](#people)). Every write and transition that answers the News carries `people` too. |
 | `PATCH /v1/news/{id}/draft` | A JSON merge patch (RFC 7396) over the draft with `If-Match`: a field left out keeps its value, `null` clears it, an object merges, a list is replaced whole. Without `If-Match` (or with `*` or a weak tag) `428 news_if_match_required`; any other tag than the current revision's `412 news_version_conflict`. `kind` and `ownerTeamId` are `422 news_kind_immutable`; an unknown field `400 invalid_body`. With no draft (the last version submitted or live) the patch starts a new draft from what that version shows (an approved one with YK's terms; its change note left behind); the live version stays live. An archived News is `409 news_archived`. Autosave writes over the one draft and writes no audit row. |
 | `POST /v1/news/{id}/trash` | A News never published and not waiting for a decision goes to the trash (`If-Match` optional): `409 news_not_trashable` otherwise, `409 news_trashed` twice. A `trashed` audit row. The trash is purged after 30 days (ticket 18); a News in it is read but not edited. |
 | `GET /v1/news/{id}/preview?version=latest\|draft\|pending\|live` | The version as its readers would get it (`news.Projection`): the byline (the owner Team's code and name, "SKY LAB" for the club), the owner Team's and related Teams' codes, the slug (fixed, else what the title would get now), the surfaces with their names, the canonical address. No person, no workflow field. Whoever reads the News. |
+
+### People
+
+An answer names people by id; its `people` gives their names:
+`{"<id>": {"displayName": "Ad Soyad"}}`, read from core's accounts in one
+read an answer (`news.AccountNames`). The name is the profile's first and
+last name, trimmed; an account blocked or being erased (and the erased
+subject) is `Silinmiş kullanıcı`; a person core has no row of, or whose
+profile has no name, is not in it (the panel shows "—"). `people` is
+always an object, `{}` when no one. Whoever reads the answer reads the
+names: no other right. A failed read of the names fails the answer
+(`500`), as the Team audit's names do.
 
 A write (`POST`, `PATCH`) over 512 KiB is `413 news_body_too_large`,
 refused before it is read. A write's answer carries `warnings` when it took
@@ -424,10 +436,10 @@ until it is placed).
 
 | Route | What |
 |---|---|
-| `GET /v1/news/{id}/versions` | `{items}`: every version, the latest first, without its body (number, state, approval, title, change note, its terms' surfaces, who submitted, reviewed and decided, when, the note) |
+| `GET /v1/news/{id}/versions` | `{items, people}`: every version, the latest first, without its body (number, state, approval, title, change note, its terms' surfaces, who submitted, reviewed and decided, when, the note); `people` names their `createdBy`, `submittedBy`, `leaderReviewedBy`, `decidedBy` |
 | `GET /v1/news/{id}/versions/{n}` | the version with its `terms` |
 | `GET /v1/news/{id}/diff?from=&to=` | `{from, to, changes: [{field, from, to}], classification: {restrictive, expansive}}`: their terms, field by field |
-| `GET /v1/news/{id}/events` | `{items}`: the audit rows, oldest first |
+| `GET /v1/news/{id}/events` | `{items, people}`: the audit rows, oldest first; `people` names their `actorId`s (a system row has none) |
 
 Whoever reads the News reads them: its Leaders, its author, YK, ADMIN, DK.
 
@@ -634,7 +646,11 @@ an hour) and given up after a day (`failed`).
   `restrict`, `unpublish`, `archive`, `unarchive`), `publication`,
   `pendingState`, `lastDecided`, the history and audit routes; the
   publisher's `inscribed.failingSince` ("Yayın bekliyor") and the
-  consistency check's routes ("core'u yeniden uygula": `reapply`).
+  consistency check's routes ("core'u yeniden uygula": `reapply`). The
+  queues read a list item's `pending` (who submitted, which Leader
+  forwarded, since when it waits, the surfaces and e-mail it asks for),
+  `publication` and `failingSince`; every person is named by the answer's
+  `people` ([People](#people)).
 - **18 (retention and erasure):** never-published versions a year after
   their last change; trashed News (with their Media) after 30 days;
   `news_events` three years; account erasure sets `news.created_by`,
