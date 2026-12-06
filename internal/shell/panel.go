@@ -28,7 +28,7 @@ type NewsSource interface {
 // draw): a person has a page when they are in a Privileged root or under one,
 // in a Leader group, hold one of the core roles that open a page
 // (PageRoles), are let in by core to KVKK başvuruları or Harita bölgeleri
-// (pageDecisions), are in a Team whose members edit its Events (GECEKODU), have
+// (PageCapabilities), are in a Team whose members edit its Events (GECEKODU), have
 // a Team workspace open (TEAM_WORKSPACE pilot or on), or write, approve,
 // manage or read News (NEWS_WORKFLOW on). The one page it does not see is
 // Kapı: door staff named on one Event are no part of it and open the panel
@@ -53,23 +53,19 @@ var PageRoles = []string{"certificate:issue", "certificate:revoke", "certificate
 // URLRolePrefix starts every short link role, each of which opens Kısa link.
 const URLRolePrefix = "url:"
 
-// pageDecisions are the pages the panel draws from core's own capabilities
-// rather than from a Group (core-frontend use-navigation-context.ts):
-// KVKK başvuruları (`can["subjectRequest.manage"]`, the subject-request:manage
-// write) and Harita bölgeleri (`can["media.delete"]`, the media:manage
-// write). Core decides them as the capabilities do, in the role mode: with
-// AUTHZ_ROLE_MODE roles or both their roles let a person in who is in no
-// Privileged root.
-var pageDecisions = []struct {
-	r      authz.Resource
-	action authz.Action
-}{
-	{authz.Resource{Type: authz.TypeSubjectRequest}, authz.Update},
-	{authz.Resource{Type: authz.TypeMedia}, authz.Delete},
-}
+// PageCapabilities are the keys of core's capabilities (`can`) the panel
+// draws a page from rather than from a Group (core-frontend
+// use-navigation-context.ts): KVKK başvuruları (the subject-request:manage
+// write) and Harita bölgeleri (the media:manage write). Core decides them
+// as the capabilities do, in the role mode: with AUTHZ_ROLE_MODE roles or
+// both their roles let in a person who is in no Privileged root. They are
+// read through Authorizer.Capabilities, which leaves the both mode's
+// disagreement count (/v1/metrics) alone, as GET /v1/users/me/capabilities
+// does.
+var PageCapabilities = []string{"subjectRequest.manage", "media.delete"}
 
 // NewPanel decides with policy (its Privileged roots, Leader groups and the
-// Teams whose members edit their Events) and az (pageDecisions); a nil az,
+// Teams whose members edit their Events) and az (PageCapabilities); a nil az,
 // workspace or news is off.
 func NewPanel(policy authz.Policy, az authz.Authorizer, ws WorkspaceSource, newsSource NewsSource) *Panel {
 	p := &Panel{roots: policy.PrivilegedRoots, leaders: policy.LeaderSubgroups, az: az, workspace: ws, news: newsSource}
@@ -100,8 +96,9 @@ func (p *Panel) Opens(ctx context.Context, principal authz.Principal) (bool, err
 		}
 	}
 	if p.az != nil {
-		for _, d := range pageDecisions {
-			if p.az.Allow(principal, d.r, d.action) {
+		can := p.az.Capabilities(principal).Can
+		for _, key := range PageCapabilities {
+			if can[key] {
 				return true, nil
 			}
 		}
