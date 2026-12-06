@@ -39,13 +39,14 @@ The images are public on GHCR and need no login:
 
 | Tag | Points at | Built from |
 |---|---|---|
-| `latest`, `sandbox` | the newest commit on `main` (what the sandbox environment runs) | every push to `main` |
-| `production` | what production runs | every push to `production` (a squash of a tested `main` tree, see [CI](#ci)) |
-| `<full 40-character commit SHA>` | exactly that commit | pushes to `main`, `production` and `v*.*.*` tags |
+| `vX.Y.Z` | a release; never moves (added to the image `main` built once, not rebuilt) | a published GitHub Release (`surum.yml`) |
+| `vX.Y`, `vX`, `latest` | the newest release of that line / the newest stable release | a published GitHub Release |
+| `sandbox` | the newest commit on `main` (what the sandbox environment runs); not for outside installs | every push to `main` |
+| `production` | what production runs; not for outside installs | every push to `production` (a squash of a tested `main` tree, see [CI](#ci)) |
+| `sha-<7>`, `<full 40-character commit SHA>` | exactly that commit | pushes to `main` and `production` |
 | `tree-<git tree SHA>` | one source tree, whichever branch built it | pushes to `main` and `production` |
-| `buildcache` | the build cache; not runnable | – |
 
-Pin a commit SHA (or the image digest) for anything that must not change under you; `latest` moves with every merge.
+Releases follow SemVer; each is a `vX.Y.Z` GitHub Release with its notes, and the three images carry the same version (ADR 0103). The images are built for linux/amd64 and linux/arm64 (`core-pdf-tools` for linux/amd64 only), each with an SBOM and provenance. Pin a version, a commit or the image digest for anything that must not change under you.
 
 ### Run it with Docker Compose
 
@@ -299,7 +300,7 @@ most:
 | Short links | `/v1/urls`, `/v1/go`, `/c/{serial}` | [form-short-links](docs/form-short-links.md), [short-link-stats](docs/short-link-stats.md) |
 | Forms | `/v1/forms/{formId}/responses`, Event form mappings | [form-response-tickets](docs/form-response-tickets.md), [form-mappings](docs/form-mappings.md) |
 | Consents and audiences | `/v1/consents`, `/v1/audiences`, `/v1/members` | [contact-consents](docs/contact-consents.md), [news-audience](docs/news-audience.md), [club-members](docs/club-members.md) |
-| Account and data | `/v1/users/me…`, `/v1/account-deletion-requests`, `/v1/subject-requests` | [account-self-service](docs/account-self-service.md), [account-self-delete](docs/account-self-delete.md) |
+| Account and data | `/v1/users/me…`, `/v1/account-deletion-requests`, `/v1/subject-requests` | [account-self-service](docs/account-self-service.md), [account-self-delete](docs/account-self-delete.md), [shell](docs/shell.md) (apps launcher, `/v1/users/me/shell`) |
 | Dashboard | `/v1/dashboard` | [dashboard-summary](docs/dashboard-summary.md), [github-activity](docs/github-activity.md) |
 | Public reads | `/v1/public/events.ics`, `/v1/public/…` | [public-events](docs/public-events.md) |
 
@@ -402,15 +403,21 @@ Two workflows ([docs/ci.md](docs/ci.md)):
   `production`, the nightly run (02:17 UTC), pull requests labelled `full-ci` and release PRs run the **full** size:
   every package, sharded, each shard with one PostgreSQL 18 server, `go test -race`. `pdf-tools` has its own job.
   The one required check is **`gate`**.
-- **GHCR** (`ghcr.yml`). On `main`: builds the three images (`latest`, `sandbox`, commit, `tree-…`) and deploys
-  sandbox. On `production`: waits until a fully green full Checks run has tested the same tree, then re-tags
-  `main`'s image of that tree as `production` (same digest, no rebuild) and deploys production. A hotfix tree that
-  `main` never had is tested and built on its own.
+- **GHCR** (`ghcr.yml`, e-skylab's shared workflow, ADR 0103). On `main`: builds the three images once for both
+  platforms (`sandbox`, `sha-<7>`, commit, `tree-…`; SBOM, provenance, Trivy scan) and deploys sandbox. On
+  `production`: waits until a fully green full Checks run has tested the same tree, then re-tags `main`'s image of
+  that tree as `production`, `sha-<7>` and the commit (same digest, no rebuild); the release wizard deploys
+  production by digest. A hotfix tree that `main` never had is tested and built on its own.
+- **Release** (`surum.yml`): a published GitHub Release `vX.Y.Z` adds `vX.Y.Z` (and `vX.Y`, `vX`, `latest`) to the
+  three images of its commit; it never builds. **PR title** (`pr.yml`): Conventional Commits, from which the notes
+  and the next version are computed. **Image scan** (`tarama.yml`): weekly Trivy scan of `production` and
+  `latest`.
 
 ## Deployment
 
-- Images go to GHCR; Dokploy runs them. The core image is deployed by a Dokploy hook from the GHCR workflow; the
-  frame and PDF services are deployed separately by ops.
+- Images go to GHCR; Dokploy runs them. The core sandbox image is deployed by a Dokploy hook from the GHCR workflow;
+  production's image is pinned by digest and deployed by the release wizard; the frame and PDF services are deployed
+  separately by ops.
 - **Branches:** `main` is sandbox. `production` is production, and each release is **one squash commit** of a
   tested `main` tree, merged through a release PR into `production`. A hotfix is a branch from `production`.
 - One container, port `8080`, health check built into the image. Start-first updates: the old task serves until
