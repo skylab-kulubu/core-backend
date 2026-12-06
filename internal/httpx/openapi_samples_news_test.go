@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 )
 
@@ -173,4 +174,27 @@ func TestOpenAPISampleNewsReview(t *testing.T) {
 	v = submit()
 	newsSampleCheck(t, post, "/news/{id}/review/return", newsSampleCall(t, e, "leader", post, base+"/review/return",
 		`{"versionId":"`+v+`"}`), 422)
+}
+
+// "Görseli kaldır", the featured News and the surfaces' register: each
+// answer checked against the document.
+func TestOpenAPISampleNewsMediaRemovalAndRegister(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	post, get := fiber.MethodPost, fiber.MethodGet
+	photo := e.image("leader")
+	created, _ := newsSampleCheck(t, post, "/news", newsSampleCall(t, e, "leader", post, "/v1/news",
+		`{"ownerTeamId":"`+e.ids[newsAirlab]+`","kind":"haber","title":"Fotoğraflı","summary":"Özet","body":"<p>Gövde</p>",
+		"gallery":[{"mediaId":"`+photo.ID+`","alt":"Salon"}]}`), 201)
+	base := "/v1/news/" + created["id"].(string)
+	removal := base + "/media/" + photo.ID + "/remove"
+	newsSampleCheck(t, post, "/news/{id}/media/{mediaId}/remove", newsSampleCall(t, e, "leader", post, removal, ""), 403)
+	newsSampleCheck(t, post, "/news/{id}/media/{mediaId}/remove", newsSampleCall(t, e, "yk", post, removal, `{"note":"izin yok"}`), 200)
+	newsSampleCheck(t, post, "/news/{id}/media/{mediaId}/remove", newsSampleCall(t, e, "yk", post, removal, ""), 409)
+	newsSampleCheck(t, post, "/news/{id}/media/{mediaId}/remove", newsSampleCall(t, e, "yk", post,
+		base+"/media/"+uuid.NewString()+"/remove", ""), 404)
+
+	newsSampleCheck(t, get, "/news/featured", newsSampleCall(t, e, "yk", get, "/v1/news/featured", ""), 200)
+	newsSampleCheck(t, get, "/news/featured", newsSampleCall(t, e, "leader", get, "/v1/news/featured", ""), 403)
+	newsSampleCheck(t, get, "/news/surfaces", newsSampleCall(t, e, "member", get, "/v1/news/surfaces", ""), 200)
 }

@@ -25,6 +25,7 @@ const (
 // migration can run; applying again brings it back.
 func undoNewsMedia(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
+	undoNewsMediaRemovals(t, pool)
 	if _, err := pool.Exec(context.Background(), readDown(t, newsMediaDown)); err != nil {
 		t.Fatalf("news media down: %v", err)
 	}

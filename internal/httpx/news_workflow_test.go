@@ -1013,11 +1013,14 @@ func TestNewsWorkflowOff(t *testing.T) {
 	e := newNewsEnv(t, news.ModeOff)
 	id := uuid.NewString()
 	for _, action := range []string{"submit", "withdraw", "review/forward", "review/return", "review/reject", "approve", "return",
-		"reject", "restrict", "unpublish", "archive", "unarchive", "versions/1/restore"} {
+		"reject", "restrict", "unpublish", "archive", "unarchive", "versions/1/restore", "media/" + uuid.NewString() + "/remove"} {
 		wantStatus(t, action, e.action("yk", id, action, `{}`).rawResponse, 404, "")
 	}
 	for _, path := range []string{"/versions", "/versions/1", "/diff?from=1&to=2", "/events"} {
 		wantStatus(t, path, e.send("yk", fiber.MethodGet, "/v1/news/"+id+path, "").rawResponse, 404, "")
+	}
+	for _, path := range []string{"/v1/news/featured", "/v1/news/surfaces"} {
+		wantStatus(t, path, e.send("yk", fiber.MethodGet, path, "").rawResponse, 404, "")
 	}
 	off := e.serviceIn(news.ModeOff, nil)
 	if r, err := off.Pass(context.Background()); err != nil || r != (news.SchedulerReport{}) || off.Prometheus() != "" {

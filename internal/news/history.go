@@ -82,7 +82,8 @@ type VersionView struct {
 // Version answers GET /v1/news/{id}/versions/{n}.
 func (s *Service) Version(ctx context.Context, p authz.Principal, id uuid.UUID, number int) (VersionView, error) {
 	c := s.callerOf(p)
-	if _, _, err := s.read(ctx, c, id); err != nil {
+	n, _, err := s.read(ctx, c, id)
+	if err != nil {
 		return VersionView{}, err
 	}
 	v, err := s.store.VersionByNumber(ctx, id, number)
@@ -92,6 +93,7 @@ func (s *Service) Version(ctx context.Context, p authz.Principal, id uuid.UUID, 
 	if err != nil {
 		return VersionView{}, err
 	}
+	v = *n.removed.shown(&v)
 	return VersionView{Version: v, Terms: v.Terms()}, nil
 }
 
