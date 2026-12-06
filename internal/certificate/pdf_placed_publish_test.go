@@ -397,7 +397,7 @@ func TestCertificateAssetInfoAndPreviewForTemplateReaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	clubAsset, err := c.mediaStore.Create(ctx, media.Media{
-		Name: "kulup.pdf", Type: "application/pdf", Kind: media.KindFile, Key: sealed.Key, UploadedBy: uuid.New(),
+		Name: "kulup.pdf", Type: "application/pdf", Kind: media.KindFile, Key: sealed.Key, UploadedBy: uuid.MustParse(c.admin.ID),
 		Purpose: media.PurposeCertificateAsset, Visibility: media.VisibilityPrivate, Encryption: &sealed.Encryption,
 	})
 	if err != nil {
