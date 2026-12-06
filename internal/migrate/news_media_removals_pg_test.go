@@ -16,9 +16,9 @@ const (
 )
 
 // "Görseli kaldır" (docs/news-workflow.md "Media"): up runs again over
-// itself; a removal unlinks the Media from every version of its News (its
-// attachments go, it detaches for 7 days) and leaves another News's link
-// alone; a version written again never links it back to the News; down
+// itself; a removal unlinks the Media from every version of its News, a
+// submitted (frozen) one too (its attachments go, it detaches for 7 days),
+// and leaves another News's link alone; a version written again never links it back to the News; down
 // refuses while a removal is recorded, drops it once empty; up again.
 func TestNewsMediaRemovalsMigration(t *testing.T) {
 	pool := postgresPool(t)
@@ -64,6 +64,13 @@ func TestNewsMediaRemovalsMigration(t *testing.T) {
 		if err := exec(`INSERT INTO news_versions (id, news_id, number, title, gallery, created_at, updated_at)
 			VALUES ($1, $2, $3, 'Başlık', $4, now(), now())`, v.id, v.news, v.number, gallery); err != nil {
 			t.Fatal(err)
+		}
+		// The first version is submitted (frozen) before the News's next
+		// draft: one draft a News.
+		if v.id == v1 {
+			if err := exec(`UPDATE news_versions SET state = 'in_review' WHERE id = $1`, v1); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	count := func(sql string, args ...any) int {
