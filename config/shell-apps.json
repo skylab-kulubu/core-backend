@@ -1,0 +1,60 @@
+{
+  "_comment": "The apps launcher's catalogue (GET /v1/users/me/shell, docs/shell.md), in the order every product shows it. urls.sandbox null: not shown on the sandbox. access names who sees the app: panel (has a page in the admin panel), everyone (signed in), or client with the roles of that Keycloak client (none listed: any role), clubEmail (a Club e-mail is enough too) and leaders (a Team's Leader is enough too). Core checks it at startup (shell.LoadCatalogue).",
+  "apps": [
+    {
+      "id": "admin",
+      "name": "Yönetim",
+      "description": "Üyeler ve etkinlikler",
+      "icon": "shield-check",
+      "urls": {
+        "production": "https://admin.yildizskylab.com",
+        "sandbox": "https://sandbox-admin.yildizskylab.com"
+      },
+      "access": { "panel": true }
+    },
+    {
+      "id": "forms",
+      "name": "Forms",
+      "description": "Formlar ve başvurular",
+      "icon": "clipboard-list",
+      "urls": {
+        "production": "https://forms.yildizskylab.com/admin",
+        "sandbox": "https://sandbox-forms.yildizskylab.com/admin"
+      },
+      "access": { "client": "forms", "roles": ["skyforms:access"] }
+    },
+    {
+      "id": "notify",
+      "name": "Notify",
+      "description": "E-posta ve bildirim gönderimi",
+      "icon": "send",
+      "urls": {
+        "production": "https://notify.yildizskylab.com",
+        "sandbox": "https://sandbox-notify.yildizskylab.com"
+      },
+      "access": { "client": "skynotify", "roles": ["skynotify:access"], "leaders": true }
+    },
+    {
+      "id": "mail",
+      "name": "Mail",
+      "description": "Kulüp e-postası",
+      "icon": "mail",
+      "urls": {
+        "production": "https://mail.yildizskylab.com",
+        "sandbox": "https://sandbox-mail.yildizskylab.com"
+      },
+      "access": { "client": "skymail", "roles": ["skymail:use", "skymail:manage", "skymail:read", "skymail:addresses"], "clubEmail": true }
+    },
+    {
+      "id": "account",
+      "name": "Hesap merkezi",
+      "description": "Profil, giriş ve güvenlik",
+      "icon": "circle-user",
+      "urls": {
+        "production": "https://my.yildizskylab.com",
+        "sandbox": null
+      },
+      "access": { "everyone": true }
+    }
+  ]
+}
