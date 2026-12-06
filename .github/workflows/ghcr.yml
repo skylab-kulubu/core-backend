@@ -1,19 +1,21 @@
 name: GHCR
 
-# Three images, the same branches and tags: core (Dockerfile), the video
-# frame service (cmd/media-frame, Dockerfile.frame) and the PDF tools
-# (pdf-tools/, its own Dockerfile and build context). main → :latest, :sandbox
-# and the commit; production → :production and the commit; v*.*.* → the
-# commit. Each main and production image is also tagged tree-<git tree>.
-#
-# production gets only a tree a fully green full Checks run has tested
-# (scripts/ci/tested-tree.sh, docs/ci.md), and gets main's image of that tree
-# when there is one, under its new tags (the same digest: what ran on sandbox
-# runs on production). Only a tree main never had (a hotfix) is built again.
+# Three images of one tree, built once by e-skylab's shared workflow (ADR 0103), pinned to a full
+# commit SHA and its release (# vX.Y.Z; Dependabot moves both): core (Dockerfile), the video frame
+# service (cmd/media-frame, Dockerfile.frame) and the PDF tools (pdf-tools/, its own Dockerfile and
+# build context).
+# main: each image is built on its own runners for linux/amd64 and linux/arm64 (the PDF tools for
+#   linux/amd64 only: ADR 0103, deviation 2) and pushed as one OCI index with an SBOM and
+#   provenance: sandbox, sha-<7>, the commit (:<40>) and tree-<git tree>; core's sandbox is deployed.
+#   main no longer pushes latest: latest moves only with a release (surum.yml).
+# production gets only a tree a fully green full Checks run has tested (the tested job,
+# scripts/ci/tested-tree.sh, docs/ci.md), and gets main's tree-<tree> image of that tree as is (the
+# same digest: what ran on sandbox runs on production) as production, sha-<7> and the commit. Only a
+# tree main never had (a hotfix) is built again. The production Dokploy applications pin their image
+# by digest or are deployed by their wizards, so no production hook is called here.
 on:
   push:
     branches: [main, production]
-    tags: ["v*.*.*"]
 
 permissions:
   contents: read
@@ -67,11 +69,11 @@ jobs:
     name: image (${{ matrix.image }})
     needs: tested
     if: always() && (needs.tested.result == 'success' || needs.tested.result == 'skipped')
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
+      actions: read
+      security-events: write
     strategy:
       fail-fast: false
       matrix:
@@ -79,95 +81,30 @@ jobs:
           - image: core-backend
             dockerfile: Dockerfile
             context: .
-          # No Dokploy hook: its Dokploy application
-          # (ops/wizards/media-frame-wizard.sh in sky_lab_genel) is deployed
-          # by the wizard, which redeploys it when the tag's image differs
-          # from the one running.
+            platforms: linux/amd64,linux/arm64
+          # Its Dokploy application (ops/wizards/media-frame-wizard.sh in sky_lab_genel) is deployed
+          # by the wizard, which redeploys it when the tag's image differs from the one running.
           - image: core-backend-media-frame
             dockerfile: Dockerfile.frame
             context: .
-          # No Dokploy hook either: its application (internal network only)
-          # is set up and deployed by its wizard in sky_lab_genel/ops/wizards.
+            platforms: linux/amd64,linux/arm64
+          # Its application (internal network only) is set up and deployed by its wizard in
+          # sky_lab_genel/ops/wizards. linux/amd64 only: a dependency publishes no Linux aarch64
+          # package (ADR 0103, deviation 2).
           - image: core-pdf-tools
             dockerfile: pdf-tools/Dockerfile
             context: pdf-tools
-    env:
-      IMAGE: ghcr.io/skylab-kulubu/${{ matrix.image }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: docker/setup-buildx-action@v4
-
-      - id: tags
-        env:
-          REF: ${{ github.ref_name }}
-          REF_TYPE: ${{ github.ref_type }}
-        run: |
-          tree=$(git rev-parse 'HEAD^{tree}')
-          echo "tree=${IMAGE}:tree-${tree}" >> "$GITHUB_OUTPUT"
-          if [ "$REF_TYPE" = branch ] && [ "$REF" = production ]; then
-            echo "list=${IMAGE}:production,${IMAGE}:${GITHUB_SHA},${IMAGE}:tree-${tree}" >> "$GITHUB_OUTPUT"
-          elif [ "$REF_TYPE" = branch ] && [ "$REF" = main ]; then
-            echo "list=${IMAGE}:latest,${IMAGE}:sandbox,${IMAGE}:${GITHUB_SHA},${IMAGE}:tree-${tree}" >> "$GITHUB_OUTPUT"
-          else
-            echo "list=${IMAGE}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-          fi
-
-      # main's image of this tree, under production's tags.
-      - name: Promote main's image of this tree
-        id: promote
-        if: github.ref == 'refs/heads/production'
-        env:
-          TREE_TAG: ${{ steps.tags.outputs.tree }}
-          TAG_LIST: ${{ steps.tags.outputs.list }}
-        run: |
-          if ! docker buildx imagetools inspect "$TREE_TAG" > /dev/null 2>&1; then
-            echo "No image of this tree yet ($TREE_TAG): building it."
-            echo promoted=false >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          args=()
-          IFS=, read -ra tags <<<"$TAG_LIST"
-          for tag in "${tags[@]}"; do
-            [ "$tag" = "$TREE_TAG" ] || args+=(--tag "$tag")
-          done
-          docker buildx imagetools create "${args[@]}" "$TREE_TAG"
-          docker buildx imagetools inspect "${IMAGE}:production"
-          echo promoted=true >> "$GITHUB_OUTPUT"
-
-      - uses: docker/build-push-action@v7
-        if: steps.promote.outputs.promoted != 'true'
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          push: true
-          platforms: linux/amd64
-          tags: ${{ steps.tags.outputs.list }}
-          # The builder stage's layers (the module download above all) from
-          # the last build of a branch; kept in GHCR, not the Actions cache.
-          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
-          cache-to: ${{ github.ref_type == 'branch' && format('type=registry,ref={0}:buildcache,mode=max', env.IMAGE) || '' }}
-
-      - name: Notify Dokploy
-        if: matrix.image == 'core-backend' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/production')
-        env:
-          REF_NAME: ${{ github.ref_name }}
-          SANDBOX_HOOK: ${{ secrets.DOKPLOY_SANDBOX_DEPLOY_HOOK }}
-          PRODUCTION_HOOK: ${{ secrets.DOKPLOY_DEPLOY_HOOK }}
-        run: |
-          if [ "$REF_NAME" = main ]; then
-            HOOK="$SANDBOX_HOOK"
-          else
-            HOOK="$PRODUCTION_HOOK"
-          fi
-          if [ -z "$HOOK" ]; then
-            echo "Dokploy hook unset for ${REF_NAME}; skip"
-            exit 0
-          fi
-          curl -fsS -X POST "$HOOK"
+            platforms: linux/amd64
+    uses: skylab-kulubu/e-skylab/.github/workflows/ghcr-yayin.yml@8ba111c0fdb88ea1248419a498514563b2e305af # v2.0.0
+    with:
+      imaj: ghcr.io/skylab-kulubu/${{ matrix.image }}
+      baglam: ${{ matrix.context }}
+      dockerfile: ${{ matrix.dockerfile }}
+      platformlar: ${{ matrix.platforms }}
+      # The tested job above already waited for this tree's green Checks run; the tree tag is the
+      # tested main image, and release wizards read the full-SHA and tree tags.
+      kaynak_bulma: agac-etiketi
+      ek_etiketler: tam-sha agac
+    secrets:
+      # Only core's sandbox is deployed by a hook.
+      sandbox_kancasi: ${{ matrix.image == 'core-backend' && secrets.DOKPLOY_SANDBOX_DEPLOY_HOOK || '' }}
