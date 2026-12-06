@@ -28,8 +28,9 @@ restoring. A member of the Team above, of a sibling Team, or another
 Team's Leader manages nothing either way. A Competition of an Event without
 an Owner team is managed by the Privileged only (ADR-0018); no setting is
 read for it. The admin panel reads `competition.manage` and
-`competition.archive` from `GET /v1/users/me/capabilities` (team scopes);
-it never decides from the token. Anonymous: `401`; anyone else: `403`.
+`competition.archive` from the Event's `viewer.can` (which reads its
+Co-organizers too, [co-organizers.md](co-organizers.md)), else from
+`GET /v1/users/me/capabilities` (team scopes); it never decides from the token. Anonymous: `401`; anyone else: `403`.
 
 **Nobody scores themselves** (yarışma modülü A3): a score write, a
 correction or a revocation for an Entrant whose Ticket the writer owns is

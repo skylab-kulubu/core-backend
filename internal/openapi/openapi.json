@@ -14734,7 +14734,7 @@
         },
         "/certificate-batches/{id}": {
             "get": {
-                "description": "Bir sertifika üretim partisi, sayıları ve işleriyle (jobs). Yetki: partinin etkinliğinde certificate:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da certificate:issue veya certificate:revoke rolüyle düzenleyici ekibin üyesi.",
+                "description": "Bir sertifika üretim partisi, sayıları ve işleriyle (jobs). Yetki: partinin etkinliğinde certificate:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da certificate:issue veya certificate:revoke rolüyle düzenleyici ekibin üyesi. Panel partileri etkinliğin parti listesinden okur ve yeniden dener; bu tekli okumayı bugün çağıran istemci yok, API kullanıcıları için açık.",
                 "operationId": "getCertificateBatch",
                 "parameters": [
                     {
@@ -16117,7 +16117,7 @@
         },
         "/certificates/verify/{serial}": {
             "get": {
-                "description": "Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
+                "description": "Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After). Site ve panel GET /public/certificates/{serial} kullanır; bu adres eski bağlantılar için tutulur.",
                 "operationId": "verifyCertificate",
                 "parameters": [
                     {
@@ -16236,7 +16236,7 @@
         },
         "/certificates/verify/{serial}/qr": {
             "get": {
-                "description": "Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR, PNG. size piksel cinsinden kenar uzunluğudur: 64–1024 dışı ya da sayı olmayan değer varsayılan 256'ya döner. İptal edilmiş sertifikanın QR'ı da gelir (doğrulama sayfası iptali gösterir). Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
+                "description": "Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR, PNG. size piksel cinsinden kenar uzunluğudur: 64–1024 dışı ya da sayı olmayan değer varsayılan 256'ya döner. İptal edilmiş sertifikanın QR'ı da gelir (doğrulama sayfası iptali gösterir). Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After). Bugün çağıran istemci yok (site doğrulama sayfası kendi QR'ını üretmez); doğrulama adresinin QR'ını isteyen dış kullanım için açık.",
                 "operationId": "getCertificateQR",
                 "parameters": [
                     {
@@ -17371,7 +17371,7 @@
         },
         "/competitions/{id}/entrants": {
             "get": {
-                "description": "Yarışmanın katılımcıları, en eskisi önce, üyelerinin bugünkü adlarıyla (hesabı silinen kişi 'Silinmiş kullanıcı'); çekilen ve diskalifiye edilenler dahil. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmanın katılımcıları, en eskisi önce, üyelerinin bugünkü adlarıyla (hesabı silinen kişi 'Silinmiş kullanıcı'); çekilen ve diskalifiye edilenler dahil. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi. Panel katılımcıları sıralamadan (leaderboard) ve aday listesinden okur; bu liste (çekilen ve diskalifiye edilenler dahil) API kullanıcıları içindir, bugün çağıran istemci yok.",
                 "operationId": "listCompetitionEntrants",
                 "parameters": [
                     {
@@ -20303,7 +20303,7 @@
                 ]
             },
             "get": {
-                "description": "Arşivde olmayan günü döner. Token göndermeden de çağrılabilir; taslak etkinliğin günü yalnız taslağı görebilene (düzenleyebilenler, Privileged okuyucu) döner, başkasına 404.",
+                "description": "Arşivde olmayan günü döner. Token göndermeden de çağrılabilir; taslak etkinliğin günü yalnız taslağı görebilene (düzenleyebilenler, Privileged okuyucu) döner, başkasına 404. Panel günleri etkinliğin gün listesinden (GET /events/{id}/days) okur; bu tekli okumayı bugün çağıran istemci yok, API kullanıcıları için açık.",
                 "operationId": "getEventDay",
                 "parameters": [
                     {
@@ -26072,7 +26072,7 @@
         },
         "/events/{id}/forms/{formId}/backfill": {
             "post": {
-                "description": "Panelin \"Bu kişilere de bilet yaz\" düğmesi: formun bütün yanıtlarının toplanmasını kuyruğa koyar (biletsiz yanıtlayanlar listesine yazılır, bilet yazılmaz). Gövde yok. Kuyruğa girdiyse 202 queued true; formun bekleyen bir toplaması varsa 200 queued false. Sırayla: etkinlik yok, arşivde ya da düzenlenemeyen taslak 404; düzenleme yetkisi yok 403; iptal edilmiş 409 event_cancelled; bitmiş 409 event_ended; form etkinliğin başvuru ya da ek formu değil 409 form_not_listed; başka güncel etkinlik formu kullanıyor 409 form_in_use; EVENTS_FORMS_ENABLED kapalı 503 forms_pull_off; formun Forms ekibinde değil 403 forms_access_denied; Forms okunamadı 503 forms_unavailable. Formun son isteğinden 15 dakika geçmeden 429 backfill_cooldown (Retry-After: kalan saniye). Her istek bir form_backfill_request günlük satırı yazar (kim olduğu yazılmaz). Yetki: etkinliği düzenleyebilen kişi (event:manage ya da ADMIN, YK grubu, etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi) ve formun Forms'taki ekibinde (sahip, editör ya da izleyici). Servis hesabı 403.",
+                "description": "Panelin form eşlemesindeki \"Yanıtları yeniden topla\" düğmesi: formun bütün yanıtlarının toplanmasını kuyruğa koyar (biletsiz yanıtlayanlar listesine yazılır, bilet yazılmaz). Gövde yok. Kuyruğa girdiyse 202 queued true; formun bekleyen bir toplaması varsa 200 queued false. Sırayla: etkinlik yok, arşivde ya da düzenlenemeyen taslak 404; düzenleme yetkisi yok 403; iptal edilmiş 409 event_cancelled; bitmiş 409 event_ended; form etkinliğin başvuru ya da ek formu değil 409 form_not_listed; başka güncel etkinlik formu kullanıyor 409 form_in_use; EVENTS_FORMS_ENABLED kapalı 503 forms_pull_off; formun Forms ekibinde değil 403 forms_access_denied; Forms okunamadı 503 forms_unavailable. Formun son isteğinden 15 dakika geçmeden 429 backfill_cooldown (Retry-After: kalan saniye). Her istek bir form_backfill_request günlük satırı yazar (kim olduğu yazılmaz). Yetki: etkinliği düzenleyebilen kişi (event:manage ya da ADMIN, YK grubu, etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi) ve formun Forms'taki ekibinde (sahip, editör ya da izleyici). Servis hesabı 403.",
                 "operationId": "backfillEventForm",
                 "parameters": [
                     {
@@ -41323,7 +41323,7 @@
         },
         "/tickets": {
             "get": {
-                "description": "userId'nin (kişi kimliği) etkin biletleri; email ile o adresin biletleri (hesabının ve misafir olarak yazılanlar), ikisi birlikteyse kesişimleri. email bu yolda eskidir (adres erişim kayıtlarına düşer): yanıtı Deprecation ve Link (successor-version: POST /tickets/search) başlıklarıyla gelir; yeni istemci POST /tickets/search kullanır. Biri gerekli (ticket_query_required). Kendi biletlerini herkes görür; başkasınınkilerden yalnız okuyabildikleri gelir (ticket:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read hepsini; düzenleyici ekip Lideri, certificate:issue taşıyan ya da etkinliği düzenleyebilen üye, Ortak düzenleyici kişi kendi etkinliklerininkini). Görülebilen bilet yoksa ve kişi ne bilet okuyucu ne bir ekibin Lideri ise 403.",
+                "description": "userId'nin (kişi kimliği) etkin biletleri; email ile o adresin biletleri (hesabının ve misafir olarak yazılanlar), ikisi birlikteyse kesişimleri. email bu yolda eskidir (adres erişim kayıtlarına düşer): yanıtı Deprecation ve Link (successor-version: POST /tickets/search) başlıklarıyla gelir; yeni istemci POST /tickets/search kullanır. Biri gerekli (ticket_query_required). Kendi biletlerini herkes görür; başkasınınkilerden yalnız okuyabildikleri gelir (ticket:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read hepsini; düzenleyici ekip Lideri, certificate:issue taşıyan ya da etkinliği düzenleyebilen üye, Ortak düzenleyici kişi kendi etkinliklerininkini). Görülebilen bilet yoksa ve kişi ne bilet okuyucu ne bir ekibin Lideri ise 403. Panel kişinin biletlerini POST /tickets/search ile okur.",
                 "operationId": "listTickets",
                 "parameters": [
                     {
@@ -43620,7 +43620,7 @@
         },
         "/urls/{id}/hits": {
             "get": {
-                "description": "Bağlantının son 90 gündeki tıklamaları tek tek: zaman, istemci adresi, tarayıcı, yönlendiren, UTM etiketleri ve tıklayan giriş yapmışsa kimliği. Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read.",
+                "description": "Bağlantının son 90 gündeki tıklamaları tek tek: zaman, istemci adresi, tarayıcı, yönlendiren, UTM etiketleri ve tıklayan giriş yapmışsa kimliği. Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read. Panel tıklamaları tek tek göstermez, yalnız GET /urls/{id}/stats özetini; bu liste (istemci adresi ve tarayıcı gibi kişisel alanlarla) moderasyon incelemesi için API'den okunur, bilerek panelsizdir.",
                 "operationId": "listShortLinkHits",
                 "parameters": [
                     {

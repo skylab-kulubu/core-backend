@@ -444,7 +444,7 @@ func (h *CompetitionHandler) AddEntrants(c fiber.Ctx) error {
 // Entrants is GET /v1/competitions/{id}/entrants.
 //
 //	@Summary		Katılımcıları listele
-//	@Description	Yarışmanın katılımcıları, en eskisi önce, üyelerinin bugünkü adlarıyla (hesabı silinen kişi 'Silinmiş kullanıcı'); çekilen ve diskalifiye edilenler dahil. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmanın katılımcıları, en eskisi önce, üyelerinin bugünkü adlarıyla (hesabı silinen kişi 'Silinmiş kullanıcı'); çekilen ve diskalifiye edilenler dahil. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi. Panel katılımcıları sıralamadan (leaderboard) ve aday listesinden okur; bu liste (çekilen ve diskalifiye edilenler dahil) API kullanıcıları içindir, bugün çağıran istemci yok.
 //	@ID				listCompetitionEntrants
 //	@Tags			Yarışmalar
 //	@Security		keycloak
