@@ -297,7 +297,8 @@ News, the Media, the address the body showed it at, who, why, when). From
 then on core reads every version of the News without it (the store leaves
 it out of the cover, gallery, body images, attachments and share image);
 the body keeps its text, frozen as it is, and what readers get (the
-preview, the publisher's record) leaves out its `img` at that address. The
+preview, the publisher's record) and the News's answers leave out its `img`
+at that address. The
 removal deletes the News's links of the Media in the same statement (a
 trigger), so it detaches and is purged 7 days later unless another News
 links it (only its uploader can have named it there); the link function

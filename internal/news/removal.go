@@ -90,6 +90,18 @@ func (r removals) body(body string) string {
 	return strings.TrimSpace(dropImages(body, func(src string) bool { return !r.addresses[src] }))
 }
 
+// shown is v as an answer shows it: a copy whose body leaves out the img
+// at a removed address (the version itself keeps it, frozen). nil stays
+// nil.
+func (r removals) shown(v *Version) *Version {
+	if v == nil || len(r.addresses) == 0 {
+		return v
+	}
+	out := *v
+	out.Body = r.body(v.Body)
+	return &out
+}
+
 // removalsOf reads the removals of the News ids, in one query.
 func removalsOf(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UUID]removals, error) {
 	out := map[uuid.UUID]removals{}

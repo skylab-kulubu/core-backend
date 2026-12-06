@@ -185,6 +185,9 @@ func pendingStateOf(n News) string {
 func (s *Service) view(ctx context.Context, c *caller, n News, a Access) (View, error) {
 	v := View{News: n, State: stateOf(n), PendingState: pendingStateOf(n), Publication: publicationOf(n), Can: can(c, n, a),
 		People: People{}}
+	// A body's img at a removed Media's address is not shown ("Görseli
+	// kaldır"); the versions keep their frozen text.
+	v.Draft, v.Pending, v.Live = n.removed.shown(n.Draft), n.removed.shown(n.Pending), n.removed.shown(n.Live)
 	if n.OwnerTeamID != nil {
 		g, found, err := c.team(ctx, *n.OwnerTeamID)
 		if err != nil {
@@ -312,6 +315,7 @@ func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Vie
 	if v.LastDecided, err = s.store.LastDecided(ctx, id); err != nil {
 		return View{}, err
 	}
+	v.LastDecided = n.removed.shown(v.LastDecided)
 	return s.named(ctx, v)
 }
 

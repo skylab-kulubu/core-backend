@@ -60,6 +60,15 @@ func TestRemovalsLeaveTheMediaOut(t *testing.T) {
 		t.Errorf("a body without a removed image changed: %s", got)
 	}
 	r.apply(nil)
+	// An answer shows a copy without the img; the version keeps its text.
+	answer := r.shown(&v)
+	if answer.Body != want || v.Body != body || r.shown(nil) != nil {
+		t.Errorf("shown %s, version %s", answer.Body, v.Body)
+	}
+	var none removals
+	if none.shown(&v) != &v {
+		t.Error("no removal copied the version")
+	}
 }
 
 type fakeRemoved struct {

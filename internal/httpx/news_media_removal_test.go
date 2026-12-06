@@ -103,6 +103,16 @@ func TestNewsMediaRemovalHTTP(t *testing.T) {
 	if c, _ := preview["cover"].(map[string]any); c["mediaId"] != cover.ID {
 		t.Errorf("readers' cover: %v", preview["cover"])
 	}
+	// The answers show the live body without it too; the version keeps its
+	// frozen text.
+	if b := e.doc(id)["live"].(map[string]any)["body"].(string); strings.Contains(b, "<img") {
+		t.Errorf("the answer's live body: %s", b)
+	}
+	var frozen string
+	if err := e.pool.QueryRow(ctx, `SELECT v.body FROM news n JOIN news_versions v ON v.id = n.live_version_id WHERE n.id = $1`, id).
+		Scan(&frozen); err != nil || !strings.Contains(frozen, page) {
+		t.Errorf("the frozen body: %s %v", frozen, err)
+	}
 
 	// The uploader cannot bring the photo back.
 	etag := e.send("leader", fiber.MethodGet, "/v1/news/"+id, "").etag
