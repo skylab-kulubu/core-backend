@@ -9,14 +9,16 @@
 # root filesystem or a tmpfs mount, so that is not enforced there; what is:
 # this user, and the memory and CPU limits ops/wizards/media-frame-wizard.sh
 # sets. Run elsewhere, `--read-only --tmpfs /tmp` works (tested).
-FROM --platform=linux/amd64 golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
+# Built for linux/amd64 and linux/arm64 (ADR 0103): Go cross-compiles on the build machine's platform.
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
+ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/media-frame ./cmd/media-frame
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/media-frame ./cmd/media-frame
 
-FROM --platform=linux/amd64 alpine:3.22
+FROM alpine:3.22
 LABEL org.opencontainers.image.source="https://github.com/skylab-kulubu/core-backend" \
       org.opencontainers.image.description="core-backend video frame service (ffmpeg); internal network only"
 RUN apk add --no-cache ffmpeg ca-certificates \

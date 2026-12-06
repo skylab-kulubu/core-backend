@@ -338,3 +338,23 @@ func TestParseSelfDeleteContextAcceptsAccountAudienceSet(t *testing.T) {
 		t.Fatalf("single element ID token audience refused: %v", err)
 	}
 }
+
+// A person's token of another product (SkyMail, Notify) whose audience has
+// core is a person's token for core: no decision reads azp, it is only
+// kept as the Client.
+func TestParseAndVerifyAcceptsAnotherProductsPersonToken(t *testing.T) {
+	t.Parallel()
+	keys := testauth.New(t)
+	id := uuid.New()
+	for _, client := range []string{"skymail", "skynotify"} {
+		token := keys.Token(t, jwt.MapClaims{"sub": id.String(), "azp": client, "aud": []string{client, "core"}})
+		got, err := authn.ParseAndVerify(token, keys.Verify, keys.Issuer, testauth.Audience)
+		if err != nil || got.ID != id || got.Client != client || got.ServiceAccount {
+			t.Fatalf("%s: %+v %v", client, got, err)
+		}
+		own := keys.Token(t, jwt.MapClaims{"sub": id.String(), "azp": client, "aud": client})
+		if _, err := authn.ParseAndVerify(own, keys.Verify, keys.Issuer, testauth.Audience); err == nil {
+			t.Fatalf("%s: a token without core in aud accepted", client)
+		}
+	}
+}

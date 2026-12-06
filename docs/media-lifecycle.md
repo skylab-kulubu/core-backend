@@ -3363,8 +3363,8 @@ runs and logs its version and the allowed hosts.
 
 CI (`.github/workflows/ghcr.yml`) builds
 `ghcr.io/skylab-kulubu/core-backend-media-frame` next to core's image, on the
-same branches with the same tags (`main`: `:sandbox`, `:latest` and the
-commit; `production`: `:production` and the commit). It notifies no Dokploy
+same branches with the same tags (`main`: `:sandbox`, `:sha-<7>` and the
+commit; `production`: `:production`, `:sha-<7>` and the commit). It notifies no Dokploy
 hook: the wizard deploys the application, and redeploys it when the tag's
 image differs from the one running. So a change to the service
 (`cmd/media-frame`, `internal/mediaframe`, `Dockerfile.frame`) reaches a side

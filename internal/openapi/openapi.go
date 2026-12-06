@@ -178,6 +178,40 @@ type Problem struct {
 
 var methods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
+// nullableProperties are the schema properties an answer always carries
+// that may be null, by schema name. swag drops x-nullable beside a $ref, so
+// Build writes them the way OpenAPI 3.1 does: anyOf the schema and null.
+var nullableProperties = map[string][]string{
+	// GET /v1/users/me/shell: no picture is null (docs/shell.md).
+	"MyShell": {"profilePicture"},
+}
+
+// nullable writes each of nullableProperties as anyOf its schema and null,
+// keeping its description beside.
+func nullable(schemas map[string]any) {
+	for name, properties := range nullableProperties {
+		schema, _ := schemas[name].(map[string]any)
+		props, _ := schema["properties"].(map[string]any)
+		for _, property := range properties {
+			p, ok := props[property].(map[string]any)
+			if !ok {
+				continue
+			}
+			inner := map[string]any{}
+			out := map[string]any{}
+			for key, value := range p {
+				if key == "description" {
+					out[key] = value
+					continue
+				}
+				inner[key] = value
+			}
+			out["anyOf"] = []any{inner, map[string]any{"type": "null"}}
+			props[property] = out
+		}
+	}
+}
+
 // Build turns swag's OpenAPI 3.1 output into the served document: relative
 // servers; x- extensions on the operation (swag v2 rc5 writes them under
 // responses); `security: []` for a public route (an empty @Security, which
@@ -233,6 +267,7 @@ func Build(swag []byte) ([]byte, error) {
 		if problem, ok := schemas["Problem"].(map[string]any); ok {
 			problem["additionalProperties"] = true
 		}
+		nullable(schemas)
 	}
 	schemes, _ := components["securitySchemes"].(map[string]any)
 	for _, scheme := range schemes {
