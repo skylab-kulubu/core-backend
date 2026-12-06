@@ -11,8 +11,8 @@ import (
 )
 
 // assetCacheControl lets the editor's own browser keep an asset's info and
-// preview for five minutes: an asset does not change, and only who may
-// edit it reads it.
+// preview for five minutes: an asset does not change, and only its
+// uploader or who may read a template linking it reads it.
 const assetCacheControl = "private, max-age=300"
 
 // maxTextConversionBody bounds a text conversion's request: 500 ids and
@@ -23,7 +23,7 @@ const maxTextConversionBody = 256 << 10
 // in layout px, with a PDF's page and text counts (pdf-tools).
 //
 //	@Summary		Sertifika varlığının boyutunu al
-//	@Description	Varlığın şablon düzenleyicisinin istediği boyutu, düzen pikseliyle (PDF'te pt × 96/72): PDF'in ilk sayfasının görünen kutusu, sayfa ve metin sayısıyla; resmin doğal boyutu. Yanıt kişinin tarayıcısında 5 dakika tutulur (private, max-age=300). Yalnız certificate_asset ve eski Medya; başka amaçlı Medya 404. Yetki: varlığı yükleyen ya da onu bağlayan bir şablonu yazabilen; başkasına 404.
+//	@Description	Varlığın şablon düzenleyicisinin istediği boyutu, düzen pikseliyle (PDF'te pt × 96/72): PDF'in ilk sayfasının görünen kutusu, sayfa ve metin sayısıyla; resmin doğal boyutu. Yanıt kişinin tarayıcısında 5 dakika tutulur (private, max-age=300). Yalnız certificate_asset ve eski Medya; başka amaçlı Medya 404. Yetki: varlığı yükleyen ya da onu bağlayan bir şablonu okuyabilen (salt okur da: DK, kulüp şablonunda Lider, etkinlik şablonunun okuru); başkasına 404.
 //	@ID				getCertificateAssetInfo
 //	@Tags			Sertifika şablonları
 //	@Security		keycloak
@@ -53,7 +53,7 @@ func (h *CertificateHandler) AssetInfo(c fiber.Ctx) error {
 // An SVG is answered sandboxed, so it runs nothing opened on its own.
 //
 //	@Summary		Sertifika varlığının önizlemesini al
-//	@Description	Düzenleyicinin arka planı çizdiği görsel: PDF'in sayfası uzun kenarı max piksel PNG olarak (pdf-tools), resim kendisi olarak. SVG sandbox CSP ile döner. Yanıt kişinin tarayıcısında 5 dakika tutulur (private, max-age=300; nosniff). Yetki: varlığı yükleyen ya da onu bağlayan bir şablonu yazabilen; başkasına 404.
+//	@Description	Düzenleyicinin arka planı çizdiği görsel: PDF'in sayfası uzun kenarı max piksel PNG olarak (pdf-tools), resim kendisi olarak. SVG sandbox CSP ile döner. Yanıt kişinin tarayıcısında 5 dakika tutulur (private, max-age=300; nosniff). Yetki: varlığı yükleyen ya da onu bağlayan bir şablonu okuyabilen (salt okur da: DK, kulüp şablonunda Lider, etkinlik şablonunun okuru); başkasına 404.
 //	@ID				getCertificateAssetPreview
 //	@Tags			Sertifika şablonları
 //	@Security		keycloak
