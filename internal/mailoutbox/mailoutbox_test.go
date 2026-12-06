@@ -156,3 +156,42 @@ func TestBackoff(t *testing.T) {
 		}
 	}
 }
+
+// cancelling is a Deliverer that stops the worker during its first send.
+type cancelling struct {
+	cancel context.CancelFunc
+	calls  int
+}
+
+func (c *cancelling) DeliverMail(context.Context, uuid.UUID, string) error {
+	c.calls++
+	c.cancel()
+	return nil
+}
+
+// A worker that is stopping settles the send it made and tries no further
+// row of its claim: those wait for their lease, under the same key.
+func TestWorkerStoppingTriesNoFurtherRow(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	now := time.Now()
+	first, second := uuid.New(), uuid.New()
+	store := &memStore{rows: []Row{
+		{ID: first, Kind: KindConsentConfirmation, Ref: uuid.New(), Attempts: 1, FirstTriedAt: now, ClaimedAt: now},
+		{ID: second, Kind: KindConsentConfirmation, Ref: uuid.New(), Attempts: 1, FirstTriedAt: now, ClaimedAt: now},
+	}}
+	d := &cancelling{cancel: cancel}
+	w := NewWorker(store, map[Kind]Deliverer{KindConsentConfirmation: d}, nil)
+	if n, err := w.Pass(ctx, Batch); err != nil || n != 2 {
+		t.Fatalf("pass %d %v", n, err)
+	}
+	if d.calls != 1 {
+		t.Fatalf("%d sends, want 1", d.calls)
+	}
+	if got, ok := store.finished[first]; !ok || got.outcome != Sent {
+		t.Fatalf("the send made was not settled: %+v", got)
+	}
+	if _, ok := store.finished[second]; ok {
+		t.Fatal("the row not tried was settled")
+	}
+}

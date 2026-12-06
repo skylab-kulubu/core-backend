@@ -363,8 +363,11 @@ func (s *service) RecomputeTicket(ctx context.Context, ticketID uuid.UUID) (*Cer
 	if err != nil || !ok {
 		return nil, err
 	}
-	if _, err := s.store.GetActive(ctx, ev.ID, t.ID); err == nil {
-		return nil, nil
+	if active, err := s.store.GetActive(ctx, ev.ID, t.ID); err == nil {
+		// Issued before: its issued mail is queued again if an earlier try
+		// wrote the certificate but not the mail (createAndQueue); the queue
+		// keeps one issued mail per certificate.
+		return nil, s.queueMail(ctx, active)
 	} else if !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
