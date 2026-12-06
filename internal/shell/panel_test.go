@@ -1,9 +1,13 @@
 package shell
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -36,7 +40,7 @@ func (f fakeNews) CapabilitiesFor(context.Context, authz.Principal) (news.Capabi
 func TestPanelFromGroupsAndRoles(t *testing.T) {
 	t.Parallel()
 	policy := authz.DefaultPolicy()
-	panel := NewPanel(policy, nil, nil)
+	panel := NewPanel(policy, authz.NewAuthorizer(policy), nil, nil)
 	for name, tc := range map[string]struct {
 		groups []string
 		roles  []string
@@ -94,9 +98,73 @@ func TestPanelFromWorkspaceAndNews(t *testing.T) {
 		"workspace down":         {ws: fakeWorkspace{err: down}, wantErr: true},
 		"workspace down, writer": {ws: fakeWorkspace{err: down}, news: fakeNews{caps: writer}, want: true},
 	} {
-		got, err := NewPanel(policy, tc.ws, tc.news).Opens(context.Background(), member)
+		got, err := NewPanel(policy, authz.NewAuthorizer(policy), tc.ws, tc.news).Opens(context.Background(), member)
 		if got != tc.want || (err != nil) != tc.wantErr {
 			t.Errorf("%s: %v %v, want %v (error %v)", name, got, err, tc.want, tc.wantErr)
 		}
+	}
+}
+
+// KVKK başvuruları and Harita bölgeleri are drawn from core's capabilities:
+// in the roles mode subject-request:manage and media:manage open them for a
+// person in no Privileged root; in the groups mode the roles alone open
+// nothing (the panel draws nothing for them), and DK, who only reads,
+// already has the panel by its root.
+func TestPanelFromCoresOwnPages(t *testing.T) {
+	t.Parallel()
+	member := func(roles ...string) authz.Principal {
+		return authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/WEBLAB"}, Roles: roles}
+	}
+	roles := authz.DefaultPolicy()
+	roles.RoleMode = authz.RoleModeRoles
+	both := authz.DefaultPolicy()
+	both.RoleMode = authz.RoleModeBoth
+	groups := authz.DefaultPolicy()
+	for name, tc := range map[string]struct {
+		policy authz.Policy
+		p      authz.Principal
+		want   bool
+	}{
+		"roles mode, subject-request:manage":  {roles, member("subject-request:manage"), true},
+		"roles mode, media:manage":            {roles, member("media:manage"), true},
+		"roles mode, global:read":             {roles, member("global:read"), false},
+		"both mode, subject-request:manage":   {both, member("subject-request:manage"), true},
+		"both mode, media:manage":             {both, member("media:manage"), true},
+		"groups mode, subject-request:manage": {groups, member("subject-request:manage"), false},
+		"groups mode, media:manage":           {groups, member("media:manage"), false},
+	} {
+		got, err := NewPanel(tc.policy, authz.NewAuthorizer(tc.policy), nil, nil).Opens(context.Background(), tc.p)
+		if err != nil || got != tc.want {
+			t.Errorf("%s: %v %v, want %v", name, got, err, tc.want)
+		}
+	}
+}
+
+// The panel's question leaves the both mode's disagreement count alone, as
+// the capabilities route does: the count is of real requests (/v1/metrics).
+// Asking the same decision directly would count it.
+func TestPanelCountsNoDisagreement(t *testing.T) {
+	t.Parallel()
+	policy := authz.DefaultPolicy()
+	policy.RoleMode = authz.RoleModeBoth
+	person := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/WEBLAB"}, Roles: []string{"subject-request:manage"}, Client: "skymail"}
+	counted := func(metrics *authz.RoleMetrics) bool {
+		return strings.Contains(metrics.Prometheus(), "skylab_authz_role_disagreements_total{")
+	}
+
+	metrics := authz.NewRoleMetrics(log.New(&bytes.Buffer{}, "", 0), time.Now)
+	az := authz.NewAuthorizer(policy, authz.WithRoleMetrics(metrics))
+	if got, err := NewPanel(policy, az, nil, nil).Opens(context.Background(), person); err != nil || !got {
+		t.Fatalf("both mode, role, no root: %v %v", got, err)
+	}
+	if counted(metrics) {
+		t.Errorf("the panel's question was counted:\n%s", metrics.Prometheus())
+	}
+
+	// The same decision asked as a request is counted: the check above
+	// would see it.
+	az.Allow(person, authz.Resource{Type: authz.TypeSubjectRequest}, authz.Update)
+	if !counted(metrics) {
+		t.Fatal("a request's disagreement is not counted: the test proves nothing")
 	}
 }
