@@ -153,8 +153,8 @@ func TestViewerMatchesTheDecisions(t *testing.T) {
 		"event.assignDoorStaff": {authz.TypeEvent, authz.Assign}, "ticket.read": {authz.TypeTicket, authz.Read},
 		"ticket.assign": {authz.TypeTicket, authz.Assign}, "certificate.issue": {authz.TypeCertificate, authz.Issue},
 		"certificate.revoke": {authz.TypeCertificate, authz.Revoke}, "certificate.template.assign": {authz.TypeCertificateTemplate, authz.Assign},
-		"competition.manage": {authz.TypeCompetition, authz.Update},
-		"certificate.read":   {authz.TypeCertificate, authz.Read}, "door.checkIn": {authz.TypeTicket, authz.Validate},
+		"competition.manage": {authz.TypeCompetition, authz.Update}, "competition.archive": {authz.TypeCompetition, authz.Delete},
+		"certificate.read": {authz.TypeCertificate, authz.Read}, "door.checkIn": {authz.TypeTicket, authz.Validate},
 	}
 	if keys := event.ViewerAbilities(); len(keys) != len(actions) {
 		t.Fatalf("keys %v", keys)
