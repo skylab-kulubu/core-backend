@@ -39,14 +39,16 @@ type newsApproveRequest struct {
 	Note          string     `json:"note"`
 } //	@name	NewsApproveRequest
 
-// newsVersionList is GET /v1/news/{id}/versions' answer, for the document.
+// newsVersionList is GET /v1/news/{id}/versions' answer.
 type newsVersionList struct {
-	Items []news.VersionSummary `json:"items"`
+	Items  []news.VersionSummary `json:"items"`
+	People news.People           `json:"people"`
 } //	@name	NewsVersionList
 
-// newsEventList is GET /v1/news/{id}/events' answer, for the document.
+// newsEventList is GET /v1/news/{id}/events' answer.
 type newsEventList struct {
-	Items []news.Event `json:"items"`
+	Items  []news.Event `json:"items"`
+	People news.People  `json:"people"`
 } //	@name	NewsEventList
 
 // newsDiff is GET /v1/news/{id}/diff's answer (news.Diff), for the
@@ -518,7 +520,7 @@ func (h *NewsHandler) RestoreVersion(c fiber.Ctx) error {
 // Versions answers GET /v1/news/{id}/versions.
 //
 //	@Summary		Sürümleri listele
-//	@Description	Haberin bütün sürümleri, en yenisi önce; gövdesiz özet (durum, başlık, değişiklik notu, yüzeyler: onaylanmış sürümde YK'nınkiler, kim gönderdi ve karar verdi). Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Haberin bütün sürümleri, en yenisi önce; gövdesiz özet (durum, başlık, değişiklik notu, yüzeyler: onaylanmış sürümde YK'nınkiler, kim gönderdi ve karar verdi). people, sürümlerin andığı kişilerin (createdBy, submittedBy, leaderReviewedBy, decidedBy) core'daki adlarıdır: kimliğe göre displayName; engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı", core'da kaydı olmayan kişi haritada yok. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
 //	@ID				listNewsVersions
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -539,12 +541,12 @@ func (h *NewsHandler) Versions(c fiber.Ctx) error {
 	if err != nil {
 		return newsError(c, err)
 	}
-	list, err := h.svc.Versions(ctx, p, id)
+	list, people, err := h.svc.Versions(ctx, p, id)
 	if err != nil {
 		return newsError(c, err)
 	}
 	c.Set(fiber.HeaderCacheControl, "no-store")
-	return c.JSON(fiber.Map{"items": list})
+	return c.JSON(newsVersionList{Items: list, People: people})
 }
 
 // Version answers GET /v1/news/{id}/versions/{n}.
@@ -629,7 +631,7 @@ func (h *NewsHandler) Diff(c fiber.Ctx) error {
 // Events answers GET /v1/news/{id}/events.
 //
 //	@Summary		Haberin denetim kaydını getir
-//	@Description	Haberin denetim kayıtları, en eskisi önce: kim (kimlik ve dayanağı: leader, member, manager, approver, system, import), ne zaman, hangi sürümde ne yaptı, notu ve yayıncı kayıtlarında inscribed sonucu (sync). Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Haberin denetim kayıtları, en eskisi önce: kim (kimlik ve dayanağı: leader, member, manager, approver, system, import), ne zaman, hangi sürümde ne yaptı, notu ve yayıncı kayıtlarında inscribed sonucu (sync). people, satırların actorId'lerinin core'daki adlarıdır: kimliğe göre displayName; engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı", core'da kaydı olmayan kişi (sistem satırı dahil) haritada yok. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
 //	@ID				listNewsEvents
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -650,10 +652,10 @@ func (h *NewsHandler) Events(c fiber.Ctx) error {
 	if err != nil {
 		return newsError(c, err)
 	}
-	list, err := h.svc.Events(ctx, p, id)
+	list, people, err := h.svc.Events(ctx, p, id)
 	if err != nil {
 		return newsError(c, err)
 	}
 	c.Set(fiber.HeaderCacheControl, "no-store")
-	return c.JSON(fiber.Map{"items": list})
+	return c.JSON(newsEventList{Items: list, People: people})
 }

@@ -1459,6 +1459,9 @@ func main() {
 			// publisher runs or not (without one, they wait).
 			Outbox:    news.PostgresOutbox{},
 			Inscribed: newsInscribed,
+			// The names of the people an answer names (people): core's
+			// accounts, one read an answer.
+			Names: news.AccountNames{Accounts: users},
 		})
 		if err != nil {
 			log.Fatal(err)

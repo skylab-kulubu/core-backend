@@ -258,7 +258,7 @@ func (s *service) ConvertAssetText(ctx context.Context, p authz.Principal, id uu
 
 // assetPDFText reads a PDF asset p may edit and its text.
 func (s *service) assetPDFText(ctx context.Context, p authz.Principal, id uuid.UUID) ([]byte, PDFText, error) {
-	asset, err := s.allowedAsset(ctx, p, id)
+	asset, err := s.allowedAsset(ctx, p, id, authz.Update)
 	if err != nil {
 		return nil, PDFText{}, err
 	}
