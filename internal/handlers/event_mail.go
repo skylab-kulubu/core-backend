@@ -17,6 +17,33 @@ func NewEventMailHandler(svc eventmail.Service) *EventMailHandler {
 	return &EventMailHandler{svc: svc}
 }
 
+// eventMailListRequest is POST /v1/events/{eventId}/mail-list's optional
+// body, for the document: the selected Tickets, 1 to 1000.
+type eventMailListRequest struct {
+	TicketIDs []uuid.UUID `json:"ticketIds"`
+} //	@name	EventMailListRequest
+
+// Sync is POST /v1/events/{eventId}/mail-list: the Event's SkyNotify mail list,
+// or a new list of the selected Tickets.
+//
+//	@Summary		E-posta listesini eşitle
+//	@Description	Gövdesiz istek etkinliğin SkyNotify e-posta listesini (yoksa oluşturur) biletlilerle eşitler: eksik alıcıyı ekler, bilet sahibi olmayanı çıkarır. ticketIds gönderilirse (1–1000) yalnız o biletlerin sahipleriyle yeni bir anlık liste ("Seçili") oluşturulur; alıcısı yoksa 422. Yanıt listenin kimliği, adı ve alıcı sayısıdır. Taslağı göremeyen 404 alır. Yetki: etkinliğin biletlerini okuyabilen ve etkinliği düzenleyebilen ya da biletlerini atayabilen kişi (event:manage ya da ticket:manage, ya da ADMIN, YK grubu; düzenleyici ekiplerden birinin Lideri; etkinliği düzenleyebilen ekip üyesi; Ortak düzenleyici kişi). Privileged okuyucu (DK, global:read) yazamaz.
+//	@ID				syncEventMailList
+//	@Tags			Etkinlikler
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			eventId	path		string	true	"Etkinlik kimliği"	format(uuid)
+//	@Param			body	body		eventMailListRequest	false	"İsteğe bağlı: seçili biletler (1–1000)"
+//	@Success		200	{object}	eventmail.Result
+//	@Failure		400	{object}	openapi.Problem	"eventId ya da gövde geçersiz; ticketIds boş ya da 1000'den çok"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Yetki yok; ya da SkyNotify core'un listeye yazmasına izin vermiyor (skynotify:lists:write)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		422	{object}	openapi.Problem	"Seçili biletlerin alıcısı yok"
+//	@Failure		502	{object}	openapi.Problem	"SkyNotify hata döndü"
+//	@Failure		503	{object}	openapi.Problem	"SkyNotify ya da seçili liste kaydı ayarlı değil"
+//	@Router			/events/{eventId}/mail-list [post]
 func (h *EventMailHandler) Sync(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {

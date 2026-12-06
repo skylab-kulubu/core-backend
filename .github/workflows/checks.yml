@@ -12,7 +12,9 @@ name: Checks
 #   binary); for a change to Markdown only, just the tests that read docs/.
 # A tree that a fully green full run of a push, the schedule or a manual run
 # has tested is not tested again (scripts/ci/tested-tree.sh): the release PR
-# into production and the push to production promote it.
+# into production and the push to production promote it, and so does the push
+# to main of a branch that a manual run (gh workflow run checks.yml --ref
+# <branch>) tested and that is squashed onto main unchanged.
 # The tests run in shards (test (N)), split by the last runs' timings, a long
 # package by its test names (scripts/ci/testplan plan); each shard runs one
 # PostgreSQL server and each test a database of its own on it.
@@ -32,18 +34,18 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request cancels its older run; pushes, the schedule
-# and manual runs are never cancelled (each main and production commit keeps
-# its own run).
+# A newer push to a pull request cancels its older run, and a newer manual run
+# of a branch other than main and production cancels that branch's older
+# manual run (it tests the branch's newer head). Pushes, the schedule and the
+# manual runs of main and production are never cancelled (each main and
+# production commit keeps its own run: a release waits for that commit's run).
 concurrency:
-  group: checks-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: checks-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/production') && format('dispatch-{0}', github.ref) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && github.ref != 'refs/heads/production') }}
 
-env:
-  # The newest 1.25 patch release, which is what the Dockerfiles build with
-  # (golang:1.25-alpine). go.mod's `go 1.25.0` is only the minimum.
-  GO_VERSION: "1.25"
-
+# Every Go job takes go.mod's toolchain line (go1.27.4), the Go the
+# Dockerfiles' golang image builds with; go.mod's `go 1.27.0` is only the
+# minimum.
 jobs:
   scope:
     name: scope (${{ (github.event_name != 'pull_request' || github.base_ref != 'main' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && 'full' || 'fast' }})
@@ -69,8 +71,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
-          check-latest: true
+          go-version-file: go.mod
           cache: false
 
       # go list needs the modules; the go.sum's module cache, saved by lint.
@@ -78,6 +79,7 @@ jobs:
         with:
           path: ~/go/pkg/mod
           key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-${{ runner.os }}-
 
       # The timings of the latest run that saved them (this branch's, else
       # main's); none is fine, the plan then guesses.
@@ -91,8 +93,9 @@ jobs:
         id: scope
         env:
           FULL: ${{ (github.event_name != 'pull_request' || github.base_ref != 'main' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && 'true' || 'false' }}
-          # Only what goes to production is promoted.
-          PROMOTABLE: ${{ github.ref == 'refs/heads/production' || github.base_ref == 'production' }}
+          # What goes to production, and a push to main: a tree a full run
+          # already tested (a manual run of the branch squashed unchanged).
+          PROMOTABLE: ${{ github.ref == 'refs/heads/production' || github.base_ref == 'production' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
@@ -146,11 +149,17 @@ jobs:
             test-timings.tsv
           retention-days: 3
 
+  # lint and the OpenAPI document: one job (one runner, one checkout and Go
+  # setup), as both run when lint does.
   lint:
     needs: scope
     if: needs.scope.outputs.lint == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # The OpenAPI gate's comment on a breaking change.
+      pull-requests: write
     env:
       # main's pushes and the nightly run save the caches every job restores.
       SAVE_CACHE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
@@ -159,8 +168,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
-          check-latest: true
+          go-version-file: go.mod
           cache: false
 
       - id: mod-cache
@@ -168,6 +176,7 @@ jobs:
         with:
           path: ~/go/pkg/mod
           key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-${{ runner.os }}-
 
       - uses: actions/cache/restore@v6
         with:
@@ -187,6 +196,10 @@ jobs:
 
       - name: go vet
         run: go vet ./...
+
+      # The promotion script (GHCR's tested job waits on it), with a fake gh.
+      - name: scripts/ci/tested-tree.sh
+        run: bash scripts/ci/tested-tree_test.sh
 
       # The RabbitMQ event catalog (ADR-0071, 2026-12-04 addendum): the
       # document, every example against its schemas and the CloudEvents rule.
@@ -215,6 +228,18 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
           go build -o "$RUNNER_TEMP/bin/" ./cmd/core-backend ./cmd/media-frame
+
+      # The OpenAPI document (ADR-0102): make docs rebuilds
+      # internal/openapi/openapi.json and nothing may change; the document
+      # follows SKY LAB's contract (operationId, security, Application
+      # permission badge, relative servers); a breaking change against the base
+      # branch is a warning and a PR comment, never red. The rules are
+      # e-skylab's, pinned to a commit. Route coverage is internal/httpx's
+      # TestEveryRouteIsDocumented.
+      - uses: skylab-kulubu/e-skylab/.github/actions/openapi-gate@3f556d29d730646e5f48892920becd577068b6c6
+        with:
+          document: internal/openapi/openapi.json
+          generate: make docs
 
       # What the shards compile (the -race test binaries), so the saved build
       # cache spares them that.
@@ -304,14 +329,14 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: ${{ env.GO_VERSION }}
-          check-latest: true
+          go-version-file: go.mod
           cache: false
 
       - uses: actions/cache/restore@v6
         with:
           path: ~/go/pkg/mod
           key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-${{ runner.os }}-
 
       - uses: actions/cache/restore@v6
         with:
@@ -415,83 +440,19 @@ jobs:
           docker logs pdf-tools 2>&1 | tail -50 || true
           docker rm -f -v pdf-tools || true
 
-  # The shards' timings, merged into the last ones, for the next plan. Not a
-  # check: the gate does not wait for it, and its failure does not fail the
-  # run (a run's success is what scripts/ci/tested-tree.sh looks for).
-  timings:
-    needs: [scope, test]
-    if: needs.test.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    continue-on-error: true
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: testplan
-          path: artifacts/testplan
-
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: timings-*
-          path: artifacts
-
-      - name: Merge the timings
-        run: |
-          # The plan's input first, so each test's newest timing wins.
-          awk -F '\t' 'NF == 3 { t[$1 FS $2] = $3 } END { for (k in t) print k FS t[k] }' \
-            artifacts/testplan/test-timings.tsv artifacts/timings-*/timings.tsv | sort > test-timings.tsv
-          wc -l < test-timings.tsv
-
-      - uses: actions/cache/save@v6
-        with:
-          path: test-timings.tsv
-          key: test-timings-${{ github.run_id }}-${{ github.run_attempt }}
-
-  # The OpenAPI document (ADR-0102): make docs rebuilds
-  # internal/openapi/openapi.json and nothing may change; the document follows
-  # SKY LAB's contract (operationId, security, Application permission badge,
-  # relative servers); a breaking change against the base branch is a warning
-  # and a PR comment, never red. The rules are e-skylab's, pinned to a commit.
-  # Route coverage is internal/httpx's TestEveryRouteIsDocumentedOrPending.
-  openapi:
-    needs: scope
-    if: needs.scope.outputs.lint == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          check-latest: true
-          cache: false
-
-      - uses: actions/cache/restore@v6
-        with:
-          path: ~/go/pkg/mod
-          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
-
-      - uses: skylab-kulubu/e-skylab/.github/actions/openapi-gate@3f556d29d730646e5f48892920becd577068b6c6
-        with:
-          document: internal/openapi/openapi.json
-          generate: make docs
-
+  # The one required check; it also records the shards' timings.
   gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     if: always()
-    needs: [scope, lint, test, pdf-tools, openapi]
+    needs: [scope, lint, test, pdf-tools]
     steps:
       - name: Every selected job passed
         env:
           NEEDS: ${{ toJSON(needs) }}
-          # The same expression as scope's, not scope's output.
+          # The same expressions as scope's, not scope's output.
           FULL: ${{ (github.event_name != 'pull_request' || github.base_ref != 'main' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && 'true' || 'false' }}
-          PROMOTABLE: ${{ github.ref == 'refs/heads/production' || github.base_ref == 'production' }}
+          PROMOTABLE: ${{ github.ref == 'refs/heads/production' || github.base_ref == 'production' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
           SCOPE_FULL: ${{ needs.scope.outputs.full }}
           PROMOTED: ${{ needs.scope.outputs.promoted }}
         run: |
@@ -513,3 +474,37 @@ jobs:
             echo "not passed (strict: $strict): $bad" >&2
             exit 1
           fi
+
+      # The shards' timings, merged into the last ones, for the next plan.
+      # Here rather than in a job of their own (one runner fewer to wait for);
+      # a failure of these steps never fails the gate.
+      - uses: actions/download-artifact@v8
+        if: needs.test.result == 'success'
+        continue-on-error: true
+        with:
+          name: testplan
+          path: artifacts/testplan
+
+      - uses: actions/download-artifact@v8
+        if: needs.test.result == 'success'
+        continue-on-error: true
+        with:
+          pattern: timings-*
+          path: artifacts
+
+      - name: Merge the timings
+        id: timings
+        if: needs.test.result == 'success'
+        continue-on-error: true
+        run: |
+          # The plan's input first, so each test's newest timing wins.
+          awk -F '\t' 'NF == 3 { t[$1 FS $2] = $3 } END { for (k in t) print k FS t[k] }' \
+            artifacts/testplan/test-timings.tsv artifacts/timings-*/timings.tsv | sort > test-timings.tsv
+          wc -l < test-timings.tsv
+
+      - uses: actions/cache/save@v6
+        if: needs.test.result == 'success' && steps.timings.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: test-timings.tsv
+          key: test-timings-${{ github.run_id }}-${{ github.run_attempt }}

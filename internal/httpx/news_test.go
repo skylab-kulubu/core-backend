@@ -214,7 +214,7 @@ func newNewsEnvWith(t *testing.T, mode news.Mode, inscribed news.Inscribed) *new
 	svc, err := news.NewService(news.Options{Mode: mode, Store: store, Dir: newsDirectory{e.delegation, &e.down}, Authz: az,
 		Events: event.NewPostgresStore(pool), Seasons: season.NewPostgresStore(pool), Surfaces: surfaces,
 		Media:  news.MediaLookup{Media: e.mediaStore, Linked: store, Addresses: media.Addresses{Base: newsCDN}},
-		Outbox: &e.outbox, Inscribed: inscribed, Logf: t.Logf, Now: e.now})
+		Outbox: &e.outbox, Inscribed: inscribed, Names: news.AccountNames{Accounts: users}, Logf: t.Logf, Now: e.now})
 	if err != nil {
 		t.Fatal(err)
 	}

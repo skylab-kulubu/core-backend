@@ -17,6 +17,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/season"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 // newsOutbox records the publisher's jobs (ticket 10's Outbox) and checks,
@@ -919,17 +920,107 @@ func TestNewsHistory(t *testing.T) {
 	}
 }
 
+// nameIn is the displayName people gives person ("" when none).
+func nameIn(doc map[string]any, person uuid.UUID) string {
+	people, _ := doc["people"].(map[string]any)
+	p, _ := people[person.String()].(map[string]any)
+	name, _ := p["displayName"].(string)
+	return name
+}
+
+// The names the panel shows (bilet 15): a list's item carries the version
+// waiting (who submitted it, which Leader forwarded it, what it asks for)
+// and where the News stands with its readers; the list, the News, a
+// transition's answer, its versions and its audit rows name their people
+// by core's names, an account being erased as "Silinmiş kullanıcı", and
+// no one core has no row of.
+func TestNewsPeopleAndPendingSummary(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	member, coord, yk := e.people["member"], e.people["coord"], e.people["yk"]
+	wantStatus(t, "open the setting", e.setting("leader", newsAirlab, `{"newsMemberAuthoring":"members"}`).rawResponse, 200, "")
+	id, _ := e.mustCreate("member", newsAirlab, fullHaber)
+	etag := e.send("member", fiber.MethodGet, "/v1/news/"+id, "").etag
+	e.patch("member", id, etag, `{"changeNote":"ilk sürüm"}`)
+	submitted := e.mustAction("member", id, "submit", "")
+	if nameIn(submitted, member) != "member K" {
+		t.Fatalf("the submission's people %v", submitted["people"])
+	}
+	forwarded := e.mustAction("coord", id, "review/forward", `{"versionId":"`+e.pending(id)+`"}`)
+	if nameIn(forwarded, coord) != "coord K" || nameIn(forwarded, member) != "member K" {
+		t.Fatalf("the forward's people %v", forwarded["people"])
+	}
+
+	queue := newsDoc(t, e.send("yk", fiber.MethodGet, "/v1/news?view=queue", ""))
+	items := queue["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("YK's queue %v", items)
+	}
+	item := items[0].(map[string]any)
+	pending, ok := item["pending"].(map[string]any)
+	if !ok || item["publication"] != news.PublicationNone {
+		t.Fatalf("the queue's item %v", item)
+	}
+	if pending["state"] != news.StateInReview || pending["number"].(float64) != 1 || pending["title"] != "Yapay zekâ atölyesi" ||
+		pending["changeNote"] != "ilk sürüm" || pending["emailRequested"] != false || pending["submittedBy"] != member.String() ||
+		pending["leaderReviewedBy"] != coord.String() || pending["submittedAt"] == nil || pending["leaderReviewedAt"] == nil ||
+		len(pending["surfaces"].([]any)) == 0 {
+		t.Fatalf("pending %v", pending)
+	}
+	if people := queue["people"].(map[string]any); len(people) != 2 || nameIn(queue, member) != "member K" ||
+		nameIn(queue, coord) != "coord K" {
+		t.Fatalf("the queue's people %v", queue["people"])
+	}
+
+	if r := e.approve("yk", id, ""); r.status != 200 {
+		t.Fatalf("approve: %d %s", r.status, r.body)
+	}
+	mine := newsDoc(t, e.send("member", fiber.MethodGet, "/v1/news?view=mine", ""))
+	item = mine["items"].([]any)[0].(map[string]any)
+	if item["publication"] != news.PublicationLive || item["pending"] != nil || nameIn(mine, member) != "member K" {
+		t.Fatalf("the member's list %v %v", item, mine["people"])
+	}
+
+	// The member's account is being erased: every answer names them
+	// "Silinmiş kullanıcı" now.
+	if _, err := user.NewPostgresStore(e.pool).RequestDeletion(context.Background(), member, nil); err != nil {
+		t.Fatal(err)
+	}
+	doc := e.doc(id)
+	if nameIn(doc, member) != user.DeletedDisplayName || nameIn(doc, coord) != "coord K" || nameIn(doc, yk) != "yk K" {
+		t.Fatalf("the News's people %v", doc["people"])
+	}
+	versions := newsDoc(t, e.send("leader", fiber.MethodGet, "/v1/news/"+id+"/versions", ""))
+	if nameIn(versions, member) != user.DeletedDisplayName || nameIn(versions, coord) != "coord K" || nameIn(versions, yk) != "yk K" {
+		t.Fatalf("the versions' people %v", versions["people"])
+	}
+	events := newsDoc(t, e.send("leader", fiber.MethodGet, "/v1/news/"+id+"/events", ""))
+	people := events["people"].(map[string]any)
+	if len(people) != 3 || nameIn(events, member) != user.DeletedDisplayName || nameIn(events, coord) != "coord K" ||
+		nameIn(events, yk) != "yk K" {
+		t.Fatalf("the events' people %v", people)
+	}
+	// A list without anyone in it still answers people as {}.
+	empty := newsDoc(t, e.send("outsider", fiber.MethodGet, "/v1/news?view=mine", ""))
+	if p, ok := empty["people"].(map[string]any); !ok || len(p) != 0 {
+		t.Fatalf("an empty page's people %v", empty["people"])
+	}
+}
+
 // NEWS_WORKFLOW off serves none of the workflow's routes.
 func TestNewsWorkflowOff(t *testing.T) {
 	t.Parallel()
 	e := newNewsEnv(t, news.ModeOff)
 	id := uuid.NewString()
 	for _, action := range []string{"submit", "withdraw", "review/forward", "review/return", "review/reject", "approve", "return",
-		"reject", "restrict", "unpublish", "archive", "unarchive", "versions/1/restore"} {
+		"reject", "restrict", "unpublish", "archive", "unarchive", "versions/1/restore", "media/" + uuid.NewString() + "/remove"} {
 		wantStatus(t, action, e.action("yk", id, action, `{}`).rawResponse, 404, "")
 	}
 	for _, path := range []string{"/versions", "/versions/1", "/diff?from=1&to=2", "/events"} {
 		wantStatus(t, path, e.send("yk", fiber.MethodGet, "/v1/news/"+id+path, "").rawResponse, 404, "")
+	}
+	for _, path := range []string{"/v1/news/featured", "/v1/news/surfaces"} {
+		wantStatus(t, path, e.send("yk", fiber.MethodGet, path, "").rawResponse, 404, "")
 	}
 	off := e.serviceIn(news.ModeOff, nil)
 	if r, err := off.Pass(context.Background()); err != nil || r != (news.SchedulerReport{}) || off.Prometheus() != "" {

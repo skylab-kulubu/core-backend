@@ -420,6 +420,9 @@ type News struct {
 	Draft   *Version `json:"draft"`
 	Pending *Version `json:"pending"`
 	Live    *Version `json:"live"`
+	// removed are the Media YK took off the News (removal.go): the
+	// versions above are read without them.
+	removed removals
 }
 
 // Latest is the version a list shows: the draft, else the one waiting,

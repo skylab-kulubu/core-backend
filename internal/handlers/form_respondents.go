@@ -46,8 +46,26 @@ type respondentJSON struct {
 	SubmittedAt *time.Time `json:"submittedAt"`
 	FormsStatus string     `json:"formsStatus"`
 	Source      string     `json:"source"`
-}
+} //	@name	FormRespondent
 
+// respondentPage is GET /v1/events/{id}/respondents's answer, for the
+// document.
+type respondentPage struct {
+	Items []respondentJSON `json:"items"`
+	// NextCursor is the next page's after, null on the last page.
+	NextCursor *string `json:"nextCursor"`
+	Total      int     `json:"total"`
+	// Collecting is true while a gathering of the Event's forms (of
+	// formId) waits or runs.
+	Collecting bool                    `json:"collecting"`
+	Incomplete formsfeed.CollectCounts `json:"incomplete"`
+} //	@name	FormRespondentPage
+
+// respondentJobStarted is POST /v1/events/{id}/respondents/tickets's answer
+// to all: true, for the document.
+type respondentJobStarted struct {
+	JobID uuid.UUID `json:"jobId" example:"5f7c2a8e-0000-4000-8000-000000000001"`
+} //	@name	FormRespondentJobStarted
 func (h *FormRespondentHandler) event(c fiber.Ctx) (authz.Principal, uuid.UUID, error) {
 	p, err := caller(c)
 	if err != nil {
@@ -66,6 +84,25 @@ func invalidRespondents(c fiber.Ctx) error {
 
 // List is GET /v1/events/{id}/respondents?formId=&formsStatus=accepted|pending&q=&after=&limit=:
 // 200 {items, nextCursor, total, collecting}.
+//
+//	@Summary		Biletsiz yanıtlayanları listele
+//	@Description	Etkinliğin başvuru ya da ek formunu yanıtlamış, Forms'ta reddedilmemiş ve etkinlikte bileti olmayan kişiler (panelde "Bilet gönderilmedi" ve "Forms'ta onay bekliyor"). submittedAt'e göre (tarihsizler sonda), sonra id. Girişli kişinin satırı (userId dolu) ad ve e-postayı core hesabından alır (silinmiş ya da engellenmiş kişide boş); q yalnız misafirin adında ve e-postasında arar. collecting, EVENTS_FORMS_ENABLED açıkken formların toplaması bekliyor ya da sürüyorsa true; incomplete son tam toplamalarda kimseyi adlandırmayan yanıtların sayıları. Yanıt saklanmaz (no-store). Yetki: etkinliğin biletlerini görebilen: ticket:manage (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read), düzenleyici ekiplerden birinin Lideri, etkinliği düzenleyebilen ekip üyesi, certificate:issue taşıyan ekip üyesi ya da Ortak düzenleyici kişi; servis hesabı reddedilir. Taslağı göremeyene 404, görüp yetkisi olmayana 403; arşivdeki etkinlik 404.
+//	@ID				listFormRespondents
+//	@Tags			Etkinlik formları
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id			path		string	true	"Etkinlik kimliği"	format(uuid)
+//	@Param			formId		query		string	false	"Yalnız bu formun yanıtlayanları"	format(uuid)
+//	@Param			formsStatus	query		string	false	"Forms'taki durum"	Enums(accepted,pending)
+//	@Param			q			query		string	false	"Misafirin adında ya da e-postasında aranan, en çok 100 karakter"
+//	@Param			after		query		string	false	"Önceki sayfanın nextCursor'ı"
+//	@Param			limit		query		int		false	"Sayfa boyu"	minimum(1)	maximum(200)	default(50)
+//	@Success		200			{object}	respondentPage
+//	@Failure		400			{object}	openapi.Problem	"Kimlik geçersiz, ya da formId, formsStatus, q, limit ya da after geçersiz (respondents_invalid)"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Etkinliğin biletlerini görme yetkisi yok"
+//	@Failure		404			{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak"
+//	@Router			/events/{id}/respondents [get]
 func (h *FormRespondentHandler) List(c fiber.Ctx) error {
 	p, eventID, err := h.event(c)
 	if err != nil {
@@ -112,7 +149,7 @@ type selectionJSON struct {
 	IDs    []uuid.UUID `json:"ids"`
 	All    bool        `json:"all"`
 	FormID *uuid.UUID  `json:"formId"`
-}
+} //	@name	FormRespondentSelection
 
 func (h *FormRespondentHandler) selection(c fiber.Ctx) (formsfeed.Selection, bool) {
 	var body selectionJSON
@@ -128,6 +165,23 @@ func (h *FormRespondentHandler) selection(c fiber.Ctx) (formsfeed.Selection, boo
 
 // Preview is POST /v1/events/{id}/respondents/tickets/preview: 200
 // {tickets, waitlisted, full, alreadyTicketed, pendingSkipped}.
+//
+//	@Summary		Biletsiz yanıtlayanlara bilet göndermeyi önizle
+//	@Description	Seçilen kabul edilmiş satırlardan, bileti olmayanlarından kaçının kapasite içinde etkin bilet alacağı (tickets), kaçının bekleme listesine gireceği (waitlisted) ya da yer bulamayacağı (full); bileti olanlar (alreadyTicketed) ve Forms'ta onay bekleyenler (pendingSkipped, hiç gönderilmez). Bir sayımdır, söz değil; hiçbir şey yazılmaz. Seçim: ids (etkinliğin 1–200 satırı) ya da all true (etkinliğin bütün satırları; formId yalnız all ile okunur ve o formunkileri seçer). İkisi birden ya da hiçbiri 400 respondents_invalid. İptal edilmiş etkinlik 409 event_cancelled, bitmiş 409 event_ended. Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi (attendee import'un kuralı): event:manage ya da ticket:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi; üyelerine yalnız görmeyi açan Ortak düzenleyici ekip bilet göndermez. Servis hesabı reddedilir. Taslağı göremeyene 404, görüp yetkisi olmayana 403; arşivdeki etkinlik 404.
+//	@ID				previewFormRespondentTickets
+//	@Tags			Etkinlik formları
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string			true	"Etkinlik kimliği"	format(uuid)
+//	@Param			body	body		selectionJSON	true	"Seçim"
+//	@Success		200		{object}	formsfeed.Preview
+//	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz ya da seçim geçersiz (respondents_invalid)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Bilet gönderme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak"
+//	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal (event_cancelled) ya da bitti (event_ended)"
+//	@Router			/events/{id}/respondents/tickets/preview [post]
 func (h *FormRespondentHandler) Preview(c fiber.Ctx) error {
 	p, eventID, err := h.event(c)
 	if err != nil {
@@ -147,6 +201,25 @@ func (h *FormRespondentHandler) Preview(c fiber.Ctx) error {
 // Send is POST /v1/events/{id}/respondents/tickets: ids → 200 {recorded,
 // waitlisted, full, skipped}; all → 202 {jobId}. The sending's Team audit
 // row names the caller (auditContext): without them it is refused 503.
+//
+//	@Summary		Biletsiz yanıtlayanlara bilet gönder
+//	@Description	Her kişi tek bilet kuralıyla bilet alır (girişliye REGISTERED, misafire misafir bileti; kapasite ve bekleme listesi her zamanki gibi, başvuru kapalı olsa da); aynı kişi ikinci bilet almaz, bilet e-postası her biletteki gibi gider. ids: hemen yazılır, 200 recorded, waitlisted, full (dolu etkinlikte satır kalır), skipped (bileti olan, onay bekleyen ya da etkinliğin olmayan satır). all true: arka planda iş, 202 jobId; aynı etkinlik ve form için bekleyen iş varsa aynı jobId. Seçim: ids (etkinliğin 1–200 satırı) ya da all true (etkinliğin bütün satırları; formId yalnız all ile okunur ve o formunkileri seçer). İkisi birden ya da hiçbiri 400 respondents_invalid. Her istek Ekip denetim kaydı (ticket.import) açar; açılamazsa bir şey yazılmaz (503 audit_unavailable). İptal edilmiş etkinlik 409 event_cancelled, bitmiş 409 event_ended. Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi (attendee import'un kuralı): event:manage ya da ticket:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi; üyelerine yalnız görmeyi açan Ortak düzenleyici ekip bilet göndermez. Servis hesabı reddedilir. Taslağı göremeyene 404, görüp yetkisi olmayana 403; arşivdeki etkinlik 404.
+//	@ID				sendFormRespondentTickets
+//	@Tags			Etkinlik formları
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string			true	"Etkinlik kimliği"	format(uuid)
+//	@Param			body	body		selectionJSON	true	"Seçim"
+//	@Success		200		{object}	formsfeed.SendResult	"ids: yazıldı"
+//	@Success		202		{object}	respondentJobStarted	"all: iş kuyrukta"
+//	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz ya da seçim geçersiz (respondents_invalid)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Bilet gönderme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak"
+//	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal (event_cancelled) ya da bitti (event_ended)"
+//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı; bir şey yazılmadı (audit_unavailable)"
+//	@Router			/events/{id}/respondents/tickets [post]
 func (h *FormRespondentHandler) Send(c fiber.Ctx) error {
 	p, eventID, err := h.event(c)
 	if err != nil {
@@ -168,6 +241,21 @@ func (h *FormRespondentHandler) Send(c fiber.Ctx) error {
 
 // Job is GET /v1/events/{id}/respondents/ticket-jobs/{jobId}: 200 {jobId,
 // formId, state, recorded, waitlisted, full, skipped, createdAt, updatedAt}.
+//
+//	@Summary		Bilet gönderme işinin durumunu al
+//	@Description	all true ile başlatılan işin durumu (queued, running, done, failed) ve şimdiye kadarki sayıları. Başarısız iş beş kez denenir, sonra failed; etkinlik iptal edilir ya da biterse hemen failed. Biten iş 30 gün tutulur. Yanıt saklanmaz (no-store). Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi (attendee import'un kuralı): event:manage ya da ticket:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi; üyelerine yalnız görmeyi açan Ortak düzenleyici ekip bilet göndermez. Servis hesabı reddedilir. Taslağı göremeyene 404, görüp yetkisi olmayana 403; arşivdeki etkinlik 404.
+//	@ID				getFormRespondentTicketJob
+//	@Tags			Etkinlik formları
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Etkinlik kimliği"	format(uuid)
+//	@Param			jobId	path		string	true	"İş kimliği"		format(uuid)
+//	@Success		200		{object}	formsfeed.TicketJob
+//	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Bilet gönderme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak; ya da iş bu etkinliğin değil (ticket_job_not_found)"
+//	@Router			/events/{id}/respondents/ticket-jobs/{jobId} [get]
 func (h *FormRespondentHandler) Job(c fiber.Ctx) error {
 	p, eventID, err := h.event(c)
 	if err != nil {

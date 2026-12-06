@@ -74,7 +74,7 @@ func (m MediaAssets) AssetOrigin(ctx context.Context, id uuid.UUID) (AssetOrigin
 }
 
 func (s *service) AssetInfo(ctx context.Context, p authz.Principal, id uuid.UUID) (AssetInfo, error) {
-	asset, err := s.allowedAsset(ctx, p, id)
+	asset, err := s.allowedAsset(ctx, p, id, authz.Read)
 	if err != nil {
 		return AssetInfo{}, err
 	}
@@ -103,7 +103,7 @@ func (s *service) AssetPreview(ctx context.Context, p authz.Principal, id uuid.U
 	if maxPx < MinAssetPreviewPx || maxPx > MaxAssetPreviewPx {
 		return AssetPreview{}, ErrInvalid
 	}
-	asset, err := s.allowedAsset(ctx, p, id)
+	asset, err := s.allowedAsset(ctx, p, id, authz.Read)
 	if err != nil {
 		return AssetPreview{}, err
 	}
@@ -141,14 +141,15 @@ func (s *service) AssetPreview(ctx context.Context, p authz.Principal, id uuid.U
 }
 
 // allowedAsset reads a certificate asset (or a legacy Media, which the
-// editor also takes) for p: who uploaded it, or who may edit a template
-// that links it. Another purpose's Media, and one p may not read, is not
-// found: as a Media link refuses one that is not the caller's, it does not
-// say the Media exists.
-func (s *service) allowedAsset(ctx context.Context, p authz.Principal, id uuid.UUID) (Asset, error) {
+// editor also takes) for p: who uploaded it, or who may do action (Read
+// for its size and preview, Update for its text) on a template that links
+// it. Another purpose's Media, and one p may not read, is not found: as a
+// Media link refuses one that is not the caller's, it does not say the
+// Media exists.
+func (s *service) allowedAsset(ctx context.Context, p authz.Principal, id uuid.UUID, action authz.Action) (Asset, error) {
 	origins, ok := s.assets.(assetOrigins)
 	if !ok {
-		return Asset{}, invalid(CodeAssetStorageUnavailable)
+		return Asset{}, notSetUp(CodeAssetStorageUnavailable)
 	}
 	origin, err := origins.AssetOrigin(ctx, id)
 	if err != nil {
@@ -157,7 +158,7 @@ func (s *service) allowedAsset(ctx context.Context, p authz.Principal, id uuid.U
 	if origin.Purpose != media.PurposeCertificateAsset && origin.Purpose != media.PurposeLegacy {
 		return Asset{}, ErrNotFound
 	}
-	allowed, err := s.mayEditAsset(ctx, p, id, origin)
+	allowed, err := s.mayUseAsset(ctx, p, id, origin, action)
 	if err != nil {
 		return Asset{}, err
 	}
@@ -177,7 +178,7 @@ func (s *service) allowedAsset(ctx context.Context, p authz.Principal, id uuid.U
 	return asset, nil
 }
 
-func (s *service) mayEditAsset(ctx context.Context, p authz.Principal, id uuid.UUID, origin AssetOrigin) (bool, error) {
+func (s *service) mayUseAsset(ctx context.Context, p authz.Principal, id uuid.UUID, origin AssetOrigin, action authz.Action) (bool, error) {
 	if caller := principalUUID(p); caller != uuid.Nil && caller == origin.UploadedBy {
 		return true, nil
 	}
@@ -190,7 +191,7 @@ func (s *service) mayEditAsset(ctx context.Context, p authz.Principal, id uuid.U
 		return false, err
 	}
 	for _, item := range templates {
-		switch err := s.allowTemplate(ctx, p, item, authz.Update); {
+		switch err := s.allowTemplate(ctx, p, item, action); {
 		case err == nil:
 			return true, nil
 		case errors.Is(err, ErrForbidden), errors.Is(err, ErrNotFound):

@@ -1,12 +1,15 @@
-FROM --platform=linux/amd64 golang:1.25-alpine AS builder
+# Built for linux/amd64 and linux/arm64 (ADR 0103): the builder runs on the build machine's platform
+# and Go cross-compiles for the target's.
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
+ARG TARGETOS TARGETARCH
 RUN apk add --no-cache ca-certificates
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/core-backend ./cmd/core-backend
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /out/core-backend ./cmd/core-backend
 
-FROM --platform=linux/amd64 alpine:latest
+FROM alpine:latest
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=builder /out/core-backend .

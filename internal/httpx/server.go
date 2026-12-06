@@ -35,6 +35,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/openapi"
 	"github.com/skylab-kulubu/core-backend/internal/season"
+	"github.com/skylab-kulubu/core-backend/internal/shell"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
 	"github.com/skylab-kulubu/core-backend/internal/subjectrequest"
@@ -212,6 +213,15 @@ type Deps struct {
 	// configured Site clients the caller holds cms:access on, a hint for
 	// the UI (docs/authz-roles.md). Nil answers an empty list.
 	EditableSites *editablesites.Sites
+
+	// Shell answers the apps of GET /v1/users/me/shell, the launcher of
+	// every product's header (docs/shell.md). Nil answers no app.
+	Shell *shell.Launcher
+
+	// ShellProfiles reads the profile picture GET /v1/users/me/shell
+	// answers, without writing the person's record (the user store). Nil
+	// answers no picture.
+	ShellProfiles handlers.ShellProfileSource
 
 	// ManagedTeams answers the capabilities route's managedTeams: the Teams
 	// the caller is a Leader of, read from Keycloak
@@ -480,8 +490,8 @@ func New(deps Deps) *fiber.App {
 		// person holding the certificate link (perClientLimit).
 		publicCertificateLimit := perClientLimit(trustedProxies)
 		app.Get("/v1/go/c/:serial", publicCertificateLimit, certs.PublicPage)
-		app.Get("/c/:serial", publicCertificateLimit, certs.PublicPage)
-		app.Get("/v1/public/certificates/:serial", publicCertificateLimit, certs.Verify)
+		app.Get("/c/:serial", publicCertificateLimit, certs.ShortPublicPage)
+		app.Get("/v1/public/certificates/:serial", publicCertificateLimit, certs.PublicVerify)
 		app.Get("/v1/certificates/verify/:serial/pdf", publicCertificateLimit, certs.Download)
 		app.Get("/v1/certificates/verify/:serial/qr", publicCertificateLimit, certs.QR)
 		app.Get("/v1/certificates/verify/:serial", publicCertificateLimit, certs.Verify)
@@ -513,7 +523,7 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/skypass/jwks", pass.JWKS)
 		// The same keys under the door's name: SkyPass's and the Ticket
 		// QR's (docs/ticket-qr.md).
-		app.Get("/v1/door/jwks", pass.JWKS)
+		app.Get("/v1/door/jwks", pass.DoorJWKS)
 	}
 	if deps.SelfDeletion != nil {
 		selfDeletion := handlers.NewAccountDeletionHandler(deps.SelfDeletion, deps.ParseSelfDeleteContext, deps.ParseSelfDeleteSudo, deps.ParseSelfDeleteBearer)
@@ -599,10 +609,33 @@ func New(deps Deps) *fiber.App {
 	app.Post(handlers.ClubMembersResolvePath, clubMembersLimit, clubMembers.Resolve)
 	app.Get(handlers.ClubMembersYKPath, clubMembersLimit, clubMembers.YK)
 	app.Get(handlers.ClubMembersSearchPath, clubMembersLimit, clubMembers.Search)
+	// A product's service account with consent:record; SkyNotify's with
+	// consent:audience:read (docs/contact-consents.md). One budget per
+	// client for the five routes.
+	consentsLimit := handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "consents_rate_limited")
+	app.Post("/v1/consents", consentsLimit, consents.Record)
+	app.Post("/v1/consents/withdrawals", consentsLimit, consents.WithdrawForAddress)
+	app.Post("/v1/consents/lookup", consentsLimit, consents.Lookup)
+	app.Get("/v1/consents/audience", consentsLimit, consents.Audience)
+	app.Post("/v1/consents/renewal-requests", consentsLimit, consents.RequestRenewal)
+	// SkyNotify's service account with audience:read: who a News send goes
+	// to (docs/news-audience.md).
+	app.Post("/v1/audiences/resolve", handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "audience_resolve_rate_limited"),
+		handlers.NewAudienceHandler(deps.Audience).Resolve)
 	app.Get("/", handlers.ShortLinkBareRoot)
 	app.Get("/v1/go", handlers.ShortLinkRoot)
 	app.Get("/v1/go/:alias", urls.Redirect)
 	app.Get("/v1/go/:alias/:channel", urls.RedirectChannel)
+	// The header of every product (docs/shell.md): a person's token from
+	// any client whose audience has core. Before the Group overage step and
+	// JIT: it reads the person's Groups and roles from Keycloak itself, and
+	// neither opens nor syncs their record from the token.
+	app.Get(handlers.ShellPath, handlers.NewShellHandler(shellAppsSource(deps.Shell), deps.ShellProfiles, func() media.Addresses {
+		if deps.Media == nil {
+			return media.Addresses{}
+		}
+		return deps.Media.Addresses()
+	}).Get)
 	// Before JIT and every product route: a Group overage token gets its
 	// Groups, or the request stops here. The short-link hops above use no
 	// Group and keep working while Keycloak is unreachable.
@@ -652,15 +685,6 @@ func New(deps Deps) *fiber.App {
 		app.Put(handlers.AppPreferencePath+"/:app/:key", appPreferences.Put)
 		app.Delete(handlers.AppPreferencePath+"/:app/:key", appPreferences.DeleteKey)
 	}
-	// A product's service account with consent:record; SkyNotify's with
-	// consent:audience:read.
-	app.Post("/v1/consents", consents.Record)
-	app.Post("/v1/consents/withdrawals", consents.WithdrawForAddress)
-	app.Post("/v1/consents/lookup", consents.Lookup)
-	app.Get("/v1/consents/audience", consents.Audience)
-	app.Post("/v1/consents/renewal-requests", consents.RequestRenewal)
-	// SkyNotify's service account with audience:read: who a News send goes to.
-	app.Post("/v1/audiences/resolve", handlers.NewAudienceHandler(deps.Audience).Resolve)
 
 	app.Get("/v1/users/me", me.GetMe)
 	app.Put("/v1/users/me", me.PutMe)
@@ -693,6 +717,9 @@ func New(deps Deps) *fiber.App {
 		// The publisher's consistency check (ticket 10), ahead of /:id.
 		app.Get("/v1/news/consistency-check", nh.LastConsistencyCheck)
 		app.Post("/v1/news/consistency-check", nh.ConsistencyCheck)
+		// The five-at-once count and the surfaces' register, ahead of /:id.
+		app.Get("/v1/news/featured", nh.Featured)
+		app.Get("/v1/news/surfaces", nh.Surfaces)
 		app.Get("/v1/news/:id", nh.Get)
 		app.Patch("/v1/news/:id/draft", nh.PatchDraft)
 		app.Post("/v1/news/:id/trash", nh.Trash)
@@ -715,6 +742,8 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/news/:id/versions/:n/restore", nh.RestoreVersion)
 		app.Get("/v1/news/:id/diff", nh.Diff)
 		app.Get("/v1/news/:id/events", nh.Events)
+		// "Görseli kaldır" (ticket 11).
+		app.Post("/v1/news/:id/media/:mediaId/remove", nh.RemoveMedia)
 	}
 	// The team workspace (docs/team-workspace.md): mounted only while
 	// TEAM_WORKSPACE is pilot or on, so off answers every route 404.
@@ -872,7 +901,7 @@ func New(deps Deps) *fiber.App {
 	app.Post("/v1/events", events.Create)
 	app.Get("/v1/events/:id", events.Get)
 	app.Put("/v1/events/:id", events.Update)
-	app.Patch("/v1/events/:id", events.Update)
+	app.Patch("/v1/events/:id", events.Patch)
 	app.Delete("/v1/events/:id", events.Delete)
 	app.Post("/v1/events/:id/restore", events.Restore)
 	app.Post("/v1/events/:id/publish", events.Publish)
@@ -926,12 +955,12 @@ func New(deps Deps) *fiber.App {
 	}
 	app.Post("/v1/events/:id/images", events.AddImages)
 	app.Delete("/v1/events/:id/images", events.RemoveImages)
-	app.Post("/v1/events/:id/files", events.AddFiles(event.Files))
-	app.Delete("/v1/events/:id/files", events.RemoveFiles(event.Files))
-	app.Put("/v1/events/:id/files/order", events.OrderFiles(event.Files))
-	app.Post("/v1/events/:id/videos", events.AddFiles(event.Videos))
-	app.Delete("/v1/events/:id/videos", events.RemoveFiles(event.Videos))
-	app.Put("/v1/events/:id/videos/order", events.OrderFiles(event.Videos))
+	app.Post("/v1/events/:id/files", events.AddEventFiles)
+	app.Delete("/v1/events/:id/files", events.RemoveEventFiles)
+	app.Put("/v1/events/:id/files/order", events.OrderEventFiles)
+	app.Post("/v1/events/:id/videos", events.AddEventVideos)
+	app.Delete("/v1/events/:id/videos", events.RemoveEventVideos)
+	app.Put("/v1/events/:id/videos/order", events.OrderEventVideos)
 	app.Put("/v1/events/:id/videos/:mediaId/poster", events.SetVideoPoster)
 	app.Delete("/v1/events/:id/videos/:mediaId/poster", events.ClearVideoPoster)
 	if deps.TicketImages != nil {
@@ -996,7 +1025,7 @@ func New(deps Deps) *fiber.App {
 	app.Post("/v1/seasons", seasons.Create)
 	app.Get("/v1/seasons/:id", seasons.Get)
 	app.Put("/v1/seasons/:id", seasons.Update)
-	app.Patch("/v1/seasons/:id", seasons.Update)
+	app.Patch("/v1/seasons/:id", seasons.Patch)
 	app.Delete("/v1/seasons/:id", seasons.Delete)
 	app.Post("/v1/seasons/:id/restore", seasons.Restore)
 	app.Get("/v1/seasons/:id/events", seasons.ListEvents)
@@ -1078,7 +1107,7 @@ func New(deps Deps) *fiber.App {
 		// One route for whatever the door scanned (docs/ticket-qr.md):
 		// check-in/scan is its name, check-in/skypass the old one the
 		// released sky-app calls, kept as is.
-		app.Post("/v1/sessions/:sessionId/check-in/skypass", pass.CheckInSession)
+		app.Post("/v1/sessions/:sessionId/check-in/skypass", pass.CheckInSessionSkyPass)
 		app.Post("/v1/sessions/:sessionId/check-in/scan", pass.CheckInSession)
 		app.Post("/v1/events/:eventId/entries/scan", pass.EnterEvent)
 	}
@@ -1103,9 +1132,11 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/events/:eventId/competitions", comps.Create)
 		app.Get("/v1/competitions/:id", comps.Get)
 		app.Patch("/v1/competitions/:id", comps.Update)
-		for _, action := range []string{"open", "start", "close", "reopen", "cancel"} {
-			app.Post("/v1/competitions/:id/"+action, comps.Transition(action))
-		}
+		app.Post("/v1/competitions/:id/open", comps.OpenCompetition)
+		app.Post("/v1/competitions/:id/start", comps.StartCompetition)
+		app.Post("/v1/competitions/:id/close", comps.CloseCompetition)
+		app.Post("/v1/competitions/:id/reopen", comps.ReopenCompetition)
+		app.Post("/v1/competitions/:id/cancel", comps.CancelCompetition)
 		app.Post("/v1/competitions/:id/archive", comps.Archive)
 		app.Post("/v1/competitions/:id/restore", comps.Restore)
 		app.Get("/v1/competitions/:id/entrants", comps.Entrants)
@@ -1173,7 +1204,8 @@ const consentWithdrawLimit = 600
 
 // perClientLimitOf is perClientLimit with max requests a minute, in a budget
 // of its own. A request skip picks (nil for none) passes without spending
-// it: a route whose other requests have no budget.
+// it: a route whose other requests have no budget. A spent budget is a 429
+// problem (rate_limited, Retry-After), as every other budget answers.
 func perClientLimitOf(trustedProxies clientip.Ranges, max int, skip func(fiber.Ctx) bool) fiber.Handler {
 	return limiter.New(limiter.Config{
 		Max:        max,
@@ -1181,7 +1213,8 @@ func perClientLimitOf(trustedProxies clientip.Ranges, max int, skip func(fiber.C
 		KeyGenerator: func(c fiber.Ctx) string {
 			return clientip.FromCtx(c, trustedProxies)
 		},
-		Next: skip,
+		Next:         skip,
+		LimitReached: handlers.ClientAddressLimitReached(max),
 	})
 }
 
@@ -1192,4 +1225,13 @@ func editableSitesSource(sites *editablesites.Sites) handlers.EditableSitesSourc
 		return nil
 	}
 	return sites
+}
+
+// shellAppsSource keeps an unset Deps.Shell a nil interface, so the shell
+// handler neither asks it nor logs for it.
+func shellAppsSource(launcher *shell.Launcher) handlers.ShellAppsSource {
+	if launcher == nil {
+		return nil
+	}
+	return launcher
 }

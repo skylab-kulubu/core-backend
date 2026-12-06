@@ -8,10 +8,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/coreevents"
-	"github.com/skylab-kulubu/core-backend/internal/events"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/memberstate"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
 // coreEventParts is the publishing side of core's Integration events
@@ -29,14 +29,14 @@ type coreEventParts struct {
 // which the consumer's delayed retries share. On, it needs Keycloak: the recorder reads the people it
 // publishes about (identity.ClubMembers), and without Keycloak it would read
 // everyone as gone; core does not start.
-func newCoreEvents(config events.Config, publishing *events.PublishConnection, pool *pgxpool.Pool, members *identity.ClubMembers, logf func(string, ...any)) *coreEventParts {
+func newCoreEvents(config eventsSettings, publishing *events.PublishConnection, pool *pgxpool.Pool, members *identity.ClubMembers, logf func(string, ...any)) *coreEventParts {
 	if !config.Publish {
 		return nil
 	}
 	if !members.Enabled() {
-		log.Fatalf("%s=true needs Keycloak (KEYCLOAK_URL): core reads the people it publishes about", events.PublishEnv)
+		log.Fatalf("%s=true needs Keycloak (KEYCLOAK_URL): core reads the people it publishes about", eventsPublishEnv)
 	}
-	publisher := events.NewPublisher(publishing, coreevents.Exchange)
+	publisher := events.NewPublisher(publishing, coreevents.Exchange, eventsAppID)
 	relay := coreevents.NewRelay(pool, publisher, coreevents.RelayOptions{Logf: logf})
 	recorder := memberstate.NewRecorder(pool, members, memberstate.Options{Relay: relay, Logf: logf})
 	return &coreEventParts{publisher: publisher, relay: relay, recorder: recorder}
@@ -100,4 +100,28 @@ func (w *memberWatch) DeleteGroup(ctx context.Context, groupID string) error {
 		w.marks.WakeReconcile()
 	}
 	return err
+}
+
+// accountWatch sits under the accounts' writes (identity.UserAccounts) and
+// marks the person whose account core turns off or on (the console's
+// enable and disable, core.account.disabled and core.account.enabled) as
+// memberWatch does a membership write: durably before, at once after.
+// Keycloak's admin USER event marks them too; this one does not wait for
+// it, and a lost one does not lose the change.
+type accountWatch struct {
+	identity.AccountDirectory
+	watch *memberWatch
+}
+
+func (w *accountWatch) SetEnabled(ctx context.Context, id uuid.UUID, enabled bool) error {
+	return w.watch.write(ctx, id, func() error { return w.AccountDirectory.SetEnabled(ctx, id, enabled) })
+}
+
+// accountDirectory is the accounts' directory: dir, with accountWatch over
+// it while core's events are on (core not nil).
+func accountDirectory(dir identity.AccountDirectory, core *coreEventParts, logf func(string, ...any)) identity.AccountDirectory {
+	if core == nil {
+		return dir
+	}
+	return &accountWatch{AccountDirectory: dir, watch: &memberWatch{marks: core.recorder, logf: logf}}
 }

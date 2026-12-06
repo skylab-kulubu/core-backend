@@ -191,7 +191,7 @@ From core-frontend `src/lib/auth/groups.ts` and its callers (origin/main, 2026-1
 | `isLeader`, `leaderOwnerTeams`, `ownerLevels` | `teams[].levels` |
 | `canWriteEvent(t, action)`; "Yeni etkinlik" | `scope(t).can["event.<action>"]`; any of `teams[].can`, `noOwnerTeam.can` `event.create` |
 | `canCheckInForTeam(t)`, `canCheckInForEvent`, `canDeskCheckIn` | `scope(t).can["door.checkIn"]`, or the caller on the Event's door staff |
-| Competition tab, archive button | `scope(t).can["competition.manage"]`, `scope(t).can["competition.archive"]` (both follow the Team setting) |
+| Competition tab, archive button | `scope(t).can["competition.manage"]`, `scope(t).can["competition.archive"]` (`competition.manage` follows the Team setting; `competition.archive` does not: the organizers only). On an Event the panel reads `viewer.can` first ([co-organizers.md](co-organizers.md)) |
 | `canManageCompetitors(t)` | `scope(t).can["competitor.update"]` (who manages the Event's Competitions, as `competition.manage`: Leaders and coordinators, a Leader above, members while "Yarışmaları kim yönetir" says all members, and `competitor:manage`; editing the Event is not enough; a plain member enters and withdraws only themselves: [team-delegation.md](team-delegation.md) "Team settings") |
 | `canListEventTickets(t)`, `canAssignEventTicket(t)` | `scope(t).can["ticket.read"]`, `scope(t).can["ticket.assign"]` |
 | `canReadCertificates`, `canIssueCertificates`, `canRevokeCertificates` (t) | `scope(t).can["certificate.read" / "certificate.issue" / "certificate.revoke"]` |

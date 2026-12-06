@@ -308,7 +308,8 @@ func (r *Recorder) ReadMarks(ctx context.Context) (int, error) {
 		if a == nil {
 			continue
 		}
-		types, err := r.store.record(ctx, c, Answer{Found: a.Found, Erasing: a.Erasing, Member: a.Member, YK: a.YK}, at)
+		types, err := r.store.record(ctx, c, Answer{Found: a.Found, Erasing: a.Erasing, Member: a.Member, YK: a.YK,
+			Disabled: a.Found && !a.Erasing && !a.Enabled}, at)
 		switch {
 		case errors.Is(err, errLeaseLost):
 			continue
@@ -404,7 +405,7 @@ func (r *Recorder) Reconcile(ctx context.Context, force bool) (ran bool, err err
 	}
 	tree := make([]TreeMember, len(read))
 	for i, p := range read {
-		tree[i] = TreeMember{Sub: p.Sub, Member: p.Member, YK: p.YK, Erasing: p.Erasing}
+		tree[i] = TreeMember{Sub: p.Sub, Member: p.Member, YK: p.YK, Erasing: p.Erasing, Disabled: p.Disabled}
 	}
 	if base.IsZero() {
 		n, err := r.store.baseline(ctx, tree, now)

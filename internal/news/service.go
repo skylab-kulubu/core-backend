@@ -44,6 +44,9 @@ type Options struct {
 	// Notifier sends the notices through Notify (ticket 13); nil logs and
 	// counts them as unsent.
 	Notifier Notifier
+	// Names reads the names of the people an answer names (its people):
+	// AccountNames over core's accounts; nil names no one ({}).
+	Names Names
 	// Logf writes the scheduler's lines; nil is log.Printf.
 	Logf func(string, ...any)
 	Now  func() time.Time
@@ -63,6 +66,7 @@ type Service struct {
 	inscribed Inscribed
 	addresses MediaAddresses
 	notifier  Notifier
+	names     Names
 	logf      func(string, ...any)
 	metrics   *metrics
 	now       func() time.Time
@@ -95,7 +99,7 @@ func NewService(o Options) (*Service, error) {
 	}
 	return &Service{mode: o.Mode, store: o.Store, dir: o.Dir, az: o.Authz, events: o.Events, seasons: o.Seasons,
 		surfaces: o.Surfaces, media: o.Media, outbox: o.Outbox, inscribed: o.Inscribed, addresses: o.Addresses, notifier: o.Notifier,
-		logf: o.Logf, metrics: newMetrics(), now: o.Now}, nil
+		names: o.Names, logf: o.Logf, metrics: newMetrics(), now: o.Now}, nil
 }
 
 // Mode is the switch the service runs with.
@@ -134,7 +138,10 @@ func refOf(g identity.WorkspaceGroup) *TeamRef {
 }
 
 // View is a News as an answer shows it: the record, its owner Team as
-// Keycloak names it now, its state and what the caller may do.
+// Keycloak names it now, its state, what the caller may do, and the names
+// of the people it names (People: the record's createdBy; the draft's, the
+// waiting, the live and the last decided version's createdBy, updatedBy,
+// submittedBy, leaderReviewedBy and decidedBy).
 type View struct {
 	News
 	OwnerTeam *TeamRef `json:"ownerTeam"`
@@ -155,6 +162,12 @@ type View struct {
 	// should know (an image the body may not show); only on a write's
 	// answer.
 	Warnings []Warning `json:"warnings,omitempty"`
+	People   People    `json:"people"`
+	// Media are the Media any version of the News links, with their roles
+	// (cover, gallery, body, og, attachment): what "Görseli kaldır" may
+	// take off, an older version's included. Only for whoever removes
+	// (can.removeMedia).
+	Media []LinkedMediaRef `json:"media,omitempty"`
 }
 
 func stateOf(n News) string {
@@ -175,7 +188,18 @@ func pendingStateOf(n News) string {
 }
 
 func (s *Service) view(ctx context.Context, c *caller, n News, a Access) (View, error) {
-	v := View{News: n, State: stateOf(n), PendingState: pendingStateOf(n), Publication: publicationOf(n), Can: can(c, n, a)}
+	v := View{News: n, State: stateOf(n), PendingState: pendingStateOf(n), Publication: publicationOf(n), Can: can(c, n, a),
+		People: People{}}
+	// A body's img at a removed Media's address is not shown ("Görseli
+	// kaldır"); the versions keep their frozen text.
+	v.Draft, v.Pending, v.Live = n.removed.shown(n.Draft), n.removed.shown(n.Pending), n.removed.shown(n.Live)
+	if v.Can["removeMedia"] {
+		media, err := s.store.linkedRoles(ctx, n.ID)
+		if err != nil {
+			return View{}, err
+		}
+		v.Media = media
+	}
 	if n.OwnerTeamID != nil {
 		g, found, err := c.team(ctx, *n.OwnerTeamID)
 		if err != nil {
@@ -300,8 +324,11 @@ func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Vie
 	if err != nil {
 		return View{}, err
 	}
-	v.LastDecided, err = s.store.LastDecided(ctx, id)
-	return v, err
+	if v.LastDecided, err = s.store.LastDecided(ctx, id); err != nil {
+		return View{}, err
+	}
+	v.LastDecided = n.removed.shown(v.LastDecided)
+	return s.named(ctx, v)
 }
 
 // writable refuses a caller who reads n but may not write it.
@@ -363,7 +390,7 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		}
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
-	next, warnings, err := check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: base, now: now,
+	next, warnings, err := check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: base, now: now, removed: n.removed.addresses,
 		history: Imported(n)}.validate(ctx, next)
 	if err != nil {
 		return View{}, err
@@ -382,8 +409,11 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		return View{}, err
 	}
 	v, err := s.view(ctx, c, saved, a)
+	if err != nil {
+		return View{}, err
+	}
 	v.Warnings = warnings
-	return v, err
+	return s.named(ctx, v)
 }
 
 // applyPatch merges patch (RFC 7396) over base and reads the result back
@@ -470,7 +500,11 @@ func (s *Service) Trash(ctx context.Context, p authz.Principal, id uuid.UUID, re
 	case err != nil:
 		return View{}, err
 	}
-	return s.view(ctx, c, trashed, a)
+	v, err := s.view(ctx, c, trashed, a)
+	if err != nil {
+		return View{}, err
+	}
+	return s.named(ctx, v)
 }
 
 // The lists' views (GET /v1/news?view=).
@@ -500,10 +534,12 @@ type ListParams struct {
 	Cursor   string
 }
 
-// Page is a list's answer.
+// Page is a list's answer, with the names of the people it names (People:
+// its items' createdBy, pending.submittedBy and pending.leaderReviewedBy).
 type Page struct {
 	Items      []Summary `json:"items"`
 	NextCursor *string   `json:"nextCursor"`
+	People     People    `json:"people"`
 }
 
 // Summary is a News in a list.
@@ -524,6 +560,45 @@ type Summary struct {
 	Revision     int64           `json:"revision"`
 	Live         bool            `json:"live"`
 	Can          map[string]bool `json:"can"`
+	// Publication is where the News stands with its readers, as GET
+	// /v1/news/{id} answers it.
+	Publication string `json:"publication"`
+	// FailingSince is since when its publication to inscribed fails (the
+	// panel's "Yayın bekliyor").
+	FailingSince *time.Time      `json:"failingSince,omitempty"`
+	Pending      *PendingSummary `json:"pending,omitempty"`
+}
+
+// PendingSummary is the version waiting (before a Leader, before YK, or
+// approved for later), in a list: what the review and approval queues show
+// of it.
+type PendingSummary struct {
+	ID     uuid.UUID `json:"id"`
+	Number int       `json:"number"`
+	State  string    `json:"state"`
+	Title  string    `json:"title"`
+	// Surfaces and EmailRequested are what the version itself asks for
+	// (not YK's terms).
+	Surfaces         []string   `json:"surfaces"`
+	EmailRequested   bool       `json:"emailRequested"`
+	ChangeNote       string     `json:"changeNote"`
+	SubmittedBy      *uuid.UUID `json:"submittedBy,omitempty"`
+	SubmittedAt      *time.Time `json:"submittedAt,omitempty"`
+	LeaderReviewedBy *uuid.UUID `json:"leaderReviewedBy,omitempty"`
+	LeaderReviewedAt *time.Time `json:"leaderReviewedAt,omitempty"`
+}
+
+func pendingSummaryOf(v *Version) *PendingSummary {
+	if v == nil {
+		return nil
+	}
+	surfaces := v.Surfaces
+	if surfaces == nil {
+		surfaces = []string{}
+	}
+	return &PendingSummary{ID: v.ID, Number: v.Number, State: v.State, Title: v.Title, Surfaces: surfaces,
+		EmailRequested: v.Email != nil && v.Email.Requested, ChangeNote: v.ChangeNote, SubmittedBy: v.SubmittedBy,
+		SubmittedAt: v.SubmittedAt, LeaderReviewedBy: v.LeaderReviewedBy, LeaderReviewedAt: v.LeaderReviewedAt}
 }
 
 var states = []string{StateDraft, StateLeaderReview, StateInReview, StateApproved, StateLive, StateSuperseded, StateReturned,
@@ -583,7 +658,7 @@ func (s *Service) List(ctx context.Context, p authz.Principal, params ListParams
 	if q.Limit <= 0 || q.Limit > MaxPage {
 		q.Limit = DefaultPage
 	}
-	out := Page{Items: []Summary{}}
+	out := Page{Items: []Summary{}, People: People{}}
 	if q.OwnerTeams != nil && len(q.OwnerTeams) == 0 {
 		return out, nil
 	}
@@ -610,14 +685,30 @@ func (s *Service) List(ctx context.Context, p authz.Principal, params ListParams
 		next := formatCursor(Cursor{UpdatedAt: last.UpdatedAt, ID: last.ID})
 		out.NextCursor = &next
 	}
+	if out.People, err = s.people(ctx, pagePeople(out.Items)); err != nil {
+		return Page{}, err
+	}
 	return out, nil
+}
+
+// pagePeople are the people a list's page names.
+func pagePeople(items []Summary) []*uuid.UUID {
+	out := make([]*uuid.UUID, 0, 3*len(items))
+	for _, item := range items {
+		out = append(out, item.CreatedBy)
+		if item.Pending != nil {
+			out = append(out, item.Pending.SubmittedBy, item.Pending.LeaderReviewedBy)
+		}
+	}
+	return out
 }
 
 func summaryOf(v View) Summary {
 	out := Summary{ID: v.ID, Kind: v.Kind, OwnerTeamID: v.OwnerTeamID, OwnerTeam: v.OwnerTeam, Slug: v.Slug, State: v.State,
 		PendingState: v.PendingState,
 		CreatedBy:    v.CreatedBy, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, Revision: v.Revision, Live: v.LiveVersionID != nil,
-		Can: v.Can, Surfaces: []string{}}
+		Can: v.Can, Surfaces: []string{}, Publication: v.Publication, FailingSince: v.Inscribed.FailingSince,
+		Pending: pendingSummaryOf(v.Pending)}
 	if latest := v.Latest(); latest != nil {
 		out.Title, out.Surfaces, out.PublishAt = latest.Title, latest.Surfaces, latest.PublishAt
 	}

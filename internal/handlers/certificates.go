@@ -50,7 +50,7 @@ func certError(c fiber.Ctx, err error) error {
 	case errors.Is(err, certificate.ErrJustificationTooLong):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "justification_too_long")
 	case errors.As(err, &unavailable):
-		log.Printf("certificate renderer unavailable: %s %s: %v", c.Method(), loggedPath(c.Path()), err)
+		log.Printf("certificate unavailable: %s %s: %v", c.Method(), loggedPath(c.Path()), err)
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", unavailable.Code)
 	case errors.As(err, &refused):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", refused.Code)
@@ -61,6 +61,20 @@ func certError(c fiber.Ctx, err error) error {
 	}
 }
 
+// Verify is GET /v1/certificates/verify/{serial}: a certificate's public
+// verification.
+//
+//	@Summary		Sertifikayı doğrula
+//	@Description	Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After). Site ve panel GET /public/certificates/{serial} kullanır; bu adres eski bağlantılar için tutulur.
+//	@ID				verifyCertificate
+//	@Tags			Sertifikalar
+//	@Security
+//	@Produce		json
+//	@Param			serial	path		string	true	"Sertifikanın seri numarası"
+//	@Success		200	{object}	certificate.PublicCertificate
+//	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
+//	@Router			/certificates/verify/{serial} [get]
 func (h *CertificateHandler) Verify(c fiber.Ctx) error {
 	got, err := h.svc.Verify(c.Context(), c.Params("serial"))
 	if err != nil {
@@ -69,6 +83,37 @@ func (h *CertificateHandler) Verify(c fiber.Ctx) error {
 	return c.JSON(got)
 }
 
+// PublicVerify is Verify under its other name, GET
+// /v1/public/certificates/{serial}, the address verifyUrl's page reads.
+//
+//	@Summary		Sertifikanın herkese açık doğrulamasını al
+//	@Description	Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
+//	@ID				getPublicCertificate
+//	@Tags			Sertifikalar
+//	@Security
+//	@Produce		json
+//	@Param			serial	path		string	true	"Sertifikanın seri numarası"
+//	@Success		200	{object}	certificate.PublicCertificate
+//	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
+//	@Router			/public/certificates/{serial} [get]
+func (h *CertificateHandler) PublicVerify(c fiber.Ctx) error { return h.Verify(c) }
+
+// Download is GET /v1/certificates/verify/{serial}/pdf: the certificate's
+// PDF.
+//
+//	@Summary		Sertifikanın PDF'ini al
+//	@Description	Sertifikanın PDF'i; verildiğinde çizilip saklanan dosya, her istekte yeniden çizilmez. Kulüp sitesinin /sertifika/{serial}.pdf adresi bunu okuyup aktarır; pdfUrl sitenin adresini gösterse de bu rota daha önce gönderilmiş bağlantılar için cevap vermeyi sürdürür. İptal edilmiş sertifika 404. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
+//	@ID				getCertificatePDF
+//	@Tags			Sertifikalar
+//	@Security
+//	@Produce		application/pdf
+//	@Param			serial	path		string	true	"Sertifikanın seri numarası"
+//	@Success		200	{file}		binary			"PDF sertifika"
+//	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor ya da sertifika iptal edilmiş"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
+//	@Failure		503	{object}	openapi.Problem	"Sertifika dosyalarının deposu kurulu değil (certificate_storage_unavailable)"
+//	@Router			/certificates/verify/{serial}/pdf [get]
 func (h *CertificateHandler) Download(c fiber.Ctx) error {
 	pdf, err := h.svc.PDF(c.Context(), c.Params("serial"))
 	if err != nil {
@@ -78,6 +123,21 @@ func (h *CertificateHandler) Download(c fiber.Ctx) error {
 	return c.Send(pdf)
 }
 
+// QR is GET /v1/certificates/verify/{serial}/qr: the certificate's
+// verification address as a QR image.
+//
+//	@Summary		Sertifikanın doğrulama QR'ını al
+//	@Description	Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR, PNG. size piksel cinsinden kenar uzunluğudur: 64–1024 dışı ya da sayı olmayan değer varsayılan 256'ya döner. İptal edilmiş sertifikanın QR'ı da gelir (doğrulama sayfası iptali gösterir). Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After). Bugün çağıran istemci yok (site doğrulama sayfası kendi QR'ını üretmez); doğrulama adresinin QR'ını isteyen dış kullanım için açık.
+//	@ID				getCertificateQR
+//	@Tags			Sertifikalar
+//	@Security
+//	@Produce		image/png
+//	@Param			serial	path		string	true	"Sertifikanın seri numarası"
+//	@Param			size	query		int		false	"Kenar uzunluğu, piksel (64–1024)"	default(256)
+//	@Success		200	{file}		binary			"PNG görsel"
+//	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
+//	@Router			/certificates/verify/{serial}/qr [get]
 func (h *CertificateHandler) QR(c fiber.Ctx) error {
 	got, err := h.svc.Verify(c.Context(), c.Params("serial"))
 	if err != nil {
@@ -91,6 +151,17 @@ func (h *CertificateHandler) QR(c fiber.Ctx) error {
 	return c.Send(png)
 }
 
+// Mine is GET /v1/certificates/me: the caller's own certificates.
+//
+//	@Summary		Kendi sertifikalarımı listele
+//	@Description	Girişli kişinin kendi sertifikaları, iptal edilmişler dahil: seri numarası, etkinlik (kimlik, ad, düzenleyen ekip ve adı), durum (status: valid ya da revoked), veriliş ve varsa iptal anı, PDF ve doğrulama adresleri ile paylaşım metni (share). İptal edilmiş sertifikada pdfUrl gelmez. Sayfalama yok. Yetki: girişli her kişi, yalnız kendi sertifikaları.
+//	@ID				listMyCertificates
+//	@Tags			Sertifikalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{array}		certificate.MineCertificate
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Router			/certificates/me [get]
 func (h *CertificateHandler) Mine(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -103,6 +174,22 @@ func (h *CertificateHandler) Mine(c fiber.Ctx) error {
 	return c.JSON(listed)
 }
 
+// ListByEvent is GET /v1/events/{eventId}/certificates: the Event's
+// certificates.
+//
+//	@Summary		Etkinliğin sertifikalarını listele
+//	@Description	Etkinliğin bütün sertifikaları, iptal edilmişler dahil: alanın adı ve e-postası, bilet, şablon sürümü ve kaynağı, toplu iş, veriliş ve varsa iptal anı; varsa son postasının durumu (mail). Sayfalama yok. Yetki: certificate:manage (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue ya da certificate:revoke taşıyan üyesi. Taslağı göremeyen kişiye taslak etkinlik 404.
+//	@ID				listEventCertificates
+//	@Tags			Sertifikalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			eventId	path		string	true	"Etkinlik kimliği"	format(uuid)
+//	@Success		200	{array}		certificate.Certificate
+//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikalarını okuyamaz"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi göremiyor (taslak)"
+//	@Router			/events/{eventId}/certificates [get]
 func (h *CertificateHandler) ListByEvent(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -122,10 +209,29 @@ func (h *CertificateHandler) ListByEvent(c fiber.Ctx) error {
 // issueBody is a manual issue: the Ticket and, below the rule's threshold,
 // why (required there, optional otherwise; docs/certificate-rule.md).
 type issueBody struct {
-	TicketID      uuid.UUID `json:"ticketId"`
-	Justification string    `json:"justification"`
-}
+	TicketID      uuid.UUID `json:"ticketId" validate:"required" example:"5f7c2a8e-0000-4000-8000-000000000001"`
+	Justification string    `json:"justification" example:"Son oturuma görevli olarak katıldı"`
+} //	@name	CertificateIssueRequest
 
+// Issue is POST /v1/events/{eventId}/certificates/issue: a manual issue,
+// queued.
+//
+//	@Summary		Sertifikayı elle ver
+//	@Description	Bir biletin sertifikasını elle kuyruğa yazar: 202 ile toplu iş (reason manual); sertifikayı verme işçisi çizer, posta sonra gider. Kuralın eşiğinin altındaki bilet gerekçe (justification) ister (yoksa 400 justification_required), eşiği geçen bilet isteğe bağlı taşır; gerekçe en çok 500 karakter (justification_too_long). Gerekçe, isteyen ve anı elle verilişin denetim kaydıdır. Bilet başka etkinliğin ise 400; iptal edilmiş ya da bekleme listesindeki bilet 404; etkin sertifikası olan bilet kodsuz 409. Taslak etkinlik 409 event_not_published, iptal edilmiş etkinlik 409 event_cancelled. Etkinliğe, ekibine ya da kulübe bağlı yayımlanmış şablon yoksa 404. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.
+//	@ID				issueCertificate
+//	@Tags			Sertifikalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			eventId	path		string					true	"Etkinlik kimliği"	format(uuid)
+//	@Param			body	body		CertificateIssueRequest	true	"Bilet ve gerekirse gerekçe"
+//	@Success		202	{object}	certificate.Batch
+//	@Failure		400	{object}	openapi.Problem	"eventId, gövde ya da ticketId geçersiz, bilet başka etkinliğin, gerekçe eksik (justification_required) ya da uzun (justification_too_long)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik ya da etkin bilet yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
+//	@Failure		409	{object}	openapi.Problem	"Biletin etkin sertifikası var (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Router			/events/{eventId}/certificates/issue [post]
 func (h *CertificateHandler) Issue(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -146,6 +252,24 @@ func (h *CertificateHandler) Issue(c fiber.Ctx) error {
 	return c.Status(fiber.StatusAccepted).JSON(created)
 }
 
+// Recompute is POST /v1/events/{eventId}/certificates/recompute: the
+// attendance finalization under its older name.
+//
+//	@Summary		Yoklamayı kapat (eski ad)
+//	@Description	POST /events/{eventId}/certificates/finalize ile aynı iş, eski adıyla: etkinliğin yoklamasını kapatır ve kurala uyan biletlerin sertifikalarını tek toplu işte (reason finalization) kuyruğa yazar; 202 ile toplu iş. Etkinlik bittiğinde, tarihsizse ya da son canlı oturumu bittiyse açılır; daha erken kodsuz 409. Yoklama bir kez kapanır: ikincisi kodsuz 409. Kural none ise 400. Taslak etkinlik 409 event_not_published, iptal edilmiş etkinlik 409 event_cancelled. Bağlı yayımlanmış şablon yoksa 404. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.
+//	@ID				recomputeEventCertificates
+//	@Tags			Sertifikalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			eventId	path		string	true	"Etkinlik kimliği"	format(uuid)
+//	@Success		202	{object}	certificate.Batch
+//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz ya da etkinliğin sertifika kuralı none"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
+//	@Failure		409	{object}	openapi.Problem	"Yoklama henüz kapanamaz ya da kapandı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Failure		503	{object}	openapi.Problem	"Sertifika kuyruğu kurulu değil (certificate_queue_unavailable); şablon deposu kurulu değil (certificate_templates_unavailable)"
+//	@Router			/events/{eventId}/certificates/recompute [post]
 func (h *CertificateHandler) Recompute(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -162,6 +286,20 @@ func (h *CertificateHandler) Recompute(c fiber.Ctx) error {
 	return c.Status(fiber.StatusAccepted).JSON(issued)
 }
 
+// Revoke is POST /v1/certificates/{serial}/revoke: the certificate is
+// revoked.
+//
+//	@Summary		Sertifikayı iptal et
+//	@Description	Sertifikayı iptal eder; gövde yok. Doğrulama iptali gösterir (status revoked), PDF 404 olur. Zaten iptal edilmiş sertifika da 204 alır. Yetki: certificate:manage (ya da ADMIN, YK grubu), sertifikanın etkinliğinin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:revoke taşıyan üyesi; etkinlik okunamıyorsa sertifikanın verildiği Owner team'e göre. Privileged okuyucu (DK, global:read) yazamaz.
+//	@ID				revokeCertificate
+//	@Tags			Sertifikalar
+//	@Security		keycloak
+//	@Param			serial	path		string	true	"Sertifikanın seri numarası"
+//	@Success		204	"İptal edildi"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Sertifikayı iptal edemez"
+//	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor"
+//	@Router			/certificates/{serial}/revoke [post]
 func (h *CertificateHandler) Revoke(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {

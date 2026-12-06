@@ -63,6 +63,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 	"github.com/skylab-kulubu/core-backend/internal/season"
+	"github.com/skylab-kulubu/core-backend/internal/shell"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
 	"github.com/skylab-kulubu/core-backend/internal/subjectrequest"
@@ -287,6 +288,12 @@ func main() {
 	// The sandbox's sites live elsewhere (NEWS_SURFACE_ROOTS): the
 	// canonical addresses the publisher writes follow them.
 	if newsSurfaces, err = newsSurfaces.WithRoots(os.Getenv(news.SurfaceRootsEnv)); err != nil {
+		log.Fatal(err)
+	}
+	// The apps launcher's catalogue (docs/shell.md): one that does not
+	// read stops startup.
+	shellCatalogue, err := shell.LoadCatalogue()
+	if err != nil {
 		log.Fatal(err)
 	}
 	authzPolicy := authz.DefaultPolicy()
@@ -539,6 +546,8 @@ func main() {
 	var accountDir identity.AccountDirectory = identity.NewMemoryAccounts()
 	// Reads the editable sites' roles; Keycloak only.
 	var siteRoles editablesites.RoleReader
+	// Reads the apps launcher's rules (docs/shell.md); Keycloak only.
+	var shellDir shell.Directory
 	// Reads whether a Group holds a realm-management role (core changes no
 	// membership there, docs/team-delegation.md "Role rules"); Keycloak only.
 	var adminGroups identity.KeycloakAdminGroups
@@ -581,6 +590,7 @@ func main() {
 		dir = keycloakDirectory
 		accountDir = keycloakDirectory
 		siteRoles = keycloakDirectory
+		shellDir = keycloakDirectory
 		adminGroups = keycloakDirectory
 		userSyncDir = keycloakDirectory
 	}
@@ -1459,6 +1469,9 @@ func main() {
 			// publisher runs or not (without one, they wait).
 			Outbox:    news.PostgresOutbox{},
 			Inscribed: newsInscribed,
+			// The names of the people an answer names (people): core's
+			// accounts, one read an answer.
+			Names: news.AccountNames{Accounts: users},
 		})
 		if err != nil {
 			log.Fatal(err)
@@ -1509,7 +1522,7 @@ func main() {
 		teamMembership, managementTermsNotifier(terms), groupRolesNotice, log.Printf)
 	worker("keycloak console audit", consoleAuditStopped)
 	userAccounts := identity.NewUserAccounts(identity.UserAccountOptions{
-		Accounts: accountDir, People: dir, Users: users, Authz: az,
+		Accounts: accountDirectory(accountDir, coreEvents, log.Printf), People: dir, Users: users, Authz: az,
 		PrivilegedRoots: privilegedRoots, Audit: teamAudit, YTUProvider: ytuIdentityProvider,
 		Logf: log.Printf,
 	})
@@ -1522,6 +1535,25 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("event co-organizers: writes %s (EVENT_CO_ORGANIZERS_WRITE)", map[bool]string{false: "off", true: "on"}[coOrganizersWrite])
+	// The apps launcher of every product's header (docs/shell.md): the
+	// catalogue's addresses of the deployment the realm names, each app's
+	// rule read with core's service account, the admin panel's rule from
+	// the authorizer's policy.
+	var shellWorkspace shell.WorkspaceSource
+	if workspaceSvc != nil {
+		shellWorkspace = workspaceSvc
+	}
+	var shellNews shell.NewsSource
+	if newsSvc != nil {
+		shellNews = newsSvc
+	}
+	shellEnvironment := shell.EnvironmentOfRealm(realm)
+	shellLauncher := shell.New(shellCatalogue, shellEnvironment, shellDir,
+		shell.NewPanel(authzPolicy, az, shellWorkspace, shellNews), shell.Options{LeaderSubgroups: authzPolicy.LeaderSubgroups})
+	log.Printf("apps launcher: %d apps on %s (KEYCLOAK_REALM)", len(shellLauncher.Catalogue()), shellEnvironment)
+	if shellDir == nil {
+		log.Print("apps launcher: Keycloak is not configured: only the apps everyone opens are answered")
+	}
 	app := httpx.New(httpx.Deps{
 		Users:        user.NewService(users, dir),
 		Identity:     identityService,
@@ -1584,6 +1616,8 @@ func main() {
 		GuestApplyMetrics:         handlers.NewGuestApplyMetrics(),
 		Authz:                     az,
 		EditableSites:             editableSites,
+		Shell:                     shellLauncher,
+		ShellProfiles:             users,
 		ManagedTeams:              delegation,
 		AttendanceMail:            tickets,
 		AppAssignments:            appAssignments,

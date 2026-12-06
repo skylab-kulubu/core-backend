@@ -39,18 +39,21 @@ type VersionSummary struct {
 }
 
 // Versions answers GET /v1/news/{id}/versions: every version, the latest
-// first.
-func (s *Service) Versions(ctx context.Context, p authz.Principal, id uuid.UUID) ([]VersionSummary, error) {
+// first, and the names of the people they name (their createdBy,
+// submittedBy, leaderReviewedBy and decidedBy).
+func (s *Service) Versions(ctx context.Context, p authz.Principal, id uuid.UUID) ([]VersionSummary, People, error) {
 	c := s.callerOf(p)
 	if _, _, err := s.read(ctx, c, id); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	list, err := s.store.Versions(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make([]VersionSummary, 0, len(list))
+	ids := make([]*uuid.UUID, 0, 4*len(list))
 	for _, v := range list {
+		ids = append(ids, v.CreatedBy, v.SubmittedBy, v.LeaderReviewedBy, v.DecidedBy)
 		surfaces := v.Surfaces
 		if v.Approval != "" {
 			surfaces = v.Terms().Surfaces
@@ -61,7 +64,11 @@ func (s *Service) Versions(ctx context.Context, p authz.Principal, id uuid.UUID)
 			CreatedBy: v.CreatedBy, CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, DecisionNote: v.DecisionNote,
 			RestrictedFrom: v.RestrictedFrom, LeaderReviewedBy: v.LeaderReviewedBy, LeaderReviewedAt: v.LeaderReviewedAt})
 	}
-	return out, nil
+	people, err := s.people(ctx, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, people, nil
 }
 
 // VersionView is one version with the terms it went out with.
@@ -75,7 +82,8 @@ type VersionView struct {
 // Version answers GET /v1/news/{id}/versions/{n}.
 func (s *Service) Version(ctx context.Context, p authz.Principal, id uuid.UUID, number int) (VersionView, error) {
 	c := s.callerOf(p)
-	if _, _, err := s.read(ctx, c, id); err != nil {
+	n, _, err := s.read(ctx, c, id)
+	if err != nil {
 		return VersionView{}, err
 	}
 	v, err := s.store.VersionByNumber(ctx, id, number)
@@ -85,6 +93,7 @@ func (s *Service) Version(ctx context.Context, p authz.Principal, id uuid.UUID, 
 	if err != nil {
 		return VersionView{}, err
 	}
+	v = *n.removed.shown(&v)
 	return VersionView{Version: v, Terms: v.Terms()}, nil
 }
 
@@ -172,11 +181,23 @@ func orNull(raw json.RawMessage) json.RawMessage {
 }
 
 // Events answers GET /v1/news/{id}/events: the News's audit rows, oldest
-// first.
-func (s *Service) Events(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Event, error) {
+// first, and the names of their actors.
+func (s *Service) Events(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Event, People, error) {
 	c := s.callerOf(p)
 	if _, _, err := s.read(ctx, c, id); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return s.store.Events(ctx, id)
+	list, err := s.store.Events(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids := make([]*uuid.UUID, 0, len(list))
+	for _, e := range list {
+		ids = append(ids, e.ActorID)
+	}
+	people, err := s.people(ctx, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	return list, people, nil
 }

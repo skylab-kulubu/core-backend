@@ -2,13 +2,22 @@
 
 Core publishes Integration events of its own on `core.events` (ADR-0071's
 2026-12-04 addendum, e-skylab): a person became or stopped being a Member or
-YK, and core started erasing an account. The first consumer is SkyMail,
+YK, core started erasing an account, and the account of a person core
+records was turned off or on in Keycloak. The first consumer is SkyMail,
 which releases a club address when its owner leaves the club and asks YK
 when the owner leaves YK (ADR-0100's 2026-12-03 and 2026-12-04 addenda);
-until now it learnt that by asking core every night.
+until now it learnt that by asking core every night. It also stops a
+turned off account at its own door at once, instead of when the person's
+last access token runs out (Microsoft Entra's continuous access
+evaluation: a critical event from the source, the resource refuses).
+SkyNotify consumes `core.account.*` on its queue `skynotify.core`
+(skynotify-backend #180): `core.account.erasure_started` blocks the person
+on SkyNotify's `/v1` (its own record, `account_blocks`), in the
+transaction that records the event as consumed; the other `core.account`
+types are acked and counted until it acts on them.
 
 Code: `internal/coreevents` (the outbox, its relay, the envelope),
-`internal/events/publisher.go` (the broker side), `internal/memberstate`
+skykit-go's `events.Publisher` (the broker side), `internal/memberstate`
 (the record of people's relations, the marks, the hourly pass), wired in
 `cmd/core-backend/member_events.go` and `integration_events.go`.
 
@@ -21,6 +30,8 @@ Code: `internal/coreevents` (the outbox, its relay, the envelope),
 | `core.yk.joined` | The person entered a YK root's tree (a Privileged root whose last segment is `YK`: `/YK`, `/UYELER/YK` by default). |
 | `core.yk.left` | The person is in no YK root's tree any more. |
 | `core.account.erasure_started` | Core started erasing the account (ADR-0051). A request is never withdrawn. |
+| `core.account.disabled` | The account was turned off in Keycloak (`enabled` false: the console, core's own route, kcadm, the Admin REST API), while core records the person (a Member or YK). |
+| `core.account.enabled` | The account core recorded as turned off is on again. |
 
 Member and YK are what `POST /v1/members/resolve` answers
 ([club-members.md](club-members.md)). `core.account.erasure_started` is
@@ -31,6 +42,34 @@ by the Erasure command). A consumer treats `erasure_started` as the person
 going: core answers them as erasing (`erasing: true`, no relations). A
 person deleted in Keycloak outside an erasure is different: they leave as
 a Member and as YK (`core.member.left`, `core.yk.left`).
+
+`core.account.disabled` and `core.account.enabled` follow Keycloak's
+`enabled` flag of a person core records (it is what
+`POST /v1/members/resolve` answers as `enabled`):
+
+- Only a person with a row: an account without a relation publishes
+  nothing. A person first recorded with the account off (they join while
+  it is off) gets `core.account.disabled` with `core.member.joined`; a
+  person core has no row for counts as on.
+- `core.account.disabled` goes only while the person keeps a row: turned
+  off as they leave every tree, they get only `core.member.left` /
+  `core.yk.left`. `core.account.enabled` goes whenever the account of a
+  person recorded off is on again, even as they leave. A person whose row
+  goes while the account is off (they leave every tree turned off) gets no
+  `core.account.enabled` when it is turned on later: core no longer records
+  them. A consumer that blocks asks core again when they come back
+  (`core.member.joined`, `core.yk.joined`), so its block is not left
+  behind.
+- An erasure takes the place of both: core turns the account off itself
+  (ADR-0051), and `core.account.erasure_started` says more. While the
+  erasure runs, and when it is done, neither is published.
+- Keycloak's temporary lockout (brute force) leaves the account enabled:
+  no event (no token is issued anyway). A permanent lockout turns it off
+  without an admin event: the hourly pass finds it.
+
+A consumer decides on core's answer, not on the type: an `enabled` that
+arrives before the `disabled` it follows is harmless when the consumer
+asks core.
 
 The contract is machine-readable in `asyncapi.json` (`sendMemberEvents`
 on `core.events`, a schema and an example per type; ADR-0071's catalogue
@@ -95,7 +134,8 @@ What brings a person to be read again is a durable mark in
 | What | When the mark is written |
 | --- | --- |
 | Core's own membership writes: the member routes, a handover, an expired term's removal (`memberWatch`, under the Team audit record) | before the write to Keycloak, due in 2 minutes (longer than the write can take); again after it, due at once. A mark that cannot be written stops the write (`503 audit_unavailable`, as an audit row that cannot be opened); a crash after the write still leaves the first mark |
-| `core.keycloak`: a sign-up, a profile or e-mail change, an account console deletion, an admin's `USER` event, and `GROUP_MEMBERSHIP` (a person added to or removed from a Group, in the console too) | in the event's transaction |
+| Core turning an account off or on (`identity.UserAccounts.SetEnabled`, `accountWatch`) | as core's own membership writes: before the write to Keycloak, due in 2 minutes; again after it, due at once; a mark that cannot be written stops the write (`503 audit_unavailable`) |
+| `core.keycloak`: a sign-up, a profile or e-mail change, an account console deletion, an admin's `USER` event (an account turned off or on, in the console or kcadm too), and `GROUP_MEMBERSHIP` (a person added to or removed from a Group, in the console too) | in the event's transaction |
 | An erasure request | in the request's transaction (a trigger on `account_deletion_requests`, while the recorder is on and has run its first pass) |
 | The hourly pass | for everyone the club's trees and the record disagree on |
 
@@ -118,15 +158,17 @@ A Keycloak event wakes the reader once its transaction has committed
 advisory lock) walks `/UYELER`'s tree and the YK roots' trees
 (`identity.ClubMembers.Tree`: every Group's direct members) and marks
 whoever disagrees with the record: someone in the trees and not recorded
-with that relation, someone recorded and not in the trees, a person being
-erased. It only marks; the read decides. A deleted Group (`core.keycloak`'s
+with that relation or with the account's flag the other way (the Group
+member list carries `enabled`: no read of its own), someone recorded and
+not in the trees, a person being erased. It only marks; the read decides. A deleted Group (`core.keycloak`'s
 `GROUP DELETE`) and a Group moved or deleted through core bring it forward;
 a wake within 30 seconds of the last one is put off until they are over,
 never dropped. A tree that cannot be read marks nobody. Until
 Keycloak publishes `GROUP_MEMBERSHIP`, a change made in Keycloak's console
 reaches the events through this pass.
 
-**The first pass** records everyone in the trees, with no event, and opens
+**The first pass** records everyone in the trees, with the account's flag,
+with no event, and opens
 the marks: before it, marks wait unread (a person without a row is not
 known yet) and an erasure request marks nobody.
 
@@ -176,12 +218,15 @@ nothing.
 
 ## Tables
 
-Migration `20261206140000`, expand only. Ids and flags, no personal data.
+Migrations `20261206140000` and `20261206180000` (the account's flag),
+expand only. Ids and flags, no personal data. A row recorded before
+`20261206180000` reads as on; the next hourly pass marks whoever is off,
+and their `core.account.disabled` goes once.
 
 | Table | | Kept |
 | --- | --- | --- |
 | `core_event_outbox` | `id`, `type`, `body` (the CloudEvents JSON), `created_at`, `attempts`, `next_attempt_at`, `last_error` (a failure's label) | until the broker confirms |
-| `member_states` | `sub`, `member`, `yk`, `erasing`, `version`, `changed_at` | while the person is a Member or YK or being erased |
+| `member_states` | `sub`, `member`, `yk`, `erasing`, `disabled` (Keycloak's `enabled` false), `version`, `changed_at` | while the person is a Member or YK or being erased |
 | `member_state_checks` | `sub`, `generation`, `created_at` (the first mark), `requested_at`, `due_at`, `lease` (the reader's token), `leased_until`, `attempts` | until read |
 | `member_state_runs` | `baseline_at`, `reconciled_at`, `enabled` (one row; core writes `enabled` from `EVENTS_PUBLISH_ENABLED` at startup, and the erasure trigger marks only while it is true) | |
 
@@ -199,7 +244,8 @@ Log lines (JSON, ids only): `core_event_published` (type, id),
 `type`, in a log line and as a metric label, is the CloudEvents type
 (`com.yildizskylab.core.member.joined`), never the routing key: one form
 with the consumers' log lines and metrics (core's `events_handled`,
-SkyMail's `skymail_core_events_total{type}`).
+SkyMail's `skymail_core_events_total{type}`, SkyNotify's
+`skynotify_core_events_total{type,result}`).
 
 `/v1/metrics` (internal):
 
@@ -235,11 +281,14 @@ SkyMail's `skymail_core_events_total{type}`).
 
 `internal/memberstate`: what each answer records and publishes (`Next`),
 whom the pass marks (`Stale`), and against PostgreSQL the first pass, the
+account's flag (turned off and on once each, the same answer read again,
+a change only the pass finds, an erasure, an account without a relation,
+turned on as they leave), the
 marks before and after a write, the erasure request's trigger, a mark made
 during a read, a failed read and pass, a Keycloak that does not answer or
 hangs (every mark put off within the lease, nobody asked alone after the
 first such failure), and the outbox rows' envelopes.
-`internal/events`: `AfterCommit` runs after a committed attempt only (not
+skykit-go's `events`: `AfterCommit` runs after a committed attempt only (not
 after a rollback, a failed commit, a permanent error, a panic, an
 unrelated event or a redelivery), and in the memory alarm core's own
 events, sharing the delayed retries' connection, are refused at once, open
@@ -255,11 +304,14 @@ within the bound, the next at once, both rows stay, the relay stops at
 once, and both go once the alarm is over.
 `internal/identity`: the trees' walk, and which failures are no answer
 from Keycloak. `cmd/core-backend`: which Keycloak
-events mark whom, and `memberWatch`.
+events mark whom, `memberWatch` and `accountWatch`.
 
 ## Against the standard
 
-What matches: the transactional outbox with a relay that tries until it
+What matches: Microsoft Entra's continuous access evaluation for the
+account's flag (the source publishes "user disabled" at once, the resource
+refuses before the token runs out; a periodic comparison is the safety
+net); the transactional outbox with a relay that tries until it
 succeeds (microservices.io); RabbitMQ's publisher confirms, `mandatory`
 with a return handler and an alternate exchange, a connection that only
 publishes; CloudEvents 1.0 and `source` + `id` uniqueness; Microsoft
@@ -277,4 +329,5 @@ pass.
 `EVENTS_PUBLISH_ENABLED=false` and a redeploy: nothing is recorded or
 published; rows left in the outbox wait (on again, they go). The
 migration's down drops the tables, the sequence and the trigger; the code
-before this change reads none of them.
+before this change reads none of them. `20261206180000`'s down drops the
+`disabled` column; the code before it does not read it.

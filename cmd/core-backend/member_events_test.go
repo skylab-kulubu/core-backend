@@ -7,10 +7,10 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/events"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/memberstate"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
 // fakeMarks is the record as the Keycloak events and memberWatch see it.
@@ -137,5 +137,46 @@ func TestMemberWatch(t *testing.T) {
 	}
 	if marks.passes != 2 {
 		t.Fatalf("passes %d", marks.passes)
+	}
+}
+
+// accountWatch marks the person whose account core turns off or on, before
+// and after the write, whatever it answered; a mark it cannot write before
+// stops the write. The other account writes pass through unmarked.
+func TestAccountWatch(t *testing.T) {
+	ctx := context.Background()
+	accounts := identity.NewMemoryAccounts()
+	person := uuid.New()
+	accounts.PutAccount(identity.AccountUser{ID: person, Enabled: true})
+	marks := &fakeMarks{}
+	w := &accountWatch{AccountDirectory: accounts, watch: &memberWatch{marks: marks, logf: t.Logf}}
+	if err := w.SetEnabled(ctx, person, false); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := accounts.AccountUser(ctx, person); u.Enabled {
+		t.Fatal("not turned off")
+	}
+	if err := w.SetEnabled(ctx, person, true); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(marks.order, []string{"before", "after", "before", "after"}) || !slices.Equal(marks.after, []uuid.UUID{person, person}) {
+		t.Fatalf("marks %v %v", marks.order, marks.after)
+	}
+	if err := w.LogoutAllSessions(ctx, person); err != nil {
+		t.Fatal(err)
+	}
+	if len(marks.order) != 4 {
+		t.Fatalf("a write other than enable marked: %v", marks.order)
+	}
+	// No durable mark, no write.
+	marks.beforeErr = errors.New("database down")
+	if err := w.SetEnabled(ctx, person, false); !errors.Is(err, teamaudit.ErrUnavailable) {
+		t.Fatalf("wrote without a mark: %v", err)
+	}
+	if u, _ := accounts.AccountUser(ctx, person); !u.Enabled {
+		t.Fatal("the write went through")
+	}
+	if accountDirectory(accounts, nil, t.Logf) != identity.AccountDirectory(accounts) {
+		t.Fatal("watched with the events off")
 	}
 }

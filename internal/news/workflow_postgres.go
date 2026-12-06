@@ -244,7 +244,12 @@ func (w *wtx) withoutGoneMedia(c Content) (Content, error) {
 
 // version reads one version of the record in the transition.
 func (w *wtx) version(id uuid.UUID) (Version, error) {
-	return scanVersion(w.tx.QueryRow(w.ctx, `SELECT `+versionColumns+` FROM news_versions v WHERE v.id = $1 AND v.news_id = $2`, id, w.n.ID))
+	v, err := scanVersion(w.tx.QueryRow(w.ctx, `SELECT `+versionColumns+` FROM news_versions v WHERE v.id = $1 AND v.news_id = $2`, id, w.n.ID))
+	if err != nil {
+		return Version{}, err
+	}
+	w.n.removed.apply(&v)
+	return v, nil
 }
 
 // goLive makes v the record's live version (spec §7.2 "Yayına al"): the
@@ -388,18 +393,24 @@ func (s *PostgresStore) Versions(ctx context.Context, newsID uuid.UUID) ([]Versi
 	if err != nil {
 		return nil, err
 	}
-	return collect(rows, scanVersion)
+	versions, err := collect(rows, scanVersion)
+	if err != nil {
+		return nil, err
+	}
+	return versionsWithout(ctx, s.pool, newsID, versions)
 }
 
 // VersionByNumber is the News's version number n.
 func (s *PostgresStore) VersionByNumber(ctx context.Context, newsID uuid.UUID, n int) (Version, error) {
-	return scanVersion(s.pool.QueryRow(ctx, `SELECT `+versionColumns+` FROM news_versions v WHERE v.news_id = $1 AND v.number = $2`, newsID, n))
+	v, err := scanVersion(s.pool.QueryRow(ctx, `SELECT `+versionColumns+` FROM news_versions v WHERE v.news_id = $1 AND v.number = $2`, newsID, n))
+	return versionWithout(ctx, s.pool, v, err)
 }
 
 // Version is one version by its id (the publisher reads the version a job
 // names, ticket 10).
 func (s *PostgresStore) Version(ctx context.Context, id uuid.UUID) (Version, error) {
-	return scanVersion(s.pool.QueryRow(ctx, `SELECT `+versionColumns+` FROM news_versions v WHERE v.id = $1`, id))
+	v, err := scanVersion(s.pool.QueryRow(ctx, `SELECT `+versionColumns+` FROM news_versions v WHERE v.id = $1`, id))
+	return versionWithout(ctx, s.pool, v, err)
 }
 
 // LastDecided is the News's latest version that left the draft and is
@@ -412,7 +423,7 @@ func (s *PostgresStore) LastDecided(ctx context.Context, newsID uuid.UUID) (*Ver
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
 	}
-	if err != nil {
+	if v, err = versionWithout(ctx, s.pool, v, err); err != nil {
 		return nil, err
 	}
 	return &v, nil

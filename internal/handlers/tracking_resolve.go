@@ -49,20 +49,43 @@ func trackingResolveError(c fiber.Ctx, err error) error {
 }
 
 type trackingResolveBody struct {
-	Subs *[]string `json:"subs"`
-}
+	Subs *[]string `json:"subs" validate:"required" example:"5f7c2a8e-0000-4000-8000-000000000001"`
+} //	@name	TrackingResolveRequest
 
 type trackingResolveResult struct {
-	Sub     string  `json:"sub"`
+	Sub     string  `json:"sub" format:"uuid" example:"5f7c2a8e-0000-4000-8000-000000000001"`
 	Allowed bool    `json:"allowed"`
-	Reason  *string `json:"reason"`
-}
+	Reason  *string `json:"reason" enums:"inactive,tracking_off"`
+} //	@name	TrackingResolveResult
+
+// trackingResolveAnswer is POST
+// /v1/communication-preferences/tracking/resolve's answer, for the document.
+type trackingResolveAnswer struct {
+	Results []trackingResolveResult `json:"results"`
+} //	@name	TrackingResolveAnswer
 
 // Resolve is POST /v1/communication-preferences/tracking/resolve
 // {"subs": [≤1000 lower-case UUIDs, each once]} → {"results": [{"sub",
 // "allowed", "reason": "inactive"|"tracking_off"|null}]}, every sub asked
 // exactly once, in the order asked. Since B9 an objection and not being a
 // Member no longer say no (preference_off and not_member are not answered).
+//
+//	@Summary		Takip uygunluğunu çöz
+//	@Description	SkyNotify bir gönderimde kimin e-postasının izlenebileceğini (açılma, tıklama) sorar: sorulan her kişi bir kez, sorulan sırayla döner. allowed false ise reason inactive (hesap kapalı ya da siliniyor) ya da tracking_off (takip kapalı); allowed true ise reason null. Üye olmamak ya da itiraz kaydı takibi engellemez. subs zorunlu; en çok 1000 küçük harfli UUID, her biri bir kez. COMMUNICATION_PREFERENCE_KEY gerekmez. Yetki: communication-preferences:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 tracking_resolve_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
+//	@ID				resolveTracking
+//	@Tags			Duyuru tercihleri
+//	@Security		keycloakApp[communication-preferences:read]
+//	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		trackingResolveBody		true	"Sorulan kişilerin kimlikleri (Keycloak sub)"
+//	@Success		200		{object}	trackingResolveAnswer
+//	@Failure		400		{object}	openapi.Problem			"Gövde geçersiz: subs yok, 1000'den çok, tekrarlı ya da küçük harfli UUID değil (tracking_resolve_invalid)"
+//	@Failure		401		{object}	openapi.Problem			"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem			"Servis hesabı değil (tracking_resolve_service_only) ya da communication-preferences:read yok (tracking_resolve_role_missing)"
+//	@Failure		429		{object}	openapi.Problem			"İstemci başına bütçe aşıldı (tracking_resolve_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+//	@Failure		503		{object}	openapi.Problem			"Takip sorusu kurulu değil (tracking_resolve_unavailable) ya da kişi dizini cevap vermiyor (tracking_resolve_directory_unavailable)"
+//	@Router			/communication-preferences/tracking/resolve [post]
 func (h *TrackingResolveHandler) Resolve(c fiber.Ctx) error {
 	ident, ok := c.Locals(authn.LocalsIdentity).(authn.Identity)
 	if !ok {

@@ -52,7 +52,7 @@ type accountDeletionResponse struct {
 	// true while an operator carries out a service's step by hand
 	// (docs/account-self-delete.md): the person's retry cannot help.
 	AwaitingManualStep bool `json:"awaitingManualStep"`
-}
+} //	@name	AccountDeletion
 
 func deletionResponse(view account.SelfDeletionView, includeReceipt bool) accountDeletionResponse {
 	receipt := ""
@@ -68,6 +68,26 @@ func deletionResponse(view account.SelfDeletionView, includeReceipt bool) accoun
 	}
 }
 
+// Begin is POST /v1/account-deletion-requests/self: the signed-in person
+// deletes their own account from Account Center.
+//
+//	@Summary		Kendi hesabını sil
+//	@Description	Kişi Hesap Merkezi'nden kendi hesabını siler: hesap hemen bütün platformda kapanır, servislerdeki veriler sırayla silinir. Bu rota genel token adımından önce kayıtlıdır ve kimliği kendisi doğrular: Authorization'da Hesap Merkezi istemcisinin (account-center) Bearer access token'ı ve yeni kimlik kanıtı, ya X-Sky-Sudo (Hesap Merkezi'nin Sudo kipi token'ı, Keycloak'a sorulur) ya da X-Account-Reauth-Token (son 5 dakikada giriş yapılmış, yalnız account-center'a kesilmiş ID token); ikisi gelirse X-Sky-Sudo karar verir. Belge sayfasının (api-docs) token'ı kabul edilmez. Idempotency-Key zorunlu: 32 rastgele bayt, dolgusuz base64url (43 karakter); aynı anahtarın tekrarı aynı sonucu ve makbuzu döner. Kabul edilmiş bir anahtarın X-Sky-Sudo'lu tekrarı Sudo kanıtına bakılmadan saklı sonucu döner (silme, kanıtın bağlı olduğu oturumu kapatır). Gövde boş olmalı. Yanıttaki receipt yalnız burada verilir: durum ve yeniden deneme rotaları Authorization: DeletionReceipt <receipt> ile çağrılır. 202 silme sürüyor; 200 tamamlandı ya da elle müdahale bekliyor. Yanıt saklanmaz (no-store).
+//	@ID				deleteOwnAccount
+//	@Tags			Hesap silme
+//	@Security
+//	@Produce		json
+//	@Param			Authorization			header		string			true	"Bearer <account-center access token>"
+//	@Param			X-Sky-Sudo				header		string			false	"Sudo kipi token'ı (X-Account-Reauth-Token yerine)"
+//	@Param			X-Account-Reauth-Token	header		string			false	"Taze ID token (X-Sky-Sudo yoksa zorunlu)"
+//	@Param			Idempotency-Key			header		string			true	"32 bayt, dolgusuz base64url (43 karakter)"
+//	@Success		200						{object}	accountDeletionResponse	"Silme tamamlandı ya da elle müdahale bekliyor"
+//	@Success		202						{object}	accountDeletionResponse	"Silme sürüyor"
+//	@Failure		400						{object}	openapi.Problem	"Gövde boş değil (invalid_request) ya da Idempotency-Key geçersiz (invalid_idempotency_key)"
+//	@Failure		401						{object}	openapi.Problem	"Bearer ya da yeni kimlik kanıtı geçersiz (invalid_end_user_token, WWW-Authenticate)"
+//	@Failure		409						{object}	openapi.Problem	"Anahtar başka bir istekle kullanılmış (idempotency_conflict)"
+//	@Failure		503						{object}	openapi.Problem	"Silme kapalı, şu an yapılamıyor ya da Keycloak Sudo kanıtını doğrulayamadı (account_deletion_unavailable, Retry-After)"
+//	@Router			/account-deletion-requests/self [post]
 func (h *AccountDeletionHandler) Begin(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	if view, replayed, err := h.replayAccepted(c); err != nil {
@@ -96,6 +116,19 @@ func (h *AccountDeletionHandler) Begin(c fiber.Ctx) error {
 	return c.Status(accountDeletionHTTPStatus(view)).JSON(deletionResponse(view, true))
 }
 
+// Status is GET /v1/account-deletion-requests/status: where the deletion
+// the receipt names stands.
+//
+//	@Summary		Hesap silmenin durumunu getir
+//	@Description	Makbuzun (receipt) adlandırdığı silmenin durumu; makbuz tekrar verilmez. Bu rota genel token adımından önce kayıtlıdır: kimlik, silme isteğinin yanıtındaki makbuzdur (Authorization: DeletionReceipt <receipt>), hesap silindikten sonra da çalışır. Geçersiz, süresi dolmuş ya da bilinmeyen makbuz 404. Yanıt saklanmaz (no-store).
+//	@ID				getAccountDeletionStatus
+//	@Tags			Hesap silme
+//	@Security
+//	@Produce		json
+//	@Param			Authorization	header		string					true	"DeletionReceipt <receipt>"
+//	@Success		200				{object}	accountDeletionResponse
+//	@Failure		404				{object}	openapi.Problem	"Makbuz yok, geçersiz ya da süresi dolmuş (account_deletion_receipt_not_found)"
+//	@Router			/account-deletion-requests/status [get]
 func (h *AccountDeletionHandler) Status(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	receipt, ok := deletionReceipt(c.Get(fiber.HeaderAuthorization))
@@ -109,6 +142,22 @@ func (h *AccountDeletionHandler) Status(c fiber.Ctx) error {
 	return c.Status(fiber.StatusOK).JSON(deletionResponse(view, false))
 }
 
+// Retry is POST /v1/account-deletion-requests/status/retry: the person
+// asks the deletion the receipt names to try its failed steps again.
+//
+//	@Summary		Hesap silmeyi yeniden dene
+//	@Description	Makbuzun adlandırdığı silmenin kalan adımlarını yeniden dener; hesabın platformda kapanması henüz doğrulanmadıysa önce onu yapar. Bu rota genel token adımından önce kayıtlıdır: kimlik makbuzdur (Authorization: DeletionReceipt <receipt>). Gövde boş olmalı. 202 silme sürüyor; 200 tamamlandı ya da elle müdahale bekliyor (awaitingManualStep true ise yeniden denemek işe yaramaz). Yanıt saklanmaz (no-store).
+//	@ID				retryAccountDeletion
+//	@Tags			Hesap silme
+//	@Security
+//	@Produce		json
+//	@Param			Authorization	header		string					true	"DeletionReceipt <receipt>"
+//	@Success		200				{object}	accountDeletionResponse	"Silme tamamlandı ya da elle müdahale bekliyor"
+//	@Success		202				{object}	accountDeletionResponse	"Silme sürüyor"
+//	@Failure		400				{object}	openapi.Problem	"Gövde boş değil (invalid_request)"
+//	@Failure		404				{object}	openapi.Problem	"Makbuz yok, geçersiz ya da süresi dolmuş (account_deletion_receipt_not_found)"
+//	@Failure		503				{object}	openapi.Problem	"Silme kapalı ya da şu an yapılamıyor (account_deletion_unavailable, Retry-After)"
+//	@Router			/account-deletion-requests/status/retry [post]
 func (h *AccountDeletionHandler) Retry(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	if len(c.Body()) != 0 {

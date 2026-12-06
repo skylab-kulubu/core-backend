@@ -288,3 +288,32 @@ func TestKeycloakHeldRoles(t *testing.T) {
 		t.Fatal("a failed client read gave a shorter list")
 	}
 }
+
+// The launcher's Mail rule reads the Club e-mail alone; without the
+// attribute it is "", and a person Keycloak does not know is ErrNotFound.
+func TestKeycloakClubEmail(t *testing.T) {
+	f := newAccountKeycloak()
+	k := f.serve(t)
+	ctx := context.Background()
+	if got, err := k.ClubEmail(ctx, f.id); err != nil || got != "ada.lovelace@yildizskylab.com" {
+		t.Fatalf("club e-mail = %q %v", got, err)
+	}
+	f.mu.Lock()
+	f.answers["GET /users/"+f.id.String()] = accountAnswer{200, `{"id":"` + f.id.String() + `","username":"ada","attributes":{"schoolEmail":["ada@std.yildiz.edu.tr"],"clubEmail":["  "]}}`}
+	f.mu.Unlock()
+	if got, err := k.ClubEmail(ctx, f.id); err != nil || got != "" {
+		t.Fatalf("blank club e-mail = %q %v", got, err)
+	}
+	f.mu.Lock()
+	f.answers["GET /users/"+f.id.String()] = accountAnswer{404, `{"error":"User not found"}`}
+	f.mu.Unlock()
+	if _, err := k.ClubEmail(ctx, f.id); !errors.Is(err, identity.ErrNotFound) {
+		t.Fatalf("unknown person: %v", err)
+	}
+	f.mu.Lock()
+	f.answers["GET /users/"+f.id.String()] = accountAnswer{500, `{"error":"ada@example.com"}`}
+	f.mu.Unlock()
+	if _, err := k.ClubEmail(ctx, f.id); err == nil || strings.Contains(err.Error(), f.id.String()) || strings.Contains(err.Error(), "ada") {
+		t.Fatalf("failure = %v", err)
+	}
+}

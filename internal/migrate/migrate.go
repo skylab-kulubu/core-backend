@@ -2055,7 +2055,7 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			  AND convalidated AND pg_get_constraintdef(oid) LIKE '%raffle.forfeit%'
 		  )`,
 	// SkyNotify's names (ADR 0091): the step CHECK takes erase_skynotify and
-	// not erase_skymail (until 20261206170000 gives that name to the new
+	// not erase_skymail (until 20261207130000 gives that name to the new
 	// SkyMail, ADR-0100: a fresh schema checks this right after this file).
 	// The file renames the rows in the same transaction.
 	// After a rollback (db/tasima/skynotify-geri.sql) the CHECK names
@@ -2638,9 +2638,24 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		WHERE to_regprocedure('public.core_name_fold(text)') IS NOT NULL
 		  AND to_regclass('public.users_first_name_fold_idx') IS NOT NULL
 		  AND to_regclass('public.users_last_name_fold_idx') IS NOT NULL`,
+	20261206180000: `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'member_states' AND column_name = 'disabled'`,
+	// "Görseli kaldır" (docs/news-workflow.md "Media"): the removals, the
+	// trigger that unlinks a removed Media, and the link function that
+	// leaves it out.
+	20261207120000: `
+		SELECT 1
+		WHERE to_regclass('public.news_media_removals') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE tgrelid = to_regclass('public.news_media_removals') AND tgname = 'news_media_removals_unlink'
+			  AND tgenabled = 'O' AND NOT tgisinternal
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc WHERE proname = 'sync_news_version_media' AND prosrc LIKE '%news_media_removals%'
+		  )`,
 	// SkyMail's erasure step (ADR-0100): the step CHECK takes erase_skymail
 	// beside erase_skynotify.
-	20261206170000: `
+	20261207130000: `
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.account_deletion_steps')
 		  AND conname = 'account_deletion_steps_step_check'

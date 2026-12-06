@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -70,12 +71,30 @@ func pathID(c fiber.Ctx, name string) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
+// competitionCreateBody is POST /v1/events/{eventId}/competitions's body.
 type competitionCreateBody struct {
-	Name        string `json:"name"`
+	Name        string `json:"name" example:"AGC Hafta 1"`
 	Description string `json:"description"`
-	EntrantMode string `json:"entrantMode"`
-}
+	EntrantMode string `json:"entrantMode" example:"individual"`
+} //	@name	CompetitionCreateRequest
 
+// Create is POST /v1/events/{eventId}/competitions.
+//
+//	@Summary		Yarışma oluştur
+//	@Description	Etkinliğe taslak (draft) durumunda bir yarışma ekler; ilk aşaması el ile puanlıdır (manual). name 1–200, description en çok 5000 karakter; entrantMode boş ya da individual (team ve both henüz yok, 400). Taslak etkinliğe de eklenir. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				createCompetition
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			eventId	path		string					true	"Etkinlik"	format(uuid)
+//	@Param			body	body		CompetitionCreateRequest	true	"Ad, açıklama, katılımcı türü"
+//	@Success		201		{object}	Competition
+//	@Failure		400		{object}	openapi.Problem	"eventId, gövde, ad, açıklama ya da entrantMode geçersiz (detail nedeni söyler)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Etkinliğin yarışmalarını yönetme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/events/{eventId}/competitions [post]
 func (h *CompetitionHandler) Create(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -98,6 +117,22 @@ func (h *CompetitionHandler) Create(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(created)
 }
 
+// ListByEvent is GET /v1/events/{eventId}/competitions.
+//
+//	@Summary		Etkinliğin yarışmalarını listele
+//	@Description	Etkinliğin yarışmaları, aşamalarıyla. lifecycle: current (varsayılan) arşivde olmayanlar, inactive yalnız arşivdekiler, all hepsi. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				listEventCompetitions
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			eventId		path		string	true	"Etkinlik"	format(uuid)
+//	@Param			lifecycle	query		string	false	"Arşiv görünümü"	Enums(current,inactive,all)	default(current)
+//	@Success		200			{array}		Competition
+//	@Failure		400			{object}	openapi.Problem	"eventId ya da lifecycle geçersiz"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Etkinliğin yarışmalarını okuma yetkisi yok"
+//	@Failure		404			{object}	openapi.Problem	"Etkinlik yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/events/{eventId}/competitions [get]
 func (h *CompetitionHandler) ListByEvent(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -138,6 +173,21 @@ func (h *CompetitionHandler) withCompetition(c fiber.Ctx, do func(p authz.Princi
 	return c.Status(status).JSON(out)
 }
 
+// Get is GET /v1/competitions/{id}.
+//
+//	@Summary		Yarışmayı al
+//	@Description	Yarışma, aşamaları ve etkinliğin Owner team'iyle. Arşivdeki yarışma 404. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				getCompetition
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Success		200		{object}	Competition
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı okuma yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/competitions/{id} [get]
 func (h *CompetitionHandler) Get(c fiber.Ctx) error {
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		got, err := h.svc.Get(c.Context(), p, id)
@@ -145,11 +195,31 @@ func (h *CompetitionHandler) Get(c fiber.Ctx) error {
 	})
 }
 
+// competitionUpdateBody is PATCH /v1/competitions/{id}'s body: what is
+// given changes.
 type competitionUpdateBody struct {
-	Name        *string `json:"name"`
+	Name        *string `json:"name" example:"AGC Hafta 1"`
 	Description *string `json:"description"`
-}
+} //	@name	CompetitionUpdateRequest
 
+// Update is PATCH /v1/competitions/{id}.
+//
+//	@Summary		Yarışmayı düzenle
+//	@Description	Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				updateCompetition
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Param			body	body		CompetitionUpdateRequest	true	"Değişecek alanlar"
+//	@Success		200		{object}	Competition
+//	@Failure		400		{object}	openapi.Problem	"id, gövde, ad ya da açıklama geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışma iptal edilmiş (competition_status)"
+//	@Router			/competitions/{id} [patch]
 func (h *CompetitionHandler) Update(c fiber.Ctx) error {
 	var body competitionUpdateBody
 	if err := c.Bind().Body(&body); err != nil {
@@ -161,9 +231,10 @@ func (h *CompetitionHandler) Update(c fiber.Ctx) error {
 	})
 }
 
+// reasonBody is the body of a cancellation and of a score's revocation.
 type reasonBody struct {
-	Reason string `json:"reason"`
-}
+	Reason string `json:"reason" example:"Etkinlik ertelendi"`
+} //	@name	CompetitionReasonRequest
 
 // Transition answers POST /v1/competitions/:id/{open,start,close,reopen,cancel}.
 func (h *CompetitionHandler) Transition(action string) fiber.Handler {
@@ -197,12 +268,138 @@ func (h *CompetitionHandler) Transition(action string) fiber.Handler {
 	}
 }
 
+// OpenCompetition is POST /v1/competitions/{id}/open: Transition("open") under
+// its own name, for the document.
+//
+//	@Summary		Yarışmayı aç
+//	@Description	Durum geçişi: draft → open. Başka durumdaki yarışma 409 competition_status; arşivdeki 404. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				openCompetition
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Success		200		{object}	Competition
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu bu geçişe izin vermiyor (competition_status)"
+//	@Router			/competitions/{id}/open [post]
+func (h *CompetitionHandler) OpenCompetition(c fiber.Ctx) error { return h.Transition("open")(c) }
+
+// StartCompetition is POST /v1/competitions/{id}/start: Transition("start") under
+// its own name, for the document.
+//
+//	@Summary		Yarışmayı başlat
+//	@Description	Durum geçişi: draft ya da open → running. Başka durumdaki yarışma 409 competition_status; arşivdeki 404. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				startCompetition
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Success		200		{object}	Competition
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu bu geçişe izin vermiyor (competition_status)"
+//	@Router			/competitions/{id}/start [post]
+func (h *CompetitionHandler) StartCompetition(c fiber.Ctx) error { return h.Transition("start")(c) }
+
+// CloseCompetition is POST /v1/competitions/{id}/close: Transition("close") under
+// its own name, for the document.
+//
+//	@Summary		Yarışmayı kapat
+//	@Description	Durum geçişi: draft, open ya da running → closed. Kapalı yarışmaya puan yazılmaya devam eder (sonuçlar çoğu zaman etkinlikten sonra girilir); katılımcı eklenmez. Başka durumdaki yarışma 409 competition_status; arşivdeki 404. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				closeCompetition
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Success		200		{object}	Competition
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu bu geçişe izin vermiyor (competition_status)"
+//	@Router			/competitions/{id}/close [post]
+func (h *CompetitionHandler) CloseCompetition(c fiber.Ctx) error { return h.Transition("close")(c) }
+
+// ReopenCompetition is POST /v1/competitions/{id}/reopen: Transition("reopen") under
+// its own name, for the document.
+//
+//	@Summary		Yarışmayı yeniden aç
+//	@Description	Durum geçişi: closed → running (unutulan bir katılımcıyı eklemek için). Başka durumdaki yarışma 409 competition_status; arşivdeki 404. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				reopenCompetition
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Success		200		{object}	Competition
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu bu geçişe izin vermiyor (competition_status)"
+//	@Router			/competitions/{id}/reopen [post]
+func (h *CompetitionHandler) ReopenCompetition(c fiber.Ctx) error { return h.Transition("reopen")(c) }
+
+// CancelCompetition is POST /v1/competitions/{id}/cancel: Transition("cancel")
+// under its own name, for the document.
+//
+//	@Summary		Yarışmayı iptal et
+//	@Description	Durum geçişi: draft, open, running ya da closed → cancelled; kesindir, geri alınmaz. Neden zorunlu (boşsa 400 reason_required), en çok 1000 karakter; cancelReason'da görünür. İptal edilmiş yarışma 409 competition_status; arşivdeki 404. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				cancelCompetition
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Param			body	body		CompetitionReasonRequest	true	"İptal nedeni"
+//	@Success		200		{object}	Competition
+//	@Failure		400		{object}	openapi.Problem	"id ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışma zaten iptal edilmiş (competition_status)"
+//	@Router			/competitions/{id}/cancel [post]
+func (h *CompetitionHandler) CancelCompetition(c fiber.Ctx) error { return h.Transition("cancel")(c) }
+
+// Archive is POST /v1/competitions/{id}/archive.
+//
+//	@Summary		Yarışmayı arşivle
+//	@Description	Yarışmayı arşive kaldırır: okumalarda görünmez, durumu korunur, restore ile geri gelir. Zaten arşivdeyse de 204. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
+//	@ID				archiveCompetition
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Success		204	"Arşivlendi"
+//	@Failure		400	{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Arşivleme yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Yarışma ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/competitions/{id}/archive [post]
 func (h *CompetitionHandler) Archive(c fiber.Ctx) error {
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		return nil, fiber.StatusNoContent, h.svc.Archive(c.Context(), p, id)
 	})
 }
 
+// Restore is POST /v1/competitions/{id}/restore.
+//
+//	@Summary		Yarışmayı arşivden geri al
+//	@Description	Arşivdeki yarışmayı geri getirir; arşivde değilse de 200. Yanıt güncel yarışmadır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
+//	@ID				restoreCompetition
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Success		200		{object}	Competition
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Geri alma yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Yarışma ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/competitions/{id}/restore [post]
 func (h *CompetitionHandler) Restore(c fiber.Ctx) error {
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		got, err := h.svc.Restore(c.Context(), p, id)
@@ -210,10 +407,29 @@ func (h *CompetitionHandler) Restore(c fiber.Ctx) error {
 	})
 }
 
+// entrantsBody is POST /v1/competitions/{id}/entrants's body.
 type entrantsBody struct {
 	TicketIDs []uuid.UUID `json:"ticketIds"`
-}
+} //	@name	CompetitionEntrantsRequest
 
+// AddEntrants is POST /v1/competitions/{id}/entrants.
+//
+//	@Summary		Katılımcı ekle
+//	@Description	Etkinliğin etkin biletlerinin her biri için bir bireysel katılımcı ekler; ya hepsi ya hiçbiri. Bir istekte 1–500 bilet, tekrar ve boş id yok; her bilet yarışmanın etkinliğinin olmalı (400). Bir bilet zaten bir katılımcıdaysa 409 ticket_taken. Yarışma draft, open ya da running olmalı (409 competition_status). Yanıt eklenen katılımcılardır, biletlerin sırasıyla. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				addCompetitionEntrants
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Param			body	body		CompetitionEntrantsRequest	true	"Eklenecek biletler"
+//	@Success		201		{array}		competition.Entrant
+//	@Failure		400		{object}	openapi.Problem	"id ya da gövde geçersiz, bilet sayısı 1–500 dışında, bilet tekrarlı ya da etkinliğin etkin bileti değil"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu izin vermiyor (competition_status) ya da bilet zaten katılımcı (ticket_taken)"
+//	@Router			/competitions/{id}/entrants [post]
 func (h *CompetitionHandler) AddEntrants(c fiber.Ctx) error {
 	var body entrantsBody
 	if err := c.Bind().Body(&body); err != nil {
@@ -225,6 +441,21 @@ func (h *CompetitionHandler) AddEntrants(c fiber.Ctx) error {
 	})
 }
 
+// Entrants is GET /v1/competitions/{id}/entrants.
+//
+//	@Summary		Katılımcıları listele
+//	@Description	Yarışmanın katılımcıları, en eskisi önce, üyelerinin bugünkü adlarıyla (hesabı silinen kişi 'Silinmiş kullanıcı'); çekilen ve diskalifiye edilenler dahil. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi. Panel katılımcıları sıralamadan (leaderboard) ve aday listesinden okur; bu liste (çekilen ve diskalifiye edilenler dahil) API kullanıcıları içindir, bugün çağıran istemci yok.
+//	@ID				listCompetitionEntrants
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Success		200		{array}		competition.Entrant
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı okuma yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/competitions/{id}/entrants [get]
 func (h *CompetitionHandler) Entrants(c fiber.Ctx) error {
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		list, err := h.svc.Entrants(c.Context(), p, id)
@@ -235,6 +466,22 @@ func (h *CompetitionHandler) Entrants(c fiber.Ctx) error {
 // EntrantCandidates answers GET
 // /v1/competitions/{id}/entrant-candidates?q=&checkedIn=true|false: the
 // Event's Tickets an organizer may add, by name, without contact details.
+//
+//	@Summary		Eklenebilecek biletleri listele
+//	@Description	Etkinliğin katılımcı olarak eklenebilecek biletleri, en eskisi önce: yalnız ad, bilet türü, yoklama ve zaten katılımcı olup olmadığı; e-posta, telefon ya da form yanıtı yok. q adın bir parçası (büyük/küçük harf ayrılmaz, en çok 100 karakter), checkedIn yoklaması olan/olmayan. Okuma değil yönetme yetkisi ister (liste eklemek içindir). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				listCompetitionEntrantCandidates
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id			path		string	true	"Yarışma"	format(uuid)
+//	@Param			q			query		string	false	"Adın bir parçası, en çok 100 karakter"
+//	@Param			checkedIn	query		string	false	"Yalnız yoklaması olan (true) ya da olmayan (false) biletler"	Enums(true,false)
+//	@Success		200			{array}		competition.Candidate
+//	@Failure		400			{object}	openapi.Problem	"id, q ya da checkedIn geçersiz"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
+//	@Failure		404			{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/competitions/{id}/entrant-candidates [get]
 func (h *CompetitionHandler) EntrantCandidates(c fiber.Ctx) error {
 	filter := competition.CandidateFilter{Query: c.Query("q")}
 	if raw := c.Query("checkedIn"); raw != "" {
@@ -250,14 +497,34 @@ func (h *CompetitionHandler) EntrantCandidates(c fiber.Ctx) error {
 	})
 }
 
+// scoreBody is POST /v1/competitions/{id}/scores's body. Points is a JSON
+// number with at most three decimals.
 type scoreBody struct {
 	EntrantID  uuid.UUID       `json:"entrantId"`
 	StageID    *uuid.UUID      `json:"stageId"`
 	ReplacesID *uuid.UUID      `json:"replacesId"`
-	Points     *scoring.Points `json:"points"`
+	Points     *scoring.Points `json:"points" swaggertype:"number" example:"50.5"`
 	Reason     string          `json:"reason"`
-}
+} //	@name	CompetitionScoreRequest
 
+// SetScore is POST /v1/competitions/{id}/scores.
+//
+//	@Summary		Puan yaz
+//	@Description	Katılımcının bir aşamadaki el ile puanını deftere yazar (stageId yoksa ilk aşama). points en çok üç ondalıklı sayı, ±1000000000 içinde (invalid_points). replacesId kişinin gördüğü canlı puandır: verilirse o satır reason ile geri çekilir ve yenisi yazılır (neden yoksa 400 reason_required). Canlı puan replacesId değilse, ya da replacesId yokken canlı puan var ve reason verilmemişse hiçbir şey yazılmaz: 409 score_changed, current alanında canlı puan (yoksa null). Kimse üyesi olduğu katılımcının puanını yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				setCompetitionScore
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Param			body	body		CompetitionScoreRequest	true	"Katılımcı, puan, düzeltilen satır ve neden"
+//	@Success		201		{object}	CompetitionEntry
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde puan değil (invalid_body), entrantId ya da points yok (missing_field), puan geçersiz (invalid_points), katılımcı etkin değil (unknown_entrant), aşama yarışmanın değil (unknown_stage), neden yok (reason_required), aşama el ile puan almıyor ya da neden çok uzun"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi katılımcının üyesi (own_entrant)"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Canlı puan değişmiş (score_changed; current: canlı puan), yarışma iptal edilmiş (competition_status) ya da aynı anda yazılan başka puan"
+//	@Router			/competitions/{id}/scores [post]
 func (h *CompetitionHandler) SetScore(c fiber.Ctx) error {
 	var body scoreBody
 	if err := c.Bind().Body(&body); err != nil {
@@ -277,6 +544,25 @@ func (h *CompetitionHandler) SetScore(c fiber.Ctx) error {
 	})
 }
 
+// RevokeEntry is POST /v1/competitions/{id}/entries/{entryId}/revoke.
+//
+//	@Summary		Puan satırını geri çek
+//	@Description	Defterdeki canlı bir satırı nedeniyle geri çeker (silinmez; revokedAt, revokeReason dolar). Neden zorunlu (reason_required), en çok 1000 karakter. Zaten geri çekilmiş satır 409; kimse üyesi olduğu katılımcının satırını geri çekemez (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				revokeCompetitionEntry
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string						true	"Yarışma"	format(uuid)
+//	@Param			entryId	path		string						true	"Defter satırı"	format(uuid)
+//	@Param			body	body		CompetitionReasonRequest	true	"Geri çekme nedeni"
+//	@Success		200		{object}	CompetitionEntry
+//	@Failure		400		{object}	openapi.Problem	"id, entryId ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi katılımcının üyesi (own_entrant)"
+//	@Failure		404		{object}	openapi.Problem	"Yarışma, etkinliği ya da satır yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Satır zaten geri çekilmiş ya da yarışma iptal edilmiş (competition_status)"
+//	@Router			/competitions/{id}/entries/{entryId}/revoke [post]
 func (h *CompetitionHandler) RevokeEntry(c fiber.Ctx) error {
 	var body reasonBody
 	if err := c.Bind().Body(&body); err != nil {
@@ -292,6 +578,21 @@ func (h *CompetitionHandler) RevokeEntry(c fiber.Ctx) error {
 	})
 }
 
+// Entries is GET /v1/competitions/{id}/entries.
+//
+//	@Summary		Puan defterini listele
+//	@Description	Yarışmanın defter satırları, geri çekilenler dahil, en eskisi önce: kim, hangi yetkiyle (basis), ne zaman yazdı ve geri çekti. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				listCompetitionEntries
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Success		200		{array}		CompetitionEntry
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı okuma yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/competitions/{id}/entries [get]
 func (h *CompetitionHandler) Entries(c fiber.Ctx) error {
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		list, err := h.svc.Entries(c.Context(), p, id)
@@ -299,9 +600,105 @@ func (h *CompetitionHandler) Entries(c fiber.Ctx) error {
 	})
 }
 
+// Leaderboard is GET /v1/competitions/{id}/leaderboard.
+//
+//	@Summary		Sıralamayı al
+//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				getCompetitionLeaderboard
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Success		200		{object}	CompetitionLeaderboard
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı okuma yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/competitions/{id}/leaderboard [get]
 func (h *CompetitionHandler) Leaderboard(c fiber.Ctx) error {
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		board, err := h.svc.Leaderboard(c.Context(), p, id)
 		return board, fiber.StatusOK, err
 	})
 }
+
+// competitionDoc is competition.Competition for the document: its Stages'
+// config is any JSON, which swag cannot read from json.RawMessage.
+type competitionDoc struct {
+	ID      uuid.UUID `json:"id"`
+	EventID uuid.UUID `json:"eventId"`
+	// OwnerTeam is the Event's.
+	OwnerTeam   string `json:"ownerTeam" example:"WEBLAB"`
+	Name        string `json:"name" example:"AGC Hafta 1"`
+	Description string `json:"description"`
+	EntrantMode string `json:"entrantMode" example:"individual"`
+	// Status is draft, open, running, closed or cancelled.
+	Status       string                `json:"status" example:"draft"`
+	CancelReason string                `json:"cancelReason,omitempty"`
+	Stages       []competitionStageDoc `json:"stages"`
+	CreatedBy    *uuid.UUID            `json:"createdBy,omitempty"`
+	ArchivedAt   *time.Time            `json:"archivedAt,omitempty"`
+	ArchivedBy   *uuid.UUID            `json:"archivedBy,omitempty"`
+	CreatedAt    time.Time             `json:"createdAt"`
+	UpdatedAt    time.Time             `json:"updatedAt"`
+} //	@name	Competition
+
+// competitionStageDoc is competition.Stage for the document.
+type competitionStageDoc struct {
+	ID            uuid.UUID `json:"id"`
+	CompetitionID uuid.UUID `json:"competitionId"`
+	Position      int       `json:"position" example:"1"`
+	Name          string    `json:"name"`
+	// Strategy is the Scoring strategy; manual takes scores typed in.
+	Strategy string `json:"strategy" example:"manual"`
+	// Config is the strategy's settings, any JSON ({} for manual).
+	Config        any        `json:"config"`
+	ConfigVersion int        `json:"configVersion" example:"1"`
+	StartsAt      *time.Time `json:"startsAt,omitempty"`
+	EndsAt        *time.Time `json:"endsAt,omitempty"`
+	CreatedAt     time.Time  `json:"createdAt"`
+	UpdatedAt     time.Time  `json:"updatedAt"`
+} //	@name	CompetitionStage
+
+// competitionEntryDoc is competition.Entry for the document: points is a
+// JSON number with at most three decimals (scoring.Points).
+type competitionEntryDoc struct {
+	ID            uuid.UUID `json:"id"`
+	CompetitionID uuid.UUID `json:"competitionId"`
+	StageID       uuid.UUID `json:"stageId"`
+	EntrantID     uuid.UUID `json:"entrantId"`
+	// Source is where the row came from; manual for a score typed in.
+	Source     string     `json:"source" example:"manual"`
+	Points     *float64   `json:"points" example:"50.5"`
+	OccurredAt time.Time  `json:"occurredAt"`
+	RecordedAt time.Time  `json:"recordedAt"`
+	RecordedBy *uuid.UUID `json:"recordedBy,omitempty"`
+	// Basis is its writer's authority: privileged, leader, member_setting
+	// or staff; empty on rows written before it was kept.
+	Basis        string     `json:"basis,omitempty" example:"leader"`
+	ReplacesID   *uuid.UUID `json:"replacesId,omitempty"`
+	RevokedAt    *time.Time `json:"revokedAt,omitempty"`
+	RevokedBy    *uuid.UUID `json:"revokedBy,omitempty"`
+	RevokeReason string     `json:"revokeReason,omitempty"`
+	RevokedBasis string     `json:"revokedBasis,omitempty"`
+} //	@name	CompetitionEntry
+
+// competitionLeaderboardDoc is competition.Leaderboard for the document.
+type competitionLeaderboardDoc struct {
+	CompetitionID uuid.UUID                      `json:"competitionId"`
+	StageID       uuid.UUID                      `json:"stageId"`
+	Strategy      string                         `json:"strategy" example:"manual"`
+	Rows          []competitionLeaderboardRowDoc `json:"rows"`
+} //	@name	CompetitionLeaderboard
+
+// competitionLeaderboardRowDoc is competition.LeaderboardRow for the
+// document: an Entrant without a score has neither rank nor score.
+type competitionLeaderboardRowDoc struct {
+	Rank        *int                 `json:"rank" example:"1"`
+	EntrantID   uuid.UUID            `json:"entrantId"`
+	DisplayName string               `json:"displayName" example:"Ayşe Işık"`
+	Members     []competition.Member `json:"members"`
+	Score       *float64             `json:"score" example:"50.5"`
+	// EntryID is the Entrant's live manual score in the Stage.
+	EntryID *uuid.UUID `json:"entryId"`
+} //	@name	CompetitionLeaderboardRow

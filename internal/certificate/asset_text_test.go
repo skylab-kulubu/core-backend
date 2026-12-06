@@ -336,6 +336,8 @@ func TestConvertAssetTextRefusals(t *testing.T) {
 		code        string
 		err         error
 		unavailable bool
+		// unavailableCode is a 503 (UnavailableError) with this code.
+		unavailableCode string
 	}{
 		"nothing chosen":        {req: conversionRequest(), code: certificate.CodeBackgroundTextSelectionEmpty},
 		"not convertible":       {req: conversionRequest("3", "7"), code: certificate.CodeBackgroundTextSelectionEmpty},
@@ -350,7 +352,7 @@ func TestConvertAssetTextRefusals(t *testing.T) {
 			return r
 		}(), code: certificate.CodeLayoutElementCount},
 		"no pdf-tools": {noTools: true, req: conversionRequest("3"), unavailable: true},
-		"no storage":   {noUploads: true, req: conversionRequest("3"), code: certificate.CodeAssetStorageUnavailable},
+		"no storage":   {noUploads: true, req: conversionRequest("3"), unavailableCode: certificate.CodeAssetStorageUnavailable},
 		"someone else": {someoneElse: true, req: conversionRequest("3"), err: certificate.ErrNotFound},
 		"bad kind": {req: func() certificate.TextConversionRequest {
 			r := conversionRequest("3")
@@ -386,6 +388,11 @@ func TestConvertAssetTextRefusals(t *testing.T) {
 			switch {
 			case tc.code != "":
 				refusedWith(t, err, tc.code)
+			case tc.unavailableCode != "":
+				var unavailable *certificate.UnavailableError
+				if !errors.As(err, &unavailable) || unavailable.Code != tc.unavailableCode || errors.Is(err, certificate.ErrInvalid) {
+					t.Fatalf("got %v, want %s", err, tc.unavailableCode)
+				}
 			case tc.unavailable:
 				var unavailable *certificate.UnavailableError
 				if !errors.As(err, &unavailable) || unavailable.Code != certificate.CodePDFToolsUnavailable {
@@ -406,6 +413,38 @@ func TestConvertAssetTextRefusals(t *testing.T) {
 
 // Someone who may read the PDF (its uploader) but may not upload a
 // certificate asset is refused before pdf-tools strips anything.
+// A template's reader (DK) sees its asset's size, not its text, and may
+// not convert it: the text routes stay with who may edit the template.
+func TestAssetTextStaysWithTheTemplatesEditors(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	tools := &textToolsContract{inspect: certificateInspect(), stripped: []byte("%PDF-1.7 stripped")}
+	c := newTextCertificates(t, tools, true, true)
+	layout := certificate.Layout{
+		Width: 1123, Height: 794, Orientation: "landscape", BackgroundMediaID: &c.original,
+		Elements: []certificate.Element{
+			{ID: "name", Kind: "recipientName", X: 100, Y: 300, Width: 900, Height: 80, FontSize: 48},
+			{ID: "qr", Kind: "verificationQr", X: 950, Y: 620, Width: 130, Height: 130},
+		},
+	}
+	if _, err := c.service.CreateTemplate(ctx, c.editor, certificate.TemplateDraft{Name: "WEBLAB", OwnerTeam: "WEBLAB", SourceKind: "upload", Layout: layout}); err != nil {
+		t.Fatal(err)
+	}
+	dk := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/DK"}}
+	if _, err := c.service.AssetInfo(ctx, dk, c.original); err != nil {
+		t.Fatalf("info: %v", err)
+	}
+	if _, err := c.service.AssetText(ctx, dk, c.original, nil); !errors.Is(err, certificate.ErrNotFound) {
+		t.Fatalf("text: %v", err)
+	}
+	if _, err := c.service.ConvertAssetText(ctx, dk, c.original, conversionRequest("3")); !errors.Is(err, certificate.ErrNotFound) {
+		t.Fatalf("conversion: %v", err)
+	}
+	if len(tools.strips) != 0 {
+		t.Fatalf("pdf-tools stripped %v", tools.strips)
+	}
+}
+
 func TestConvertAssetTextNeedsTheUploadRight(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

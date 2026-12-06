@@ -45,21 +45,21 @@ func (h *URLHandler) TrustProxies(ranges clientip.Ranges) *URLHandler {
 }
 
 type urlBody struct {
-	URL   string `json:"url"`
-	Alias string `json:"alias"`
-}
+	URL   string `json:"url" example:"https://example.com/etkinlik"`
+	Alias string `json:"alias" example:"gecekodu"`
+} //	@name	ShortLinkRequest
 
 type formLinkBody struct {
-	URL     string     `json:"url"`
-	Label   string     `json:"label"`
-	Alias   string     `json:"alias"`
-	ActorID *uuid.UUID `json:"actorId"`
-}
+	URL     string     `json:"url" example:"https://forms.example.com/f/5f7c2a8e-0000-4000-8000-000000000001"`
+	Label   string     `json:"label" example:"Gecekodu başvurusu"`
+	Alias   string     `json:"alias" example:"gecekodu-2026"`
+	ActorID *uuid.UUID `json:"actorId" example:"5f7c2a8e-0000-4000-8000-000000000002"`
+} //	@name	FormShortLinkRequest
 
 type formAliasBody struct {
-	Alias      string `json:"alias"`
-	Suggestion string `json:"suggestion"`
-}
+	Alias      string `json:"alias" example:"gecekodu"`
+	Suggestion string `json:"suggestion" example:"Gecekodu 2026"`
+} //	@name	FormShortLinkRenameRequest
 
 func urlError(c fiber.Ctx, err error) error {
 	switch {
@@ -90,12 +90,56 @@ func urlError(c fiber.Ctx, err error) error {
 	}
 }
 
+// Redirect is GET /v1/go/{alias}: the hop behind skyl.app/{alias}.
+//
+//	@Summary		Kısa bağlantıyı aç
+//	@Description	skyl.app/{alias} buraya gelir: tıklamayı sayar ve hedefe 302 ile yönlendirir (bağlantı değişebildiği için kalıcı değil). Yeniden adlandırılmış bir bağlantının eski takma adı da çalışır. Sorgudaki utm_* etiketleri hedef adrese eklenir; utm_source yoksa User-Agent ve Referer'dan kanal çıkarılır (ör. Instagram'dan gelen tıklama) ve o da eklenir. Token göndermeden çağrılır; geçerli bir token gönderilirse tıklama kişinin hesabı izin veriyorsa kişiye yazılır. Bilinmeyen takma ad 404 problem; kapatılmış bağlantı da JSON'da 404. HTML'i JSON'a yeğleyen tarayıcı (Accept) problem yerine HTML sayfa alır: bilinmeyen takma adda 404, kapatılmış bağlantıda 410.
+//	@ID				openShortLink
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Security
+//	@Produce		html,plain
+//	@Param			alias			path		string	true	"Takma ad"
+//	@Param			utm_source		query		string	false	"Kanal; hedefe eklenir ve tıklamada sayılır"
+//	@Param			utm_medium		query		string	false	"Ortam (qr: QR'dan okutuldu)"
+//	@Param			utm_campaign	query		string	false	"Kampanya"
+//	@Param			utm_term		query		string	false	"Terim"
+//	@Param			utm_content		query		string	false	"İçerik"
+//	@Success		302				{string}	string			"Hedefe yönlendirme; gövde durum metni (Found)"
+//	@Header			302				{string}	Location		"Hedef adres, UTM etiketleriyle"
+//	@Failure		401				{object}	openapi.Problem	"Gönderilen token geçersiz ya da hesap engelli"
+//	@Failure		404				{object}	openapi.Problem	"Takma ad yok ya da bağlantı kapatılmış (HTML isteyen tarayıcıya HTML sayfa)"
+//	@Failure		410				{string}	string			"Bağlantı kapatılmış (yalnız HTML isteyen tarayıcıya, HTML sayfa)"
+//	@Failure		503				{object}	openapi.Problem	"Token gönderildi ama tıklamanın kişiye yazılıp yazılamayacağı okunamadı"
+//	@Router			/go/{alias} [get]
 func (h *URLHandler) Redirect(c fiber.Ctx) error {
 	return h.redirect(c, shorturl.UTM{})
 }
 
 // RedirectChannel serves skyl.app/alias/ig: the suffix names the channel the
 // link was shared on and wins over a utm_source in the query.
+//
+//	@Summary		Kısa bağlantıyı kanal koduyla aç
+//	@Description	skyl.app/{alias}/{channel} buraya gelir: GET /go/{alias} gibi tıklamayı sayar ve 302 ile yönlendirir; kanal kodu tıklamanın ve hedefe eklenen utm_source'un yerine geçer: ig (instagram), wa (whatsapp), in (linkedin), yt (youtube), ma (email). Bilinmeyen kod etiket koymaz, bağlantı yine açılır. Token göndermeden çağrılır; geçerli bir token gönderilirse tıklama kişinin hesabı izin veriyorsa kişiye yazılır. Bilinmeyen takma ad ya da kapatılmış bağlantı 404 problem; HTML'i yeğleyen tarayıcı HTML sayfa alır (404 ya da kapatılmışsa 410).
+//	@ID				openShortLinkChannel
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Security
+//	@Produce		html,plain
+//	@Param			alias			path		string	true	"Takma ad"
+//	@Param			channel			path		string	true	"Kanal kodu (bilinmeyen kod etiketsiz açılır)"
+//	@Param			utm_source		query		string	false	"Kanal; kanal kodu tanınıyorsa onun yerine geçer"
+//	@Param			utm_medium		query		string	false	"Ortam (qr: QR'dan okutuldu)"
+//	@Param			utm_campaign	query		string	false	"Kampanya"
+//	@Param			utm_term		query		string	false	"Terim"
+//	@Param			utm_content		query		string	false	"İçerik"
+//	@Success		302				{string}	string			"Hedefe yönlendirme; gövde durum metni (Found)"
+//	@Header			302				{string}	Location		"Hedef adres, UTM etiketleriyle"
+//	@Failure		401				{object}	openapi.Problem	"Gönderilen token geçersiz ya da hesap engelli"
+//	@Failure		404				{object}	openapi.Problem	"Takma ad yok ya da bağlantı kapatılmış (HTML isteyen tarayıcıya HTML sayfa)"
+//	@Failure		410				{string}	string			"Bağlantı kapatılmış (yalnız HTML isteyen tarayıcıya, HTML sayfa)"
+//	@Failure		503				{object}	openapi.Problem	"Token gönderildi ama tıklamanın kişiye yazılıp yazılamayacağı okunamadı"
+//	@Router			/go/{alias}/{channel} [get]
 func (h *URLHandler) RedirectChannel(c fiber.Ctx) error {
 	return h.redirect(c, shorturl.ChannelUTM(c.Params("channel")))
 }
@@ -130,10 +174,33 @@ func (h *URLHandler) redirect(c fiber.Ctx, channel shorturl.UTM) error {
 	if err != nil {
 		return urlError(c, err)
 	}
+	// 302: a short link's target and its count change (it may be edited,
+	// closed or renamed), so no browser may keep the hop as permanent.
 	c.Set(fiber.HeaderLocation, utm.FillInto(u.URL))
-	return c.SendStatus(fiber.StatusMovedPermanently)
+	return c.SendStatus(fiber.StatusFound)
 }
 
+// QR is GET /v1/go/{alias}/qr: the link's QR code, PNG or SVG.
+//
+//	@Summary		Kısa bağlantının QR kodunu al
+//	@Description	Bağlantının (skyl.app/{alias}) QR kodu, PNG ya da SVG. Sorgudaki utm_* etiketleri koda yazılır (ör. afiş için utm_source=qr), böylece okutmalar tıklamalardan ayrı sayılır; bilinen bir kanalın kodu (ig, wa, in, yt, ma) köşeye basılır. Giriş yok. Yeniden adlandırılmış bağlantının eski takma adı da çalışır.
+//	@ID				getShortLinkQR
+//	@Tags			Kısa bağlantılar
+//	@Security
+//	@Produce		png,image/svg+xml
+//	@Param			alias			path		string	true	"Takma ad"
+//	@Param			format			query		string	false	"svg ise SVG, başka her değer PNG"	Enums(png,svg)
+//	@Param			size			query		int		false	"PNG kenarı, piksel; 64–1024 dışı 256 olur"	default(256)
+//	@Param			logo			query		string	false	"1, true ya da yes: ortada kulüp logosu"
+//	@Param			utm_source		query		string	false	"Kanal; koda yazılır"
+//	@Param			utm_medium		query		string	false	"Ortam; koda yazılır"
+//	@Param			utm_campaign	query		string	false	"Kampanya; koda yazılır"
+//	@Param			utm_term		query		string	false	"Terim; koda yazılır"
+//	@Param			utm_content		query		string	false	"İçerik; koda yazılır"
+//	@Success		200				{file}		binary			"QR kodu (image/png ya da image/svg+xml)"
+//	@Failure		400				{object}	openapi.Problem	"Kod çizilemedi (içerik çok uzun)"
+//	@Failure		404				{object}	openapi.Problem	"Takma ad yok"
+//	@Router			/go/{alias}/qr [get]
 func (h *URLHandler) QR(c fiber.Ctx) error {
 	u, err := h.svc.Lookup(c.Context(), c.Params("alias"))
 	if err != nil {
@@ -161,6 +228,20 @@ func (h *URLHandler) QR(c fiber.Ctx) error {
 	return c.Send(png)
 }
 
+// Availability is GET /v1/urls/availability?alias=: whether a link could
+// take alias.
+//
+//	@Summary		Takma adın boş olup olmadığına bak
+//	@Description	alias bir bağlantıya verilebilir mi: available false ise reason invalid (biçim: harf ya da rakamla başlar, en çok 64 karakter, harf, rakam, _ ve -), reserved (v1, health, go, urls, api, docs, c) ya da taken (başka bir bağlantının adı ya da eski adı). Yetki: bağlantı oluşturabilen (url:create, url:access, ADMIN ya da YK grubu) ya da form bağlantısı okuyabilen (url:forms, url:moderator, ADMIN, YK ya da DK grubu, global:read). Forms'un servis hesabı da url:forms ile çağırır.
+//	@ID				checkShortLinkAlias
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			alias	query		string	false	"Bakılan takma ad"
+//	@Success		200		{object}	shorturl.Availability
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yetki yok"
+//	@Router			/urls/availability [get]
 func (h *URLHandler) Availability(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -173,6 +254,21 @@ func (h *URLHandler) Availability(c fiber.Ctx) error {
 	return c.JSON(out)
 }
 
+// FormLink is GET /v1/urls/forms/{formId}: the form's short link.
+//
+//	@Summary		Formun kısa bağlantısını getir
+//	@Description	Bir Forms formunun kısa bağlantısı. Yetki: url:forms, url:moderator, ADMIN, YK ya da DK grubu, global:read. Forms'un servis hesabı url:forms ile çağırır.
+//	@ID				getFormShortLink
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			formId	path		string	true	"Formun kimliği"	format(uuid)
+//	@Success		200		{object}	shorturl.URL
+//	@Failure		400		{object}	openapi.Problem	"Form kimliği geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yetki yok"
+//	@Failure		404		{object}	openapi.Problem	"Formun bağlantısı yok"
+//	@Router			/urls/forms/{formId} [get]
 func (h *URLHandler) FormLink(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -189,6 +285,24 @@ func (h *URLHandler) FormLink(c fiber.Ctx) error {
 	return c.JSON(link)
 }
 
+// EnsureFormLink is PUT /v1/urls/forms/{formId}: the form's short link,
+// created when it has none.
+//
+//	@Summary		Formun kısa bağlantısını oluştur
+//	@Description	Formun bağlantısı yoksa oluşturur, varsa onu döner; iki durumda da 200. Var olan bağlantının etiketi label'dan farklıysa ve bağlantıyı bir etkinlik yönetmiyorsa etiket güncellenir; adresi ve takma adı değişmez. Yeni bağlantıda url formun kimliğini içermeli (şemasızsa https:// eklenir); alias formun önerdiği okunur ad (ADR 0033): alınmışsa -2, -3 … eklenir, hiçbiri boş değilse rastgele 8 karakter. actorId Forms'un adına çalıştığı kişi: core tanıyorsa bağlantıyı oluşturan o olur, tanımıyorsa çağıran. Yetki: url:forms, url:moderator, ADMIN ya da YK grubu. Forms'un servis hesabı url:forms ile çağırır.
+//	@ID				ensureFormShortLink
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			formId	path		string					true	"Formun kimliği"	format(uuid)
+//	@Param			body	body		formLinkBody			true	"Formun adresi, etiketi, önerilen takma ad, adına çalışılan kişi"
+//	@Success		200		{object}	shorturl.URL
+//	@Failure		400		{object}	openapi.Problem			"Form kimliği, gövde ya da adres geçersiz (adres formun kimliğini içermiyor)"
+//	@Failure		401		{object}	openapi.Problem			"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem			"Yetki yok"
+//	@Failure		409		{object}	openapi.Problem			"Boş takma ad bulunamadı"
+//	@Router			/urls/forms/{formId} [put]
 func (h *URLHandler) EnsureFormLink(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -209,6 +323,25 @@ func (h *URLHandler) EnsureFormLink(c fiber.Ctx) error {
 	return c.JSON(link)
 }
 
+// RenameFormLink is PATCH /v1/urls/forms/{formId}: the form's link under
+// another alias.
+//
+//	@Summary		Formun kısa bağlantısını yeniden adlandır
+//	@Description	Formun bağlantısına alias'ı verir; eski takma ad bu bağlantıya ayrılmış kalır ve yönlendirmeye devam eder. alias boşsa suggestion'dan okunur ad kurulur (alınmışsa -2, -3 …); kullanılamayan bir öneri reddedilir (400), rastgele ada düşülmez. Aynı ad verilirse bağlantı değişmeden döner. Bağlantıyı bir etkinlik yönetiyorsa takma ad yalnız etkinlik kaydedilince değişir: 403 event_managed. Yetki: url:forms, url:moderator, ADMIN ya da YK grubu. Forms'un servis hesabı url:forms ile çağırır.
+//	@ID				renameFormShortLink
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			formId	path		string						true	"Formun kimliği"	format(uuid)
+//	@Param			body	body		formAliasBody				true	"Yeni takma ad ya da boşsa öneri"
+//	@Success		200		{object}	shorturl.URL
+//	@Failure		400		{object}	openapi.Problem				"Form kimliği, gövde, takma ad ya da öneri geçersiz"
+//	@Failure		401		{object}	openapi.Problem				"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem				"Yetki yok ya da bağlantıyı etkinlik yönetiyor (event_managed)"
+//	@Failure		404		{object}	openapi.Problem				"Formun bağlantısı yok"
+//	@Failure		409		{object}	openapi.Problem				"Takma ad alınmış"
+//	@Router			/urls/forms/{formId} [patch]
 func (h *URLHandler) RenameFormLink(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -229,6 +362,21 @@ func (h *URLHandler) RenameFormLink(c fiber.Ctx) error {
 	return c.JSON(link)
 }
 
+// FormStats is GET /v1/urls/forms/{formId}/stats: the form link's clicks
+// by channel.
+//
+//	@Summary		Form bağlantısının kanal istatistiğini al
+//	@Description	Formun bağlantısının son 90 gündeki tıklamaları kanala (utm_source) göre; etiketsiz tıklamalar boş kaynakta, scans QR'dan okutulanlar. Formun bağlantısı yoksa sıfır. Yetki: url:forms, url:moderator, ADMIN, YK ya da DK grubu, global:read. Forms'un servis hesabı url:forms ile çağırır.
+//	@ID				getFormShortLinkStats
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			formId	path		string	true	"Formun kimliği"	format(uuid)
+//	@Success		200		{object}	shorturl.Stats
+//	@Failure		400		{object}	openapi.Problem	"Form kimliği geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yetki yok"
+//	@Router			/urls/forms/{formId}/stats [get]
 func (h *URLHandler) FormStats(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -261,6 +409,22 @@ func withSource(items []shorturl.URL, source string) []shorturl.URL {
 	return out
 }
 
+// Create is POST /v1/urls: a personal short link.
+//
+//	@Summary		Kısa bağlantı oluştur
+//	@Description	Kişinin kendi kısa bağlantısı. url şemasızsa https:// eklenir. alias boşsa rastgele 8 karakter; verilirse harf ya da rakamla başlar, en çok 64 karakter (harf, rakam, _ ve -), ayrılmış adlar (v1, health, go, urls, api, docs, c) ve başka bağlantının adı ya da eski adı alınamaz. Yetki: url:create ya da url:access, ya da ADMIN ya da YK grubu.
+//	@ID				createShortLink
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			body	body		urlBody			true	"Hedef adres ve isteğe bağlı takma ad"
+//	@Success		201		{object}	shorturl.URL
+//	@Failure		400		{object}	openapi.Problem	"Gövde, adres ya da takma ad geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yetki yok"
+//	@Failure		409		{object}	openapi.Problem	"Takma ad alınmış"
+//	@Router			/urls [post]
 func (h *URLHandler) Create(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -277,6 +441,21 @@ func (h *URLHandler) Create(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(created)
 }
 
+// ListMine is GET /v1/urls: the links the caller created.
+//
+//	@Summary		Kendi kısa bağlantılarını listele
+//	@Description	Kişinin oluşturduğu bağlantılar. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event ya da personal bağlantıyı yöneten tarafa göre süzer (başka değer boş liste). Yetki: url:get, url:access ya da url:moderator; ADMIN, YK ya da DK grubu; global:read.
+//	@ID				listMyShortLinks
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			lifecycle	query		string	false	"Etkin, kapatılmış ya da hepsi"	Enums(current,inactive,all)	default(current)
+//	@Param			source		query		string	false	"Yöneten taraf"	Enums(form,event,personal)
+//	@Success		200			{array}		shorturl.URL
+//	@Failure		400			{object}	openapi.Problem	"lifecycle geçersiz ya da kişinin kimliği uuid değil"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Yetki yok"
+//	@Router			/urls [get]
 func (h *URLHandler) ListMine(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -298,6 +477,21 @@ func (h *URLHandler) ListMine(c fiber.Ctx) error {
 	return c.JSON(withSource(items, c.Query("source")))
 }
 
+// ListAll is GET /v1/urls/all: every link.
+//
+//	@Summary		Bütün kısa bağlantıları listele
+//	@Description	Herkesin bağlantıları. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event ya da personal süzer (başka değer boş liste). Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read.
+//	@ID				listShortLinks
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			lifecycle	query		string	false	"Etkin, kapatılmış ya da hepsi"	Enums(current,inactive,all)	default(current)
+//	@Param			source		query		string	false	"Yöneten taraf"	Enums(form,event,personal)
+//	@Success		200			{array}		shorturl.URL
+//	@Failure		400			{object}	openapi.Problem	"lifecycle geçersiz"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Yetki yok"
+//	@Router			/urls/all [get]
 func (h *URLHandler) ListAll(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -319,6 +513,22 @@ func (h *URLHandler) ListAll(c fiber.Ctx) error {
 	return c.JSON(withSource(items, c.Query("source")))
 }
 
+// Restore is POST /v1/urls/{id}/restore: a disabled link back in use.
+//
+//	@Summary		Kapatılmış kısa bağlantıyı geri aç
+//	@Description	Kapatılmış bağlantıyı yeniden açar; yönlendirme sürer. Bir formun ya da etkinliğin bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu açar, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
+//	@ID				restoreShortLink
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Bağlantının kimliği"	format(uuid)
+//	@Success		200	{object}	shorturl.URL
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Yetki yok"
+//	@Failure		404	{object}	openapi.Problem	"Bağlantı yok"
+//	@Failure		409	{object}	openapi.Problem	"Bağlantıyı form ya da etkinlik yönetiyor (managed)"
+//	@Router			/urls/{id}/restore [post]
 func (h *URLHandler) Restore(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -335,6 +545,21 @@ func (h *URLHandler) Restore(c fiber.Ctx) error {
 	return c.JSON(restored)
 }
 
+// ListHits is GET /v1/urls/{id}/hits: the link's clicks, one by one.
+//
+//	@Summary		Kısa bağlantının tıklamalarını listele
+//	@Description	Bağlantının son 90 gündeki tıklamaları tek tek: zaman, istemci adresi, tarayıcı, yönlendiren, UTM etiketleri ve tıklayan giriş yapmışsa kimliği. Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read. Panel tıklamaları tek tek göstermez, yalnız GET /urls/{id}/stats özetini; bu liste (istemci adresi ve tarayıcı gibi kişisel alanlarla) moderasyon incelemesi için API'den okunur, bilerek panelsizdir.
+//	@ID				listShortLinkHits
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Bağlantının kimliği"	format(uuid)
+//	@Success		200	{array}		shorturl.Hit
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Yetki yok"
+//	@Failure		404	{object}	openapi.Problem	"Bağlantı yok"
+//	@Router			/urls/{id}/hits [get]
 func (h *URLHandler) ListHits(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -354,6 +579,21 @@ func (h *URLHandler) ListHits(c fiber.Ctx) error {
 // LinkStats is one link's clicks counted by day, channel, referring site and
 // device (?days=, 1 to 90, 30 when left out); no click's address or browser
 // string is in it.
+//
+//	@Summary		Kısa bağlantının tıklama özetini al
+//	@Description	Bağlantının son days takvim gününün (Europe/Istanbul, bugün dahil) tıklamaları sayılmış olarak: günlük (sıfırlar dahil, eskiden yeniye), kanal (bilinen kanal, other ya da etiketsiz için boş), yönlendiren site (www. olmadan, ilk 10, gerisi other), cihaz (mobile, tablet, desktop, bot, unknown); scans QR'dan okutulanlar. Hiçbir tıklamanın adresi ya da tarayıcısı yok. Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read her bağlantıyı; oluşturan kişi kendi bağlantısını url:get, url:access ya da url:moderator ile okur.
+//	@ID				getShortLinkStats
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Bağlantının kimliği"	format(uuid)
+//	@Param			days	query		int		false	"Gün sayısı, 1–90"	minimum(1)	maximum(90)	default(30)
+//	@Success		200		{object}	shorturl.LinkStats
+//	@Failure		400		{object}	openapi.Problem	"Kimlik ya da days geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yetki yok"
+//	@Failure		404		{object}	openapi.Problem	"Bağlantı yok"
+//	@Router			/urls/{id}/stats [get]
 func (h *URLHandler) LinkStats(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -378,6 +618,24 @@ func (h *URLHandler) LinkStats(c fiber.Ctx) error {
 	return c.JSON(stats)
 }
 
+// Update is PATCH /v1/urls/{id}: another target or alias.
+//
+//	@Summary		Kısa bağlantıyı değiştir
+//	@Description	Bağlantının hedefini (url, şemasızsa https:// eklenir) ve takma adını (alias) değiştirir; boş alan değişmez. Eski takma ad bu bağlantıya ayrılmış kalır. Bir formun bağlantısının hedefi ya da adı buradan değişmez: 409 managed (Forms'tan ya da etkinlikten değişir). Yetki: kendi bağlantısında url:update ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
+//	@ID				updateShortLink
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string			true	"Bağlantının kimliği"	format(uuid)
+//	@Param			body	body		urlBody			true	"Yeni hedef ve/veya takma ad"
+//	@Success		200		{object}	shorturl.URL
+//	@Failure		400		{object}	openapi.Problem	"Kimlik, gövde, adres ya da takma ad geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yetki yok"
+//	@Failure		404		{object}	openapi.Problem	"Bağlantı yok"
+//	@Failure		409		{object}	openapi.Problem	"Takma ad alınmış ya da bağlantıyı form yönetiyor (managed)"
+//	@Router			/urls/{id} [patch]
 func (h *URLHandler) Update(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {
@@ -398,6 +656,22 @@ func (h *URLHandler) Update(c fiber.Ctx) error {
 	return c.JSON(updated)
 }
 
+// Delete is DELETE /v1/urls/{id}: the link disabled, not erased.
+//
+//	@Summary		Kısa bağlantıyı kapat
+//	@Description	Bağlantıyı kapatır, silmez: yönlendirme durur (JSON'da 404, tarayıcıya 410 sayfası), takma ad başkasına verilmez, restore ile geri açılır. Bir formun ya da etkinliğin bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu kapatır, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
+//	@ID				deleteShortLink
+//	@Tags			Kısa bağlantılar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Bağlantının kimliği"	format(uuid)
+//	@Success		204	"Kapatıldı"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Yetki yok"
+//	@Failure		404	{object}	openapi.Problem	"Bağlantı yok"
+//	@Failure		409	{object}	openapi.Problem	"Bağlantıyı form ya da etkinlik yönetiyor (managed)"
+//	@Router			/urls/{id} [delete]
 func (h *URLHandler) Delete(c fiber.Ctx) error {
 	p, err := caller(c)
 	if err != nil {

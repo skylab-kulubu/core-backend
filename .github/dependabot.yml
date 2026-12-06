@@ -1,0 +1,45 @@
+# Weekly, one grouped pull request per ecosystem (ADR-0064, karar 4: the
+# update bot is Dependabot). gomod covers the service and the erasure
+# harness's stubs; docker the golang builder images (tag and digest) and the
+# runtime images of the same Dockerfiles; github-actions the workflows' actions
+# and e-skylab's shared workflows, pinned by commit SHA and their release
+# (# vX.Y.Z). PR titles follow Conventional Commits (pr.yml, ADR 0103):
+# build(deps) for modules and images, ci for actions.
+version: 2
+updates:
+  - package-ecosystem: "gomod"
+    directories:
+      - "/"
+      - "/test/erasure-harness/stubs"
+    schedule:
+      interval: "weekly"
+    groups:
+      go-modules:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "build"
+      include: "scope"
+  - package-ecosystem: "docker"
+    directories:
+      - "/"
+      - "/test/erasure-harness/stubs"
+    schedule:
+      interval: "weekly"
+    groups:
+      docker-images:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "build"
+      include: "scope"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "ci"
