@@ -8975,6 +8975,22 @@
                 },
                 "type": "object"
             },
+            "news.LinkedMediaRef": {
+                "properties": {
+                    "mediaId": {
+                        "type": "string"
+                    },
+                    "roles": {
+                        "description": "Roles: cover, gallery, body, og, attachment.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
             "news.Mode": {
                 "enum": [
                     "off",
@@ -9837,6 +9853,14 @@
                     },
                     "liveVersionId": {
                         "type": "string"
+                    },
+                    "media": {
+                        "description": "Media are the Media any version of the News links, with their roles\n(cover, gallery, body, og, attachment): what \"Görseli kaldır\" may\ntake off, an older version's included. Only for whoever removes\n(can.removeMedia).",
+                        "items": {
+                            "$ref": "#/components/schemas/news.LinkedMediaRef"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "ownerTeam": {
                         "$ref": "#/components/schemas/news.TeamRef"

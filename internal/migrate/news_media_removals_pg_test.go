@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 )
 
@@ -14,6 +15,27 @@ const (
 	newsMediaRemovalsVersion = "20261207120000"
 	newsMediaRemovalsDown    = newsMediaRemovalsVersion + "_news_media_removals.down.sql"
 )
+
+// undoNewsMediaRemovals rolls back the Media removals' migration when its
+// table is there (its link function replaces the News Media one), so that
+// an older News down can run; applying again brings it back.
+func undoNewsMediaRemovals(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	ctx := context.Background()
+	var present bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('public.news_media_removals') IS NOT NULL`).Scan(&present); err != nil {
+		t.Fatal(err)
+	}
+	if !present {
+		return
+	}
+	if _, err := pool.Exec(ctx, readDown(t, newsMediaRemovalsDown)); err != nil {
+		t.Fatalf("%s: %v", newsMediaRemovalsDown, err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version = `+newsMediaRemovalsVersion); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // "Görseli kaldır" (docs/news-workflow.md "Media"): up runs again over
 // itself; a removal unlinks the Media from every version of its News, a

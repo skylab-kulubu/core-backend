@@ -180,6 +180,29 @@ func versionWithout(ctx context.Context, q querier, v Version, err error) (Versi
 	return out[0], nil
 }
 
+// LinkedMediaRef is a Media a version of the News links and the roles it
+// has there (View.Media).
+type LinkedMediaRef struct {
+	MediaID uuid.UUID `json:"mediaId"`
+	// Roles: cover, gallery, body, og, attachment.
+	Roles []string `json:"roles"`
+}
+
+// linkedRoles are the Media the News's versions link, with their roles,
+// the newest version's first.
+func (s *PostgresStore) linkedRoles(ctx context.Context, newsID uuid.UUID) ([]LinkedMediaRef, error) {
+	rows, err := s.pool.Query(ctx, `SELECT m.media_id, array_agg(DISTINCT m.role ORDER BY m.role) FROM news_version_media m
+		JOIN news_versions v ON v.id = m.version_id WHERE v.news_id = $1
+		GROUP BY m.media_id ORDER BY max(v.number) DESC, min(m.position), m.media_id`, newsID)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, func(row pgx.Row) (LinkedMediaRef, error) {
+		var r LinkedMediaRef
+		return r, row.Scan(&r.MediaID, &r.Roles)
+	})
+}
+
 // RemovedMedia are the Media removed from the News: a version of it may
 // never name one again (MediaCheck).
 func (s *PostgresStore) RemovedMedia(ctx context.Context, newsID uuid.UUID) ([]uuid.UUID, error) {
@@ -191,6 +214,11 @@ func (s *PostgresStore) RemovedMedia(ctx context.Context, newsID uuid.UUID) ([]u
 		var id uuid.UUID
 		return id, row.Scan(&id)
 	})
+}
+
+// PageAddresser answers an image's page-size address (MediaLookup).
+type PageAddresser interface {
+	PageAddress(ctx context.Context, id uuid.UUID) (string, error)
 }
 
 // RemovedMediaReader reads the Media removed from a News (PostgresStore).
@@ -219,15 +247,16 @@ func (s *Service) RemoveMedia(ctx context.Context, p authz.Principal, id, mediaI
 	if err != nil {
 		return View{}, err
 	}
-	// The addresses the body shows the image at: its page address now.
+	// The address a body shows the image at: its page address, whatever
+	// its state now (MediaCheck gave it while it could be served).
 	var addresses []string
-	if s.addresses != nil {
-		refs, err := s.addresses.Published(ctx, []uuid.UUID{mediaID})
+	if pa, ok := s.media.(PageAddresser); ok {
+		url, err := pa.PageAddress(ctx, mediaID)
 		if err != nil {
 			return View{}, err
 		}
-		if ref, ok := refs[mediaID]; ok && ref.Image && ref.URL != "" {
-			addresses = append(addresses, ref.URL)
+		if url != "" {
+			addresses = append(addresses, url)
 		}
 	}
 	return s.transitionOf(ctx, p, id, revision, func(w *wtx, c *caller, a Access) error {

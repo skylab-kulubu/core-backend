@@ -25,11 +25,11 @@ func TestNewsMediaRemovalHTTP(t *testing.T) {
 	t.Parallel()
 	e := newNewsEnv(t, news.ModeOn)
 	ctx := context.Background()
-	cover, photo, shown := e.image("leader"), e.image("leader"), e.image("leader")
+	cover, photo, shown, extra := e.image("leader"), e.image("leader"), e.image("leader"), e.image("leader")
 	page := shown.Sizes["page"].URL
 	body := `<p>Metin</p><img src="` + page + `" alt="Sahne">`
 	id, _ := e.mustCreate("leader", newsAirlab, `{"kind":"haber","title":"Hack","summary":"Özet","body":`+jsonString(body)+`,
-		"cover":{"mediaId":"`+cover.ID+`","alt":"Takım"},"gallery":[{"mediaId":"`+photo.ID+`","alt":"Salon"}],
+		"cover":{"mediaId":"`+cover.ID+`","alt":"Takım"},"gallery":[{"mediaId":"`+photo.ID+`","alt":"Salon"},{"mediaId":"`+extra.ID+`","alt":"Fuaye"}],
 		"bodyImages":["`+shown.ID+`"],"seo":{"ogImageMediaId":"`+cover.ID+`"}}`)
 	e.mustAction("leader", id, "submit", "")
 	if r := e.approve("yk", id, ""); r.status != 200 {
@@ -56,6 +56,24 @@ func TestNewsMediaRemovalHTTP(t *testing.T) {
 	if can := e.doc(id)["can"].(map[string]any); can["removeMedia"] != true {
 		t.Errorf("YK's can: %v", can)
 	}
+	// Who removes reads every Media the versions link, with its roles; no
+	// one else does.
+	linked := func() map[string]string {
+		t.Helper()
+		out := map[string]string{}
+		list, _ := e.doc(id)["media"].([]any)
+		for _, m := range list {
+			ref := m.(map[string]any)
+			out[ref["mediaId"].(string)] = fmt.Sprint(ref["roles"])
+		}
+		return out
+	}
+	if got := linked(); got[cover.ID] != "[cover og]" || got[photo.ID] != "[gallery]" || got[shown.ID] != "[body]" || len(got) != 4 {
+		t.Errorf("YK's media %v", got)
+	}
+	if _, ok := newsDoc(t, e.send("leader", fiber.MethodGet, "/v1/news/"+id, ""))["media"]; ok {
+		t.Error("the Leader reads the media list")
+	}
 	wantStatus(t, "a Media the News does not link", remove("yk", uuid.NewString(), "").rawResponse, 404, news.CodeMediaNotFound)
 	wantStatus(t, "no Media id", remove("yk", "x", "").rawResponse, 400, "invalid_id")
 	wantStatus(t, "a long note", remove("yk", photo.ID, `{"note":"`+strings.Repeat("a", 2001)+`"}`).rawResponse, 422, news.CodeFieldInvalid)
@@ -64,8 +82,11 @@ func TestNewsMediaRemovalHTTP(t *testing.T) {
 	got := remove("yk", photo.ID, `{"note":"kişinin isteği"}`)
 	wantStatus(t, "YK removes the photo", got.rawResponse, 200, "")
 	live := newsDoc(t, got)["live"].(map[string]any)
-	if g, _ := live["gallery"].([]any); len(g) != 0 {
+	if g, _ := live["gallery"].([]any); len(g) != 1 || g[0].(map[string]any)["mediaId"] != extra.ID {
 		t.Errorf("the live gallery: %v", live["gallery"])
+	}
+	if _, ok := linked()[photo.ID]; ok {
+		t.Error("the removed photo is still in the media list")
 	}
 	if c, _ := live["cover"].(map[string]any); c["mediaId"] != cover.ID {
 		t.Errorf("the cover went too: %v", live["cover"])
@@ -118,11 +139,25 @@ func TestNewsMediaRemovalHTTP(t *testing.T) {
 	etag := e.send("leader", fiber.MethodGet, "/v1/news/"+id, "").etag
 	wantStatus(t, "the uploader names the removed photo",
 		e.patch("leader", id, etag, `{"gallery":[{"mediaId":"`+photo.ID+`","alt":"Salon"}]}`).rawResponse, 422, news.CodeMediaInvalid)
-	// A draft from the live version keeps neither, and its body loses the
-	// removed image's img.
-	draft := draftOf(t, e.patch("leader", id, etag, `{"summary":"Yeni özet"}`))
-	if g, _ := draft["gallery"].([]any); len(g) != 0 || strings.Contains(draft["body"].(string), page) {
-		t.Errorf("the draft: %v %s", draft["gallery"], draft["body"])
+	// A draft from the live version that only drops the other photo: its
+	// body keeps the removed image's img as the live version's (answers
+	// leave it out), so the submission only narrows and goes live at once.
+	patched := e.patch("leader", id, etag, `{"gallery":[]}`)
+	draft := draftOf(t, patched)
+	if strings.Contains(draft["body"].(string), page) {
+		t.Errorf("the answer's draft body: %s", draft["body"])
+	}
+	if w, _ := newsDoc(t, patched)["warnings"].([]any); len(w) != 0 {
+		t.Errorf("the draft's warnings: %v", w)
+	}
+	var draftBody string
+	if err := e.pool.QueryRow(ctx, `SELECT v.body FROM news n JOIN news_versions v ON v.id = n.draft_version_id WHERE n.id = $1`, id).
+		Scan(&draftBody); err != nil || draftBody != frozen {
+		t.Errorf("the draft's body %q, the live one's %q: %v", draftBody, frozen, err)
+	}
+	submitted := e.mustAction("leader", id, "submit", "")
+	if l, _ := submitted["live"].(map[string]any); submitted["pending"] != nil || l["approval"] != news.ApprovalRestricted {
+		t.Errorf("the narrowing waits: pending %v, live %v", submitted["pending"], submitted["live"])
 	}
 
 	// A narrowing afterwards passes the database's check.

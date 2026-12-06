@@ -100,6 +100,25 @@ func (l MediaLookup) NewsMedia(ctx context.Context, q MediaQuery) (map[uuid.UUID
 	return out, nil
 }
 
+// PageAddress answers PageAddresser: the page-size address an image of
+// the News purposes has, whatever its state now (a body named it while it
+// could be served).
+func (l MediaLookup) PageAddress(ctx context.Context, id uuid.UUID) (string, error) {
+	found, err := l.Media.GetMany(ctx, []uuid.UUID{id})
+	if err != nil {
+		return "", err
+	}
+	for _, m := range found {
+		if m.Purpose != media.PurposeNewsImage || m.Key == "" {
+			continue
+		}
+		if page, ok := l.Addresses.LinkedSizes(media.LinkedImageOf(m))[media.SizePage]; ok {
+			return page.URL, nil
+		}
+	}
+	return "", nil
+}
+
 // NewsAuthor answers media.NewsAuthors: whether p writes News now (the
 // News purposes' upload rule, authz.MediaUploaderNewsAuthor). A person
 // with news:manage, or who writes some Team's News (Capabilities'

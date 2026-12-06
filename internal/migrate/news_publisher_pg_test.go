@@ -24,8 +24,8 @@ const (
 // workflow's down can run; applying again brings them back.
 func undoNewsPublisher(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	for _, step := range []struct{ down, version string }{{newsMediaRemovalsDown, newsMediaRemovalsVersion},
-		{newsPublisherDown, newsPublisherVersion}, {newsNarrowsDown, newsNarrowsVersion}} {
+	undoNewsMediaRemovals(t, pool)
+	for _, step := range []struct{ down, version string }{{newsPublisherDown, newsPublisherVersion}, {newsNarrowsDown, newsNarrowsVersion}} {
 		if _, err := pool.Exec(context.Background(), readDown(t, step.down)); err != nil {
 			t.Fatalf("%s: %v", step.down, err)
 		}

@@ -307,7 +307,12 @@ its uploader too (`422 news_media_invalid`). A `media_removed` audit row
 (the note); a published News gets an `upsert` job (`media_removed`) and
 inscribed holds it without the Media. A narrowing afterwards writes the
 version read without it, which the database's narrowing check accepts (its
-Media only lose items, its body is the same).
+Media only lose items, its body is the same): a draft's write keeps the
+body's `img` at a removed address as it is (never shown), so a draft from
+the live version that only drops something still only narrows. The News's
+answer gives whoever removes (`can.removeMedia`) `media`: every Media any
+version links, with its roles (`cover`, `gallery`, `body`, `og`,
+`attachment`), an older version's included.
 
 **Known limit** (spec §10.5): `news_image` is a public purpose; a draft's
 image has an address no one can guess, but it opens before the News is
