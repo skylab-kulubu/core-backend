@@ -142,7 +142,7 @@ func TestNewsMediaRemovalHTTP(t *testing.T) {
 	// A draft from the live version that only drops the other photo: its
 	// body keeps the removed image's img as the live version's (answers
 	// leave it out), so the submission only narrows and goes live at once.
-	patched := e.patch("leader", id, etag, `{"gallery":[]}`)
+	patched := e.patch("leader", id, etag, `{"gallery":[],"changeNote":"Fuaye fotoğrafı çıkarıldı"}`)
 	draft := draftOf(t, patched)
 	if strings.Contains(draft["body"].(string), page) {
 		t.Errorf("the answer's draft body: %s", draft["body"])
