@@ -43,6 +43,7 @@ func (l MediaLookup) NewsMedia(ctx context.Context, q MediaQuery) (map[uuid.UUID
 		return out, nil
 	}
 	linked := map[uuid.UUID]bool{}
+	removed := map[uuid.UUID]bool{}
 	if q.NewsID != nil && l.Linked != nil {
 		ids, err := l.Linked.LinkedMedia(ctx, *q.NewsID)
 		if err != nil {
@@ -50,6 +51,17 @@ func (l MediaLookup) NewsMedia(ctx context.Context, q MediaQuery) (map[uuid.UUID
 		}
 		for _, id := range ids {
 			linked[id] = true
+		}
+		// A Media YK took off the News never comes back to it, even
+		// from the person who uploaded it ("Görseli kaldır").
+		if r, ok := l.Linked.(RemovedMediaReader); ok {
+			ids, err := r.RemovedMedia(ctx, *q.NewsID)
+			if err != nil {
+				return nil, err
+			}
+			for _, id := range ids {
+				removed[id] = true
+			}
 		}
 	}
 	found, err := l.Media.GetMany(ctx, q.IDs)
@@ -64,7 +76,7 @@ func (l MediaLookup) NewsMedia(ctx context.Context, q MediaQuery) (map[uuid.UUID
 		if m.Purpose != media.PurposeNewsImage && m.Purpose != media.PurposeNewsFile {
 			continue
 		}
-		if m.UploadedBy != caller && !linked[m.ID] {
+		if m.UploadedBy != caller && !linked[m.ID] || removed[m.ID] {
 			continue
 		}
 		ref := MediaRef{ID: m.ID, Image: m.Purpose == media.PurposeNewsImage, Name: m.Name,
@@ -86,6 +98,25 @@ func (l MediaLookup) NewsMedia(ctx context.Context, q MediaQuery) (map[uuid.UUID
 		out[m.ID] = ref
 	}
 	return out, nil
+}
+
+// PageAddress answers PageAddresser: the page-size address an image of
+// the News purposes has, whatever its state now (a body named it while it
+// could be served).
+func (l MediaLookup) PageAddress(ctx context.Context, id uuid.UUID) (string, error) {
+	found, err := l.Media.GetMany(ctx, []uuid.UUID{id})
+	if err != nil {
+		return "", err
+	}
+	for _, m := range found {
+		if m.Purpose != media.PurposeNewsImage || m.Key == "" {
+			continue
+		}
+		if page, ok := l.Addresses.LinkedSizes(media.LinkedImageOf(m))[media.SizePage]; ok {
+			return page.URL, nil
+		}
+	}
+	return "", nil
 }
 
 // NewsAuthor answers media.NewsAuthors: whether p writes News now (the

@@ -19,11 +19,12 @@ const (
 	newsPublisherDown    = newsPublisherVersion + "_news_publisher.down.sql"
 )
 
-// undoNewsPublisher rolls back the publisher's migration and the
-// narrowing check's, so that the workflow's down can run; applying again
-// brings them back.
+// undoNewsPublisher rolls back the Media removals' migration (its table
+// refers to news), the publisher's and the narrowing check's, so that the
+// workflow's down can run; applying again brings them back.
 func undoNewsPublisher(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
+	undoNewsMediaRemovals(t, pool)
 	for _, step := range []struct{ down, version string }{{newsPublisherDown, newsPublisherVersion}, {newsNarrowsDown, newsNarrowsVersion}} {
 		if _, err := pool.Exec(context.Background(), readDown(t, step.down)); err != nil {
 			t.Fatalf("%s: %v", step.down, err)
