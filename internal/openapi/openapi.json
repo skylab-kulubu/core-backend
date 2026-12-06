@@ -14414,7 +14414,7 @@
         },
         "/certificate-assets/{id}/info": {
             "get": {
-                "description": "Varlığın şablon düzenleyicisinin istediği boyutu, düzen pikseliyle (PDF'te pt × 96/72): PDF'in ilk sayfasının görünen kutusu, sayfa ve metin sayısıyla; resmin doğal boyutu. Yanıt kişinin tarayıcısında 5 dakika tutulur (private, max-age=300). Yalnız certificate_asset ve eski Medya; başka amaçlı Medya 404. Yetki: varlığı yükleyen ya da onu bağlayan bir şablonu yazabilen; başkasına 404.",
+                "description": "Varlığın şablon düzenleyicisinin istediği boyutu, düzen pikseliyle (PDF'te pt × 96/72): PDF'in ilk sayfasının görünen kutusu, sayfa ve metin sayısıyla; resmin doğal boyutu. Yanıt kişinin tarayıcısında 5 dakika tutulur (private, max-age=300). Yalnız certificate_asset ve eski Medya; başka amaçlı Medya 404. Yetki: varlığı yükleyen ya da onu bağlayan bir şablonu okuyabilen (salt okur da: DK, kulüp şablonunda Lider, etkinlik şablonunun okuru); başkasına 404.",
                 "operationId": "getCertificateAssetInfo",
                 "parameters": [
                     {
@@ -14493,7 +14493,7 @@
         },
         "/certificate-assets/{id}/preview": {
             "get": {
-                "description": "Düzenleyicinin arka planı çizdiği görsel: PDF'in sayfası uzun kenarı max piksel PNG olarak (pdf-tools), resim kendisi olarak. SVG sandbox CSP ile döner. Yanıt kişinin tarayıcısında 5 dakika tutulur (private, max-age=300; nosniff). Yetki: varlığı yükleyen ya da onu bağlayan bir şablonu yazabilen; başkasına 404.",
+                "description": "Düzenleyicinin arka planı çizdiği görsel: PDF'in sayfası uzun kenarı max piksel PNG olarak (pdf-tools), resim kendisi olarak. SVG sandbox CSP ile döner. Yanıt kişinin tarayıcısında 5 dakika tutulur (private, max-age=300; nosniff). Yetki: varlığı yükleyen ya da onu bağlayan bir şablonu okuyabilen (salt okur da: DK, kulüp şablonunda Lider, etkinlik şablonunun okuru); başkasına 404.",
                 "operationId": "getCertificateAssetPreview",
                 "parameters": [
                     {

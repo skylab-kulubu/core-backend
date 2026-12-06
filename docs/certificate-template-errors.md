@@ -105,7 +105,9 @@ An image background with a placement is drawn as an `<img>` in that box, under e
 
 ## Certificate assets
 
-The template editor reads a background's size and draws it from core. Both routes take a certificate asset (`certificate_asset`) or a Media uploaded without a purpose (`legacy`); another purpose's Media is `404`. They answer the Media's uploader, and whoever may edit a template (its draft or a published version) that links the Media; anyone else gets `404` too, as a Media link that is not the caller's does not say the Media exists.
+The template editor reads a background's size and draws it from core. Both routes take a certificate asset (`certificate_asset`) or a Media uploaded without a purpose (`legacy`); another purpose's Media is `404`. They answer the Media's uploader, and whoever may read a template (its draft or a published version) that links the Media, so a read-only viewer (DK, a member with `certificate:binding:manage`, a Leader on a club-wide template, an Event template's reader) sees the background too; anyone else gets `404` too, as a Media link that is not the caller's does not say the Media exists.
+
+The same people may link an asset: a draft (`POST`/`PUT /v1/certificate-templates`) that adds a background or an image element answers `422 media_not_linkable` for an asset the sender did not upload and reads no template of, as for one that does not exist. An Event template copied from a published template keeps that template's Media as they are.
 
 `GET /v1/certificate-assets/{id}/info` answers the asset's size in layout px:
 
@@ -121,7 +123,7 @@ Both answer `Cache-Control: private, max-age=300`: an asset does not change, and
 
 ## Background text conversion
 
-The text of a PDF background can become layers the editor edits (certificate editor v2, ticket 08). Both routes need pdf-tools and take the PDF assets the asset routes above take, for the same people; an image is `400 asset_type_unsupported`.
+The text of a PDF background can become layers the editor edits (certificate editor v2, ticket 08). Both routes need pdf-tools and take the PDF assets the asset routes above take, but only for the Media's uploader and whoever may edit a template that links it (a reader gets `404`); an image is `400 asset_type_unsupported`.
 
 `GET /v1/certificate-assets/{id}/text` lists the PDF's text, one piece per run (one style along a line, pdf-tools' `runs`), in reading order, without positions. `Cache-Control: private, max-age=300`.
 

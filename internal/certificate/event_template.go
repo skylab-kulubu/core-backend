@@ -218,7 +218,7 @@ func (s *service) CreateEventTemplate(ctx context.Context, p authz.Principal, ev
 	// several links. Its fonts are the source's: one archived since, or of
 	// a team the source's version was published for, stays as in the
 	// source (it prints from the copy's own version later).
-	if err := s.checkLayoutMedia(ctx, start.DraftLayout, Layout{}, start.DraftLayout, ev.OwnerTeam); err != nil {
+	if err := s.checkLayoutMedia(ctx, nil, start.DraftLayout, Layout{}, start.DraftLayout, ev.OwnerTeam); err != nil {
 		return Template{}, err
 	}
 	created, err := s.templates.CreateTemplate(ctx, Template{
