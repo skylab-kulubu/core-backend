@@ -115,7 +115,19 @@ func caller(c fiber.Ctx) (authz.Principal, error) {
 	return authz.Principal{
 		ID: ident.ID.String(), Groups: ident.Groups, Roles: ident.Roles,
 		Product: ident.Product, Client: ident.Client, ServiceAccount: ident.ServiceAccount,
+		Route: routePattern(c),
 	}, nil
+}
+
+// routePattern is the method and pattern of the route c matched
+// ("DELETE /v1/events/:id"): the role mode's disagreement count names the
+// endpoint by it, never by the path asked for, which can carry ids.
+func routePattern(c fiber.Ctx) string {
+	route := c.Route()
+	if route == nil || route.Path == "" {
+		return ""
+	}
+	return c.Method() + " " + route.Path
 }
 
 // auditUnavailableCode answers a Group write whose audit row could not be
