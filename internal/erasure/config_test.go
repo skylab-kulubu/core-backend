@@ -9,7 +9,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-func TestRegistryListsTheThreeServicesInSagaOrder(t *testing.T) {
+func TestRegistryListsTheFourServicesInSagaOrder(t *testing.T) {
 	t.Parallel()
 
 	got := erasure.Registry()
@@ -22,6 +22,10 @@ func TestRegistryListsTheThreeServicesInSagaOrder(t *testing.T) {
 			CommandPath: "/internal/v1/account-erasures/", WaitAfterIdentityClosed: 6 * time.Minute},
 		{Name: "forms", Step: user.DeletionStepEraseForms, URLVar: "ACCOUNT_ERASURE_FORMS_URL", Scope: "account-erase-forms",
 			CommandPath: "/internal/v1/account-erasures/"},
+		// SkyMail (ADR-0100): a public /v1 route (ADR 0101); its own account
+		// access gate refuses an older token, so no wait.
+		{Name: "skymail", Step: user.DeletionStepEraseSkyMail, URLVar: "ACCOUNT_ERASURE_SKYMAIL_URL", Scope: "account-erase-skymail",
+			CommandPath: "/v1/account-erasures/"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("registry = %+v", got)
@@ -42,6 +46,7 @@ func completeEnv() map[string]string {
 		"ACCOUNT_ERASURE_SKYNOTIFY_URL": "http://skynotify-backend:8080/",
 		"ACCOUNT_ERASURE_CMS_URL":       "http://inscribed:5000",
 		"ACCOUNT_ERASURE_FORMS_URL":     "https://forms-backend.internal",
+		"ACCOUNT_ERASURE_SKYMAIL_URL":   "http://skymail-backend:3000",
 		"ACCOUNT_ERASURE_CLIENT_ID":     "core-erasure",
 		"ACCOUNT_ERASURE_CLIENT_SECRET": "s3cr3t-value-never-printed",
 	}
@@ -77,6 +82,7 @@ func TestConfigRequiresEveryServiceAndTheClientWhenEnabled(t *testing.T) {
 		"ACCOUNT_ERASURE_SKYNOTIFY_URL",
 		"ACCOUNT_ERASURE_CMS_URL",
 		"ACCOUNT_ERASURE_FORMS_URL",
+		"ACCOUNT_ERASURE_SKYMAIL_URL",
 		"ACCOUNT_ERASURE_CLIENT_ID",
 		"ACCOUNT_ERASURE_CLIENT_SECRET",
 	} {
@@ -100,6 +106,7 @@ func TestConfigRejectsABadValueByNameOnly(t *testing.T) {
 		"ACCOUNT_ERASURE_SKYNOTIFY_URL": "skynotify-backend:8080",
 		"ACCOUNT_ERASURE_CMS_URL":       "ftp://cms-backend",
 		"ACCOUNT_ERASURE_FORMS_URL":     "http://forms-backend/?token=leak",
+		"ACCOUNT_ERASURE_SKYMAIL_URL":   "http://user:pass@skymail-backend:3000",
 		"ACCOUNT_ERASURE_ALERT_AFTER":   "-1h",
 		"PERIODIC_DESTRUCTION_INTERVAL": "4500h",
 	}
@@ -129,10 +136,10 @@ func TestConfigBuildsEndpointsInRegistryOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(config.Endpoints) != 3 {
+	if len(config.Endpoints) != 4 {
 		t.Fatalf("endpoints = %+v", config.Endpoints)
 	}
-	wantURLs := []string{"http://skynotify-backend:8080", "http://inscribed:5000", "https://forms-backend.internal"}
+	wantURLs := []string{"http://skynotify-backend:8080", "http://inscribed:5000", "https://forms-backend.internal", "http://skymail-backend:3000"}
 	for i, endpoint := range config.Endpoints {
 		if endpoint.Service != erasure.Registry()[i] || endpoint.BaseURL != wantURLs[i] {
 			t.Fatalf("endpoint[%d] = %+v", i, endpoint)

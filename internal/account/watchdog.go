@@ -25,6 +25,7 @@ const DefaultWatchdogInterval = 5 * time.Minute
 var knownSteps = []user.DeletionStep{
 	user.DeletionStepDisableIdentity, user.DeletionStepLogoutSessions, user.DeletionStepEraseContactConsents,
 	user.DeletionStepEraseSkyPassWallet, user.DeletionStepEraseCommunicationPreferences, user.DeletionStepEraseAppPreferences, user.DeletionStepEraseSkyNotify, user.DeletionStepEraseCMS, user.DeletionStepEraseForms,
+	user.DeletionStepEraseSkyMail,
 	user.DeletionStepAnonymizeCore, user.DeletionStepEraseProfile, user.DeletionStepEraseUploads,
 	user.DeletionStepDeleteIdentity,
 }
