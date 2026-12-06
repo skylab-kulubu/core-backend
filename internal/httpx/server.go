@@ -35,6 +35,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/openapi"
 	"github.com/skylab-kulubu/core-backend/internal/season"
+	"github.com/skylab-kulubu/core-backend/internal/shell"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
 	"github.com/skylab-kulubu/core-backend/internal/subjectrequest"
@@ -212,6 +213,15 @@ type Deps struct {
 	// configured Site clients the caller holds cms:access on, a hint for
 	// the UI (docs/authz-roles.md). Nil answers an empty list.
 	EditableSites *editablesites.Sites
+
+	// Shell answers the apps of GET /v1/users/me/shell, the launcher of
+	// every product's header (docs/shell.md). Nil answers no app.
+	Shell *shell.Launcher
+
+	// ShellProfiles reads the profile picture GET /v1/users/me/shell
+	// answers, without writing the person's record (the user store). Nil
+	// answers no picture.
+	ShellProfiles handlers.ShellProfileSource
 
 	// ManagedTeams answers the capabilities route's managedTeams: the Teams
 	// the caller is a Leader of, read from Keycloak
@@ -616,6 +626,16 @@ func New(deps Deps) *fiber.App {
 	app.Get("/v1/go", handlers.ShortLinkRoot)
 	app.Get("/v1/go/:alias", urls.Redirect)
 	app.Get("/v1/go/:alias/:channel", urls.RedirectChannel)
+	// The header of every product (docs/shell.md): a person's token from
+	// any client whose audience has core. Before the Group overage step and
+	// JIT: it reads the person's Groups and roles from Keycloak itself, and
+	// neither opens nor syncs their record from the token.
+	app.Get(handlers.ShellPath, handlers.NewShellHandler(shellAppsSource(deps.Shell), deps.ShellProfiles, func() media.Addresses {
+		if deps.Media == nil {
+			return media.Addresses{}
+		}
+		return deps.Media.Addresses()
+	}).Get)
 	// Before JIT and every product route: a Group overage token gets its
 	// Groups, or the request stops here. The short-link hops above use no
 	// Group and keep working while Keycloak is unreachable.
@@ -1205,4 +1225,13 @@ func editableSitesSource(sites *editablesites.Sites) handlers.EditableSitesSourc
 		return nil
 	}
 	return sites
+}
+
+// shellAppsSource keeps an unset Deps.Shell a nil interface, so the shell
+// handler neither asks it nor logs for it.
+func shellAppsSource(launcher *shell.Launcher) handlers.ShellAppsSource {
+	if launcher == nil {
+		return nil
+	}
+	return launcher
 }

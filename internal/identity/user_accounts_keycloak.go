@@ -159,6 +159,19 @@ func (k *Keycloak) AccountUser(ctx context.Context, id uuid.UUID) (AccountUser, 
 	}, nil
 }
 
+// ClubEmail answers the person's Club e-mail (ADR-0100), "" when they have
+// none: the first value of the clubEmail attribute, trimmed, read with core's
+// service account (GET /users/{id}, view-users). It is the apps launcher's
+// Mail rule (docs/shell.md); a person Keycloak does not know is ErrNotFound.
+// No error names the person.
+func (k *Keycloak) ClubEmail(ctx context.Context, id uuid.UUID) (string, error) {
+	u, err := k.AccountUser(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return u.attribute(clubEmailAttribute), nil
+}
+
 func (k *Keycloak) AccountCredentials(ctx context.Context, id uuid.UUID) ([]AccountCredential, error) {
 	var rows []struct {
 		ID          string `json:"id"`

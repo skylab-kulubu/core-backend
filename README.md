@@ -299,7 +299,7 @@ most:
 | Short links | `/v1/urls`, `/v1/go`, `/c/{serial}` | [form-short-links](docs/form-short-links.md), [short-link-stats](docs/short-link-stats.md) |
 | Forms | `/v1/forms/{formId}/responses`, Event form mappings | [form-response-tickets](docs/form-response-tickets.md), [form-mappings](docs/form-mappings.md) |
 | Consents and audiences | `/v1/consents`, `/v1/audiences`, `/v1/members` | [contact-consents](docs/contact-consents.md), [news-audience](docs/news-audience.md), [club-members](docs/club-members.md) |
-| Account and data | `/v1/users/me…`, `/v1/account-deletion-requests`, `/v1/subject-requests` | [account-self-service](docs/account-self-service.md), [account-self-delete](docs/account-self-delete.md) |
+| Account and data | `/v1/users/me…`, `/v1/account-deletion-requests`, `/v1/subject-requests` | [account-self-service](docs/account-self-service.md), [account-self-delete](docs/account-self-delete.md), [shell](docs/shell.md) (apps launcher, `/v1/users/me/shell`) |
 | Dashboard | `/v1/dashboard` | [dashboard-summary](docs/dashboard-summary.md), [github-activity](docs/github-activity.md) |
 | Public reads | `/v1/public/events.ics`, `/v1/public/…` | [public-events](docs/public-events.md) |
 
