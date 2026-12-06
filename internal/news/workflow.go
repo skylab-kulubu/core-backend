@@ -1013,7 +1013,7 @@ func (s *Service) RestoreVersion(ctx context.Context, p authz.Principal, id uuid
 	// What the version had passes again (YK's surfaces and featuring, a
 	// time now past): the checks refuse only what changes.
 	content, _, err = check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: content, now: now,
-		history: Imported(n)}.validate(ctx, content)
+		history: Imported(n), removed: n.removed.addresses}.validate(ctx, content)
 	if err != nil {
 		return View{}, err
 	}
@@ -1071,5 +1071,7 @@ func can(c *caller, n News, a Access) map[string]bool {
 		"unpublish": restricts(a) && published(n),
 		"archive":   a.Manage && open,
 		"unarchive": a.Manage && n.ArchivedAt != nil && n.TrashedAt == nil,
+		// "Görseli kaldır" (removal.go): any state but the trash.
+		"removeMedia": removesMedia(a) && n.TrashedAt == nil,
 	}
 }

@@ -697,6 +697,9 @@ func New(deps Deps) *fiber.App {
 		// The publisher's consistency check (ticket 10), ahead of /:id.
 		app.Get("/v1/news/consistency-check", nh.LastConsistencyCheck)
 		app.Post("/v1/news/consistency-check", nh.ConsistencyCheck)
+		// The five-at-once count and the surfaces' register, ahead of /:id.
+		app.Get("/v1/news/featured", nh.Featured)
+		app.Get("/v1/news/surfaces", nh.Surfaces)
 		app.Get("/v1/news/:id", nh.Get)
 		app.Patch("/v1/news/:id/draft", nh.PatchDraft)
 		app.Post("/v1/news/:id/trash", nh.Trash)
@@ -719,6 +722,8 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/news/:id/versions/:n/restore", nh.RestoreVersion)
 		app.Get("/v1/news/:id/diff", nh.Diff)
 		app.Get("/v1/news/:id/events", nh.Events)
+		// "Görseli kaldır" (ticket 11).
+		app.Post("/v1/news/:id/media/:mediaId/remove", nh.RemoveMedia)
 	}
 	// The team workspace (docs/team-workspace.md): mounted only while
 	// TEAM_WORKSPACE is pilot or on, so off answers every route 404.

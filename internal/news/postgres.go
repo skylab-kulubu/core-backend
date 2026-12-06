@@ -333,6 +333,9 @@ func (s *PostgresStore) withVersions(ctx context.Context, q querier, list []News
 			n.Live = byID[*n.LiveVersionID]
 		}
 	}
+	if err := withRemovals(ctx, q, list); err != nil {
+		return nil, err
+	}
 	return list, nil
 }
 

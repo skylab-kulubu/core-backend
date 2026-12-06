@@ -68,7 +68,7 @@ func (s *service) CreateTemplate(ctx context.Context, p authz.Principal, in Temp
 	if !s.authz.Allow(p, authz.Resource{Type: authz.TypeCertificateTemplate, OwnerTeam: in.OwnerTeam}, authz.Create) {
 		return Template{}, ErrForbidden
 	}
-	if err := s.checkLayoutMedia(ctx, in.Layout, Layout{}, Layout{}, in.OwnerTeam); err != nil {
+	if err := s.checkLayoutMedia(ctx, &p, in.Layout, Layout{}, Layout{}, in.OwnerTeam); err != nil {
 		return Template{}, err
 	}
 	item := Template{
@@ -100,7 +100,7 @@ func (s *service) UpdateTemplate(ctx context.Context, p authz.Principal, id uuid
 		}
 		existing.OwnerTeam = normalizeTeam(in.OwnerTeam)
 	}
-	if err := s.checkLayoutMedia(ctx, in.Layout, existing.DraftLayout, existing.DraftLayout, existing.OwnerTeam); err != nil {
+	if err := s.checkLayoutMedia(ctx, &p, in.Layout, existing.DraftLayout, existing.DraftLayout, existing.OwnerTeam); err != nil {
 		return Template{}, err
 	}
 	existing.Name = strings.TrimSpace(in.Name)
@@ -117,7 +117,12 @@ func (s *service) UpdateTemplate(ctx context.Context, p authz.Principal, id uuid
 // asset_type_unsupported there); an element's font a certificate font of
 // ownerTeam or the club, unless keptFonts (the draft before, or the layout
 // a copy starts from) has it already (checkLayoutFonts).
-func (s *service) checkLayoutMedia(ctx context.Context, layout, previous, keptFonts Layout, ownerTeam string) error {
+//
+// A layout p sent links only an asset p may use (mayUseAsset: p uploaded
+// it, or p may read a template that links it); any other is refused as if
+// it did not exist. A nil p is a layout core chose (the published template
+// an Event template copies), whose Media are linked as they are.
+func (s *service) checkLayoutMedia(ctx context.Context, p *authz.Principal, layout, previous, keptFonts Layout, ownerTeam string) error {
 	if err := s.checkLayoutFonts(ctx, layout, keptFonts, ownerTeam); err != nil {
 		return err
 	}
@@ -143,6 +148,37 @@ func (s *service) checkLayoutMedia(ctx context.Context, layout, previous, keptFo
 		if err := s.media.CheckLink(ctx, id, role); err != nil {
 			return err
 		}
+		if p != nil && role == media.RoleCertificateAsset {
+			if err := s.checkAssetOwner(ctx, *p, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// checkAssetOwner refuses an asset p may not use, as a Media link refuses
+// one that does not exist: a layout does not link another person's private
+// asset, which would then answer p through the template.
+func (s *service) checkAssetOwner(ctx context.Context, p authz.Principal, id uuid.UUID) error {
+	origins, ok := s.assets.(assetOrigins)
+	if !ok {
+		return nil
+	}
+	refused := &media.LinkRefusal{Err: media.ErrNotLinkable, MediaID: id, Role: media.RoleCertificateAsset}
+	origin, err := origins.AssetOrigin(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return refused
+	}
+	if err != nil {
+		return err
+	}
+	allowed, err := s.mayUseAsset(ctx, p, id, origin, authz.Read)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return refused
 	}
 	return nil
 }

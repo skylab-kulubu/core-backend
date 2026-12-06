@@ -2637,6 +2637,20 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		  AND to_regclass('public.users_first_name_fold_idx') IS NOT NULL
 		  AND to_regclass('public.users_last_name_fold_idx') IS NOT NULL`,
 	20261206180000: `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'member_states' AND column_name = 'disabled'`,
+	// "Görseli kaldır" (docs/news-workflow.md "Media"): the removals, the
+	// trigger that unlinks a removed Media, and the link function that
+	// leaves it out.
+	20261207120000: `
+		SELECT 1
+		WHERE to_regclass('public.news_media_removals') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE tgrelid = to_regclass('public.news_media_removals') AND tgname = 'news_media_removals_unlink'
+			  AND tgenabled = 'O' AND NOT tgisinternal
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc WHERE proname = 'sync_news_version_media' AND prosrc LIKE '%news_media_removals%'
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
