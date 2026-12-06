@@ -2182,6 +2182,9 @@
                         },
                         "type": "array",
                         "uniqueItems": false
+                    },
+                    "people": {
+                        "$ref": "#/components/schemas/news.People"
                     }
                 },
                 "type": "object"
@@ -2204,6 +2207,9 @@
                         },
                         "type": "array",
                         "uniqueItems": false
+                    },
+                    "people": {
+                        "$ref": "#/components/schemas/news.People"
                     }
                 },
                 "type": "object"
@@ -8886,6 +8892,44 @@
                 },
                 "type": "object"
             },
+            "news.FeaturedList": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/news.FeaturedNews"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "limit": {
+                        "description": "Limit is how many News are featured at once at most.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "news.FeaturedNews": {
+                "properties": {
+                    "featuredUntil": {
+                        "description": "FeaturedUntil is YK's term: when the featuring ends.",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string"
+                    },
+                    "publication": {
+                        "description": "Publication is live (on the surfaces now) or scheduled (approved\nfor later).",
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "news.GalleryImage": {
                 "properties": {
                     "alt": {
@@ -8931,6 +8975,22 @@
                 },
                 "type": "object"
             },
+            "news.LinkedMediaRef": {
+                "properties": {
+                    "mediaId": {
+                        "type": "string"
+                    },
+                    "roles": {
+                        "description": "Roles: cover, gallery, body, og, attachment.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
             "news.Mode": {
                 "enum": [
                     "off",
@@ -8960,6 +9020,66 @@
                         "uniqueItems": false
                     },
                     "nextCursor": {
+                        "type": "string"
+                    },
+                    "people": {
+                        "$ref": "#/components/schemas/news.People"
+                    }
+                },
+                "type": "object"
+            },
+            "news.PendingSummary": {
+                "properties": {
+                    "changeNote": {
+                        "type": "string"
+                    },
+                    "emailRequested": {
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "leaderReviewedAt": {
+                        "type": "string"
+                    },
+                    "leaderReviewedBy": {
+                        "type": "string"
+                    },
+                    "number": {
+                        "type": "integer"
+                    },
+                    "state": {
+                        "type": "string"
+                    },
+                    "submittedAt": {
+                        "type": "string"
+                    },
+                    "submittedBy": {
+                        "type": "string"
+                    },
+                    "surfaces": {
+                        "description": "Surfaces and EmailRequested are what the version itself asks for\n(not YK's terms).",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "news.People": {
+                "additionalProperties": {
+                    "$ref": "#/components/schemas/news.Person"
+                },
+                "type": "object"
+            },
+            "news.Person": {
+                "properties": {
+                    "displayName": {
                         "type": "string"
                     }
                 },
@@ -9095,6 +9215,15 @@
                 },
                 "type": "object"
             },
+            "news.RemoveMediaInput": {
+                "properties": {
+                    "note": {
+                        "description": "Note says why (the audit record keeps it).",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "news.RestrictInput": {
                 "properties": {
                     "endFeatured": {
@@ -9155,6 +9284,10 @@
                     "createdBy": {
                         "type": "string"
                     },
+                    "failingSince": {
+                        "description": "FailingSince is since when its publication to inscribed fails (the\npanel's \"Yayın bekliyor\").",
+                        "type": "string"
+                    },
                     "id": {
                         "type": "string"
                     },
@@ -9170,7 +9303,14 @@
                     "ownerTeamId": {
                         "type": "string"
                     },
+                    "pending": {
+                        "$ref": "#/components/schemas/news.PendingSummary"
+                    },
                     "pendingState": {
+                        "type": "string"
+                    },
+                    "publication": {
+                        "description": "Publication is where the News stands with its readers, as GET\n/v1/news/{id} answers it.",
                         "type": "string"
                     },
                     "publishAt": {
@@ -9197,6 +9337,18 @@
                     },
                     "updatedAt": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "news.SurfaceList": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/news.ProjectedTarget"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     }
                 },
                 "type": "object"
@@ -9702,6 +9854,14 @@
                     "liveVersionId": {
                         "type": "string"
                     },
+                    "media": {
+                        "description": "Media are the Media any version of the News links, with their roles\n(cover, gallery, body, og, attachment): what \"Görseli kaldır\" may\ntake off, an older version's included. Only for whoever removes\n(can.removeMedia).",
+                        "items": {
+                            "$ref": "#/components/schemas/news.LinkedMediaRef"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "ownerTeam": {
                         "$ref": "#/components/schemas/news.TeamRef"
                     },
@@ -9716,6 +9876,9 @@
                     },
                     "pendingVersionId": {
                         "type": "string"
+                    },
+                    "people": {
+                        "$ref": "#/components/schemas/news.People"
                     },
                     "publication": {
                         "description": "Publication is where the News stands with its readers: none,\nscheduled (approved for later), live, expired, unpublished or\narchived.",
@@ -14251,7 +14414,7 @@
         },
         "/certificate-assets/{id}/info": {
             "get": {
-                "description": "Varlığın şablon düzenleyicisinin istediği boyutu, düzen pikseliyle (PDF'te pt × 96/72): PDF'in ilk sayfasının görünen kutusu, sayfa ve metin sayısıyla; resmin doğal boyutu. Yanıt kişinin tarayıcısında 5 dakika tutulur (private, max-age=300). Yalnız certificate_asset ve eski Medya; başka amaçlı Medya 404. Yetki: varlığı yükleyen ya da onu bağlayan bir şablonu yazabilen; başkasına 404.",
+                "description": "Varlığın şablon düzenleyicisinin istediği boyutu, düzen pikseliyle (PDF'te pt × 96/72): PDF'in ilk sayfasının görünen kutusu, sayfa ve metin sayısıyla; resmin doğal boyutu. Yanıt kişinin tarayıcısında 5 dakika tutulur (private, max-age=300). Yalnız certificate_asset ve eski Medya; başka amaçlı Medya 404. Yetki: varlığı yükleyen ya da onu bağlayan bir şablonu okuyabilen (salt okur da: DK, kulüp şablonunda Lider, etkinlik şablonunun okuru); başkasına 404.",
                 "operationId": "getCertificateAssetInfo",
                 "parameters": [
                     {
@@ -14330,7 +14493,7 @@
         },
         "/certificate-assets/{id}/preview": {
             "get": {
-                "description": "Düzenleyicinin arka planı çizdiği görsel: PDF'in sayfası uzun kenarı max piksel PNG olarak (pdf-tools), resim kendisi olarak. SVG sandbox CSP ile döner. Yanıt kişinin tarayıcısında 5 dakika tutulur (private, max-age=300; nosniff). Yetki: varlığı yükleyen ya da onu bağlayan bir şablonu yazabilen; başkasına 404.",
+                "description": "Düzenleyicinin arka planı çizdiği görsel: PDF'in sayfası uzun kenarı max piksel PNG olarak (pdf-tools), resim kendisi olarak. SVG sandbox CSP ile döner. Yanıt kişinin tarayıcısında 5 dakika tutulur (private, max-age=300; nosniff). Yetki: varlığı yükleyen ya da onu bağlayan bir şablonu okuyabilen (salt okur da: DK, kulüp şablonunda Lider, etkinlik şablonunun okuru); başkasına 404.",
                 "operationId": "getCertificateAssetPreview",
                 "parameters": [
                     {
@@ -14654,7 +14817,7 @@
         },
         "/certificate-batches/{id}": {
             "get": {
-                "description": "Bir sertifika üretim partisi, sayıları ve işleriyle (jobs). Yetki: partinin etkinliğinde certificate:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da certificate:issue veya certificate:revoke rolüyle düzenleyici ekibin üyesi.",
+                "description": "Bir sertifika üretim partisi, sayıları ve işleriyle (jobs). Yetki: partinin etkinliğinde certificate:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da certificate:issue veya certificate:revoke rolüyle düzenleyici ekibin üyesi. Panel partileri etkinliğin parti listesinden okur ve yeniden dener; bu tekli okumayı bugün çağıran istemci yok, API kullanıcıları için açık.",
                 "operationId": "getCertificateBatch",
                 "parameters": [
                     {
@@ -16037,7 +16200,7 @@
         },
         "/certificates/verify/{serial}": {
             "get": {
-                "description": "Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
+                "description": "Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After). Site ve panel GET /public/certificates/{serial} kullanır; bu adres eski bağlantılar için tutulur.",
                 "operationId": "verifyCertificate",
                 "parameters": [
                     {
@@ -16156,7 +16319,7 @@
         },
         "/certificates/verify/{serial}/qr": {
             "get": {
-                "description": "Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR, PNG. size piksel cinsinden kenar uzunluğudur: 64–1024 dışı ya da sayı olmayan değer varsayılan 256'ya döner. İptal edilmiş sertifikanın QR'ı da gelir (doğrulama sayfası iptali gösterir). Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
+                "description": "Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR, PNG. size piksel cinsinden kenar uzunluğudur: 64–1024 dışı ya da sayı olmayan değer varsayılan 256'ya döner. İptal edilmiş sertifikanın QR'ı da gelir (doğrulama sayfası iptali gösterir). Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After). Bugün çağıran istemci yok (site doğrulama sayfası kendi QR'ını üretmez); doğrulama adresinin QR'ını isteyen dış kullanım için açık.",
                 "operationId": "getCertificateQR",
                 "parameters": [
                     {
@@ -17291,7 +17454,7 @@
         },
         "/competitions/{id}/entrants": {
             "get": {
-                "description": "Yarışmanın katılımcıları, en eskisi önce, üyelerinin bugünkü adlarıyla (hesabı silinen kişi 'Silinmiş kullanıcı'); çekilen ve diskalifiye edilenler dahil. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmanın katılımcıları, en eskisi önce, üyelerinin bugünkü adlarıyla (hesabı silinen kişi 'Silinmiş kullanıcı'); çekilen ve diskalifiye edilenler dahil. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi. Panel katılımcıları sıralamadan (leaderboard) ve aday listesinden okur; bu liste (çekilen ve diskalifiye edilenler dahil) API kullanıcıları içindir, bugün çağıran istemci yok.",
                 "operationId": "listCompetitionEntrants",
                 "parameters": [
                     {
@@ -20223,7 +20386,7 @@
                 ]
             },
             "get": {
-                "description": "Arşivde olmayan günü döner. Token göndermeden de çağrılabilir; taslak etkinliğin günü yalnız taslağı görebilene (düzenleyebilenler, Privileged okuyucu) döner, başkasına 404.",
+                "description": "Arşivde olmayan günü döner. Token göndermeden de çağrılabilir; taslak etkinliğin günü yalnız taslağı görebilene (düzenleyebilenler, Privileged okuyucu) döner, başkasına 404. Panel günleri etkinliğin gün listesinden (GET /events/{id}/days) okur; bu tekli okumayı bugün çağıran istemci yok, API kullanıcıları için açık.",
                 "operationId": "getEventDay",
                 "parameters": [
                     {
@@ -25992,7 +26155,7 @@
         },
         "/events/{id}/forms/{formId}/backfill": {
             "post": {
-                "description": "Panelin \"Bu kişilere de bilet yaz\" düğmesi: formun bütün yanıtlarının toplanmasını kuyruğa koyar (biletsiz yanıtlayanlar listesine yazılır, bilet yazılmaz). Gövde yok. Kuyruğa girdiyse 202 queued true; formun bekleyen bir toplaması varsa 200 queued false. Sırayla: etkinlik yok, arşivde ya da düzenlenemeyen taslak 404; düzenleme yetkisi yok 403; iptal edilmiş 409 event_cancelled; bitmiş 409 event_ended; form etkinliğin başvuru ya da ek formu değil 409 form_not_listed; başka güncel etkinlik formu kullanıyor 409 form_in_use; EVENTS_FORMS_ENABLED kapalı 503 forms_pull_off; formun Forms ekibinde değil 403 forms_access_denied; Forms okunamadı 503 forms_unavailable. Formun son isteğinden 15 dakika geçmeden 429 backfill_cooldown (Retry-After: kalan saniye). Her istek bir form_backfill_request günlük satırı yazar (kim olduğu yazılmaz). Yetki: etkinliği düzenleyebilen kişi (event:manage ya da ADMIN, YK grubu, etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi) ve formun Forms'taki ekibinde (sahip, editör ya da izleyici). Servis hesabı 403.",
+                "description": "Panelin form eşlemesindeki \"Yanıtları yeniden topla\" düğmesi: formun bütün yanıtlarının toplanmasını kuyruğa koyar (biletsiz yanıtlayanlar listesine yazılır, bilet yazılmaz). Gövde yok. Kuyruğa girdiyse 202 queued true; formun bekleyen bir toplaması varsa 200 queued false. Sırayla: etkinlik yok, arşivde ya da düzenlenemeyen taslak 404; düzenleme yetkisi yok 403; iptal edilmiş 409 event_cancelled; bitmiş 409 event_ended; form etkinliğin başvuru ya da ek formu değil 409 form_not_listed; başka güncel etkinlik formu kullanıyor 409 form_in_use; EVENTS_FORMS_ENABLED kapalı 503 forms_pull_off; formun Forms ekibinde değil 403 forms_access_denied; Forms okunamadı 503 forms_unavailable. Formun son isteğinden 15 dakika geçmeden 429 backfill_cooldown (Retry-After: kalan saniye). Her istek bir form_backfill_request günlük satırı yazar (kim olduğu yazılmaz). Yetki: etkinliği düzenleyebilen kişi (event:manage ya da ADMIN, YK grubu, etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi) ve formun Forms'taki ekibinde (sahip, editör ya da izleyici). Servis hesabı 403.",
                 "operationId": "backfillEventForm",
                 "parameters": [
                     {
@@ -33728,7 +33891,7 @@
         },
         "/news": {
             "get": {
-                "description": "Kişinin görebildiği haberler, en son değişen önce; sayfa doluysa nextCursor sonraki sayfanın cursor'ıdır. view: mine (varsayılan) kişinin yazdıkları; team Lideri olduğu ekiplerin (ve altlarındakilerin) haberleri; review Lider kararı bekleyen üye sürümleri (Lideri olduğu ekipler; news:manage ve news:approve için bütün ekipler); queue YK kararı bekleyen sürümler (yalnız news:approve); all bütün haberler (news:manage, news:approve, DK, global:read). queue ve all'u alamayan 403 news_view_not_allowed. state son sürümün durumuna (çöptekiler için trashed) göre süzer; team sahibi ekibe, season sezona, kind türe göre. Okuyamadığı haber listede yer almaz. Servis hesabı 403 alır. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Kişinin görebildiği haberler, en son değişen önce; sayfa doluysa nextCursor sonraki sayfanın cursor'ıdır. view: mine (varsayılan) kişinin yazdıkları; team Lideri olduğu ekiplerin (ve altlarındakilerin) haberleri; review Lider kararı bekleyen üye sürümleri (Lideri olduğu ekipler; news:manage ve news:approve için bütün ekipler); queue YK kararı bekleyen sürümler (yalnız news:approve); all bütün haberler (news:manage, news:approve, DK, global:read). queue ve all'u alamayan 403 news_view_not_allowed. state son sürümün durumuna (çöptekiler için trashed) göre süzer; team sahibi ekibe, season sezona, kind türe göre. Okuyamadığı haber listede yer almaz. Her öğe okurlardaki durumu (publication: GET /v1/news/{id} ile aynı), yayının inscribed'a ne zamandan beri yazılamadığını (failingSince) ve bekleyen sürüm varsa özetini (pending: numarası, durumu, başlığı, kendi istediği yüzeyler, e-posta isteği, değişiklik notu, kim ne zaman sundu ve Lider ne zaman gözden geçirdi) taşır. people, sayfanın andığı kişilerin (createdBy, pending.submittedBy, pending.leaderReviewedBy) core'daki adlarıdır: kimliğe göre displayName; engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi haritada yok. Servis hesabı 403 alır. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "listNews",
                 "parameters": [
                     {
@@ -34135,9 +34298,93 @@
                 ]
             }
         },
+        "/news/featured": {
+            "get": {
+                "description": "Şu an öne çıkan ya da öne çıkarılarak zamanını bekleyen onaylı haberler: aynı anda en çok limit (5) kuralının saydıkları (YK'nın karar ekranındaki \"5'ten 3'ü dolu\"). Her haber bir kez, bitişi en yakın olan önce; publication live (yüzeylerde) ya da scheduled (onaylı, zamanını bekliyor). Arşivdeki, çöpteki, yayından kaldırılmış, süresi dolmuş ya da öne çıkarması bitmiş haber sayılmaz. Okuyabilenler: bütün haberleri okuyanlar (news:approve, news:manage: YK, ADMIN; Privileged okuyucu: DK, global:read); başkasına ve servis hesabına 403 news_view_not_allowed. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "listFeaturedNews",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.FeaturedList"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bütün haberleri okuyamaz (news_view_not_allowed)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Öne çıkarılan haberleri listele",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/surfaces": {
+            "get": {
+                "description": "Yayın yeri kaydı (config/news-surfaces.json) sırasıyla: anahtar, panelde gösterilen ad ve sitenin kökü (haber sayfası olan yerde; NEWS_SURFACE_ROOTS ortama göre taşır). Kişinin hedefleyemediği yer de listelenir: panel her anahtarı adıyla gösterir. Kimin hangi yeri seçebileceği capabilities'in news.surfaces alanıdır. Girişli her çağıran okur. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "listNewsSurfaces",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.SurfaceList"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yayın yerlerini listele",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
         "/news/{id}": {
             "get": {
-                "description": "Haberin kaydı, taslağı, bekleyen ve yayındaki sürümü, sahibi ekibi (Keycloak'taki adıyla), durumu (state, pendingState), okurlardaki durumu (publication), son geri dönen sürümü notuyla (lastDecided) ve kişinin yapabildikleri (can: panel düğmeleri için ipucu; her istek yeniden karar verilir). ETag yazma isteklerinin If-Match'idir. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Haberin kaydı, taslağı, bekleyen ve yayındaki sürümü, sahibi ekibi (Keycloak'taki adıyla), durumu (state, pendingState), okurlardaki durumu (publication), son geri dönen sürümü notuyla (lastDecided), kişinin yapabildikleri (can: panel düğmeleri için ipucu; her istek yeniden karar verilir) ve andığı kişilerin core'daki adlarını (people: kaydın createdBy'ı ile taslağın, bekleyen, yayındaki ve son geri dönen sürümün createdBy, updatedBy, submittedBy, leaderReviewedBy ve decidedBy'ı; kimliğe göre displayName, engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi haritada yok; haber dönen her yazma ve geçiş yanıtında da). ETag yazma isteklerinin If-Match'idir. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "getNews",
                 "parameters": [
                     {
@@ -34824,7 +35071,7 @@
         },
         "/news/{id}/events": {
             "get": {
-                "description": "Haberin denetim kayıtları, en eskisi önce: kim (kimlik ve dayanağı: leader, member, manager, approver, system, import), ne zaman, hangi sürümde ne yaptı, notu ve yayıncı kayıtlarında inscribed sonucu (sync). Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Haberin denetim kayıtları, en eskisi önce: kim (kimlik ve dayanağı: leader, member, manager, approver, system, import), ne zaman, hangi sürümde ne yaptı, notu ve yayıncı kayıtlarında inscribed sonucu (sync). people, satırların actorId'lerinin core'daki adlarıdır: kimliğe göre displayName; engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi (sistem satırı dahil) haritada yok. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "listNewsEvents",
                 "parameters": [
                     {
@@ -34896,6 +35143,182 @@
                     }
                 ],
                 "summary": "Haberin denetim kaydını getir",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/{id}/media/{mediaId}/remove": {
+            "post": {
+                "description": "\"Görseli kaldır\": Medyayı (kapak, galeri fotoğrafı, gövde görseli, paylaşım görseli ya da dosya) haberin bütün sürümlerinden onaysız ve hemen kaldırır. Sunulmuş sürümlerin içeriği değişmez; kaldırma ayrı kaydedilir ve haber bundan sonra her sürümüyle bu Medya olmadan okunur (gövdede o görselin img'i okurlara gitmez). Medyanın bu haberdeki bağları silinir; başka haber bağlamıyorsa 7 gün içinde silinir. Kaldırılan Medya bu habere bir daha eklenemez (yükleyen kişi de ekleyemez; news_media_invalid). Yayındaki haber inscribed'a yeniden yazılır. Denetim kaydına media_removed satırı düşer (note gerekçedir). Yetki: news:approve ya da news:manage (YK, ADMIN); başkasına 403 news_media_remove_not_allowed. Haberin hiçbir sürümü bu Medyayı bağlamıyorsa 404 news_media_not_found, zaten kaldırılmışsa 409 news_media_removed. Çöpteki haberde 409 news_trashed; arşivdeki haberde de çalışır. If-Match isteğe bağlı. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "removeNewsMedia",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Medya kimliği",
+                        "in": "path",
+                        "name": "mediaId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Okunan ETag (tırnaklı sürüm); verilirse haberin sürümü tutmalı",
+                        "in": "header",
+                        "name": "If-Match",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/news.RemoveMediaInput",
+                                "description": "İsteğe bağlı gerekçe"
+                            }
+                        }
+                    },
+                    "description": "İsteğe bağlı gerekçe"
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.View"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Haberin yeni sürümü (revision)",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Görsel kaldıramaz (news_media_remove_not_allowed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber yok ya da okunamıyor; haberin hiçbir sürümü bu Medyayı bağlamıyor (news_media_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çöpte (news_trashed) ya da Medya zaten kaldırılmış (news_media_removed)"
+                    },
+                    "412": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber okunduktan sonra değişti ya da If-Match bir sürüm değil (news_version_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+                    },
+                    "428": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "If-Match zayıf etiket ya da * (news_if_match_required)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haberden görseli kaldır",
                 "tags": [
                     "Haberler"
                 ]
@@ -36633,7 +37056,7 @@
         },
         "/news/{id}/versions": {
             "get": {
-                "description": "Haberin bütün sürümleri, en yenisi önce; gövdesiz özet (durum, başlık, değişiklik notu, yüzeyler: onaylanmış sürümde YK'nınkiler, kim gönderdi ve karar verdi). Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Haberin bütün sürümleri, en yenisi önce; gövdesiz özet (durum, başlık, değişiklik notu, yüzeyler: onaylanmış sürümde YK'nınkiler, kim gönderdi ve karar verdi). people, sürümlerin andığı kişilerin (createdBy, submittedBy, leaderReviewedBy, decidedBy) core'daki adlarıdır: kimliğe göre displayName; engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi haritada yok. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "listNewsVersions",
                 "parameters": [
                     {
@@ -41243,7 +41666,7 @@
         },
         "/tickets": {
             "get": {
-                "description": "userId'nin (kişi kimliği) etkin biletleri; email ile o adresin biletleri (hesabının ve misafir olarak yazılanlar), ikisi birlikteyse kesişimleri. email bu yolda eskidir (adres erişim kayıtlarına düşer): yanıtı Deprecation ve Link (successor-version: POST /tickets/search) başlıklarıyla gelir; yeni istemci POST /tickets/search kullanır. Biri gerekli (ticket_query_required). Kendi biletlerini herkes görür; başkasınınkilerden yalnız okuyabildikleri gelir (ticket:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read hepsini; düzenleyici ekip Lideri, certificate:issue taşıyan ya da etkinliği düzenleyebilen üye, Ortak düzenleyici kişi kendi etkinliklerininkini). Görülebilen bilet yoksa ve kişi ne bilet okuyucu ne bir ekibin Lideri ise 403.",
+                "description": "userId'nin (kişi kimliği) etkin biletleri; email ile o adresin biletleri (hesabının ve misafir olarak yazılanlar), ikisi birlikteyse kesişimleri. email bu yolda eskidir (adres erişim kayıtlarına düşer): yanıtı Deprecation ve Link (successor-version: POST /tickets/search) başlıklarıyla gelir; yeni istemci POST /tickets/search kullanır. Biri gerekli (ticket_query_required). Kendi biletlerini herkes görür; başkasınınkilerden yalnız okuyabildikleri gelir (ticket:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read hepsini; düzenleyici ekip Lideri, certificate:issue taşıyan ya da etkinliği düzenleyebilen üye, Ortak düzenleyici kişi kendi etkinliklerininkini). Görülebilen bilet yoksa ve kişi ne bilet okuyucu ne bir ekibin Lideri ise 403. Panel kişinin biletlerini POST /tickets/search ile okur.",
                 "operationId": "listTickets",
                 "parameters": [
                     {
@@ -43540,7 +43963,7 @@
         },
         "/urls/{id}/hits": {
             "get": {
-                "description": "Bağlantının son 90 gündeki tıklamaları tek tek: zaman, istemci adresi, tarayıcı, yönlendiren, UTM etiketleri ve tıklayan giriş yapmışsa kimliği. Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read.",
+                "description": "Bağlantının son 90 gündeki tıklamaları tek tek: zaman, istemci adresi, tarayıcı, yönlendiren, UTM etiketleri ve tıklayan giriş yapmışsa kimliği. Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read. Panel tıklamaları tek tek göstermez, yalnız GET /urls/{id}/stats özetini; bu liste (istemci adresi ve tarayıcı gibi kişisel alanlarla) moderasyon incelemesi için API'den okunur, bilerek panelsizdir.",
                 "operationId": "listShortLinkHits",
                 "parameters": [
                     {

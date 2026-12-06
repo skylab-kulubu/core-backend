@@ -81,6 +81,11 @@ type check struct {
 	// history: an imported News (source import, Imported): a duyuru's end
 	// is what the post said, or none, and may have passed.
 	history bool
+	// removed are the addresses of the Media YK took off the News
+	// ("Görseli kaldır"): the body keeps its img at one of them as it is,
+	// so a draft's body stays the version's it came from (the narrowing's
+	// comparison) and readers never get it (removals.body).
+	removed map[string]bool
 }
 
 // validate cleans next and checks every field (spec §4.1, §4.4, §5): the
@@ -143,7 +148,7 @@ func (k check) validate(ctx context.Context, next Content) (Content, []Warning, 
 		}
 	}
 	var dropped int
-	next.Body, dropped = sanitizeBody(next.Body, func(src string) bool { return images[src] })
+	next.Body, dropped = sanitizeBody(next.Body, func(src string) bool { return images[src] || k.removed[src] })
 	if utf8.RuneCountInString(next.Body) > MaxBody {
 		return Content{}, nil, fieldProblem(422, CodeFieldInvalid, "body", "the body is too long")
 	}

@@ -136,7 +136,7 @@ func (c pdfBackgroundCertificates) publicPDF(t *testing.T, pdf []byte) uuid.UUID
 		t.Fatal(err)
 	}
 	created, err := c.mediaStore.Create(ctx, media.Media{
-		Name: "background.pdf", Type: "application/pdf", Kind: media.KindFile, Key: "files/background.pdf", UploadedBy: uuid.New(),
+		Name: "background.pdf", Type: "application/pdf", Kind: media.KindFile, Key: "files/background.pdf", UploadedBy: uuid.MustParse(c.admin.ID),
 		Purpose: media.PurposeLegacy, Visibility: media.VisibilityPublic,
 	})
 	if err != nil {
@@ -154,7 +154,7 @@ func (c pdfBackgroundCertificates) sealedPDF(t *testing.T, pdf []byte) uuid.UUID
 		t.Fatal(err)
 	}
 	created, err := c.mediaStore.Create(ctx, media.Media{
-		Name: "background.pdf", Type: "application/pdf", Kind: media.KindFile, Key: sealed.Key, UploadedBy: uuid.New(),
+		Name: "background.pdf", Type: "application/pdf", Kind: media.KindFile, Key: sealed.Key, UploadedBy: uuid.MustParse(c.admin.ID),
 		Purpose: media.PurposeCertificateAsset, Visibility: media.VisibilityPrivate, Encryption: &sealed.Encryption,
 	})
 	if err != nil {

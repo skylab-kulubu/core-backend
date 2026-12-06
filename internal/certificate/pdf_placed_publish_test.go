@@ -358,6 +358,62 @@ func TestCertificateAssetInfoAndPreview(t *testing.T) {
 	}
 }
 
+// Who may only read a template that links an asset (DK, a member with
+// certificate:binding:manage, any leader for a club-wide one) sees its
+// size and preview too: the editor draws a private background with them.
+// Who may read no template linking it still does not find it.
+func TestCertificateAssetInfoAndPreviewForTemplateReaders(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	tools := &pdfToolsContract{widthPt: 595.276, heightPt: 841.89, pages: 1, textCount: 12}
+	c := newPlacedCertificates(t, &gotenbergContract{pages: 1}, tools)
+	pdfID := c.sealedPDF(t, onePagePDF())
+	weblab := c.template(t, pdfID)
+
+	dk := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/DK"}}
+	binder := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/WEBLAB"}, Roles: []string{"certificate:binding:manage"}}
+	for name, reader := range map[string]authz.Principal{"DK": dk, "binding manager": binder} {
+		if _, err := c.service.AssetInfo(ctx, reader, pdfID); err != nil {
+			t.Fatalf("%s info: %v", name, err)
+		}
+		if _, err := c.service.AssetPreview(ctx, reader, pdfID, 600); err != nil {
+			t.Fatalf("%s preview: %v", name, err)
+		}
+	}
+	member := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/WEBLAB"}}
+	otherLeader := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/ARTLAB/LIDERLER"}}
+	for name, outsider := range map[string]authz.Principal{"plain member": member, "another team's leader": otherLeader} {
+		if _, err := c.service.AssetInfo(ctx, outsider, pdfID); !errors.Is(err, certificate.ErrNotFound) {
+			t.Fatalf("%s info: %v", name, err)
+		}
+		if _, err := c.service.AssetPreview(ctx, outsider, pdfID, 600); !errors.Is(err, certificate.ErrNotFound) {
+			t.Fatalf("%s preview: %v", name, err)
+		}
+	}
+
+	// A club-wide template: any team's leader reads it, so its asset too.
+	sealed, err := c.storage.Seal(ctx, media.PrivateObjectKey("files/club-background"), onePagePDF())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clubAsset, err := c.mediaStore.Create(ctx, media.Media{
+		Name: "kulup.pdf", Type: "application/pdf", Kind: media.KindFile, Key: sealed.Key, UploadedBy: uuid.MustParse(c.admin.ID),
+		Purpose: media.PurposeCertificateAsset, Visibility: media.VisibilityPrivate, Encryption: &sealed.Encryption,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clubID := clubAsset.ID
+	layout := weblab.DraftLayout
+	layout.BackgroundMediaID = &clubID
+	if _, err := c.service.CreateTemplate(ctx, c.admin, certificate.TemplateDraft{Name: "Kulüp", OwnerTeam: "", SourceKind: "upload", Layout: layout}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.service.AssetPreview(ctx, otherLeader, clubID, 600); err != nil {
+		t.Fatalf("a leader reading a club-wide template: %v", err)
+	}
+}
+
 // Without pdf-tools a PDF asset's info and preview are 503
 // pdf_tools_unavailable; an image's still answer.
 func TestCertificateAssetPDFWithoutPDFTools(t *testing.T) {
