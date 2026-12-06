@@ -51,10 +51,10 @@ func TestCatalogueInTheBinaryIsTheContracts(t *testing.T) {
 	if a := rules["forms"]; a.Client != "forms" || strings.Join(a.Roles, ",") != "skyforms:access" || a.ClubEmail {
 		t.Errorf("forms %+v", a)
 	}
-	if a := rules["notify"]; a.Client != "skynotify" || len(a.Roles) != 0 {
+	if a := rules["notify"]; a.Client != "skynotify" || strings.Join(a.Roles, ",") != "skynotify:access" || !a.Leaders || a.ClubEmail {
 		t.Errorf("notify %+v", a)
 	}
-	if a := rules["mail"]; a.Client != "skymail" || strings.Join(a.Roles, ",") != "skymail:use,skymail:manage,skymail:read" || !a.ClubEmail {
+	if a := rules["mail"]; a.Client != "skymail" || strings.Join(a.Roles, ",") != "skymail:use,skymail:manage,skymail:read,skymail:addresses" || !a.ClubEmail || a.Leaders {
 		t.Errorf("mail %+v", a)
 	}
 }
@@ -101,6 +101,7 @@ func TestParseCatalogueRefuses(t *testing.T) {
 		"two rules":     app(`"access":{"everyone":true,"panel":true}`),
 		"roles alone":   app(`"access":{"panel":true,"roles":["x"]}`),
 		"club alone":    app(`"access":{"everyone":true,"clubEmail":true}`),
+		"leaders alone": app(`"access":{"panel":true,"leaders":true}`),
 		"bad client":    app(`"access":{"client":"a b"}`),
 		"blank role":    app(`"access":{"client":"forms","roles":[" "]}`),
 		"no access key": `{"apps":[{"id":"a","name":"A","description":"D","icon":"mail","urls":{"production":"https://a.example","sandbox":null}}]}`,

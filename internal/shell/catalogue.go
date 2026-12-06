@@ -45,15 +45,17 @@ func EnvironmentOfRealm(realm string) Environment {
 // Access is who sees an app, exactly one of: Panel (has a page in the admin
 // panel, Panel), Everyone (every signed-in person) or Client (holds, in
 // effect, one of Roles of that Keycloak client; no Roles is any role of
-// it). ClubEmail, with Client only, lets a person with a Club e-mail
-// (Keycloak's clubEmail attribute, ADR-0100) in too, whatever roles they
-// hold.
+// it). With Client only, ClubEmail lets a person with a Club e-mail
+// (Keycloak's clubEmail attribute, ADR-0100) in too, and Leaders a person in
+// a Team's Leader group (LIDERLER, KOORDINATORLER: Notify's team seat),
+// whatever roles they hold.
 type Access struct {
 	Panel     bool     `json:"panel,omitempty"`
 	Everyone  bool     `json:"everyone,omitempty"`
 	Client    string   `json:"client,omitempty"`
 	Roles     []string `json:"roles,omitempty"`
 	ClubEmail bool     `json:"clubEmail,omitempty"`
+	Leaders   bool     `json:"leaders,omitempty"`
 }
 
 // URLs are an app's address on each deployment; nil is not on it.
@@ -184,8 +186,8 @@ func checkAccess(a Access) error {
 	switch {
 	case rules != 1:
 		return errors.New("access must name exactly one of panel, everyone and client")
-	case a.Client == "" && (len(a.Roles) > 0 || a.ClubEmail):
-		return errors.New("roles and clubEmail go with a client")
+	case a.Client == "" && (len(a.Roles) > 0 || a.ClubEmail || a.Leaders):
+		return errors.New("roles, clubEmail and leaders go with a client")
 	case a.Client != "" && !clientIDPattern.MatchString(a.Client):
 		return fmt.Errorf("client %q is not a Keycloak client id", a.Client)
 	}

@@ -26,10 +26,14 @@ const (
 	// DefaultFailureTTL is how long an answer with a failure is kept, so
 	// that Keycloak is not asked on every request while it is down.
 	DefaultFailureTTL = 10 * time.Second
-	// DefaultTimeout bounds one read of a person's apps, every app
-	// together. The products wait about two seconds for the whole answer
-	// (docs/shell.md), so core answers with what it has before that.
+	// DefaultTimeout is how long a request waits for a person's apps. The
+	// products wait about two seconds for the whole answer (docs/shell.md),
+	// so core answers before that.
 	DefaultTimeout = 1500 * time.Millisecond
+	// DefaultReadTimeout bounds one read of a person's apps, every app
+	// together. Shorter than DefaultTimeout, so that a slow rule is cut off
+	// and the apps already decided are answered, not only everyone's.
+	DefaultReadTimeout = 1400 * time.Millisecond
 	// sweepSize is the number of remembered people at which a new answer
 	// first drops the expired ones.
 	sweepSize = 1024
@@ -54,8 +58,14 @@ type PanelRule interface {
 type Options struct {
 	TTL        time.Duration
 	FailureTTL time.Duration
-	Timeout    time.Duration
-	Now        func() time.Time
+	// Timeout is how long For waits; ReadTimeout bounds the read, and is
+	// Timeout less a fifteenth when only Timeout is given.
+	Timeout     time.Duration
+	ReadTimeout time.Duration
+	// LeaderSubgroups name a Team's Leader groups (authz.Policy's); empty
+	// is authz.DefaultLeaderSubgroups.
+	LeaderSubgroups []string
+	Now             func() time.Time
 }
 
 // Launcher answers the apps of the catalogue on one deployment a person may
@@ -76,6 +86,8 @@ type Launcher struct {
 	ttl        time.Duration
 	failureTTL time.Duration
 	timeout    time.Duration
+	readFor    time.Duration
+	leaders    []string
 	now        func() time.Time
 
 	mu      sync.Mutex
@@ -104,6 +116,8 @@ func New(catalogue Catalogue, env Environment, dir Directory, panel PanelRule, o
 		ttl:        options.TTL,
 		failureTTL: options.FailureTTL,
 		timeout:    options.Timeout,
+		readFor:    options.ReadTimeout,
+		leaders:    options.LeaderSubgroups,
 		now:        options.Now,
 		entries:    map[uuid.UUID]cached{},
 	}
@@ -113,8 +127,16 @@ func New(catalogue Catalogue, env Environment, dir Directory, panel PanelRule, o
 	if l.failureTTL <= 0 {
 		l.failureTTL = DefaultFailureTTL
 	}
-	if l.timeout <= 0 {
-		l.timeout = DefaultTimeout
+	switch {
+	case l.timeout <= 0 && l.readFor <= 0:
+		l.timeout, l.readFor = DefaultTimeout, DefaultReadTimeout
+	case l.timeout <= 0:
+		l.timeout = l.readFor + l.readFor/14
+	case l.readFor <= 0:
+		l.readFor = l.timeout - l.timeout/15
+	}
+	if len(l.leaders) == 0 {
+		l.leaders = authz.DefaultLeaderSubgroups()
 	}
 	if l.now == nil {
 		l.now = time.Now
@@ -177,7 +199,7 @@ func (l *Launcher) everyonesApps() []App {
 // read decides every app at once, for everyone waiting. It is not bound to
 // the request that started it, only to its own timeout.
 func (l *Launcher) read(userID uuid.UUID) answer {
-	ctx, cancel := context.WithTimeout(context.Background(), l.timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), l.readFor)
 	defer cancel()
 	person := &personReads{dir: l.dir, userID: userID}
 	opens := make([]bool, len(l.apps))
@@ -258,6 +280,15 @@ func (l *Launcher) opens(ctx context.Context, person *personReads, access Access
 		}
 		if holdsOneOf(roles, access.Roles) {
 			return true, nil
+		}
+		if access.Leaders {
+			groups, err := person.groupPaths(ctx)
+			if err != nil {
+				return false, err
+			}
+			if authz.IsAnyLeader(authz.Principal{Groups: groups}, l.leaders) {
+				return true, nil
+			}
 		}
 		if !access.ClubEmail {
 			return false, nil

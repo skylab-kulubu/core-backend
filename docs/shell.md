@@ -20,28 +20,40 @@
 
 ## The catalogue
 
-`config/shell-apps.json`, carried in the binary and checked at startup: an app needs a unique id (`[a-z][a-z0-9-]*`), a name, a description, an icon name (lucide, kebab-case; a product that does not know it shows the initial), an absolute http(s) address without credentials, query or fragment on at least one deployment, and exactly one access rule. A catalogue that breaks any of these stops core. Adding an app (Place, SkyCloud) is one entry, by PR.
+`config/shell-apps.json`, carried in the binary and checked at startup: an app needs a unique id (`[a-z][a-z0-9-]*`), a name, a description, an icon name (lucide, kebab-case; a product that does not know it shows the initial), an absolute http(s) address without credentials, query or fragment on at least one deployment, and exactly one access rule: `panel`, `everyone`, or `client` with its `roles` (none listed: any role of the client), to which `clubEmail` (a Club e-mail is enough too) and `leaders` (a person in a Team's Leader group is enough too) may be added. A catalogue that breaks any of these stops core. Adding an app (Place, SkyCloud) is one entry, by PR.
 
 | id | Rule (`access`) | |
 |---|---|---|
 | `admin` | `{"panel": true}` | has a page in the admin panel (below) |
 | `forms` | `{"client": "forms", "roles": ["skyforms:access"]}` | the Forms seat |
-| `notify` | `{"client": "skynotify"}` | any role of the `skynotify` client |
-| `mail` | `{"client": "skymail", "roles": ["skymail:use", "skymail:manage", "skymail:read"], "clubEmail": true}` | a SkyMail role, or a Club e-mail (ADR-0100) |
+| `notify` | `{"client": "skynotify", "roles": ["skynotify:access"], "leaders": true}` | `skynotify:access`, or a Team's Leader (Notify's team seat) |
+| `mail` | `{"client": "skymail", "roles": ["skymail:use", "skymail:manage", "skymail:read", "skymail:addresses"], "clubEmail": true}` | a SkyMail role, or a Club e-mail (ADR-0100) |
 | `account` | `{"everyone": true}` | everyone signed in; `"sandbox": null`, so not on the sandbox |
 
 **Deployment.** The addresses are the deployment's that `KEYCLOAK_REALM` names: a realm ending in `-sandbox` (`e-skylab-sandbox`) is the sandbox, any other production. No variable of its own; startup logs `apps launcher: N apps on production|sandbox`.
 
 ## The rules
 
-Core reads every rule with its own service account, never from the token, so a SkyMail token answers what the panel's does: the person's effective roles on each app's client (`GET /users/{id}/role-mappings/clients/{client}/composite`: directly, through their Groups and the Groups above them, through composite roles: the roles a token for that client carries), their Groups (`GET /users/{id}/groups`) and, for Mail without a SkyMail role, their `clubEmail` attribute (`GET /users/{id}`). A client or person Keycloak does not know holds nothing.
+Core reads every rule with its own service account, never from the token, so a SkyMail token answers what the panel's does: the person's effective roles on each app's client (`GET /users/{id}/role-mappings/clients/{client}/composite`: directly, through their Groups and the Groups above them, through composite roles: the roles a token for that client carries), their Groups (`GET /users/{id}/groups`, read once for the panel and the Leader rule) and, for Mail without a SkyMail role, their `clubEmail` attribute (`GET /users/{id}`). A client or person Keycloak does not know holds nothing.
 
-**The admin panel** (`panel`) is the panel's own menu (core-frontend `sidebar-nav`): a person has a page when they are in a Privileged root or under it, in a Leader group (`LIDERLER`, `KOORDINATORLER`), hold any client role of `core` (short links, certificates, `users:read`, the Privileged roles…), edit the Events of a Team whose members edit them (GECEKODU, the Event policy), have a Team workspace open (`TEAM_WORKSPACE` pilot or on, as `workspace` in the capabilities), or write, approve, manage or read News (`NEWS_WORKFLOW` on). **One deviation:** door staff named on one Event (the panel's Kapı page) are not read; they open the panel from the Event's link and the mail that names them, and do not see Yönetim in the launcher.
+**The admin panel** (`panel`) is the panel's own menu (core-frontend `src/lib/navigation/sidebar-nav.ts`, `src/lib/auth/groups.ts`): a person has a page when they are
+
+- in a Privileged root or under it (`/ADMIN`, `/YK`, `/DK` and the same under `/UYELER`, anchored);
+- in a Leader group (`LIDERLER`, `KOORDINATORLER`);
+- holding a `core` role that opens a page by itself: any `url:*` (Kısa link), `certificate:issue` or `certificate:revoke` (Etkinlikler), `certificate:template:manage` or `certificate:binding:manage` (Sertifika şablonları), `users:read` (Kullanıcılar). Other `core` roles (`global:read`, `event:manage`, service roles…) open nothing there alone, so they do not show Yönetim either;
+- a member of a Team whose members edit its Events (GECEKODU, the Event policy's `EventPermissions`), in its Group or under it;
+- with a Team workspace open to them (`TEAM_WORKSPACE` pilot or on, the capabilities' `workspace.teams`);
+- writing, approving, managing or reading every News (`NEWS_WORKFLOW` on, the capabilities' `news`).
+
+**Deviations.**
+
+- *Door staff.* People named on one Event's door staff (the panel's Kapı page) are not read: they open the panel from the Event's link and the mail that names them, and do not see Yönetim in the launcher.
+- *Notify's team seat.* A Team's Leader without `skynotify:access` sees Notify, where the team seat lets them send to their Teams. Whether Team mail is on is Notify's setting, which core does not know: where it is off, such a Leader sees Notify in the launcher and gets Notify's "Erişimin yok" screen. No setting of core's follows it.
 
 ## Cache, failure, logs
 
 - **Cache.** One answer per person (`sub`) is kept 60 s in the core process; requests of one person that arrive together share one read; each Keycloak read is made once per answer however many apps need it. An answer with a failure is kept 10 s.
-- **Failure.** It never fails the answer. An app whose rule cannot be read (Keycloak unreachable, any status but success, 1.5 s for all apps together, so the answer comes inside the products' 2 s) is left out; when Keycloak is down only Hesap merkezi is left. A core record that cannot be read answers `profilePicture: null`. Without Keycloak configured only the apps everyone opens are answered.
+- **Failure.** It never fails the answer. An app whose rule cannot be read (Keycloak unreachable, any status but success, or not read within 1.4 s for all apps together; a request waits 1.5 s, so the apps already decided come back inside the products' 2 s) is left out; when Keycloak is down only Hesap merkezi is left. A core record that cannot be read answers `profilePicture: null`. Without Keycloak configured only the apps everyone opens are answered.
 - **Logs.** Each read (not a remembered answer) writes `{"event":"shell_apps","correlation_id":…,"outcome":"fetched"|"unavailable","apps":N}`, with an `error` that names nobody when some app could not be read; a record that cannot be read writes `{"event":"shell_profile_picture",…,"outcome":"unavailable"}`. No `sub`, app list or token is logged.
 - **Keycloak permissions.** Nothing new: `view-clients`/`query-clients` and `view-users`, which `service-account-core` holds ([keycloak-admin-permissions.md](keycloak-admin-permissions.md#apps-launcher)).
 

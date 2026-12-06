@@ -3,7 +3,9 @@ package shell
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/news"
@@ -24,26 +26,35 @@ type NewsSource interface {
 
 // Panel is the admin panel's rule (core-frontend's sidebar, every page it may
 // draw): a person has a page when they are in a Privileged root or under one,
-// in a Leader group, hold any of core's client roles, edit the Events of a
-// Team whose members edit them (GECEKODU), have a Team workspace open
-// (TEAM_WORKSPACE pilot or on), or write, approve, manage or read News
-// (NEWS_WORKFLOW on). The one page it does not see is Kapı: door staff named
-// on one Event are no part of it and open the panel from the Event's link
-// (docs/shell.md).
+// in a Leader group, hold one of the core roles that open a page
+// (PageRoles), are in a Team whose members edit its Events (GECEKODU), have
+// a Team workspace open (TEAM_WORKSPACE pilot or on), or write, approve,
+// manage or read News (NEWS_WORKFLOW on). The one page it does not see is
+// Kapı: door staff named on one Event are no part of it and open the panel
+// from the Event's link (docs/shell.md).
 type Panel struct {
 	roots      []string
 	leaders    []string
-	az         authz.Authorizer
 	eventTeams []string
 	workspace  WorkspaceSource
 	news       NewsSource
 }
 
+// PageRoles are the core client roles that open a page of the panel by
+// themselves (core-frontend src/lib/auth/groups.ts and sidebar-nav): Kısa
+// link (every url:* role, matched by URLRolePrefix), Etkinlikler
+// (certificate:issue, certificate:revoke), the certificate templates
+// (certificate:template:manage, certificate:binding:manage) and
+// Kullanıcılar (users:read). The other roles open nothing there alone.
+var PageRoles = []string{"certificate:issue", "certificate:revoke", "certificate:template:manage", "certificate:binding:manage", "users:read"}
+
+// URLRolePrefix starts every short link role, each of which opens Kısa link.
+const URLRolePrefix = "url:"
+
 // NewPanel decides with policy (its Privileged roots, Leader groups and the
-// Teams whose members edit their Events) and az, which decides those Events;
-// a nil workspace or news is off.
-func NewPanel(policy authz.Policy, az authz.Authorizer, ws WorkspaceSource, newsSource NewsSource) *Panel {
-	p := &Panel{roots: policy.PrivilegedRoots, leaders: policy.LeaderSubgroups, az: az, workspace: ws, news: newsSource}
+// Teams whose members edit their Events); a nil workspace or news is off.
+func NewPanel(policy authz.Policy, ws WorkspaceSource, newsSource NewsSource) *Panel {
+	p := &Panel{roots: policy.PrivilegedRoots, leaders: policy.LeaderSubgroups, workspace: ws, news: newsSource}
 	for team := range policy.EventPermissions {
 		if team != "_default" && policy.MembersUpdate(team) {
 			p.eventTeams = append(p.eventTeams, team)
@@ -62,14 +73,12 @@ func (p *Panel) Opens(ctx context.Context, principal authz.Principal) (bool, err
 			return true, nil
 		}
 	}
-	if authz.IsAnyLeader(principal, p.leaders) || len(principal.Roles) > 0 {
+	if authz.IsAnyLeader(principal, p.leaders) || opensAPage(principal.Roles) {
 		return true, nil
 	}
-	if p.az != nil {
-		for _, team := range p.eventTeams {
-			if p.az.Allow(principal, authz.Resource{Type: authz.TypeEvent, OwnerTeam: team}, authz.Update) {
-				return true, nil
-			}
+	for _, team := range p.eventTeams {
+		if inTeam(principal.Groups, team) {
+			return true, nil
 		}
 	}
 	var failures []error
@@ -88,4 +97,26 @@ func (p *Panel) Opens(ctx context.Context, principal authz.Principal) (bool, err
 		failures = append(failures, err)
 	}
 	return false, errors.Join(failures...)
+}
+
+// opensAPage says whether roles hold one of the roles that open a page.
+func opensAPage(roles []string) bool {
+	for _, role := range roles {
+		if strings.HasPrefix(role, URLRolePrefix) || slices.Contains(PageRoles, role) {
+			return true
+		}
+	}
+	return false
+}
+
+// inTeam says whether one of groups is the Team's Group or under it, as the
+// panel reads a member of an Owner team (core-frontend ownerLevels): a
+// segment of the path is the Team's code.
+func inTeam(groups []string, team string) bool {
+	for _, g := range groups {
+		if strings.HasSuffix(g, "/"+team) || strings.Contains(g, "/"+team+"/") {
+			return true
+		}
+	}
+	return false
 }

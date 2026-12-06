@@ -2133,9 +2133,20 @@
                         "uniqueItems": false
                     },
                     "profilePicture": {
-                        "$ref": "#/components/schemas/ShellProfilePicture"
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/ShellProfilePicture"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
                     }
                 },
+                "required": [
+                    "apps",
+                    "profilePicture"
+                ],
                 "type": "object"
             },
             "NewsApproveRequest": {
@@ -2751,7 +2762,7 @@
                 "type": "object"
             },
             "ShellProfilePicture": {
-                "description": "ProfilePicture is the person's picture in core, null when they have\nnone or have no core record.",
+                "description": "ProfilePicture is the person's picture in core, null when they have\nnone or have no core record (openapi.nullableProperties).",
                 "properties": {
                     "url": {
                         "description": "URL is the picture's card size (400 px), or the picture itself when\ncore has no card size of it, on the public CDN.",
@@ -45744,7 +45755,7 @@
                                 }
                             }
                         },
-                        "description": "Token yok ya da geçersiz"
+                        "description": "Token yok ya da geçersiz, ya da hesap kapalı (silinmekte; hesap erişim kapısı)"
                     },
                     "403": {
                         "content": {
@@ -45755,6 +45766,16 @@
                             }
                         },
                         "description": "Servis hesabı: yalnız kişi token'ı"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Hesap erişim kapısı şu an okunamadı; yeniden deneyin (Retry-After)"
                     }
                 },
                 "security": [

@@ -1,5 +1,5 @@
 {
-  "_comment": "The apps launcher's catalogue (GET /v1/users/me/shell, docs/shell.md), in the order every product shows it. urls.sandbox null: not shown on the sandbox. access names who sees the app: panel (has a page in the admin panel), everyone (signed in), or client with the roles of that Keycloak client (none listed: any role), and clubEmail (a Club e-mail is enough too). Core checks it at startup (shell.LoadCatalogue).",
+  "_comment": "The apps launcher's catalogue (GET /v1/users/me/shell, docs/shell.md), in the order every product shows it. urls.sandbox null: not shown on the sandbox. access names who sees the app: panel (has a page in the admin panel), everyone (signed in), or client with the roles of that Keycloak client (none listed: any role), clubEmail (a Club e-mail is enough too) and leaders (a Team's Leader is enough too). Core checks it at startup (shell.LoadCatalogue).",
   "apps": [
     {
       "id": "admin",
@@ -32,7 +32,7 @@
         "production": "https://notify.yildizskylab.com",
         "sandbox": "https://sandbox-notify.yildizskylab.com"
       },
-      "access": { "client": "skynotify" }
+      "access": { "client": "skynotify", "roles": ["skynotify:access"], "leaders": true }
     },
     {
       "id": "mail",
@@ -43,7 +43,7 @@
         "production": "https://mail.yildizskylab.com",
         "sandbox": "https://sandbox-mail.yildizskylab.com"
       },
-      "access": { "client": "skymail", "roles": ["skymail:use", "skymail:manage", "skymail:read"], "clubEmail": true }
+      "access": { "client": "skymail", "roles": ["skymail:use", "skymail:manage", "skymail:read", "skymail:addresses"], "clubEmail": true }
     },
     {
       "id": "account",

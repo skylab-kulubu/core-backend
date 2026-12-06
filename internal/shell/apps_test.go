@@ -28,13 +28,16 @@ type fakeKeycloak struct {
 	down  map[string]bool
 	panic map[string]bool
 	delay time.Duration
-	calls map[string]*atomic.Int64
+	// slow are the clients whose reads take slowFor.
+	slow    map[string]bool
+	slowFor time.Duration
+	calls   map[string]*atomic.Int64
 }
 
 func newFakeKeycloak() *fakeKeycloak {
 	return &fakeKeycloak{
 		roles: map[uuid.UUID]map[string][]string{}, groups: map[uuid.UUID][]string{}, club: map[uuid.UUID]string{},
-		unknown: map[string]bool{}, down: map[string]bool{}, panic: map[string]bool{}, calls: map[string]*atomic.Int64{},
+		unknown: map[string]bool{}, down: map[string]bool{}, panic: map[string]bool{}, slow: map[string]bool{}, calls: map[string]*atomic.Int64{},
 	}
 }
 
@@ -74,6 +77,16 @@ func (f *fakeKeycloak) EffectiveClientRoles(ctx context.Context, userID uuid.UUI
 	f.count(clientID)
 	if err := f.wait(ctx); err != nil {
 		return nil, err
+	}
+	f.mu.Lock()
+	slow := f.slow[clientID]
+	f.mu.Unlock()
+	if slow {
+		select {
+		case <-time.After(f.slowFor):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -150,7 +163,7 @@ func launcher(t *testing.T, env Environment, dir Directory, options Options) *La
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(c, env, dir, NewPanel(authz.DefaultPolicy(), authz.NewAuthorizer(authz.DefaultPolicy()), nil, nil), options)
+	return New(c, env, dir, NewPanel(authz.DefaultPolicy(), nil, nil), options)
 }
 
 func ids(apps []App) string {
@@ -162,14 +175,18 @@ func ids(apps []App) string {
 }
 
 // Each app's rule, in the catalogue's order: the panel for a YK member,
-// Forms only with skyforms:access, Notify with any skynotify role, Mail with
-// a SkyMail role or a Club e-mail alone, Hesap merkezi for everyone.
+// Forms only with skyforms:access, Notify with skynotify:access or as a
+// Team's Leader (the team seat), Mail with a SkyMail role or a Club e-mail
+// alone, Hesap merkezi for everyone.
 func TestLauncherAnswersEachAppsRule(t *testing.T) {
 	t.Parallel()
 	kc := newFakeKeycloak()
 	yk := kc.person(map[string][]string{"forms": {"skyforms:access", "skyforms:form:manage"}, "skynotify": {"skynotify:access"}, "skymail": {"skymail:manage"}}, "/YK")
 	formsManagerOnly := kc.person(map[string][]string{"forms": {"skyforms:form:manage"}}, "/UYELER/ARGE/WEBLAB")
 	notifyTemplates := kc.person(map[string][]string{"skynotify": {"skynotify:templates:read"}})
+	notifyAccess := kc.person(map[string][]string{"skynotify": {"skynotify:access"}})
+	leader := kc.person(nil, "/UYELER/ARGE/WEBLAB/LIDERLER")
+	mailAddresses := kc.person(map[string][]string{"skymail": {"skymail:addresses"}})
 	clubAddress := kc.person(nil)
 	kc.club[clubAddress] = "ada.lovelace@yildizskylab.com"
 	mailReader := kc.person(map[string][]string{"skymail": {"skymail:read"}})
@@ -179,12 +196,15 @@ func TestLauncherAnswersEachAppsRule(t *testing.T) {
 		id   uuid.UUID
 		want string
 	}{
-		"yk":                 {yk, "admin,forms,notify,mail,account"},
-		"forms manager only": {formsManagerOnly, "account"},
-		"notify any role":    {notifyTemplates, "notify,account"},
-		"club e-mail alone":  {clubAddress, "mail,account"},
-		"mail role":          {mailReader, "mail,account"},
-		"plain member":       {plain, "account"},
+		"yk":                     {yk, "admin,forms,notify,mail,account"},
+		"forms manager only":     {formsManagerOnly, "account"},
+		"notify role, no access": {notifyTemplates, "account"},
+		"notify access":          {notifyAccess, "notify,account"},
+		"leader, team seat":      {leader, "admin,notify,account"},
+		"mail addresses role":    {mailAddresses, "mail,account"},
+		"club e-mail alone":      {clubAddress, "mail,account"},
+		"mail role":              {mailReader, "mail,account"},
+		"plain member":           {plain, "account"},
 	} {
 		got, remembered, err := l.For(context.Background(), tc.id)
 		if err != nil || remembered {
@@ -195,8 +215,8 @@ func TestLauncherAnswersEachAppsRule(t *testing.T) {
 		}
 	}
 	// A SkyMail role is enough: the Club e-mail is not read for it.
-	if n := kc.called("club"); n != 4 {
-		t.Errorf("club e-mail read %d times, want 4 (the people without a SkyMail role)", n)
+	if n := kc.called("club"); n != 6 {
+		t.Errorf("club e-mail read %d times, want 6 (the people without a SkyMail role)", n)
 	}
 	// The addresses are production's.
 	got, _, _ := l.For(context.Background(), yk)
@@ -242,7 +262,8 @@ func TestLauncherUnknownIsNothingHeld(t *testing.T) {
 
 // An app whose rule cannot be read is left out, the others answer, and the
 // failure is kept ten seconds; an answer is kept a minute. core's roles are
-// read once for the panel however many apps need them.
+// read once for the panel however many apps need them. The Leader sees
+// Notify by the team seat.
 func TestLauncherFailureAndCache(t *testing.T) {
 	t.Parallel()
 	kc := newFakeKeycloak()
@@ -255,14 +276,14 @@ func TestLauncherFailureAndCache(t *testing.T) {
 	l := launcher(t, Production, kc, Options{Now: clock})
 
 	got, remembered, err := l.For(context.Background(), id)
-	if !errors.Is(err, ErrUnavailable) || remembered || ids(got) != "admin,forms,account" {
+	if !errors.Is(err, ErrUnavailable) || remembered || ids(got) != "admin,forms,notify,account" {
 		t.Fatalf("down: %s %v %v", ids(got), remembered, err)
 	}
 	if strings.Contains(err.Error(), id.String()) {
 		t.Errorf("the error names the person: %v", err)
 	}
 	got, remembered, err = l.For(context.Background(), id)
-	if err != nil || !remembered || ids(got) != "admin,forms,account" {
+	if err != nil || !remembered || ids(got) != "admin,forms,notify,account" {
 		t.Fatalf("within ten seconds: %s %v %v", ids(got), remembered, err)
 	}
 	kc.mu.Lock()
@@ -270,7 +291,7 @@ func TestLauncherFailureAndCache(t *testing.T) {
 	kc.mu.Unlock()
 	advance(11 * time.Second)
 	got, remembered, err = l.For(context.Background(), id)
-	if err != nil || remembered || ids(got) != "admin,forms,mail,account" {
+	if err != nil || remembered || ids(got) != "admin,forms,notify,mail,account" {
 		t.Fatalf("after ten seconds: %s %v %v", ids(got), remembered, err)
 	}
 	advance(59 * time.Second)
@@ -342,5 +363,22 @@ func TestLauncherSharesARead(t *testing.T) {
 	wg.Wait()
 	if n := kc.called("forms"); n != 1 {
 		t.Errorf("forms read %d times, want 1", n)
+	}
+}
+
+// The read stops before the wait does: the apps already decided are
+// answered beside the failure of the slow one, not only everyone's.
+func TestLauncherAnswersWhatItHasWhenARuleIsSlow(t *testing.T) {
+	t.Parallel()
+	kc := newFakeKeycloak()
+	kc.slow["skymail"] = true
+	kc.slowFor = 5 * time.Second
+	id := kc.person(map[string][]string{"forms": {"skyforms:access"}, "skymail": {"skymail:use"}})
+	got, _, err := launcher(t, Production, kc, Options{Timeout: 300 * time.Millisecond}).For(context.Background(), id)
+	if !errors.Is(err, ErrUnavailable) || ids(got) != "forms,account" {
+		t.Fatalf("%s %v", ids(got), err)
+	}
+	if l := launcher(t, Production, kc, Options{}); l.readFor != DefaultReadTimeout || l.timeout != DefaultTimeout || l.readFor >= l.timeout {
+		t.Errorf("defaults: read %s, wait %s", l.readFor, l.timeout)
 	}
 }

@@ -31,11 +31,12 @@ func (f fakeNews) CapabilitiesFor(context.Context, authz.Principal) (news.Capabi
 
 // The panel's own rule from the Groups and roles alone, as its sidebar
 // draws pages (core-frontend sidebar-nav): Privileged roots anchored, Leader
-// groups, any core role, GECEKODU's members who edit its Events.
+// groups, the core roles that open a page, GECEKODU's members who edit its
+// Events. A core role that opens no page there opens nothing.
 func TestPanelFromGroupsAndRoles(t *testing.T) {
 	t.Parallel()
 	policy := authz.DefaultPolicy()
-	panel := NewPanel(policy, authz.NewAuthorizer(policy), nil, nil)
+	panel := NewPanel(policy, nil, nil)
 	for name, tc := range map[string]struct {
 		groups []string
 		roles  []string
@@ -49,6 +50,15 @@ func TestPanelFromGroupsAndRoles(t *testing.T) {
 		"Coordinator":        {groups: []string{"/UYELER/ARGE/KOORDINATORLER"}, want: true},
 		"short links":        {groups: []string{"/UYELER/ARGE/WEBLAB"}, roles: []string{"url:access"}, want: true},
 		"certificate issuer": {roles: []string{"certificate:issue"}, want: true},
+		"template maker":     {roles: []string{"certificate:binding:manage"}, want: true},
+		"short link creator": {roles: []string{"url:create"}, want: true},
+		"users:read":         {roles: []string{"users:read"}, want: true},
+		"global:read alone":  {roles: []string{"global:read"}},
+		"event:manage alone": {roles: []string{"event:manage"}},
+		"news:manage alone":  {roles: []string{"news:manage"}},
+		"service role":       {roles: []string{"media:attach"}},
+		"GECEKODU subgroup":  {groups: []string{"/UYELER/ORGANIZASYON/GECEKODU/MEDYA"}, want: true},
+		"GECEKODU-ESKI":      {groups: []string{"/UYELER/ORGANIZASYON/GECEKODU-ESKI"}},
 		"GECEKODU member":    {groups: []string{"/UYELER/ORGANIZASYON/GECEKODU"}, want: true},
 		"Team member":        {groups: []string{"/UYELER/ARGE/WEBLAB"}},
 		"nobody":             {},
@@ -84,7 +94,7 @@ func TestPanelFromWorkspaceAndNews(t *testing.T) {
 		"workspace down":         {ws: fakeWorkspace{err: down}, wantErr: true},
 		"workspace down, writer": {ws: fakeWorkspace{err: down}, news: fakeNews{caps: writer}, want: true},
 	} {
-		got, err := NewPanel(policy, authz.NewAuthorizer(policy), tc.ws, tc.news).Opens(context.Background(), member)
+		got, err := NewPanel(policy, tc.ws, tc.news).Opens(context.Background(), member)
 		if got != tc.want || (err != nil) != tc.wantErr {
 			t.Errorf("%s: %v %v, want %v (error %v)", name, got, err, tc.want, tc.wantErr)
 		}

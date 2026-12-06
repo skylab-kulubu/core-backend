@@ -61,10 +61,10 @@ type shellAnswer struct {
 	// person may open on this deployment, in the catalogue's order. An app
 	// whose rule cannot be read now is left out. Only a hint for the
 	// launcher: each app decides every request itself.
-	Apps []shell.App `json:"apps"`
+	Apps []shell.App `json:"apps" validate:"required"`
 	// ProfilePicture is the person's picture in core, null when they have
-	// none or have no core record.
-	ProfilePicture *shellPicture `json:"profilePicture"`
+	// none or have no core record (openapi.nullableProperties).
+	ProfilePicture *shellPicture `json:"profilePicture" validate:"required"`
 } //	@name	MyShell
 
 // Get answers GET /v1/users/me/shell.
@@ -76,8 +76,9 @@ type shellAnswer struct {
 //	@Security		keycloak
 //	@Produce		json
 //	@Success		200	{object}	shellAnswer
-//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz, ya da hesap kapalı (silinmekte; hesap erişim kapısı)"
 //	@Failure		403	{object}	openapi.Problem	"Servis hesabı: yalnız kişi token'ı"
+//	@Failure		503	{object}	openapi.Problem	"Hesap erişim kapısı şu an okunamadı; yeniden deneyin (Retry-After)"
 //	@Router			/users/me/shell [get]
 func (h *ShellHandler) Get(c fiber.Ctx) error {
 	ident, ok := c.Locals(authn.LocalsIdentity).(authn.Identity)
