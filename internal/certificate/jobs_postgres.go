@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 )
 
@@ -67,6 +68,13 @@ func (s *PostgresStore) CreateBatch(ctx context.Context, b Batch, ticketIDs []uu
 			INSERT INTO certificate_jobs (id,batch_id,event_id,ticket_id)
 			SELECT j.id, $1, $2, j.ticket_id FROM unnest($3::uuid[], $4::uuid[]) AS j(id, ticket_id)`,
 			b.ID, b.EventID, jobIDs, ticketIDs); err != nil {
+			return Batch{}, err
+		}
+	}
+	if b.Reason == "finalization" && b.FinalizedSource == FinalizedAuto {
+		// The publisher's mail (S6) is owed with the closing itself: it goes
+		// if and only if this commits (docs/mail-outbox.md).
+		if _, err := mailoutbox.Enqueue(ctx, tx, mailoutbox.KindCertificateAutoFinalized, b.ID); err != nil {
 			return Batch{}, err
 		}
 	}

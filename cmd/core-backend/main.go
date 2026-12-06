@@ -50,6 +50,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/mapregion"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/media/readlinksubject"
@@ -1230,6 +1231,17 @@ func main() {
 	worker("certificate auto finalize", certificate.MaintainAutoFinalize(workers, certSvc, time.Minute, func(err error) {
 		log.Printf("certificate auto finalize: %v", err)
 	}))
+	// The mail outbox (docs/mail-outbox.md): the contact consent's confirm
+	// link and the auto-finalized mail are written in the transaction that
+	// makes them owed and sent from here under an Idempotency-Key, retried
+	// while SkyNotify is down. A grant that wrote one kicks the worker.
+	mailDeliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{mailoutbox.KindConsentConfirmation: consents}
+	if d, ok := certSvc.(mailoutbox.Deliverer); ok {
+		mailDeliverers[mailoutbox.KindCertificateAutoFinalized] = d
+	}
+	mailWorker := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(pool), mailDeliverers, log.Printf)
+	consents.SetKick(mailWorker.Kick)
+	worker("mail outbox", mailWorker.Run(workers, mailoutbox.DefaultInterval))
 	certificateMetrics, _ := certSvc.(interface{ Prometheus() string })
 	var lists mail.Lists
 	mailSnapshots := eventmail.NewPostgresSnapshotStore(pool)
@@ -1656,15 +1668,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// Shutdown waits on the confirmation mails of contact consents too:
-	// each goes after its request was answered, its row already saying it
-	// was sent. Idle is asked after the requests have drained.
 	if err := serve(signals, app, ln, shutdownPlan{
 		Readiness:   readiness,
 		HTTPDrain:   httpDrainTimeout,
 		Total:       shutdownTimeout,
 		StopWorkers: stopWorkers,
-		Wait:        append(workersStopped, stopping{name: "contact consent confirmation mails", done: consents.Idle}),
+		Wait:        workersStopped,
 		Close: append(gateClose,
 			closing{name: "the readiness database pool", close: readinessDatabase.Close},
 			closing{name: "the database pool", close: pool.Close}),

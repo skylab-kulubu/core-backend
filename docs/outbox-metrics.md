@@ -62,6 +62,7 @@ first due time uses the column named.
 | `news_publications` | `state = 'pending'` | `first_failed_at`, or `next_attempt_at` while it has not failed (a job may be written for later) | `refused` (the job stopped) |
 | `news_notices` | `done_at IS NULL` | `due_at` | `expired` (a day) |
 | `media_cdn_purges` | every row | `queued_at` | `expired` (48 h), `refused` |
+| `mail_outbox` ([mail-outbox.md](mail-outbox.md)) | `done_at IS NULL` | `created_at` | `expired` (24 h retry window or the 48 h key limit), `refused` |
 | `users` (the Welcome mail, [user-sync.md](user-sync.md)) | `welcome_tried_at IS NOT NULL AND welcome_sent_at IS NULL`: a try that may have reached SkyNotify, not answered for good yet | `welcome_tried_at` | `expired` (48 h from that try, every pass, whatever became of the person), `refused` |
 | `core_event_outbox` | every row | `created_at` | none: tried again until the broker confirms ([core-events.md](core-events.md)) |
 | `member_state_checks` | every row | `created_at` (the first mark; a mark before a write waits 2 minutes on purpose) | none: read again until core answers |

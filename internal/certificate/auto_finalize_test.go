@@ -3,6 +3,7 @@ package certificate_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -22,13 +24,31 @@ type autoMail struct {
 	mu    sync.Mutex
 	sent  []string
 	count []string
+	keys  []string
 }
 
-func (m *autoMail) CertificateAutoFinalized(_ context.Context, recipientEmail, _ string, vars map[string]string) {
+func (m *autoMail) CertificateAutoFinalizedMail(_ context.Context, key, recipientEmail, _ string, vars map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sent = append(m.sent, recipientEmail)
 	m.count = append(m.count, vars["CertificateCount"])
+	m.keys = append(m.keys, key)
+	return nil
+}
+
+// deliverAutoMails sends the publisher's mails the finalizations wrote into
+// the mail outbox (the memory store keeps them), as its worker does.
+func (f autoFixture) deliverAutoMails(t *testing.T) {
+	t.Helper()
+	deliverer, ok := f.svc.(mailoutbox.Deliverer)
+	if !ok {
+		t.Fatal("the certificate service delivers no mail outbox kind")
+	}
+	for i, id := range f.store.AutoFinalizedMails() {
+		if err := deliverer.DeliverMail(context.Background(), id, "key-"+strconv.Itoa(i)); err != nil {
+			t.Fatalf("deliver %s: %v", id, err)
+		}
+	}
 }
 
 // dueEvents is a plan that finds the Events it is given due.
@@ -215,6 +235,15 @@ func TestAutoFinalizeClosesDueEventsAndSkipsFailures(t *testing.T) {
 	if err != nil || summary.AttendanceFinalizedAt == nil || summary.FinalizedSource != certificate.FinalizedAuto || summary.AutoFinalizeAt != nil {
 		t.Fatalf("after: %v %+v", err, summary)
 	}
+	// The publisher's mail is owed with the closing (the mail outbox) and
+	// goes when its worker sends it, not inline.
+	if len(f.mail.sent) != 0 {
+		t.Fatalf("publisher mailed inline: %v", f.mail.sent)
+	}
+	if owed := f.store.AutoFinalizedMails(); len(owed) != 1 || owed[0] != batches[0].ID {
+		t.Fatalf("owed mails %v, want the batch %s", owed, batches[0].ID)
+	}
+	f.deliverAutoMails(t)
 	if len(f.mail.sent) != 1 || f.mail.sent[0] != "lider@example.com" || f.mail.count[0] != "2" {
 		t.Fatalf("publisher mails %v %v", f.mail.sent, f.mail.count)
 	}
