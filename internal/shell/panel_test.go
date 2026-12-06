@@ -36,7 +36,7 @@ func (f fakeNews) CapabilitiesFor(context.Context, authz.Principal) (news.Capabi
 func TestPanelFromGroupsAndRoles(t *testing.T) {
 	t.Parallel()
 	policy := authz.DefaultPolicy()
-	panel := NewPanel(policy, nil, nil)
+	panel := NewPanel(policy, authz.NewAuthorizer(policy), nil, nil)
 	for name, tc := range map[string]struct {
 		groups []string
 		roles  []string
@@ -94,9 +94,40 @@ func TestPanelFromWorkspaceAndNews(t *testing.T) {
 		"workspace down":         {ws: fakeWorkspace{err: down}, wantErr: true},
 		"workspace down, writer": {ws: fakeWorkspace{err: down}, news: fakeNews{caps: writer}, want: true},
 	} {
-		got, err := NewPanel(policy, tc.ws, tc.news).Opens(context.Background(), member)
+		got, err := NewPanel(policy, authz.NewAuthorizer(policy), tc.ws, tc.news).Opens(context.Background(), member)
 		if got != tc.want || (err != nil) != tc.wantErr {
 			t.Errorf("%s: %v %v, want %v (error %v)", name, got, err, tc.want, tc.wantErr)
+		}
+	}
+}
+
+// KVKK başvuruları and Harita bölgeleri are drawn from core's capabilities:
+// in the roles mode subject-request:manage and media:manage open them for a
+// person in no Privileged root; in the groups mode the roles alone open
+// nothing (the panel draws nothing for them), and DK, who only reads,
+// already has the panel by its root.
+func TestPanelFromCoresOwnPages(t *testing.T) {
+	t.Parallel()
+	member := func(roles ...string) authz.Principal {
+		return authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/WEBLAB"}, Roles: roles}
+	}
+	roles := authz.DefaultPolicy()
+	roles.RoleMode = authz.RoleModeRoles
+	groups := authz.DefaultPolicy()
+	for name, tc := range map[string]struct {
+		policy authz.Policy
+		p      authz.Principal
+		want   bool
+	}{
+		"roles mode, subject-request:manage":  {roles, member("subject-request:manage"), true},
+		"roles mode, media:manage":            {roles, member("media:manage"), true},
+		"roles mode, global:read":             {roles, member("global:read"), false},
+		"groups mode, subject-request:manage": {groups, member("subject-request:manage"), false},
+		"groups mode, media:manage":           {groups, member("media:manage"), false},
+	} {
+		got, err := NewPanel(tc.policy, authz.NewAuthorizer(tc.policy), nil, nil).Opens(context.Background(), tc.p)
+		if err != nil || got != tc.want {
+			t.Errorf("%s: %v %v, want %v", name, got, err, tc.want)
 		}
 	}
 }

@@ -1549,7 +1549,7 @@ func main() {
 	}
 	shellEnvironment := shell.EnvironmentOfRealm(realm)
 	shellLauncher := shell.New(shellCatalogue, shellEnvironment, shellDir,
-		shell.NewPanel(authzPolicy, shellWorkspace, shellNews), shell.Options{LeaderSubgroups: authzPolicy.LeaderSubgroups})
+		shell.NewPanel(authzPolicy, az, shellWorkspace, shellNews), shell.Options{LeaderSubgroups: authzPolicy.LeaderSubgroups})
 	log.Printf("apps launcher: %d apps on %s (KEYCLOAK_REALM)", len(shellLauncher.Catalogue()), shellEnvironment)
 	if shellDir == nil {
 		log.Print("apps launcher: Keycloak is not configured: only the apps everyone opens are answered")

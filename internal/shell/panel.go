@@ -27,7 +27,8 @@ type NewsSource interface {
 // Panel is the admin panel's rule (core-frontend's sidebar, every page it may
 // draw): a person has a page when they are in a Privileged root or under one,
 // in a Leader group, hold one of the core roles that open a page
-// (PageRoles), are in a Team whose members edit its Events (GECEKODU), have
+// (PageRoles), are let in by core to KVKK başvuruları or Harita bölgeleri
+// (pageDecisions), are in a Team whose members edit its Events (GECEKODU), have
 // a Team workspace open (TEAM_WORKSPACE pilot or on), or write, approve,
 // manage or read News (NEWS_WORKFLOW on). The one page it does not see is
 // Kapı: door staff named on one Event are no part of it and open the panel
@@ -35,6 +36,7 @@ type NewsSource interface {
 type Panel struct {
 	roots      []string
 	leaders    []string
+	az         authz.Authorizer
 	eventTeams []string
 	workspace  WorkspaceSource
 	news       NewsSource
@@ -51,10 +53,26 @@ var PageRoles = []string{"certificate:issue", "certificate:revoke", "certificate
 // URLRolePrefix starts every short link role, each of which opens Kısa link.
 const URLRolePrefix = "url:"
 
+// pageDecisions are the pages the panel draws from core's own capabilities
+// rather than from a Group (core-frontend use-navigation-context.ts):
+// KVKK başvuruları (`can["subjectRequest.manage"]`, the subject-request:manage
+// write) and Harita bölgeleri (`can["media.delete"]`, the media:manage
+// write). Core decides them as the capabilities do, in the role mode: with
+// AUTHZ_ROLE_MODE roles or both their roles let a person in who is in no
+// Privileged root.
+var pageDecisions = []struct {
+	r      authz.Resource
+	action authz.Action
+}{
+	{authz.Resource{Type: authz.TypeSubjectRequest}, authz.Update},
+	{authz.Resource{Type: authz.TypeMedia}, authz.Delete},
+}
+
 // NewPanel decides with policy (its Privileged roots, Leader groups and the
-// Teams whose members edit their Events); a nil workspace or news is off.
-func NewPanel(policy authz.Policy, ws WorkspaceSource, newsSource NewsSource) *Panel {
-	p := &Panel{roots: policy.PrivilegedRoots, leaders: policy.LeaderSubgroups, workspace: ws, news: newsSource}
+// Teams whose members edit their Events) and az (pageDecisions); a nil az,
+// workspace or news is off.
+func NewPanel(policy authz.Policy, az authz.Authorizer, ws WorkspaceSource, newsSource NewsSource) *Panel {
+	p := &Panel{roots: policy.PrivilegedRoots, leaders: policy.LeaderSubgroups, az: az, workspace: ws, news: newsSource}
 	for team := range policy.EventPermissions {
 		if team != "_default" && policy.MembersUpdate(team) {
 			p.eventTeams = append(p.eventTeams, team)
@@ -79,6 +97,13 @@ func (p *Panel) Opens(ctx context.Context, principal authz.Principal) (bool, err
 	for _, team := range p.eventTeams {
 		if inTeam(principal.Groups, team) {
 			return true, nil
+		}
+	}
+	if p.az != nil {
+		for _, d := range pageDecisions {
+			if p.az.Allow(principal, d.r, d.action) {
+				return true, nil
+			}
 		}
 	}
 	var failures []error

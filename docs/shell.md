@@ -41,6 +41,7 @@ Core reads every rule with its own service account, never from the token, so a S
 - in a Privileged root or under it (`/ADMIN`, `/YK`, `/DK` and the same under `/UYELER`, anchored);
 - in a Leader group (`LIDERLER`, `KOORDINATORLER`);
 - holding a `core` role that opens a page by itself: any `url:*` (Kısa link), `certificate:issue` or `certificate:revoke` (Etkinlikler), `certificate:template:manage` or `certificate:binding:manage` (Sertifika şablonları), `users:read` (Kullanıcılar). Other `core` roles (`global:read`, `event:manage`, service roles…) open nothing there alone, so they do not show Yönetim either;
+- let in by core to KVKK başvuruları or Harita bölgeleri, the two pages the panel draws from core's capabilities (`can["subjectRequest.manage"]`, `can["media.delete"]`) rather than from a Group: decided as the capabilities do, so with `AUTHZ_ROLE_MODE` `roles` or `both` the roles `subject-request:manage` and `media:manage` show Yönetim to a person in no Privileged root;
 - a member of a Team whose members edit its Events (GECEKODU, the Event policy's `EventPermissions`), in its Group or under it;
 - with a Team workspace open to them (`TEAM_WORKSPACE` pilot or on, the capabilities' `workspace.teams`);
 - writing, approving, managing or reading every News (`NEWS_WORKFLOW` on, the capabilities' `news`).
@@ -49,6 +50,7 @@ Core reads every rule with its own service account, never from the token, so a S
 
 - *Door staff.* People named on one Event's door staff (the panel's Kapı page) are not read: they open the panel from the Event's link and the mail that names them, and do not see Yönetim in the launcher.
 - *Notify's team seat.* A Team's Leader without `skynotify:access` sees Notify, where the team seat lets them send to their Teams. Whether Team mail is on is Notify's setting, which core does not know: where it is off, such a Leader sees Notify in the launcher and gets Notify's "Erişimin yok" screen. No setting of core's follows it.
+- *Who is a Leader.* The launcher counts every Leader group by its name (`LIDERLER`, `KOORDINATORLER`), as the panel does: an area's coordinators (`/UYELER/ARGE/KOORDINATORLER`) see Notify too, though Notify's team seat asks core for the Teams they lead and finds none there (an area is no Team), so they get "Erişimin yok".
 
 ## Cache, failure, logs
 

@@ -163,7 +163,7 @@ func launcher(t *testing.T, env Environment, dir Directory, options Options) *La
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(c, env, dir, NewPanel(authz.DefaultPolicy(), nil, nil), options)
+	return New(c, env, dir, NewPanel(authz.DefaultPolicy(), authz.NewAuthorizer(authz.DefaultPolicy()), nil, nil), options)
 }
 
 func ids(apps []App) string {
