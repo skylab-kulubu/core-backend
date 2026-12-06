@@ -9,10 +9,17 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /out/core-backend ./cmd/core-backend
 
-FROM alpine:latest
-RUN apk add --no-cache ca-certificates tzdata
+# Pinned by tag and digest (Dependabot's docker updates move both). It runs as
+# a non-root user (10001) that owns nothing in the image: core writes nothing
+# to disk (multipart spill, if any, goes to /tmp). Files mounted into the
+# container (the access gate's Redis client certificate and key, the RabbitMQ
+# CA) must be readable by uid 10001.
+FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+RUN apk add --no-cache ca-certificates tzdata \
+ && adduser -D -H -u 10001 -s /sbin/nologin core
 WORKDIR /app
 COPY --from=builder /out/core-backend .
+USER 10001:10001
 EXPOSE 8080
 ENV PORT=8080
 # The container's health check is core's readiness, asked by the binary
