@@ -61,4 +61,25 @@ func TestSkyMailErasureStep(t *testing.T) {
 	if _, err := pool.Exec(ctx, down); err == nil || !strings.Contains(err.Error(), "completion proof") {
 		t.Fatalf("down over a checkpoint: %v", err)
 	}
+
+	// The SkyNotify rename's row lost: its fingerprint holds once this
+	// version is recorded, so the rename does not run again over SkyMail's
+	// checkpoint.
+	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version = `+skyNotifyNamesVersion); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if !recorded(t, pool, skyNotifyNamesVersion) {
+		t.Fatal("the rename's version not recorded again")
+	}
+	var skymail, skynotify int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE step = 'erase_skymail'), count(*) FILTER (WHERE step = 'erase_skynotify')
+		FROM account_deletion_steps WHERE request_id = $1`, request.ID).Scan(&skymail, &skynotify); err != nil {
+		t.Fatal(err)
+	}
+	if skymail != 1 || skynotify != 1 {
+		t.Fatalf("erase_skymail %d, erase_skynotify %d after a second start; want 1 and 1", skymail, skynotify)
+	}
 }

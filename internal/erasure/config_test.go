@@ -22,8 +22,8 @@ func TestRegistryListsTheFourServicesInSagaOrder(t *testing.T) {
 			CommandPath: "/internal/v1/account-erasures/", WaitAfterIdentityClosed: 6 * time.Minute},
 		{Name: "forms", Step: user.DeletionStepEraseForms, URLVar: "ACCOUNT_ERASURE_FORMS_URL", Scope: "account-erase-forms",
 			CommandPath: "/internal/v1/account-erasures/"},
-		// SkyMail (ADR-0100): a public /v1 route (ADR 0101); every person's
-		// request goes through Keycloak's userinfo, so no wait.
+		// SkyMail (ADR-0100): a public /v1 route (ADR 0101); its own account
+		// access gate refuses an older token, so no wait.
 		{Name: "skymail", Step: user.DeletionStepEraseSkyMail, URLVar: "ACCOUNT_ERASURE_SKYMAIL_URL", Scope: "account-erase-skymail",
 			CommandPath: "/v1/account-erasures/"},
 	}

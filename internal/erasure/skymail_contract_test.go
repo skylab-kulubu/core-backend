@@ -41,7 +41,6 @@ func skyMailAccepts(r *http.Request, body []byte) bool {
 	}
 	var fields map[string]json.RawMessage
 	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
 	if decoder.Decode(&fields) != nil || len(fields) != 3 {
 		return false
 	}

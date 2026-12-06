@@ -2056,8 +2056,10 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		  )`,
 	// SkyNotify's names (ADR 0091): the step CHECK takes erase_skynotify and
 	// not erase_skymail (until 20261207130000 gives that name to the new
-	// SkyMail, ADR-0100: a fresh schema checks this right after this file).
-	// The file renames the rows in the same transaction.
+	// SkyMail, ADR-0100: a fresh schema checks this right after this file;
+	// once 20261207130000 is recorded this version is present whatever the
+	// CHECK says, so a lost row never runs the rename over SkyMail's
+	// checkpoints). The file renames the rows in the same transaction.
 	// After a rollback (db/tasima/skynotify-geri.sql) the CHECK names
 	// erase_skymail again, so the newer image runs the file once more. Rows
 	// are not looked at: an older replica still running for a moment may
@@ -2067,7 +2069,8 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		WHERE conrelid = to_regclass('public.account_deletion_steps')
 		  AND conname = 'account_deletion_steps_step_check'
 		  AND pg_get_constraintdef(oid) LIKE '%''erase_skynotify''%'
-		  AND pg_get_constraintdef(oid) NOT LIKE '%''erase_skymail''%'`,
+		  AND (pg_get_constraintdef(oid) NOT LIKE '%''erase_skymail''%'
+		       OR EXISTS (SELECT 1 FROM schema_migrations WHERE version = 20261207130000))`,
 	// The management term job's removal (docs/management-membership-terms.md):
 	// the system basis takes member.remove, and the runs' two columns with
 	// the removal's check.
