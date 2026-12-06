@@ -73,10 +73,12 @@ var registry = []Service{
 		CommandPath: internalCommandPath},
 	// SkyMail, the club's shared mailbox (ADR-0100, skymail-backend): a
 	// public /v1 route guarded by its application permission (ADR 0101).
-	// It has no account access gate of its own, but every person's request
-	// goes through Keycloak's userinfo, which refuses a logged-out session:
-	// no wait. It asks core's members resolve whether the person is being
-	// erased before it erases anything.
+	// No wait: SkyMail has an account access gate of its own
+	// (account_blocks, ACCOUNT_ACCESS_GATE_MODE=enforce by default), fed by
+	// core.account.erasure_started and by this command before it erases
+	// anything, so a token issued before the person was disabled gets no
+	// further on its /v1. It asks core's members resolve whether the person
+	// is being erased before it erases anything.
 	{Name: "skymail", Step: user.DeletionStepEraseSkyMail, URLVar: "ACCOUNT_ERASURE_SKYMAIL_URL", Scope: "account-erase-skymail",
 		CommandPath: "/v1/account-erasures/"},
 }
