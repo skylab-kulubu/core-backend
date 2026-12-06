@@ -25,7 +25,7 @@ type memStore struct {
 type finish struct {
 	outcome Outcome
 	code    string
-	retryAt time.Time
+	retryIn time.Duration
 }
 
 func (s *memStore) Claim(_ context.Context, kinds []Kind, limit int, _ time.Duration) ([]Row, error) {
@@ -44,17 +44,17 @@ func (s *memStore) Claim(_ context.Context, kinds []Kind, limit int, _ time.Dura
 	return out, nil
 }
 
-func (s *memStore) Finish(_ context.Context, id, _ uuid.UUID, outcome Outcome, code string, retryAt time.Time) error {
+func (s *memStore) Finish(_ context.Context, id, _ uuid.UUID, outcome Outcome, code string, retryIn time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.finished == nil {
 		s.finished = map[uuid.UUID]finish{}
 	}
-	s.finished[id] = finish{outcome, code, retryAt}
+	s.finished[id] = finish{outcome, code, retryIn}
 	return nil
 }
 
-func (s *memStore) Purge(context.Context, time.Time) (int64, error) { return 0, nil }
+func (s *memStore) Purge(context.Context, time.Duration) (int64, error) { return 0, nil }
 
 // answer is a Deliverer that answers err and records the keys it was given.
 type answer struct {
@@ -80,31 +80,31 @@ func TestWorkerSettlesEveryAnswer(t *testing.T) {
 		want     finish
 		gaveUp   outbox.Reason
 	}{
-		{"sent", nil, 1, now, finish{Sent, "", now}, ""},
-		{"nothing owed", ErrNothingToSend, 1, now, finish{Skipped, "", now}, ""},
-		{"turned off", ErrUnconfigured, 1, now, finish{Skipped, "mail_unconfigured", now}, ""},
-		{"key reused", &mail.SendError{Status: http.StatusConflict, Code: "mail_task.idempotency_key_reused"}, 2, now, finish{Sent, "key_reused", now}, ""},
-		{"refused", &mail.SendError{Status: http.StatusBadRequest}, 1, now, finish{Refused, "skynotify_400", now}, outbox.Refused},
-		{"down, first try", &mail.SendError{Status: http.StatusServiceUnavailable}, 1, now, finish{"", "skynotify_503", now.Add(time.Minute)}, ""},
-		{"down, fourth try", &mail.SendError{Status: http.StatusServiceUnavailable}, 4, now.Add(-time.Hour), finish{"", "skynotify_503", now.Add(8 * time.Minute)}, ""},
-		{"unreachable", &mail.SendError{}, 3, now, finish{"", "skynotify_unreachable", now.Add(4 * time.Minute)}, ""},
-		{"own failure", errors.New("database"), 1, now, finish{"", "failed", now.Add(time.Minute)}, ""},
-		{"past the window", &mail.SendError{Status: http.StatusBadGateway}, 30, now.Add(-24 * time.Hour), finish{Expired, "skynotify_502", now}, outbox.Expired},
-		{"past the key limit", nil, 40, now.Add(-49 * time.Hour), finish{Expired, "expired", now}, outbox.Expired},
+		{"sent", nil, 1, now, finish{Sent, "", 0}, ""},
+		{"nothing owed", ErrNothingToSend, 1, now, finish{Skipped, "", 0}, ""},
+		{"turned off", ErrUnconfigured, 1, now, finish{Skipped, "mail_unconfigured", 0}, ""},
+		{"key reused", &mail.SendError{Status: http.StatusUnprocessableEntity, Code: "mail_task.idempotency_key_reused"}, 2, now, finish{Sent, "key_reused", 0}, ""},
+		{"refused", &mail.SendError{Status: http.StatusBadRequest}, 1, now, finish{Refused, "skynotify_400", 0}, outbox.Refused},
+		{"down, first try", &mail.SendError{Status: http.StatusServiceUnavailable}, 1, now, finish{"", "skynotify_503", time.Minute}, ""},
+		{"down, fourth try", &mail.SendError{Status: http.StatusServiceUnavailable}, 4, now.Add(-time.Hour), finish{"", "skynotify_503", 8 * time.Minute}, ""},
+		{"unreachable", &mail.SendError{}, 3, now, finish{"", "skynotify_unreachable", 4 * time.Minute}, ""},
+		{"own failure", errors.New("database"), 1, now, finish{"", "failed", time.Minute}, ""},
+		{"past the window", &mail.SendError{Status: http.StatusBadGateway}, 30, now.Add(-24 * time.Hour), finish{Expired, "skynotify_502", 0}, outbox.Expired},
+		{"past the key limit", nil, 40, now.Add(-49 * time.Hour), finish{Expired, "expired", 0}, outbox.Expired},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			id := uuid.New()
-			store := &memStore{rows: []Row{{ID: id, Kind: KindConsentConfirmation, Ref: uuid.New(), Attempts: c.attempts, FirstTriedAt: c.first}}}
+			// The times are the database's: the claim's now and the first try.
+			store := &memStore{rows: []Row{{ID: id, Kind: KindConsentConfirmation, Ref: uuid.New(), Attempts: c.attempts, FirstTriedAt: c.first, ClaimedAt: now}}}
 			deliverer := &answer{err: c.err}
 			w := NewWorker(store, map[Kind]Deliverer{KindConsentConfirmation: deliverer}, nil)
-			w.SetClock(func() time.Time { return now })
 			before := map[outbox.Reason]int64{outbox.Expired: outbox.GivenUp(outbox.MailOutbox, outbox.Expired), outbox.Refused: outbox.GivenUp(outbox.MailOutbox, outbox.Refused)}
 			if n, err := w.Pass(context.Background(), Batch); err != nil || n != 1 {
 				t.Fatalf("pass %d %v", n, err)
 			}
 			got := store.finished[id]
-			if got.outcome != c.want.outcome || got.code != c.want.code || !got.retryAt.Equal(c.want.retryAt) {
+			if got != c.want {
 				t.Fatalf("settled %+v, want %+v", got, c.want)
 			}
 			if c.want.code != "expired" && (len(deliverer.keys) != 1 || deliverer.keys[0] != IdempotencyKey(KindConsentConfirmation, id)) {

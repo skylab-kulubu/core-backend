@@ -40,7 +40,7 @@ func (s *PostgresStore) Claim(ctx context.Context, kinds []Kind, limit int, leas
 			claim_token = $4, first_tried_at = COALESCE(m.first_tried_at, now())
 		FROM picked
 		WHERE m.id = picked.id
-		RETURNING m.id, m.kind, m.ref_id, m.attempts, m.first_tried_at`,
+		RETURNING m.id, m.kind, m.ref_id, m.attempts, m.first_tried_at, now()`,
 		names, limit, lease.Seconds(), token)
 	if err != nil {
 		return nil, err
@@ -50,7 +50,7 @@ func (s *PostgresStore) Claim(ctx context.Context, kinds []Kind, limit int, leas
 	for rows.Next() {
 		r := Row{ClaimToken: token}
 		var kind string
-		if err := rows.Scan(&r.ID, &kind, &r.Ref, &r.Attempts, &r.FirstTriedAt); err != nil {
+		if err := rows.Scan(&r.ID, &kind, &r.Ref, &r.Attempts, &r.FirstTriedAt, &r.ClaimedAt); err != nil {
 			return nil, err
 		}
 		r.Kind = Kind(kind)
@@ -59,17 +59,17 @@ func (s *PostgresStore) Claim(ctx context.Context, kinds []Kind, limit int, leas
 	return out, rows.Err()
 }
 
-// Finish settles a claimed row, or makes it due again at retryAt.
-func (s *PostgresStore) Finish(ctx context.Context, id, token uuid.UUID, outcome Outcome, code string, retryAt time.Time) error {
+// Finish settles a claimed row, or makes it due again retryIn from now.
+func (s *PostgresStore) Finish(ctx context.Context, id, token uuid.UUID, outcome Outcome, code string, retryIn time.Duration) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE mail_outbox
 		SET done_at = CASE WHEN $3 <> '' THEN now() END,
 			outcome = NULLIF($3, ''),
 			error_code = NULLIF($4, ''),
-			next_attempt_at = CASE WHEN $3 = '' THEN $5 ELSE next_attempt_at END,
+			next_attempt_at = CASE WHEN $3 = '' THEN now() + make_interval(secs => $5) ELSE next_attempt_at END,
 			claimed_until = NULL, claim_token = NULL
 		WHERE id = $1 AND claim_token = $2 AND done_at IS NULL`,
-		id, token, string(outcome), code, retryAt)
+		id, token, string(outcome), code, retryIn.Seconds())
 	if err != nil {
 		return err
 	}
@@ -79,9 +79,9 @@ func (s *PostgresStore) Finish(ctx context.Context, id, token uuid.UUID, outcome
 	return nil
 }
 
-// Purge deletes the rows settled before before.
-func (s *PostgresStore) Purge(ctx context.Context, before time.Time) (int64, error) {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM mail_outbox WHERE done_at IS NOT NULL AND done_at < $1`, before)
+// Purge deletes the rows settled longer than olderThan ago.
+func (s *PostgresStore) Purge(ctx context.Context, olderThan time.Duration) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM mail_outbox WHERE done_at IS NOT NULL AND done_at < now() - make_interval(secs => $1)`, olderThan.Seconds())
 	if err != nil {
 		return 0, err
 	}

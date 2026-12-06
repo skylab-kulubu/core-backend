@@ -324,6 +324,8 @@ func (s *Service) queueConfirmation(ctx context.Context, tx pgx.Tx, id uuid.UUID
 	return written, err
 }
 
+var _ mailoutbox.Deliverer = (*Service)(nil)
+
 // DeliverMail sends the confirmation mail of grant id under key: the mail
 // outbox's worker calls it (mailoutbox.Deliverer). The address and the link
 // are read now, so a grant confirmed, ended or erased since gets nothing
@@ -368,7 +370,6 @@ func (s *Service) DeliverMail(ctx context.Context, id uuid.UUID, key string) err
 // outbox now, in this process (tests; the worker does it in production).
 func (s *Service) DeliverPendingMails(ctx context.Context) (int, error) {
 	worker := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(s.pool), map[mailoutbox.Kind]mailoutbox.Deliverer{mailoutbox.KindConsentConfirmation: s}, nil)
-	worker.SetClock(s.now)
 	total := 0
 	for {
 		n, err := worker.Pass(ctx, mailoutbox.Batch)

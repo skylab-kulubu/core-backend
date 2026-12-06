@@ -137,6 +137,10 @@ type Row struct {
 	Attempts     int
 	FirstTriedAt time.Time
 	ClaimToken   uuid.UUID
+	// ClaimedAt is the database's clock at the claim: the retry window and
+	// the key limit are read against it, as first_tried_at was written by
+	// it, so the application's clock never shifts them.
+	ClaimedAt time.Time
 }
 
 // Store keeps the rows (PostgresStore).
@@ -144,11 +148,11 @@ type Store interface {
 	// Claim takes up to limit due rows of kinds for lease, counting the try.
 	Claim(ctx context.Context, kinds []Kind, limit int, lease time.Duration) ([]Row, error)
 	// Finish settles a claimed row with outcome, or with outcome "" makes
-	// it due again at retryAt. ErrLeaseLost unless it is still claimed
-	// under token.
-	Finish(ctx context.Context, id, token uuid.UUID, outcome Outcome, code string, retryAt time.Time) error
-	// Purge deletes the rows settled before before.
-	Purge(ctx context.Context, before time.Time) (int64, error)
+	// it due again retryIn from the database's now. ErrLeaseLost unless it
+	// is still claimed under token.
+	Finish(ctx context.Context, id, token uuid.UUID, outcome Outcome, code string, retryIn time.Duration) error
+	// Purge deletes the rows settled longer than olderThan ago.
+	Purge(ctx context.Context, olderThan time.Duration) (int64, error)
 }
 
 // Worker sends the rows of the kinds it has a Deliverer for.
@@ -156,7 +160,6 @@ type Worker struct {
 	store      Store
 	deliverers map[Kind]Deliverer
 	kinds      []Kind
-	now        func() time.Time
 	logf       func(string, ...any)
 	kick       chan struct{}
 
@@ -167,7 +170,7 @@ type Worker struct {
 // NewWorker sends the rows of every kind in deliverers through store. logf
 // takes a line with no address, name or variable.
 func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
-	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, now: time.Now, logf: logf, kick: make(chan struct{}, 1)}
+	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
 	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized} {
 		if d, ok := deliverers[kind]; ok && d != nil {
 			w.deliverers[kind] = d
@@ -179,9 +182,6 @@ func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...
 	}
 	return w
 }
-
-// SetClock makes the worker read now (tests).
-func (w *Worker) SetClock(now func() time.Time) { w.now = now }
 
 // Kick asks a running worker to look for due rows now: a request that
 // wrote one calls it after its commit, so the mail does not wait for the
@@ -215,23 +215,37 @@ func (w *Worker) Pass(ctx context.Context, limit int) (int, error) {
 		return 0, err
 	}
 	for _, row := range rows {
-		outcome, code, retryAt := w.deliver(ctx, row)
-		if err := w.store.Finish(ctx, row.ID, row.ClaimToken, outcome, code, retryAt); err != nil && !errors.Is(err, ErrLeaseLost) {
-			w.logf("ERROR mail outbox %s %s: not settled, it waits for its lease to run out", row.Kind, row.ID)
+		if ctx.Err() != nil {
+			// Stopping: the rows not tried wait for their lease to run out
+			// and are taken up again, under the same key.
+			break
+		}
+		outcome, code, retryIn := w.deliver(ctx, row)
+		// The send is done; its result is written even while stopping.
+		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		err := w.store.Finish(finishCtx, row.ID, row.ClaimToken, outcome, code, retryIn)
+		cancel()
+		if err != nil && !errors.Is(err, ErrLeaseLost) {
+			w.logf("ERROR mail outbox %s %s: not settled, it waits for its lease to run out (%s)", row.Kind, row.ID, errorClass(err))
 		}
 	}
 	return len(rows), nil
 }
 
 // deliver sends one claimed row and says how it ends: an outcome, or ""
-// and when to try again.
-func (w *Worker) deliver(ctx context.Context, row Row) (Outcome, string, time.Time) {
-	now := w.now().UTC()
-	if !row.FirstTriedAt.IsZero() && now.After(row.FirstTriedAt.Add(MailKeyLimit)) {
+// and how long until it is tried again. Every time it compares is the
+// database's (ClaimedAt, FirstTriedAt).
+func (w *Worker) deliver(ctx context.Context, row Row) (Outcome, string, time.Duration) {
+	now := row.ClaimedAt
+	first := row.FirstTriedAt
+	if first.IsZero() {
+		first = now
+	}
+	if now.After(first.Add(MailKeyLimit)) {
 		// SkyNotify may have forgotten the key: a try could mail twice.
 		outbox.GaveUp(outbox.MailOutbox, outbox.Expired, 1)
 		w.logf("WARN mail outbox %s %s: expired before it went", row.Kind, row.ID)
-		return Expired, "expired", now
+		return Expired, "expired", 0
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, SendTimeout)
 	defer cancel()
@@ -239,21 +253,21 @@ func (w *Worker) deliver(ctx context.Context, row Row) (Outcome, string, time.Ti
 	var refused *mail.SendError
 	switch {
 	case err == nil:
-		return Sent, "", now
+		return Sent, "", 0
 	case errors.Is(err, ErrNothingToSend):
-		return Skipped, "", now
+		return Skipped, "", 0
 	case errors.Is(err, mail.ErrTemplateUnconfigured):
 		w.logf("WARN mail outbox %s %s: not sent, the mail is not configured", row.Kind, row.ID)
-		return Skipped, "mail_unconfigured", now
+		return Skipped, "mail_unconfigured", 0
 	case errors.As(err, &refused) && refused.KeyReused():
 		// The first request under this key went: the variables read since
 		// differ (an Event renamed), and SkyNotify keeps one body a key.
-		return Sent, "key_reused", now
+		return Sent, "key_reused", 0
 	case errors.As(err, &refused) && refused.Permanent():
 		outbox.GaveUp(outbox.MailOutbox, outbox.Refused, 1)
 		code := "skynotify_" + strconv.Itoa(refused.Status)
 		w.logf("WARN mail outbox %s %s: SkyNotify refused it (%s)", row.Kind, row.ID, code)
-		return Refused, code, now
+		return Refused, code, 0
 	}
 	code := "failed"
 	if errors.As(err, &refused) {
@@ -262,17 +276,13 @@ func (w *Worker) deliver(ctx context.Context, row Row) (Outcome, string, time.Ti
 			code = "skynotify_" + strconv.Itoa(refused.Status)
 		}
 	}
-	first := row.FirstTriedAt
-	if first.IsZero() {
-		first = now
-	}
-	next := now.Add(backoff(row.Attempts))
-	if next.After(first.Add(MailRetryWindow)) {
+	wait := backoff(row.Attempts)
+	if now.Add(wait).After(first.Add(MailRetryWindow)) {
 		outbox.GaveUp(outbox.MailOutbox, outbox.Expired, 1)
 		w.logf("WARN mail outbox %s %s: given up after %d tries (%s)", row.Kind, row.ID, row.Attempts, code)
-		return Expired, code, now
+		return Expired, code, 0
 	}
-	return "", code, next
+	return "", code, wait
 }
 
 // backoff is the wait after the attempts-th try: 1, 2, 4 … minutes, at most
@@ -284,7 +294,7 @@ func backoff(attempts int) time.Duration {
 // purge deletes the rows settled longer than Retention ago, at most once
 // an hour.
 func (w *Worker) purge(ctx context.Context) {
-	now := w.now()
+	now := time.Now()
 	w.mu.Lock()
 	due := now.Sub(w.purgedAt) >= time.Hour
 	if due {
@@ -294,7 +304,7 @@ func (w *Worker) purge(ctx context.Context) {
 	if !due {
 		return
 	}
-	if _, err := w.store.Purge(ctx, now.Add(-Retention)); err != nil {
+	if _, err := w.store.Purge(ctx, Retention); err != nil {
 		w.logf("ERROR mail outbox: settled rows not purged (%s)", errorClass(err))
 	}
 }

@@ -31,6 +31,12 @@ Each try sends under the row's own key, `core-mail-outbox:<kind>:<row id>`, the 
 | anything else (5xx, 429, 401/403, 404, no answer, a database error) | due again after 1, 2, 4 … 60 minutes, then hourly |
 | still not taken 24 hours after its first try, or a try due 48 hours after it (SkyNotify keeps a key 72 hours) | `expired`; counted `reason="expired"` |
 
+Every time the worker compares is the database's: `first_tried_at` and the claim's `now()`, and the next try is written as `now()` plus the backoff, so a skewed application clock does not shift the backoff, the window or the key limit. A worker that is stopping tries no further row of its claim; the rows it did not try wait for their lease to run out and are taken up again under the same key.
+
+A row settled `skipped` with `mail_unconfigured` is not counted as given up, as `certificate_mails` does with `failed mail_unconfigured`: a missing `SKYNOTIFY_URL` shows in `skylab_skynotify_url_missing` and the startup warning of the template keys.
+
+A contact consent asked again while its earlier mail still waits in the outbox counts toward the three mails (`confirmation_mails`) and moves the link's start (`confirmation_sent_at`), but no second row is written: the waiting row sends the newest link.
+
 Settled rows are deleted after 30 days. The backlog shows as `skylab_outbox_pending{outbox="mail_outbox"}` and `skylab_outbox_oldest_pending_seconds{outbox="mail_outbox"}` ([outbox-metrics.md](outbox-metrics.md)). Log lines name the kind and the row id, never an address.
 
 ## Rollout and rollback

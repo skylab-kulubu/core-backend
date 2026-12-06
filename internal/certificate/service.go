@@ -265,7 +265,14 @@ func (s *service) pdfURL(serial string) string {
 }
 
 func (s *service) materializeLegacy(ctx context.Context, ev event.Event, t ticket.Ticket) (Certificate, error) {
-	if _, err := s.store.GetActive(ctx, ev.ID, t.ID); err == nil {
+	if active, err := s.store.GetActive(ctx, ev.ID, t.ID); err == nil {
+		// Issued before; its issued mail is queued again if an earlier try
+		// wrote the certificate but not the mail (a queue outside the
+		// certificate store, createAndQueue). The queue keeps one issued
+		// mail per certificate, so this queues nothing otherwise.
+		if err := s.queueMail(ctx, active); err != nil {
+			return Certificate{}, err
+		}
 		return Certificate{}, ErrConflict
 	} else if !errors.Is(err, ErrNotFound) {
 		return Certificate{}, err
@@ -305,11 +312,15 @@ type createWithMail interface {
 }
 
 // createAndQueue writes c and queues its issued mail. With the queue in the
-// certificate store they are one transaction: a certificate never exists
-// without its mail queued, and a queue that cannot be written fails the
-// issuance, which is tried again; nothing is sent inline (sector alignment
-// audit 2026-12, M10). Without a queue the mail is sent directly, as
-// before the queue.
+// certificate store (production) they are one transaction: a certificate
+// never exists without its mail queued, and a queue that cannot be written
+// fails the issuance, which is tried again; nothing is sent inline (sector
+// alignment audit 2026-12, M10). With a queue outside the store a failed
+// queue write leaves the certificate, and the next try queues its mail
+// (materializeLegacy). Without a queue the mail is sent directly, as before
+// the queue.
+var _ createWithMail = (*PostgresStore)(nil)
+
 func (s *service) createAndQueue(ctx context.Context, c Certificate, pdf []byte) (Certificate, error) {
 	queue, _, ok := s.mailQueue()
 	if !ok {

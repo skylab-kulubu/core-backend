@@ -176,6 +176,8 @@ func finalizationTickets(ev event.Event, a Attendance) []uuid.UUID {
 	return ids
 }
 
+var _ mailoutbox.Deliverer = (*service)(nil)
+
 // DeliverMail tells who published the Event of automatic finalization
 // batchID that its attendance closed by itself and how many certificates
 // are on their way (S6), under key: the mail outbox's worker calls it

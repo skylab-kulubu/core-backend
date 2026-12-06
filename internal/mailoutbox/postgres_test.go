@@ -103,11 +103,11 @@ func TestPostgresStoreClaimFinishPurge(t *testing.T) {
 	if again, err := store.Claim(ctx, []mailoutbox.Kind{mailoutbox.KindConsentConfirmation}, 10, time.Minute); err != nil || len(again) != 0 {
 		t.Fatalf("a leased row was claimed again: %+v %v", again, err)
 	}
-	if err := store.Finish(ctx, rows[0].ID, uuid.New(), mailoutbox.Sent, "", time.Now()); !errors.Is(err, mailoutbox.ErrLeaseLost) {
+	if err := store.Finish(ctx, rows[0].ID, uuid.New(), mailoutbox.Sent, "", 0); !errors.Is(err, mailoutbox.ErrLeaseLost) {
 		t.Fatalf("finish under another token: %v", err)
 	}
 	// Put off an hour: not due, not claimed.
-	if err := store.Finish(ctx, rows[0].ID, rows[0].ClaimToken, "", "skynotify_503", time.Now().Add(time.Hour)); err != nil {
+	if err := store.Finish(ctx, rows[0].ID, rows[0].ClaimToken, "", "skynotify_503", time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	if again, err := store.Claim(ctx, []mailoutbox.Kind{mailoutbox.KindConsentConfirmation}, 10, time.Minute); err != nil || len(again) != 0 {
@@ -120,13 +120,13 @@ func TestPostgresStoreClaimFinishPurge(t *testing.T) {
 	if err != nil || len(second) != 1 || second[0].Attempts != 2 || !second[0].FirstTriedAt.Equal(rows[0].FirstTriedAt) {
 		t.Fatalf("second claim %+v %v", second, err)
 	}
-	if err := store.Finish(ctx, second[0].ID, second[0].ClaimToken, mailoutbox.Sent, "", time.Now()); err != nil {
+	if err := store.Finish(ctx, second[0].ID, second[0].ClaimToken, mailoutbox.Sent, "", 0); err != nil {
 		t.Fatal(err)
 	}
 	if count(t, pool, `ref_id = $1 AND outcome = 'sent' AND done_at IS NOT NULL AND claim_token IS NULL AND error_code IS NULL`, consentID) != 1 {
 		t.Fatal("the row is not settled as sent")
 	}
-	if err := store.Finish(ctx, second[0].ID, second[0].ClaimToken, mailoutbox.Sent, "", time.Now()); !errors.Is(err, mailoutbox.ErrLeaseLost) {
+	if err := store.Finish(ctx, second[0].ID, second[0].ClaimToken, mailoutbox.Sent, "", 0); !errors.Is(err, mailoutbox.ErrLeaseLost) {
 		t.Fatalf("a settled row settled twice: %v", err)
 	}
 	// The finalization row waited for a worker that sends its kind.
@@ -134,10 +134,13 @@ func TestPostgresStoreClaimFinishPurge(t *testing.T) {
 		t.Fatal("a row of another kind was touched")
 	}
 
-	if n, err := store.Purge(ctx, time.Now().Add(-time.Hour)); err != nil || n != 0 {
+	if n, err := store.Purge(ctx, time.Hour); err != nil || n != 0 {
 		t.Fatalf("purged a fresh row: %d %v", n, err)
 	}
-	if n, err := store.Purge(ctx, time.Now().Add(time.Hour)); err != nil || n != 1 || count(t, pool, `true`) != 1 {
+	if _, err := pool.Exec(ctx, `UPDATE mail_outbox SET done_at = now() - interval '2 hours' WHERE done_at IS NOT NULL`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := store.Purge(ctx, time.Hour); err != nil || n != 1 || count(t, pool, `true`) != 1 {
 		t.Fatalf("purge %d %v", n, err)
 	}
 }
@@ -174,5 +177,32 @@ func TestWorkerSendsWhatWasCommitted(t *testing.T) {
 	}
 	if len(d.refs) != 1 || d.refs[0] != ref || d.keys[0] != mailoutbox.IdempotencyKey(mailoutbox.KindCertificateAutoFinalized, id) {
 		t.Fatalf("sent %v %v", d.refs, d.keys)
+	}
+}
+
+// A row whose lease ran out (a worker stopped mid-send) is claimed again
+// under a new token; the old claim can no longer settle it.
+func TestPostgresStoreReclaimsAnExpiredLease(t *testing.T) {
+	pool := migrated(t)
+	ctx := context.Background()
+	store := mailoutbox.NewPostgresStore(pool)
+	if _, err := mailoutbox.Enqueue(ctx, pool, mailoutbox.KindConsentConfirmation, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	kinds := []mailoutbox.Kind{mailoutbox.KindConsentConfirmation}
+	first, err := store.Claim(ctx, kinds, 1, time.Millisecond)
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first claim %+v %v", first, err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	second, err := store.Claim(ctx, kinds, 1, time.Minute)
+	if err != nil || len(second) != 1 || second[0].ID != first[0].ID || second[0].Attempts != 2 || second[0].ClaimToken == first[0].ClaimToken {
+		t.Fatalf("second claim %+v %v", second, err)
+	}
+	if err := store.Finish(ctx, first[0].ID, first[0].ClaimToken, mailoutbox.Sent, "", 0); !errors.Is(err, mailoutbox.ErrLeaseLost) {
+		t.Fatalf("the expired claim settled the row: %v", err)
+	}
+	if err := store.Finish(ctx, second[0].ID, second[0].ClaimToken, mailoutbox.Sent, "", 0); err != nil {
+		t.Fatal(err)
 	}
 }
