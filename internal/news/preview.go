@@ -113,7 +113,7 @@ func (s *Service) project(ctx context.Context, c *caller, n News, v Version) (Pr
 		}
 	}
 	out := Projection{NewsID: n.ID, VersionNumber: v.Number, Kind: n.Kind, Title: v.Title, Summary: v.Summary,
-		Body: v.Body, Cover: v.Cover, Gallery: v.Gallery, Attachments: v.Attachments, Links: v.Links,
+		Body: n.removed.body(v.Body), Cover: v.Cover, Gallery: v.Gallery, Attachments: v.Attachments, Links: v.Links,
 		CTA: v.CTA, Tags: v.Tags, Author: ClubAuthor, EventID: v.EventID, SeasonID: v.SeasonID, FormURL: v.FormURL,
 		PublishAt: v.PublishAt, ExpiresAt: v.ExpiresAt, FeaturedUntil: v.FeaturedUntil, SEO: v.SEO, Credits: v.Credits,
 		RelatedTeams: []string{}, Surfaces: []ProjectedTarget{}}

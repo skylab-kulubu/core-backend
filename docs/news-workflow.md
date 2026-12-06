@@ -149,10 +149,12 @@ Every route is `Cache-Control: no-store`. A News answer carries
 |---|---|
 | `POST /v1/news` | `{kind, ownerTeamId?, title, …fields}` → `201` with the News and its first draft. Surfaces left out are the default (the owner Team's own sites, `ana-site`, `uygulama`); a duyuru's `expiresAt` left out is 30 days after its publication (or now). A `created` audit row. |
 | `GET /v1/news?view=&state=&team=&kind=&season=&limit=&cursor=` | `{items, nextCursor}`, the latest change first, 50 a page (at most 100). `view`: `mine` (the default: the caller's own), `team` (the Teams the caller leads and those below), `review` (members' versions waiting for a Leader: the caller's Teams; every Team's for YK), `queue` (versions waiting for YK: `news:approve`, else `403 news_view_not_allowed`), `all` (YK, DK, else `403 news_view_not_allowed`). `state` is the state an answer shows: the latest version's (the draft, else the waiting one, else the live one) or `trashed`; the trash is left out otherwise. An item also carries `pendingState` (the waiting version's), by which `review` and `queue` list; `publication` (as `GET /v1/news/{id}`); `failingSince` (the record's `inscribed.failingSince`, when its publication fails); and, when a version waits, `pending`: `{id, number, state, title, surfaces, emailRequested, changeNote, submittedBy?, submittedAt?, leaderReviewedBy?, leaderReviewedAt?}` (the surfaces and the e-mail the version itself asks for, `[]` and `false` when none). The page's `people` names its items' `createdBy`, `pending.submittedBy` and `pending.leaderReviewedBy` ([People](#people)). |
-| `GET /v1/news/{id}` | the News with its `draft`, `pending` and `live` versions, `ownerTeam`, `state`, `can` (`read`, `write`, `trash`, `leaderReview`, `approve`, `manage`) and `people`: the record's `createdBy` and the draft's, the waiting, the live and `lastDecided`'s `createdBy`, `updatedBy`, `submittedBy`, `leaderReviewedBy`, `decidedBy` ([People](#people)). Every write and transition that answers the News carries `people` too. |
+| `GET /v1/news/{id}` | the News with its `draft`, `pending` and `live` versions, `ownerTeam`, `state`, `can` (`read`, `write`, `trash`, `leaderReview`, `approve`, `manage`, the transitions' and `removeMedia`) and `people`: the record's `createdBy` and the draft's, the waiting, the live and `lastDecided`'s `createdBy`, `updatedBy`, `submittedBy`, `leaderReviewedBy`, `decidedBy` ([People](#people)). Every write and transition that answers the News carries `people` too. |
 | `PATCH /v1/news/{id}/draft` | A JSON merge patch (RFC 7396) over the draft with `If-Match`: a field left out keeps its value, `null` clears it, an object merges, a list is replaced whole. Without `If-Match` (or with `*` or a weak tag) `428 news_if_match_required`; any other tag than the current revision's `412 news_version_conflict`. `kind` and `ownerTeamId` are `422 news_kind_immutable`; an unknown field `400 invalid_body`. With no draft (the last version submitted or live) the patch starts a new draft from what that version shows (an approved one with YK's terms; its change note left behind); the live version stays live. An archived News is `409 news_archived`. Autosave writes over the one draft and writes no audit row. |
 | `POST /v1/news/{id}/trash` | A News never published and not waiting for a decision goes to the trash (`If-Match` optional): `409 news_not_trashable` otherwise, `409 news_trashed` twice. A `trashed` audit row. The trash is purged after 30 days (ticket 18); a News in it is read but not edited. |
 | `GET /v1/news/{id}/preview?version=latest\|draft\|pending\|live` | The version as its readers would get it (`news.Projection`): the byline (the owner Team's code and name, "SKY LAB" for the club), the owner Team's and related Teams' codes, the slug (fixed, else what the title would get now), the surfaces with their names, the canonical address. No person, no workflow field. Whoever reads the News. |
+| `GET /v1/news/featured` | `{limit, items: [{id, kind, title, featuredUntil, publication}]}`: the News the five-at-once limit counts (featured now, or approved to be; `publication` `live` or `scheduled`), each once, the earliest end first: YK's decision screen shows "5'ten 3'ü dolu". Readers of every News (`news:approve`, `news:manage`, DK, `global:read`); others `403 news_view_not_allowed`. |
+| `GET /v1/news/surfaces` | `{items: [{key, name, url?}]}`: the whole [register](#surfaces) in its order, a surface the caller may not target included: the names the panel shows for any key. Any signed-in caller (`Cache-Control: private, max-age=300`); who may target which is the capabilities' `surfaces`. |
 
 ### People
 
@@ -282,6 +284,30 @@ keep their 30 days. A News in the trash keeps its links until the purge
 (30 days), so its Media go at most 7 days after it. Down refuses while a
 version links a Media.
 
+**"Görseli kaldır"** (spec §10.6, migration `20261207120000`): `POST
+/v1/news/{id}/media/{mediaId}/remove` (`{note?}`, `If-Match` optional)
+takes a Media (a cover, gallery photo, body image, share image or
+attachment) off the News at once and without approval: `news:approve` or
+`news:manage` (YK, ADMIN; `can.removeMedia`), in any state but the trash
+(an archived News too). A Media no version of the News links is `404
+news_media_not_found`, one removed already `409 news_media_removed`, anyone
+else `403 news_media_remove_not_allowed`. A submitted version's content
+stays frozen; the removal is a row of its own (`news_media_removals`: the
+News, the Media, the address the body showed it at, who, why, when). From
+then on core reads every version of the News without it (the store leaves
+it out of the cover, gallery, body images, attachments and share image);
+the body keeps its text, frozen as it is, and what readers get (the
+preview, the publisher's record) leaves out its `img` at that address. The
+removal deletes the News's links of the Media in the same statement (a
+trigger), so it detaches and is purged 7 days later unless another News
+links it (only its uploader can have named it there); the link function
+never links it to the News again, and `MediaCheck` refuses it to the News,
+its uploader too (`422 news_media_invalid`). A `media_removed` audit row
+(the note); a published News gets an `upsert` job (`media_removed`) and
+inscribed holds it without the Media. A narrowing afterwards writes the
+version read without it, which the database's narrowing check accepts (its
+Media only lose items, its body is the same).
+
 **Known limit** (spec §10.5): `news_image` is a public purpose; a draft's
 image has an address no one can guess, but it opens before the News is
 published. Only an approved version's addresses go to inscribed (ticket
@@ -346,6 +372,9 @@ cannot be read answers none and is logged.
 | 403 | `news_not_withdrawable` | only its submitter or the Team's Leaders take a version back; an approval waiting for its time, those who restrict |
 | 403 | `news_restrict_not_allowed` | narrowing or unpublishing is the Team's Leaders' and YK's |
 | 403 | `news_archive_not_allowed` | archiving is `news:manage`'s |
+| 403 | `news_media_remove_not_allowed` | "Görseli kaldır" is YK's and ADMIN's (`news:approve`, `news:manage`) |
+| 404 | `news_media_not_found` | no version of the News links the Media |
+| 409 | `news_media_removed` | the Media was taken off the News already |
 | 404 | `news_version_not_found` | no such version number |
 | 409 | `news_not_pending` | no version waits for this decision (decided already: two decisions at once, one wins) |
 | 409 | `news_version_changed` | the decision names another version than the one waiting |
@@ -471,7 +500,7 @@ somewhere logs what it did beside the failure.
 
 Counters at `/v1/metrics` while the switch is on:
 `skylab_news_transitions_total{kind}` (published, expired, featured_ended,
-reminded, dropped, restricted, unpublished, failed) and
+reminded, dropped, restricted, unpublished, media_removed, failed) and
 `skylab_news_notices_total{kind,outcome}`.
 
 ## Publisher
@@ -629,14 +658,10 @@ an hour) and given up after a day (`failed`).
 - **07 (inscribed's definition v3):** the fields the publisher writes are
   those of [Publisher](#publisher) "The record"; a field the definition
   lacks is `400` and the job retries (alarm after an hour).
-- **11 (Media, the rest):** "Görseli kaldır", the person mark (`personFocus`,
-  `consentConfirmed`) and the Team's media library (spec §10.6). A submitted
-  version stays frozen: a removal is recorded on its own
-  (`news_media_removals`: Media, News, who, why, when), the version's links
-  leave the removed Media out, the publisher never publishes it (its
-  `Published` answer leaves it out, and the removal writes an `upsert`
-  job), its link is detached and it is deleted within seven days. The
-  person mark is checked at submission (`complete`).
+- **11 (Media, the rest):** the person mark (`personFocus`,
+  `consentConfirmed`) and the Team's media library (spec §10.6). The person
+  mark is checked at submission (`complete`). "Görseli kaldır" is done
+  ([Media](#media)).
 - **12 (publish and e-mail):** the approved e-mail is `approved_email` of
   the live version (`Version.Terms().Email`); the member's audience chosen at
   the Leader's forward is not taken yet (`review/forward` takes `versionId`
@@ -656,7 +681,8 @@ an hour) and given up after a day (`failed`).
   `news_events` three years; account erasure sets `news.created_by`,
   `trashed_by`, `unpublished_by`, `archived_by`, the versions' `*_by`
   columns (`submitted_by`, `leader_reviewed_by`, `decided_by` among them),
-  `decision_note` and `news_events.actor_id`/`note` to `NULL` ("Silinmiş
+  `decision_note`, `news_events.actor_id`/`note` and
+  `news_media_removals.removed_by`/`reason` to `NULL` ("Silinmiş
   kullanıcı"), deletes the person's never-submitted drafts and their
   `news_notices`, and leaves inscribed alone (no person there).
   `news_publications` and `news_consistency_checks` hold no person. A

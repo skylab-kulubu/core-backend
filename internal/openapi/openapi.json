@@ -8892,6 +8892,44 @@
                 },
                 "type": "object"
             },
+            "news.FeaturedList": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/news.FeaturedNews"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "limit": {
+                        "description": "Limit is how many News are featured at once at most.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "news.FeaturedNews": {
+                "properties": {
+                    "featuredUntil": {
+                        "description": "FeaturedUntil is YK's term: when the featuring ends.",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string"
+                    },
+                    "publication": {
+                        "description": "Publication is live (on the surfaces now) or scheduled (approved\nfor later).",
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "news.GalleryImage": {
                 "properties": {
                     "alt": {
@@ -9161,6 +9199,15 @@
                 },
                 "type": "object"
             },
+            "news.RemoveMediaInput": {
+                "properties": {
+                    "note": {
+                        "description": "Note says why (the audit record keeps it).",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "news.RestrictInput": {
                 "properties": {
                     "endFeatured": {
@@ -9274,6 +9321,18 @@
                     },
                     "updatedAt": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "news.SurfaceList": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/news.ProjectedTarget"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     }
                 },
                 "type": "object"
@@ -34215,6 +34274,90 @@
                 ]
             }
         },
+        "/news/featured": {
+            "get": {
+                "description": "Şu an öne çıkan ya da öne çıkarılarak zamanını bekleyen onaylı haberler: aynı anda en çok limit (5) kuralının saydıkları (YK'nın karar ekranındaki \"5'ten 3'ü dolu\"). Her haber bir kez, bitişi en yakın olan önce; publication live (yüzeylerde) ya da scheduled (onaylı, zamanını bekliyor). Arşivdeki, çöpteki, yayından kaldırılmış, süresi dolmuş ya da öne çıkarması bitmiş haber sayılmaz. Okuyabilenler: bütün haberleri okuyanlar (news:approve, news:manage: YK, ADMIN; Privileged okuyucu: DK, global:read); başkasına ve servis hesabına 403 news_view_not_allowed. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "listFeaturedNews",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.FeaturedList"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bütün haberleri okuyamaz (news_view_not_allowed)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Öne çıkarılan haberleri listele",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/surfaces": {
+            "get": {
+                "description": "Yayın yeri kaydı (config/news-surfaces.json) sırasıyla: anahtar, panelde gösterilen ad ve sitenin kökü (haber sayfası olan yerde; NEWS_SURFACE_ROOTS ortama göre taşır). Kişinin hedefleyemediği yer de listelenir: panel her anahtarı adıyla gösterir. Kimin hangi yeri seçebileceği capabilities'in news.surfaces alanıdır. Girişli her çağıran okur. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "listNewsSurfaces",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.SurfaceList"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yayın yerlerini listele",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
         "/news/{id}": {
             "get": {
                 "description": "Haberin kaydı, taslağı, bekleyen ve yayındaki sürümü, sahibi ekibi (Keycloak'taki adıyla), durumu (state, pendingState), okurlardaki durumu (publication), son geri dönen sürümü notuyla (lastDecided), kişinin yapabildikleri (can: panel düğmeleri için ipucu; her istek yeniden karar verilir) ve andığı kişilerin core'daki adlarını (people: kaydın createdBy'ı ile taslağın, bekleyen, yayındaki ve son geri dönen sürümün createdBy, updatedBy, submittedBy, leaderReviewedBy ve decidedBy'ı; kimliğe göre displayName, engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi haritada yok; haber dönen her yazma ve geçiş yanıtında da). ETag yazma isteklerinin If-Match'idir. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
@@ -34976,6 +35119,182 @@
                     }
                 ],
                 "summary": "Haberin denetim kaydını getir",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/{id}/media/{mediaId}/remove": {
+            "post": {
+                "description": "\"Görseli kaldır\": Medyayı (kapak, galeri fotoğrafı, gövde görseli, paylaşım görseli ya da dosya) haberin bütün sürümlerinden onaysız ve hemen kaldırır. Sunulmuş sürümlerin içeriği değişmez; kaldırma ayrı kaydedilir ve haber bundan sonra her sürümüyle bu Medya olmadan okunur (gövdede o görselin img'i okurlara gitmez). Medyanın bu haberdeki bağları silinir; başka haber bağlamıyorsa 7 gün içinde silinir. Kaldırılan Medya bu habere bir daha eklenemez (yükleyen kişi de ekleyemez; news_media_invalid). Yayındaki haber inscribed'a yeniden yazılır. Denetim kaydına media_removed satırı düşer (note gerekçedir). Yetki: news:approve ya da news:manage (YK, ADMIN); başkasına 403 news_media_remove_not_allowed. Haberin hiçbir sürümü bu Medyayı bağlamıyorsa 404 news_media_not_found, zaten kaldırılmışsa 409 news_media_removed. Çöpteki haberde 409 news_trashed; arşivdeki haberde de çalışır. If-Match isteğe bağlı. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "removeNewsMedia",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Medya kimliği",
+                        "in": "path",
+                        "name": "mediaId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Okunan ETag (tırnaklı sürüm); verilirse haberin sürümü tutmalı",
+                        "in": "header",
+                        "name": "If-Match",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/news.RemoveMediaInput",
+                                "description": "İsteğe bağlı gerekçe"
+                            }
+                        }
+                    },
+                    "description": "İsteğe bağlı gerekçe"
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.View"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Haberin yeni sürümü (revision)",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Görsel kaldıramaz (news_media_remove_not_allowed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber yok ya da okunamıyor; haberin hiçbir sürümü bu Medyayı bağlamıyor (news_media_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çöpte (news_trashed) ya da Medya zaten kaldırılmış (news_media_removed)"
+                    },
+                    "412": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber okunduktan sonra değişti ya da If-Match bir sürüm değil (news_version_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+                    },
+                    "428": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "If-Match zayıf etiket ya da * (news_if_match_required)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haberden görseli kaldır",
                 "tags": [
                     "Haberler"
                 ]

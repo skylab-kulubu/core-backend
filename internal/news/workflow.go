@@ -1071,5 +1071,7 @@ func can(c *caller, n News, a Access) map[string]bool {
 		"unpublish": restricts(a) && published(n),
 		"archive":   a.Manage && open,
 		"unarchive": a.Manage && n.ArchivedAt != nil && n.TrashedAt == nil,
+		// "Görseli kaldır" (removal.go): any state but the trash.
+		"removeMedia": removesMedia(a) && n.TrashedAt == nil,
 	}
 }
