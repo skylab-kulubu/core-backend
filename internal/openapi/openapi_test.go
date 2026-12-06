@@ -137,3 +137,21 @@ func TestBuildWritesARouteOutsideV1WithItsPathsServers(t *testing.T) {
 		t.Error("x-servers left on the operation")
 	}
 }
+
+// A property an answer carries as null is anyOf its schema and null.
+func TestBuildWritesNullableProperties(t *testing.T) {
+	swag := `{"openapi":"3.1.0","paths":{},"components":{"schemas":{"MyShell":{"type":"object","required":["profilePicture"],"properties":{"profilePicture":{"$ref":"#/components/schemas/ShellProfilePicture","description":"d"}}}}}}`
+	out, err := Build([]byte(swag))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	p := doc["components"].(map[string]any)["schemas"].(map[string]any)["MyShell"].(map[string]any)["properties"].(map[string]any)["profilePicture"]
+	got, _ := json.Marshal(p)
+	if string(got) != `{"anyOf":[{"$ref":"#/components/schemas/ShellProfilePicture"},{"type":"null"}],"description":"d"}` {
+		t.Errorf("profilePicture = %s", got)
+	}
+}

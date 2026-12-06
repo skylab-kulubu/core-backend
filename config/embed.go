@@ -23,3 +23,11 @@ var AppAssignments []byte
 //
 //go:embed news-surfaces.json
 var NewsSurfaces []byte
+
+// ShellApps is the apps launcher's catalogue (shell-apps.json,
+// docs/shell.md): the apps GET /v1/users/me/shell may name, in order, with
+// their addresses on production and the sandbox and who sees each. Core
+// checks it at startup (shell.LoadCatalogue).
+//
+//go:embed shell-apps.json
+var ShellApps []byte
