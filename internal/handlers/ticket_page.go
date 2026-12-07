@@ -133,15 +133,17 @@ func (h *TicketPageHandler) ticketPageError(c fiber.Ctx, route string, err error
 // Page is GET /v1/public/tickets/{key}.
 //
 //	@Summary		Bilet sayfasını al
-//	@Description	Kulüp sitesinin bilet sayfasının okuduğu JSON: etkinlik (ad, zaman, yer, harita, kapak, tema, düzenleyiciler), sahibin adı, bilet kodu, durum (state: active, event_cancelled, ended, ticket_cancelled, waitlisted), cancellable (sahibi şimdi iptal edebilir mi) ve etkin bilette QR token'ı ile QR ve PDF adresleri; iptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilette QR ve PDF gelmez. Kişinin e-postası, telefonu gelmez. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
+//	@Description	Bilet sayfasının verisini döner: etkinlik (ad, zaman, yer, harita, kapak, tema, düzenleyenler), sahibin adı, bilet kodu, durum (state: active, event_cancelled, ended, ticket_cancelled, waitlisted), sahibin bileti şimdi iptal edip edemeyeceği (cancellable) ve etkin bilette QR token'ı ile QR ve PDF adresleri. Sahibin e-postası ve telefonu gelmez. Yanıt önbelleğe alınmaz; istemci adresi başına dakikada 120 istek yapılabilir.
+//	@Description
+//	@Description	Yetki: gerekmez; yoldaki erişim anahtarı yetkidir.
 //	@ID				getTicketPage
 //	@Tags			Bilet sayfası
 //	@Security
 //	@Produce		json
-//	@Param			key	path		string	true	"Biletin erişim anahtarı (postadaki bağlantıdan)"
+//	@Param			key	path		string	true	"Biletin erişim anahtarı (bilet e-postasındaki bağlantıda)"
 //	@Success		200	{object}	ticketpage.View
-//	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor ya da sayfa yok"
-//	@Failure		410	{object}	openapi.Problem	"Sayfa kapandı (ticket_page_closed)"
+//	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor, biletin sahibi yok ya da sahibinin hesabı etkin değil, etkinlik taslak ya da arşivlenmiş"
+//	@Failure		410	{object}	openapi.Problem	"Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503	{object}	openapi.Problem	"QR imzalanamıyor (ticket_qr_unavailable; Retry-After 30)"
 //	@Router			/public/tickets/{key} [get]
@@ -163,18 +165,20 @@ const TicketCancelsPerClientMinute = 10
 // log line names the request alone: never the key, the Ticket or a person.
 //
 //	@Summary		Bileti sayfadan iptal et
-//	@Description	Biletin sahibi bilet sayfasından biletini iptal eder; gövde yok. Etkin bilet etkinlik başlayana dek, bekleme listesindeki etkinlik bitene dek (sonra 409 ticket_cancel_closed); yoklaması alınmış (ticket_checked_in) ve yarışma katılımcısının (ticket_in_competition) bileti iptal edilmez. Zaten iptal edilmiş bilet de aynı yanıtı alır: {"state":"ticket_cancelled"}. Bilet durum postaları açıksa sahibine söylenir, etkin biletin yeri bekleme listesine geçer. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 10 istek (aşılınca 429 rate_limited, Retry-After).
+//	@Description	Bilet sahibi bilet sayfasından biletini iptal eder; gövde gönderilmez. Etkin bilet etkinlik başlayana kadar, bekleme listesindeki bilet etkinlik bitene kadar iptal edilebilir; yoklaması alınmış bilet ve yarışma katılımcısının bileti iptal edilemez. Zaten iptal edilmiş bilet de aynı yanıtı alır; etkin biletin yeri bekleme listesine açılır ve bilet durum e-postaları açıksa sahibine e-posta gider. İstemci adresi başına dakikada 10 istek yapılabilir.
+//	@Description
+//	@Description	Yetki: gerekmez; yoldaki erişim anahtarı yetkidir.
 //	@ID				cancelTicketFromPage
 //	@Tags			Bilet sayfası
 //	@Security
 //	@Produce		json
-//	@Param			key	path		string	true	"Biletin erişim anahtarı (postadaki bağlantıdan)"
+//	@Param			key	path		string	true	"Biletin erişim anahtarı (bilet e-postasındaki bağlantıda)"
 //	@Success		200	{object}	ticketpage.CancelView
-//	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor ya da sayfa yok"
-//	@Failure		409	{object}	openapi.Problem	"İptal süresi geçti (ticket_cancel_closed), yoklaması alınmış (ticket_checked_in) ya da yarışma katılımcısının (ticket_in_competition)"
-//	@Failure		410	{object}	openapi.Problem	"Sayfa kapandı (ticket_page_closed)"
+//	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor, biletin sahibi yok ya da sahibinin hesabı etkin değil, etkinlik taslak ya da arşivlenmiş"
+//	@Failure		409	{object}	openapi.Problem	"İptal süresi geçti (ticket_cancel_closed), yoklaması alınmış (ticket_checked_in) ya da yarışma katılımcısının bileti (ticket_in_competition)"
+//	@Failure		410	{object}	openapi.Problem	"Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 10 istek aşıldı (rate_limited; retryAfterSeconds)"
-//	@Failure		503	{object}	openapi.Problem	"Bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Sunucu bilet durumunu tutmuyor (ticket_status_unavailable)"
 //	@Router			/public/tickets/{key}/cancel [post]
 func (h *TicketPageHandler) Cancel(c fiber.Ctx) error {
 	ticketPageHeaders(c)
@@ -189,16 +193,18 @@ func (h *TicketPageHandler) Cancel(c fiber.Ctx) error {
 // CheckIns is GET /v1/public/tickets/{key}/check-ins.
 //
 //	@Summary		Biletin yoklamalarını al
-//	@Description	Bilet sayfasının etkinlik günü açıkken yokladığı liste: biletin kendi yoklamaları, oturumun başlığı ve anıyla, en eskisi önce (kapıda sahibini karşılamak için). Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). Bütçe anahtar başına dakikada 30 (aşılınca 429 ticket_check_ins_rate_limited, Retry-After 60) ve istemci adresi başına dakikada 3000 (aşılınca 429 rate_limited, Retry-After).
+//	@Description	Biletin kendi yoklamalarını oturum başlığı ve zamanıyla, en eskisi önce döner. Yanıt önbelleğe alınmaz; anahtar başına dakikada 30, istemci adresi başına dakikada 3000 istek yapılabilir.
+//	@Description
+//	@Description	Yetki: gerekmez; yoldaki erişim anahtarı yetkidir.
 //	@ID				listTicketPageCheckIns
 //	@Tags			Bilet sayfası
 //	@Security
 //	@Produce		json
-//	@Param			key	path		string	true	"Biletin erişim anahtarı (postadaki bağlantıdan)"
+//	@Param			key	path		string	true	"Biletin erişim anahtarı (bilet e-postasındaki bağlantıda)"
 //	@Success		200	{object}	ticketpage.CheckInsView
-//	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor ya da sayfa yok"
-//	@Failure		410	{object}	openapi.Problem	"Sayfa kapandı (ticket_page_closed)"
-//	@Failure		429	{object}	openapi.Problem	"Anahtar başına bütçe aşıldı (ticket_check_ins_rate_limited); istemci adresi başına bütçe aşıldı (rate_limited)"
+//	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor, biletin sahibi yok ya da sahibinin hesabı etkin değil, etkinlik taslak ya da arşivlenmiş"
+//	@Failure		410	{object}	openapi.Problem	"Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed)"
+//	@Failure		429	{object}	openapi.Problem	"Anahtar başına sınır (ticket_check_ins_rate_limited; Retry-After 60) ya da istemci adresi başına sınır aşıldı (rate_limited)"
 //	@Router			/public/tickets/{key}/check-ins [get]
 func (h *TicketPageHandler) CheckIns(c fiber.Ctx) error {
 	ticketPageHeaders(c)
@@ -212,15 +218,17 @@ func (h *TicketPageHandler) CheckIns(c fiber.Ctx) error {
 // QR is GET /v1/public/tickets/{key}/qr.png.
 //
 //	@Summary		Bilet QR'ını PNG olarak al
-//	@Description	Biletin kapıda okutulan QR'ı (bilet QR'ı, kid tk-e1): 512 piksel, siyah beyaz PNG; postadaki uzak görsel budur. İptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilet 410. Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). İstemci adresi başına dakikada 1200 istek (posta sağlayıcılarının görsel vekilleri birçok kişi için az adresten ister; aşılınca 429 rate_limited, Retry-After).
+//	@Description	Biletin kapıda okutulan QR'ını 512 piksel, siyah beyaz PNG olarak döner; bilet e-postasındaki QR görseli budur. İptal edilmiş etkinlikte ve iptal edilmiş ya da bekleme listesindeki bilette QR yoktur. Yanıt önbelleğe alınmaz; istemci adresi başına dakikada 1200 istek yapılabilir.
+//	@Description
+//	@Description	Yetki: gerekmez; yoldaki erişim anahtarı yetkidir.
 //	@ID				getTicketPageQR
 //	@Tags			Bilet sayfası
 //	@Security
 //	@Produce		image/png
-//	@Param			key	path		string	true	"Biletin erişim anahtarı (postadaki bağlantıdan)"
+//	@Param			key	path		string	true	"Biletin erişim anahtarı (bilet e-postasındaki bağlantıda)"
 //	@Success		200	{file}		binary			"PNG görsel"
-//	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor ya da sayfa yok"
-//	@Failure		410	{object}	openapi.Problem	"Sayfa kapandı (ticket_page_closed) ya da bilette QR yok"
+//	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor, biletin sahibi yok ya da sahibinin hesabı etkin değil, etkinlik taslak ya da arşivlenmiş"
+//	@Failure		410	{object}	openapi.Problem	"Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed) ya da bilette QR yok"
 //	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 1200 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503	{object}	openapi.Problem	"QR imzalanamıyor (ticket_qr_unavailable; Retry-After 30)"
 //	@Router			/public/tickets/{key}/qr.png [get]
@@ -237,18 +245,20 @@ func (h *TicketPageHandler) QR(c fiber.Ctx) error {
 // PDF is GET /v1/public/tickets/{key}/pdf.
 //
 //	@Summary		Bileti PDF olarak al
-//	@Description	Biletin PDF'i (A4; uzun program ya da açıklamada daha çok sayfa), her istekte yeniden çizilir, saklanmaz; ek olarak iner (Content-Disposition). İptal edilmiş etkinlik, iptal edilmiş ya da bekleme listesindeki bilet 410. Çizici yoksa, meşgulse ya da cevap vermiyorsa 503 ticket_pdf_unavailable (Retry-After 30). Giriş yok: yoldaki erişim anahtarı okuma hakkıdır. Bilinmeyen anahtar, sahibi olmayan ya da hesabı etkin olmayan üyenin bileti, taslak ya da arşivlenmiş etkinlik 404; etkinlik bitişinden sayfanın süresi kadar sonra 410 ticket_page_closed. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). Bütçe anahtar başına dakikada 5 PDF (aşılınca 429 ticket_pdf_rate_limited) ve sayfayla ortak istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
+//	@Description	Biletin A4 PDF'ini ek olarak döner (Content-Disposition); uzun program ya da açıklamada birden çok sayfa olur. İptal edilmiş etkinlikte ve iptal edilmiş ya da bekleme listesindeki bilette PDF yoktur. Yanıt önbelleğe alınmaz; anahtar başına dakikada 5 PDF ve istemci adresi başına, bilet sayfasıyla ortak, dakikada 120 istek yapılabilir.
+//	@Description
+//	@Description	Yetki: gerekmez; yoldaki erişim anahtarı yetkidir.
 //	@ID				getTicketPagePDF
 //	@Tags			Bilet sayfası
 //	@Security
 //	@Produce		application/pdf
-//	@Param			key	path		string	true	"Biletin erişim anahtarı (postadaki bağlantıdan)"
+//	@Param			key	path		string	true	"Biletin erişim anahtarı (bilet e-postasındaki bağlantıda)"
 //	@Success		200	{file}		binary			"PDF bilet"
 //	@Header			200	{string}	Content-Disposition	"attachment; filename=…"
-//	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor ya da sayfa yok"
-//	@Failure		410	{object}	openapi.Problem	"Sayfa kapandı (ticket_page_closed) ya da bilette PDF yok"
-//	@Failure		429	{object}	openapi.Problem	"Anahtar başına PDF bütçesi aşıldı (ticket_pdf_rate_limited); istemci adresi başına bütçe aşıldı (rate_limited)"
-//	@Failure		503	{object}	openapi.Problem	"PDF şimdi çizilemiyor (ticket_pdf_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor, biletin sahibi yok ya da sahibinin hesabı etkin değil, etkinlik taslak ya da arşivlenmiş"
+//	@Failure		410	{object}	openapi.Problem	"Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed) ya da bilette PDF yok"
+//	@Failure		429	{object}	openapi.Problem	"Anahtar başına PDF sınırı (ticket_pdf_rate_limited) ya da istemci adresi başına sınır aşıldı (rate_limited)"
+//	@Failure		503	{object}	openapi.Problem	"PDF şu an üretilemiyor (ticket_pdf_unavailable; Retry-After 30)"
 //	@Router			/public/tickets/{key}/pdf [get]
 func (h *TicketPageHandler) PDF(c fiber.Ctx) error {
 	ticketPageHeaders(c)

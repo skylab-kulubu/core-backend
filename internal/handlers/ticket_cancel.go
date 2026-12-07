@@ -49,8 +49,9 @@ func cancelError(c fiber.Ctx, err error) error {
 
 type ticketCancelBody struct {
 	Reason string `json:"reason"`
-	// Notify tells the holder (event.ticket-cancelled while
-	// TICKET_STATUS_MAIL is on); an operator's choice, off when left out.
+	// Notify e-mails the holder about the cancellation when ticket status
+	// e-mails are on. Read only when someone other than the holder cancels;
+	// off when left out.
 	Notify bool `json:"notify"`
 } //	@name	TicketCancelRequest
 
@@ -61,21 +62,23 @@ type ticketCancelBody struct {
 // cancelled answers 200 as it is.
 //
 //	@Summary		Bileti iptal et
-//	@Description	Biletin sahibi kendi biletini iptal eder: etkin bileti etkinlik başlayana dek, bekleme listesindekini etkinlik bitene dek (sonra 409 ticket_cancel_closed); gövde okunmaz; bilet postaları açıksa sahibine söylenir, etkin biletin yeri bekleme listesine geçer. Başkasının biletini işletmeci iptal eder: etkinlik bitene dek (sonra 409 event_ended); reason isteğe bağlı (en çok 500 karakter), notify true sahibine postayla söyler (bilet durum postaları açıkken). Yoklaması alınmış bilet (ticket_checked_in) ve yarışma katılımcısının bileti (ticket_in_competition) iptal edilmez. Zaten iptal edilmiş bilet olduğu gibi 200 döner. İşletmecinin iptali ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable. Bileti okuyamayan kişi 404 alır (bilet yokmuş gibi). Yetki: biletin sahibi, ya da etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) ve servis hesabı yazamaz.
+//	@Description	Bilet sahibi kendi biletini iptal eder: etkin bileti etkinlik başlayana kadar, bekleme listesindekini etkinlik bitene kadar; gövde okunmaz, etkin biletin yeri bekleme listesine açılır. Yetkili kişi başkasının biletini etkinlik bitene kadar iptal eder; reason isteğe bağlıdır (en çok 500 karakter), notify true bilet durum e-postaları açıksa sahibine e-posta gönderir. Yoklaması alınmış bilet ve yarışma katılımcısının bileti iptal edilemez; zaten iptal edilmiş bilet olduğu gibi döner, bileti göremeyen kişi 404 alır.
+//	@Description
+//	@Description	Yetki: biletin sahibi; ya da event:manage rolü, ADMIN ya da YK grubu; düzenleyen ekiplerden birinin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi; ortak düzenleyen kişi. Servis hesabı çağıramaz.
 //	@ID				cancelTicket
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id		path		string				true	"Bilet kimliği"	format(uuid)
-//	@Param			body	body		TicketCancelRequest	false	"İşletmecinin nedeni ve bildirim isteği"
+//	@Param			body	body		TicketCancelRequest	false	"Yetkili kişinin nedeni ve bildirim isteği"
 //	@Success		200		{object}	ticket.Ticket
 //	@Failure		400		{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, neden 500 karakterden uzun (cancel_reason_too_long; max)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Bileti okuyabilir ama iptal edemez (ör. Privileged okuyucu)"
-//	@Failure		404		{object}	openapi.Problem	"Bilet yok, okunamıyor ya da görülemeyen taslağın"
-//	@Failure		409		{object}	openapi.Problem	"Sahibi için iptal süresi geçti (ticket_cancel_closed), etkinlik bitti (event_ended), yoklaması alınmış (ticket_checked_in) ya da yarışma katılımcısının (ticket_in_competition)"
-//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Failure		403		{object}	openapi.Problem	"Bileti görebilir ama iptal edemez (ör. DK grubu ya da global:read rolü)"
+//	@Failure		404		{object}	openapi.Problem	"Bilet yok, çağıran kişi bileti göremiyor ya da etkinlik onun göremediği bir taslak"
+//	@Failure		409		{object}	openapi.Problem	"Sahibi için iptal süresi geçti (ticket_cancel_closed), etkinlik bitti (event_ended), yoklaması alınmış (ticket_checked_in) ya da yarışma katılımcısının bileti (ticket_in_competition)"
+//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable) ya da sunucu bilet durumunu tutmuyor (ticket_status_unavailable)"
 //	@Router			/tickets/{id}/cancel [post]
 func (h *TicketHandler) CancelTicket(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -109,7 +112,9 @@ func (h *TicketHandler) CancelTicket(c fiber.Ctx) error {
 // answers 200 as it is.
 //
 //	@Summary		Bilet iptalini geri al
-//	@Description	İptal edilmiş bileti yeniden etkin yapar: yeni bağlantı ve QR, "Biletin hazır" postası yeniden (bilet postaları açıkken). Etkinlik bitene dek (sonra 409 event_ended). Etkin bilet olduğu gibi 200 döner; bekleme listesindeki 409 ticket_waitlisted (öne alınır, geri alınmaz). Ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) ve servis hesabı yazamaz.
+//	@Description	İptal edilmiş bileti yeniden etkin yapar: yeni bağlantı ve yeni QR verilir, bilet e-postaları açıksa bilet e-postası yeniden gider. Etkinlik bitene kadar çalışır; etkin bilet olduğu gibi döner, bekleme listesindeki bilet geri alınmaz, öne alınır (POST /tickets/{id}/promote).
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; düzenleyen ekiplerden birinin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi; ortak düzenleyen kişi. Servis hesabı çağıramaz.
 //	@ID				restoreTicket
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -119,9 +124,9 @@ func (h *TicketHandler) CancelTicket(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Bilet yok ya da görülemeyen taslağın"
+//	@Failure		404	{object}	openapi.Problem	"Bilet yok ya da etkinlik çağıran kişinin göremediği bir taslak"
 //	@Failure		409	{object}	openapi.Problem	"Bilet bekleme listesinde (ticket_waitlisted) ya da etkinlik bitti (event_ended)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable) ya da sunucu bilet durumunu tutmuyor (ticket_status_unavailable)"
 //	@Router			/tickets/{id}/restore [post]
 func (h *TicketHandler) RestoreTicket(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -146,7 +151,9 @@ func (h *TicketHandler) RestoreTicket(c fiber.Ctx) error {
 // answers 200 as it is; a cancelled one is 409 ticket_cancelled.
 //
 //	@Summary		Bekleme listesindeki bileti öne al
-//	@Description	Panelin "Öne al"ı: bekleme listesindeki bilet etkin olur, gerekirse kapasite aşılarak (yanıtta overCapacity), postası gider. Etkinlik bitene dek, iptal edilmiş etkinlikte hiç. Etkin bilet olduğu gibi 200 döner; iptal edilmiş bilet 409 ticket_cancelled (onun iptali geri alınır: POST /tickets/{id}/restore). Ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) ve servis hesabı yazamaz.
+//	@Description	Bekleme listesindeki bileti etkin yapar ve bilet e-postasını gönderir; gerekirse kapasite aşılır (yanıtta overCapacity). Etkinlik bitene kadar çalışır, iptal edilmiş etkinlikte çalışmaz. Etkin bilet olduğu gibi döner; iptal edilmiş bileti POST /tickets/{id}/restore geri getirir.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; düzenleyen ekiplerden birinin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi; ortak düzenleyen kişi. Servis hesabı çağıramaz.
 //	@ID				promoteTicket
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -156,9 +163,9 @@ func (h *TicketHandler) RestoreTicket(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Bilet yok ya da görülemeyen taslağın"
-//	@Failure		409	{object}	openapi.Problem	"Bilet iptal (ticket_cancelled), etkinlik iptal edilmiş (event_cancelled) ya da bitti (event_ended)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Bilet yok ya da etkinlik çağıran kişinin göremediği bir taslak"
+//	@Failure		409	{object}	openapi.Problem	"Bilet iptal edilmiş (ticket_cancelled), etkinlik iptal edilmiş (event_cancelled) ya da bitti (event_ended)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable) ya da sunucu bilet durumunu tutmuyor (ticket_status_unavailable)"
 //	@Router			/tickets/{id}/promote [post]
 func (h *TicketHandler) PromoteTicket(c fiber.Ctx) error {
 	p, err := caller(c)

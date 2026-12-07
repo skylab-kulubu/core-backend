@@ -73,7 +73,9 @@ type walkInBody struct {
 // already there. The caller rides in ctx for the Team audit row.
 //
 //	@Summary		Kapıda kayıt yap
-//	@Description	Kapıda biletsiz gelen kişiyi kaydeder ("Kapıda kayıt"): firstName, lastName ve email zorunlu; phoneNumber, university, department ve grade isteğe bağlı (etkinliğin istatistikleri için). Misafir bileti yazılır ve postası her yeni biletinki gibi gider (ticketMail); yanıt 201 result created. E-postanın bileti zaten varsa (misafir bileti ya da birincil veya okul e-postası bu olan üyenin bileti) ikinci bilet yazılmaz: etkin bilet 200 result existing; bekleme listesindeki 409 ticket_waitlisted; başkasının iptal ettiği 409 ticket_cancelled, sahibinin iptal ettiği yeniden açılır. Kapasite aşılmaz, bekleme listesine yazılmaz: dolu etkinlik 409 event_full. Mekân girişi kipinde günün girişi de yazılır (entry; yeni bilette source walk_in, bulunan bilette desk); bugün girmiş kişi 409 already_entered. Yanıt e-postayı ya da telefonu taşımaz. Ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable. Kapı kapalıysa (taslak, iptal edilmiş, arşivlenmiş ya da bitmiş etkinlik) 403 event_closed. Token öznesi başına bütçe: 10 dakikada 60 istek ve günde 300 yanıtlanmış kayıt; aşılınca 429 (walk_in_rate_limited, retryAfterSeconds). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Kapıya biletsiz gelen kişiyi kaydeder; firstName, lastName ve email zorunlu, phoneNumber, university, department ve grade isteğe bağlıdır. Misafir bileti yazılır ve bilet e-postası gider (201, result: created; ticketMail); e-postanın bileti zaten varsa (misafir bileti ya da birincil veya okul e-postası bu olan üyenin bileti) ikinci bilet yazılmaz, etkin bilet döner (200, result: existing) ve sahibinin iptal ettiği bilet yeniden açılır. Kapasite aşılmaz, bekleme listesine yazılmaz; etkinlik mekân girişi kipindeyse günün mekân girişi de yazılır (entry; yeni bilette source: walk_in, bulunan bilette desk). Yanıt e-postayı ve telefonu içermez; kişi başına 10 dakikada 60 istek ve günde 300 yanıtlanan kayıt yapılabilir.
+//	@Description
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.
 //	@ID				registerWalkIn
 //	@Tags			Kapı
 //	@Security		keycloak
@@ -86,10 +88,10 @@ type walkInBody struct {
 //	@Failure		400		{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; eksik alan (guest_fields_required; fields), ad 100 karakterden uzun (guest_name_too_long), denetim karakteri (guest_field_invalid; fields), e-posta (email_invalid), telefon (phone_invalid) ya da sınıf (grade_invalid) geçersiz, üniversite ya da bölüm 200 karakterden uzun (university_too_long, department_too_long)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı (event_closed; reason: event_not_published, event_cancelled, event_archived, event_ended)"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
-//	@Failure		409		{object}	openapi.Problem	"Bilet bekleme listesinde (ticket_waitlisted) ya da iptal (ticket_cancelled), etkinlik dolu (event_full; waitlistEnabled), bugün zaten girmiş (already_entered; name)"
-//	@Failure		429		{object}	openapi.Problem	"Token öznesinin bütçesi aşıldı (walk_in_rate_limited)"
-//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da çağıran kişinin göremediği bir taslak"
+//	@Failure		409		{object}	openapi.Problem	"Bilet bekleme listesinde (ticket_waitlisted) ya da başkası tarafından iptal edilmiş (ticket_cancelled), etkinlik dolu (event_full; waitlistEnabled) ya da kişi bugün zaten girmiş (already_entered; name)"
+//	@Failure		429		{object}	openapi.Problem	"Kişi başına sınır aşıldı (walk_in_rate_limited; retryAfterSeconds)"
+//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable) ya da sunucu bilet durumunu tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/entries/walk-in [post]
 func (h *TicketHandler) WalkIn(c fiber.Ctx) error {
 	p, err := caller(c)
