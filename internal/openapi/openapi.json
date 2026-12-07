@@ -13390,7 +13390,7 @@
         },
         "securitySchemes": {
             "keycloak": {
-                "description": "Kişi girişi: Keycloak authorization code (PKCE). A route still checks the person's own core client roles and groups; the API reference's api-docs client adds no right.",
+                "description": "Kişi girişi: Keycloak authorization code + PKCE. Uç, kişinin kendi core rollerine ve gruplarına bakar; belge sayfasındaki giriş yeni yetki vermez.",
                 "flows": {
                     "authorizationCode": {
                         "authorizationUrl": "https://e.yildizskylab.com/realms/e-skylab/protocol/openid-connect/auth",
@@ -13401,18 +13401,18 @@
                 "type": "oauth2"
             },
             "keycloakApp": {
-                "description": "Uygulama izni (yalnız servis hesabı): Keycloak client credentials. The scopes are core client roles (resource_access.core.roles), not OAuth scopes. Only a service account's token (client_id = azp) is accepted; a person's token is refused whatever roles it holds (ADR-0101).",
+                "description": "Uygulama izni (yalnız servis hesabı): Keycloak client credentials. Kapsam adları core istemcisinin rolleridir (resource_access.core.roles), OAuth kapsamı değildir. Yalnız servis hesabının token'ı kabul edilir; kişinin token'ı rolü taşısa da 403 alır.",
                 "flows": {
                     "clientCredentials": {
                         "scopes": {
                             "audience:read": "Seçilen alıcıların çözümü, kişinin ekipleri",
                             "communication-preferences:read": "Takip uygunluğu",
-                            "consent:audience:read": "İzinli alıcı listesi ve yenileme isteği (SkyNotify)",
-                            "consent:record": "İletişim izni kaydı, geri çekme ve sorgu (ürünler)",
+                            "consent:audience:read": "İzinli alıcı listesi ve yenileme isteği",
+                            "consent:record": "İletişim izni kaydı, geri çekme ve sorgu",
                             "media:attach": "Medyayı ürünün kaydına bağlama, adres sorgusu, okuma bağlantısı",
                             "members:read": "Üye çözümü, YK listesi",
-                            "ticket:forms": "Forms yanıtı bildirimi (eski)",
-                            "users:read": "Kişinin ekipleri (Forms)"
+                            "ticket:forms": "Forms yanıtı bildirimi (kullanımdan kalktı)",
+                            "users:read": "Kişinin ekipleri"
                         },
                         "tokenUrl": "https://e.yildizskylab.com/realms/e-skylab/protocol/openid-connect/token"
                     }
@@ -13426,7 +13426,7 @@
         "url": ""
     },
     "info": {
-        "description": "SKY LAB'ın üyelik, etkinlik, bilet, sertifika, içerik ve ekip API'si. Kişi uçları kişinin kendi token'ıyla (keycloak), servisler arası uçlar servis hesabının token'ıyla (keycloakApp, Uygulama izni; ADR-0101) çağrılır. Hatalar RFC 9457 problem+json gövdesiyle döner. Girişli her uç, hesap erişim kapısı ya da kişinin grupları (Group overage, ADR-0059) okunamazsa 503 dönebilir; bu, işlemlerde ayrıca yazılmaz. Yetki kararı kişinin kendi core client rolleri ve gruplarıyla verilir (ADR-0059); core, uygulama tercihleri dışında token'ın hangi istemciye kesildiğine bakmaz. Yönetim paneli aynı uçları kendi yönetici token'ıyla (ADR-0058) çağırır; belge sayfasından deneyen kişi yalnız kendi haklarıyla dener, sayfa yeni hak açmaz.",
+        "description": "SKY LAB üyelik, etkinlik, bilet, sertifika, haber, ekip ve medya API'si.\n\nKişi uçları kişinin Keycloak erişim token'ıyla (keycloak) çağrılır. \"Uygulama izni\" işaretli uçlar yalnız servis hesabının token'ıyla (keycloakApp, client credentials) çalışır; kişinin token'ı rolü taşısa da 403 alır.\n\nYetki satırlarında roller core istemcisinin rolleridir (ör. ticket:manage). Gruplar Keycloak gruplarıdır: ADMIN, YK (Yönetim Kurulu) ve DK (Denetim Kurulu). DK grubu ve global:read rolü okur, değiştiremez. Lider, ekibin lideridir.\n\nHatalar RFC 9457 problem+json gövdesiyle döner; code alanı hatanın adıdır. Girişli her uç, kişinin hesap durumu ya da grupları okunamazsa 503 dönebilir; bu işlemlerde ayrıca yazılmaz.",
         "title": "SKY LAB core",
         "version": "1.0"
     },
@@ -51606,23 +51606,23 @@
     ],
     "tags": [
         {
-            "description": "Servisin canlılığı, hazırlığı ve bu belge; kimliksiz.",
+            "description": "Servisin canlılığı, hazırlığı ve bu belge. Kimlik gerekmez.",
             "name": "Durum"
         },
         {
-            "description": "Kulüp üyeliği: üye arama, üye çözümü, YK listesi (servisler arası, Uygulama izni).",
+            "description": "Üye arama, üye bilgisini çözme ve YK listesi. Uygulama izni gerekir.",
             "name": "Üyeler"
         },
         {
-            "description": "Girişli kişinin kendi kaydı ve profil fotoğrafı, panelde ne yapabileceği (yetenekler), yönettiği gruplar, kendi iletişim izinleri, duyuru tercihi ve uygulama tercihleri.",
+            "description": "Çağıran kişinin kendi kaydı, profil fotoğrafı, yapabileceği işlemler, yönettiği gruplar, iletişim izinleri, duyuru ve uygulama tercihleri.",
             "name": "Hesabım"
         },
         {
-            "description": "Kişilerin core kaydı ve Keycloak hesabı: liste, kişi kartı, hesap işlemleri, ek client rolleri (yönetim paneli).",
+            "description": "Kişilerin core kaydı ve Keycloak hesabı: liste, kişi kartı, hesap işlemleri ve ek istemci rolleri.",
             "name": "Kişiler"
         },
         {
-            "description": "İletişim izinleri (açık rıza): e-postadaki onay ve geri çekme bağlantıları, ürünlerin servis hesabıyla kayıt ve sorgu, yenileme isteği.",
+            "description": "İletişim izinleri (açık rıza): e-postadaki onay ve geri çekme bağlantıları, servis hesabıyla kayıt ve sorgu, yenileme isteği.",
             "name": "İletişim izinleri"
         },
         {
@@ -51630,7 +51630,7 @@
             "name": "Duyuru tercihleri"
         },
         {
-            "description": "KVKK md. 11 veri sahibi başvurularının defteri.",
+            "description": "KVKK md. 11 kapsamındaki veri sahibi başvurularının kaydı.",
             "name": "Veri sahibi başvuruları"
         },
         {
@@ -51638,7 +51638,7 @@
             "name": "Hesap silme"
         },
         {
-            "description": "Uygulama atamaları: bir uygulamanın rolünü kişilere ya da ekiplere vermek, geri almak ve geçmişi.",
+            "description": "Uygulama atamaları: bir uygulamanın rolünü kişiye ya da ekibe verme, geri alma ve geçmiş. Özellik bu ortamda kapalıysa bu uçlar 404 döner.",
             "name": "Uygulamalar"
         },
         {
@@ -51646,7 +51646,7 @@
             "name": "Yönetim üyelikleri"
         },
         {
-            "description": "Yönetim panelinin özet sayıları ve kulübün GitHub etkinliği.",
+            "description": "Yönetim özet sayıları ve kulübün GitHub etkinliği.",
             "name": "Genel bakış"
         },
         {
@@ -51682,11 +51682,11 @@
             "name": "Dönemler"
         },
         {
-            "description": "Yarışma modülü (ADR-0068): yarışma, katılımcılar, puanlar, sıralama.",
+            "description": "Yarışmalar, katılımcılar, puanlar ve sıralama.",
             "name": "Yarışmalar"
         },
         {
-            "description": "Eski yarışmacı kayıtları ve ekip/dönem sıralamaları.",
+            "description": "Etkinliğe bağlı yarışmacı kayıtları ve ekip/dönem sıralamaları.",
             "name": "Yarışmacılar"
         },
         {
@@ -51694,7 +51694,7 @@
             "name": "Çekilişler"
         },
         {
-            "description": "Etkinliğe bağlı Forms formu: soru listesi, alan eşleme, geri doldurma ve biletsiz yanıtlayanlara bilet.",
+            "description": "Etkinliğe bağlı Forms formu: soru listesi, alan eşleme, geri doldurma ve biletsiz yanıtlayanlara bilet. Özellik bu ortamda kapalıysa bu uçlar 404 döner.",
             "name": "Etkinlik formları"
         },
         {
@@ -51702,11 +51702,11 @@
             "name": "Harita bölgeleri"
         },
         {
-            "description": "Haber ve duyuruların yazımı, inceleme ve onay akışı, sürümleri, yayımı ve arşivi (ADR-0099).",
+            "description": "Haber ve duyuruların yazımı, inceleme ve onayı, sürümleri, yayımı ve arşivi. Özellik bu ortamda kapalıysa bu uçlar 404 döner.",
             "name": "Haberler"
         },
         {
-            "description": "Keycloak grupları ve ekipler: oluşturma, ayarlar, alt ekip, ekip kodu, liderler, üyeler, taşıma, client rolleri ve ekip denetim kaydı (yönetim paneli).",
+            "description": "Keycloak grupları ve ekipler: oluşturma, ayarlar, alt ekip, ekip kodu, liderler, üyeler, taşıma, istemci rolleri ve ekip denetim kaydı.",
             "name": "Gruplar"
         },
         {
@@ -51714,11 +51714,11 @@
             "name": "Ekipler"
         },
         {
-            "description": "Ekip çalışma alanı: toplantı serileri, toplantılar, yoklama ve mazeret, görevler, teslim ve inceleme.",
+            "description": "Ekip çalışma alanı: toplantı serileri, toplantılar, yoklama ve mazeret, görevler, teslim ve inceleme. Özellik bu ortamda ya da ekipte kapalıysa bu uçlar 404 döner.",
             "name": "Çalışma alanı"
         },
         {
-            "description": "Medya yükleme ve kütüphane, büyük dosyalar için doğrudan (parçalı) yükleme, okuma bağlantısı; ürünlerin servis hesabıyla adres sorgusu ve ek.",
+            "description": "Medya yükleme ve kütüphane, büyük dosyalar için parçalı yükleme, okuma bağlantısı; servis hesabıyla adres sorgusu ve kayda bağlama.",
             "name": "Medya"
         },
         {
@@ -51734,7 +51734,7 @@
             "name": "Kısa bağlantılar"
         },
         {
-            "description": "SkyNotify'ın duyuru alıcılarını çözdüğü servisler arası uçlar (Uygulama izni).",
+            "description": "Duyuru alıcılarını çözen uçlar. Uygulama izni gerekir.",
             "name": "Duyuru alıcıları"
         }
     ]
