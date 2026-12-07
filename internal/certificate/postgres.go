@@ -99,6 +99,48 @@ func (s *PostgresStore) Create(ctx context.Context, c Certificate, pdf []byte) (
 	return row.cert(), nil
 }
 
+// CreateWithMail writes c and its issued mail (m, for c) in one transaction:
+// the certificate exists if and only if its mail is queued
+// (docs/certificate-mail.md).
+func (s *PostgresStore) CreateWithMail(ctx context.Context, c Certificate, pdf []byte, m Mail) (Certificate, error) {
+	if c.ID == uuid.Nil {
+		c.ID = uuid.New()
+	}
+	if c.TemplateSource == "" {
+		c.TemplateSource = "legacy"
+	}
+	if pdf == nil {
+		pdf = []byte{}
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Certificate{}, err
+	}
+	defer tx.Rollback(ctx)
+	var row certScan
+	err = tx.QueryRow(ctx, insertCertSQL, insertCertArgs(c, pdf)...).Scan(row.dest()...)
+	if isUnique(err) {
+		return Certificate{}, ErrConflict
+	}
+	if subjectlock.IsInactiveAccountReference(err) {
+		return Certificate{}, ErrInvalid
+	}
+	if err != nil {
+		return Certificate{}, err
+	}
+	created := row.cert()
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO certificate_mails (id, certificate_id, event_id, reason, requested_by, resend_scope)
+		VALUES ($1, $2, $3, $4, $5, CASE WHEN $4 = 'resend' THEN 'one' END)
+		ON CONFLICT DO NOTHING`, m.ID, created.ID, created.EventID, m.Reason, nullableUUIDPtr(m.RequestedBy)); err != nil {
+		return Certificate{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Certificate{}, err
+	}
+	return created, nil
+}
+
 func (s *PostgresStore) Replace(ctx context.Context, previousSerial string, c Certificate, pdf []byte) (Certificate, error) {
 	if c.ID == uuid.Nil {
 		c.ID = uuid.New()

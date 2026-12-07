@@ -65,7 +65,12 @@ nothing; every invitation carries the new row's own withdraw link.
 same grant given again (the same address and purpose, still pending) mails
 it again at most once a day and three times in all (`confirmation_mails`):
 whoever types an address cannot use core to flood it. The mail greets nobody
-by name: whoever typed the address may have typed any name with it.
+by name: whoever typed the address may have typed any name with it. It is
+written into the mail outbox in the grant's own transaction and sent from
+there under an Idempotency-Key, retried while SkyNotify is down
+([mail-outbox.md](mail-outbox.md)); a grant confirmed, ended or erased
+before it went gets none. Its link works until 30 days after the mail was
+asked for (`confirmation_sent_at`).
 
 **Known behaviour: the cap is per grant.** Ticking the box, withdrawing,
 and ticking it again in a product records a new pending grant each time,

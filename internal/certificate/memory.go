@@ -32,6 +32,9 @@ type MemoryStore struct {
 	resendAllAt map[uuid.UUID]time.Time
 	// fonts are the certificate fonts (font_store.go).
 	fonts map[uuid.UUID]Font
+	// autoFinalizedMails are the automatic finalizations whose publisher's
+	// mail the mail outbox owes (mail_outbox in PostgreSQL), in order.
+	autoFinalizedMails []uuid.UUID
 }
 
 func NewMemoryStore() *MemoryStore {
@@ -47,6 +50,20 @@ func (s *MemoryStore) Create(_ context.Context, c Certificate, pdf []byte) (Cert
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.createLocked(c, pdf)
+}
+
+// CreateWithMail writes c and its issued mail m together, as the
+// PostgresStore does in one transaction.
+func (s *MemoryStore) CreateWithMail(ctx context.Context, c Certificate, pdf []byte, m Mail) (Certificate, error) {
+	created, err := s.Create(ctx, c, pdf)
+	if err != nil {
+		return Certificate{}, err
+	}
+	m.CertificateID, m.EventID = created.ID, created.EventID
+	if _, err := s.EnqueueMail(ctx, m); err != nil {
+		return Certificate{}, err
+	}
+	return created, nil
 }
 
 func (s *MemoryStore) Replace(_ context.Context, previousSerial string, c Certificate, pdf []byte) (Certificate, error) {

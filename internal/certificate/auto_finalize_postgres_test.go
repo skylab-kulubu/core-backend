@@ -15,6 +15,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
@@ -184,8 +185,21 @@ func TestPostgresAutoFinalizeSchedule(t *testing.T) {
 	if source != certificate.FinalizedAuto || by != nil || strings.Join(batches, ",") != "finalization/system/1" {
 		t.Fatalf("18:00: source %q by %v batches %v", source, by, batches)
 	}
-	if len(f.mail.sent) != 1 || f.mail.sent[0] != "lider@example.com" || f.mail.count[0] != "1" {
-		t.Fatalf("publisher mails %v %v", f.mail.sent, f.mail.count)
+	// The publisher's mail was written with the closing (mail_outbox) and
+	// goes from the outbox's worker, under the row's key, once.
+	if len(f.mail.sent) != 0 {
+		t.Fatalf("publisher mailed inline: %v", f.mail.sent)
+	}
+	deliverer, _ := f.svc.(mailoutbox.Deliverer)
+	worker := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(f.pool), map[mailoutbox.Kind]mailoutbox.Deliverer{mailoutbox.KindCertificateAutoFinalized: deliverer}, t.Logf)
+	for range 2 {
+		if _, err := worker.Pass(ctx, mailoutbox.Batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(f.mail.sent) != 1 || f.mail.sent[0] != "lider@example.com" || f.mail.count[0] != "1" ||
+		!strings.HasPrefix(f.mail.keys[0], mailoutbox.IdempotencyKeyPrefix+"certificate_auto_finalized:") {
+		t.Fatalf("publisher mails %v %v %v", f.mail.sent, f.mail.count, f.mail.keys)
 	}
 	for why, id := range skipped {
 		if source, _, batches := f.closed(t, id); source != "" || len(batches) != 0 {
@@ -231,6 +245,11 @@ func TestPostgresAutoFinalizeRaces(t *testing.T) {
 		}
 		if _, _, batches := f.closed(t, id); len(batches) != 1 {
 			t.Fatalf("round %d: batches %v", round, batches)
+		}
+		// One closing, one publisher's mail owed.
+		var owed int
+		if err := f.pool.QueryRow(ctx, `SELECT count(*) FROM mail_outbox WHERE kind = 'certificate_auto_finalized'`).Scan(&owed); err != nil || owed != round+1 {
+			t.Fatalf("round %d: %d publisher's mails owed (%v), want %d", round, owed, err, round+1)
 		}
 	}
 
