@@ -18,6 +18,7 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 )
@@ -47,8 +48,16 @@ func (b *Bridge) Write(p []byte) (int, error) {
 }
 
 func (b *Bridge) write(ctx context.Context, line string) {
+	b.writeAt(ctx, slog.LevelDebug, line)
+}
+
+// writeAt writes line at its own level, raised to least when lower.
+func (b *Bridge) writeAt(ctx context.Context, least slog.Level, line string) {
 	line = strings.TrimRight(line, "\n")
 	r := record(line)
+	if r.Level < least {
+		r.Level = least
+	}
 	if !b.handler.Enabled(ctx, r.Level) {
 		return
 	}
@@ -67,6 +76,36 @@ func Print(ctx context.Context, logger *log.Logger, line string) {
 		return
 	}
 	logger.Print(line)
+}
+
+// Log is Print at level at least (the line's own level when higher): a
+// 5xx's "http error" line is an error. To any other writer the line goes as
+// it is.
+func Log(ctx context.Context, logger *log.Logger, level slog.Level, line string) {
+	if logger == nil {
+		return
+	}
+	if b, ok := logger.Writer().(*Bridge); ok {
+		b.writeAt(ctx, level, line)
+		return
+	}
+	logger.Print(line)
+}
+
+// exit ends the process; a test replaces it.
+var exit = os.Exit
+
+// Fatal is log.Fatal at error: through the default logger's Bridge the line
+// is an error record (log.Fatal's would be info), then the process exits
+// with 1. Without a Bridge it is log.Fatal.
+func Fatal(v ...any) { fatal(fmt.Sprint(v...)) }
+
+// Fatalf is Fatal of fmt.Sprintf(format, v...).
+func Fatalf(format string, v ...any) { fatal(fmt.Sprintf(format, v...)) }
+
+func fatal(line string) {
+	Log(context.Background(), log.Default(), slog.LevelError, line)
+	exit(1)
 }
 
 // reserved are the members the handler writes itself; a line's own member

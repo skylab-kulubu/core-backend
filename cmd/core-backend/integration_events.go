@@ -10,6 +10,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/coreevents"
 	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
 	"github.com/skylab-kulubu/core-backend/internal/memberstate"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/skykit-go/events"
 )
 
@@ -44,18 +45,18 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config eventsSettings,
 		var err error
 		consumer, err = events.NewConsumer(config.Broker, store, events.Options{RetryExchange: retryExchange, Logger: slog.Default(), Publishing: publishing})
 		if err != nil {
-			log.Fatal(err)
+			obslog.Fatal(err)
 		}
 		if keycloak.logf == nil {
 			keycloak.logf = log.Printf
 		}
 		if err := consumer.Subscribe(keycloakEvents(keycloak)); err != nil {
-			log.Fatal(err)
+			obslog.Fatal(err)
 		}
 		log.Printf("integration events: %s %s", keycloakQueue, keycloak)
 		if forms != nil {
 			if err := consumer.Subscribe(formsfeed.Subscription(forms)); err != nil {
-				log.Fatal(err)
+				obslog.Fatal(err)
 			}
 			log.Printf("integration events: %s on (%s=true)", formsfeed.Queue, formsEventsEnv)
 		} else {
@@ -114,7 +115,7 @@ func publishingFor(config eventsSettings) *events.PublishConnection {
 func brokerConfig(getenv func(string) string) eventsSettings {
 	config, err := eventsSettingsFromEnv(getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	return config
 }

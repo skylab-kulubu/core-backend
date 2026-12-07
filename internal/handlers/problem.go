@@ -3,7 +3,9 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
+	"log/slog"
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
@@ -99,12 +101,24 @@ func ErrorHandler(c fiber.Ctx, err error) error {
 	// Name the route so an unmatched path or wrong method is traceable to its
 	// caller. The query string stays out: it can carry share tokens, and so
 	// does a ticket page's key in its path (loggedPath).
-	obslog.Printf(c.Context(), log.Default(), "http error: %s %s: %v", c.Method(), loggedPath(c.Path()), err)
+	// A 5xx's line is an error in the JSON log, any other info.
+	status := fiber.StatusInternalServerError
 	var fe *fiber.Error
-	if errors.As(err, &fe) {
-		return problem(c, fe.Code, fe.Message)
+	switch {
+	case errors.As(err, &fe):
+		status = fe.Code
+	case errors.Is(err, user.ErrConflict):
+		status = fiber.StatusConflict
 	}
-	if errors.Is(err, user.ErrConflict) {
+	level := slog.LevelInfo
+	if status >= fiber.StatusInternalServerError {
+		level = slog.LevelError
+	}
+	obslog.Log(c.Context(), log.Default(), level, fmt.Sprintf("http error: %s %s: %v", c.Method(), loggedPath(c.Path()), err))
+	switch {
+	case fe != nil:
+		return problem(c, fe.Code, fe.Message)
+	case status == fiber.StatusConflict:
 		return problem(c, fiber.StatusConflict, "Conflict")
 	}
 	return problem(c, fiber.StatusInternalServerError, "Internal Server Error")

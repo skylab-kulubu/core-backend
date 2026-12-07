@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -99,4 +100,45 @@ func TestPrintWritesTheLineAsItIsToAnyOtherWriter(t *testing.T) {
 		t.Errorf("out = %q", out.String())
 	}
 	Print(context.Background(), nil, "nothing")
+}
+
+func TestLogWritesAtTheGivenLevelAtLeast(t *testing.T) {
+	var out bytes.Buffer
+	logger := log.New(NewBridge(obs.NewLogHandler(&out, obs.LogOptions{Service: "core-backend"})), "", 0)
+
+	Log(context.Background(), logger, slog.LevelError, "http error: GET /v1/x: boom")
+	Log(context.Background(), logger, slog.LevelInfo, "WARN stays warn")
+
+	lines := decode(t, &out)
+	if len(lines) != 2 || lines[0]["level"] != "error" || lines[0]["msg"] != "http error: GET /v1/x: boom" || lines[1]["level"] != "warn" {
+		t.Errorf("lines = %v", lines)
+	}
+	var plain bytes.Buffer
+	Log(context.Background(), log.New(&plain, "", 0), slog.LevelError, "as it is")
+	if plain.String() != "as it is\n" {
+		t.Errorf("plain = %q", plain.String())
+	}
+}
+
+// Fatal and Fatalf write at error, as the log package's Fatal would have
+// written at info, then end the process.
+func TestFatalWritesAtErrorAndExits(t *testing.T) {
+	var out bytes.Buffer
+	before, beforeFlags, beforeExit := log.Writer(), log.Flags(), exit
+	t.Cleanup(func() { log.SetOutput(before); log.SetFlags(beforeFlags); exit = beforeExit })
+	Install(obs.NewLogHandler(&out, obs.LogOptions{Service: "core-backend"}))
+	var codes []int
+	exit = func(code int) { codes = append(codes, code) }
+
+	Fatal("DATABASE_URL is required")
+	Fatalf("listen: %v", "address in use")
+
+	lines := decode(t, &out)
+	if len(lines) != 2 || lines[0]["level"] != "error" || lines[0]["msg"] != "DATABASE_URL is required" ||
+		lines[1]["level"] != "error" || lines[1]["msg"] != "listen: address in use" {
+		t.Errorf("lines = %v", lines)
+	}
+	if len(codes) != 2 || codes[0] != 1 || codes[1] != 1 {
+		t.Errorf("exit codes = %v", codes)
+	}
 }
