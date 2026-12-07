@@ -481,7 +481,7 @@ func (h *EventHandler) Restore(c fiber.Ctx) error {
 //	@Summary		Etkinlik yerlerini listele
 //	@Description	Etkinliklerin yapıldığı yerleri (ad, adres, harita noktası) en son kullanılan önce döner. ownerTeam verilirse o ekibin etkinliklerinin (taslaklar dahil) yerleri, verilmezse kulübün bütün yerleri gelir.
 //	@Description
-//	@Description	Yetki: ownerTeam ile o ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte (GECEKODU) üye. ownerTeam olmadan yalnız event:manage rolü, ADMIN ya da YK grubu.
+//	@Description	Yetki: ownerTeam ile o ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte üye. ownerTeam olmadan yalnız event:manage rolü, ADMIN ya da YK grubu.
 //	@ID				listEventPlaces
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -578,7 +578,7 @@ type publishBody struct {
 //	@Summary		Taslağı yayımla
 //	@Description	Taslağı yayımlar; yayımlanmış etkinlik olduğu gibi döner. Taslakta ad, yer ve başlangıç tarihi dolu olmalıdır. Gövde isteğe bağlıdır: notifyTicketHolders true ise taslakken yazılan biletlerin sahiplerine biletin hazır olduğunu bildiren e-posta kuyruğa alınır; gövdesiz istek e-posta göndermez.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				publishEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -611,7 +611,7 @@ func (h *EventHandler) Publish(c fiber.Ctx) error {
 //	@Summary		Etkinliği taslağa çevir
 //	@Description	Bileti ve güncel yarışmacısı olmayan yayımlanmış etkinliği yeniden taslak yapar; taslak olduğu gibi döner.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				unpublishEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -643,7 +643,7 @@ type cancelBody struct {
 //	@Summary		Etkinliği iptal et
 //	@Description	Bitmemiş yayımlanmış etkinliği ve iptal edilmemiş yarışmalarını iptal eder; iptal edilmiş etkinlik olduğu gibi döner. Etkinlik görünür kalır ama yeni başvuru, yoklama ve sertifika almaz; hiçbir şey silinmez ve POST /events/{id}/uncancel iptali geri alır. Gövde isteğe bağlıdır: reason en çok 500 karakterlik herkese açık gerekçedir; notifyTicketHolders true ise bilet sahiplerine iptal e-postası kuyruğa alınır, gönderilmezse e-posta gitmez.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				cancelEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -693,7 +693,7 @@ type uncancelBody struct {
 //	@Summary		İptali geri al
 //	@Description	İptali geri alır: etkinlik, bitmiş olsa da, yeniden yayımlanır ve iptalden önceki gibi çalışır; onunla iptal edilen yarışmalar önceki durumlarına döner. İptalin zamanı ve gerekçesi silinir; yayımlanmış etkinlik olduğu gibi döner. Gövde isteğe bağlıdır: notifyTicketHolders true ise iptal e-postasını almış kişilere etkinliğin geri geldiğini bildiren e-posta kuyruğa alınır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				uncancelEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -762,7 +762,7 @@ type copyBody struct {
 //	@Summary		Etkinliği kopyala
 //	@Description	Etkinliğin yapısını yeni bir taslağa kopyalar: günler ve oturumlar tarihleri yeni başlangıca kaydırılarak, ortak düzenleyen ekipler her zaman gelir; kapı görevlileri, yarışmalar, dış kayıt bağlantısı, katılımcı notu ve ortak düzenleyen kişiler istenirse, sertifika şablonu includeCertificateTemplate false değilse kopyalanır. Biletler, yoklamalar, sertifikalar, yarışmacılar, e-posta listesi, galeri, dosyalar, videolar ve formlar kopyalanmaz; kopyalayanın yazamadığı ya da bir kuralın reddettiği parça atlanır ve skipped içinde adı geçer. id, name ve startDate zorunlu, ownerTeam boşsa kaynağınki kullanılır; id'yi istemci üretir ve aynı id ile aynı kaynaktan aynı ekibe gelen tekrar istek ilk kopyayı 200 ile döner.
 //	@Description
-//	@Description	Yetki: kaynağı görebilen ve sahip ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte (GECEKODU) üye. Başka bir sahip ekibe kopyalamak için kaynağın ekibinde düzenleme, hedef ekipte oluşturma yetkisi gerekir. Oluşturma yetkisi olmayan ortak düzenleyen, yalnız kaynağın sahip ekibine ve kopyayı yönetmeye devam edecekse kopyalayabilir.
+//	@Description	Yetki: kaynağı görebilen ve sahip ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte üye. Başka bir sahip ekibe kopyalamak için kaynağın ekibinde düzenleme, hedef ekipte oluşturma yetkisi gerekir. Oluşturma yetkisi olmayan ortak düzenleyen, yalnız kaynağın sahip ekibine ve kopyayı yönetmeye devam edecekse kopyalayabilir.
 //	@ID				copyEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -837,7 +837,7 @@ func (h *EventHandler) statusChange(c fiber.Ctx, change func(ctx context.Context
 //	@Summary		Etkinlik oluştur
 //	@Description	Yeni etkinlik oluşturur. name ve location zorunlu; status draft ya da published olur, gönderilmezse published. Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalıdır; ortak düzenleyenler burada değil PUT /events/{id}/organizers ile yazılır.
 //	@Description
-//	@Description	Yetki: sahip ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte (GECEKODU) üye. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri yazar; başkasının gönderdiği yok sayılır. Form bağlayan kişi formun Forms'taki ekibinde olmalıdır.
+//	@Description	Yetki: sahip ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte üye. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri yazar; başkasının gönderdiği yok sayılır. Form bağlayan kişi formun Forms'taki ekibinde olmalıdır.
 //	@ID				createEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -873,7 +873,7 @@ func (h *EventHandler) Create(c fiber.Ctx) error {
 //	@Summary		Etkinliği güncelle
 //	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirir; başkasının gönderdiği yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirir; başkasının gönderdiği yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.
 //	@ID				updateEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -916,7 +916,7 @@ func (h *EventHandler) Update(c fiber.Ctx) error {
 //	@Summary		Etkinliği güncelle (PATCH)
 //	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirir; başkasının gönderdiği yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirir; başkasının gönderdiği yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.
 //	@ID				patchEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -973,7 +973,7 @@ func (h *EventHandler) Delete(c fiber.Ctx) error {
 //	@Summary		Galeriye görsel ekle
 //	@Description	Gövdedeki medya kimliklerini (JSON dizi) galeriye ekler; galeride olan ve boş kimlik atlanır. Görseller etkinlik görseli olarak yüklenmiş olmalı ve başka sahip ekibin etkinliğinde kullanılmamalıdır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				addEventImages
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -1000,7 +1000,7 @@ func (h *EventHandler) AddImages(c fiber.Ctx) error {
 //	@Summary		Galeriden görsel çıkar
 //	@Description	Gövdedeki medya kimliklerini (JSON dizi) galeriden çıkarır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				removeEventImages
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -1078,7 +1078,7 @@ func (h *EventHandler) OrderFiles(list event.MediaList) fiber.Handler {
 //	@Summary		Etkinliğe dosya ekle
 //	@Description	Gövdedeki medya kimliklerini (JSON dizi, eklenecek sırayla) etkinliğin dosyalarının sonuna ekler; listede olan ve boş kimlik atlanır. Medya etkinlik dosyası olarak yüklenmiş olmalı ve başka sahip ekibin etkinliğinde kullanılmamalıdır; biri bağlanamazsa hiçbiri eklenmez.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				addEventFiles
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -1101,7 +1101,7 @@ func (h *EventHandler) AddEventFiles(c fiber.Ctx) error { return h.AddFiles(even
 //	@Summary		Etkinlikten dosya çıkar
 //	@Description	Gövdedeki medya kimliklerini (JSON dizi) etkinliğin dosyalarının arasından çıkarır; biri listede yoksa hiçbiri çıkarılmaz. Başka hiçbir kayda bağlı kalmayan medya serbest kalır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				removeEventFiles
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -1123,7 +1123,7 @@ func (h *EventHandler) RemoveEventFiles(c fiber.Ctx) error { return h.RemoveFile
 //	@Summary		Dosya sırasını değiştir
 //	@Description	Etkinliğin dosyalarını gövdedeki sıraya dizer. Gövde, listedeki (sunulabilen) her öğenin medya kimliğini tam bir kez içermelidir.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				orderEventFiles
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -1145,7 +1145,7 @@ func (h *EventHandler) OrderEventFiles(c fiber.Ctx) error { return h.OrderFiles(
 //	@Summary		Etkinliğe video ekle
 //	@Description	Gövdedeki medya kimliklerini (JSON dizi, eklenecek sırayla) etkinliğin videolarının sonuna ekler; listede olan ve boş kimlik atlanır. Medya etkinlik videosu olarak yüklenmiş olmalı ve başka sahip ekibin etkinliğinde kullanılmamalıdır; biri bağlanamazsa hiçbiri eklenmez.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				addEventVideos
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -1168,7 +1168,7 @@ func (h *EventHandler) AddEventVideos(c fiber.Ctx) error { return h.AddFiles(eve
 //	@Summary		Etkinlikten video çıkar
 //	@Description	Gövdedeki medya kimliklerini (JSON dizi) etkinliğin videolarının arasından çıkarır; biri listede yoksa hiçbiri çıkarılmaz. Başka hiçbir kayda bağlı kalmayan medya serbest kalır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				removeEventVideos
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -1190,7 +1190,7 @@ func (h *EventHandler) RemoveEventVideos(c fiber.Ctx) error { return h.RemoveFil
 //	@Summary		Video sırasını değiştir
 //	@Description	Etkinliğin videolarını gövdedeki sıraya dizer. Gövde, listedeki (sunulabilen) her öğenin medya kimliğini tam bir kez içermelidir.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				orderEventVideos
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -1219,7 +1219,7 @@ type posterBody struct {
 //	@Summary		Video kapağını ayarla
 //	@Description	Etkinliğin videosuna kapak görseli verir ya da kapağını değiştirir. posterId, etkinlik için yüklenmiş bir görselin (event_cover ya da event_gallery) medya kimliğidir.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				setEventVideoPoster
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -1252,7 +1252,7 @@ func (h *EventHandler) SetVideoPoster(c fiber.Ctx) error {
 //	@Summary		Video kapağını kaldır
 //	@Description	Etkinliğin videosunun kapak görselini kaldırır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				clearEventVideoPoster
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -1348,7 +1348,7 @@ func (h *EventHandler) CertificateRule(c fiber.Ctx) error {
 //	@Summary		Sertifika kuralını yaz
 //	@Description	Kuralı ve listelenen oturumların işaretlerini tek işlemde yazar (hepsi ya da hiçbiri) ve kuralı GET gibi döner. rule none, once ya da count olabilir; minCount yalnız count kuralında kullanılır, en az 1'dir, oturum sayısından büyüğü oturum sayısı gibi uygulanır ve null varsayılandır (sayılan oturumların dörtte üçü); autoFinalize gönderilmezse ya da null ise korunur. Listelenen her oturum counted ve required'ı birlikte verir ve required olan counted da olmalıdır; bir oturum iki kez geçemez ve etkinliğin güncel oturumu olmalıdır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				setEventCertificateRule
 //	@Tags			Etkinlikler
 //	@Security		keycloak

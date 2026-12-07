@@ -188,7 +188,7 @@ func (h *ScheduleHandler) GetDay(c fiber.Ctx) error {
 //	@Summary		Etkinlik günü oluştur
 //	@Description	Etkinliğe gün ekler; eventId zorunludur ve etkinlik arşivde olmamalıdır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				createEventDay
 //	@Tags			Etkinlik günleri
 //	@Security		keycloak
@@ -224,7 +224,7 @@ func (h *ScheduleHandler) CreateDay(c fiber.Ctx) error {
 //	@Summary		Günü güncelle
 //	@Description	Günün adını ve tarihlerini gövdedekilerle değiştirir; gönderilmeyen alan boşalır. eventId okunmaz, gün etkinliğinde kalır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				updateEventDay
 //	@Tags			Etkinlik günleri
 //	@Security		keycloak
@@ -486,7 +486,7 @@ func (h *ScheduleHandler) SessionQR(c fiber.Ctx) error {
 //	@Summary		Oturum oluştur
 //	@Description	Etkinlik gününe oturum ekler. eventDayId, title, speakerName ve sessionType zorunlu; endTime startTime'dan sonra olmalıdır. Gönderilmezse feedbackAutoSend true, certificateCounted sessionType NETWORKING değilse true, certificateRequired false olur; bu alanlara null gönderilemez.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				createSession
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -531,7 +531,7 @@ func (h *ScheduleHandler) CreateSession(c fiber.Ctx) error {
 //	@Summary		Oturumu güncelle
 //	@Description	Oturumun alanlarını gövdedekilerle değiştirir; eventDayId okunmaz, oturum gününde kalır. title, speakerName, sessionType ve saatler her istekte yazılır; cancelled, feedbackFormUrl, feedbackFormAlias, feedbackAutoSend, certificateCounted ve certificateRequired gönderilmezse korunur.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				updateSession
 //	@Tags			Oturumlar
 //	@Security		keycloak

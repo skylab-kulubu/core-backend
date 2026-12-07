@@ -324,7 +324,7 @@ func (h *SeasonHandler) ListEvents(c fiber.Ctx) error {
 //	@Summary		Etkinliği döneme bağla
 //	@Description	Etkinliği döneme bağlar; başka döneme bağlıysa bu döneme taşır. Gövde yoktur; arşivdeki dönem ya da etkinlik 404 döner.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. season:manage gerekmez.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. season:manage gerekmez.
 //	@ID				assignEventToSeason
 //	@Tags			Dönemler
 //	@Security		keycloak
@@ -366,7 +366,7 @@ func (h *SeasonHandler) AssignEvent(c fiber.Ctx) error {
 //	@Summary		Etkinliğin dönem bağını kaldır
 //	@Description	Etkinliği döneminden çıkarır; dönemi yoksa da aynı yanıtı verir. Yanıt etkinliğin kendisidir.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. season:manage gerekmez.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. season:manage gerekmez.
 //	@ID				removeEventFromSeason
 //	@Tags			Dönemler
 //	@Security		keycloak

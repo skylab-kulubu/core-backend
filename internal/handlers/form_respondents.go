@@ -171,7 +171,7 @@ func (h *FormRespondentHandler) selection(c fiber.Ctx) (formsfeed.Selection, boo
 //	@Summary		Biletsiz yanıtlayanlara bilet göndermeyi önizle
 //	@Description	Seçilen satırlara bilet göndermenin sonucunu sayar, hiçbir şey yazmaz: bileti olmayan kabul edilmiş satırlardan kaçının kapasite içinde etkin bilet alacağı (tickets), kaçının bekleme listesine gireceği (waitlisted) ya da yer bulamayacağı (full); bileti olanlar (alreadyTicketed) ve Forms'ta onay bekleyenler (pendingSkipped; bunlara bilet gönderilmez). Sayım bağlayıcı değildir, gönderimde sonuç değişebilir. Seçim ya ids (etkinliğin 1–200 satırı) ya da all true (etkinliğin bütün satırları; formId yalnız all ile okunur ve o formun satırlarını seçer) olur, ikisi birden ya da hiçbiri olamaz.
 //	@Description
-//	@Description	Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.
+//	@Description	Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.
 //	@ID				previewFormRespondentTickets
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
@@ -209,7 +209,7 @@ func (h *FormRespondentHandler) Preview(c fiber.Ctx) error {
 //	@Summary		Biletsiz yanıtlayanlara bilet gönder
 //	@Description	Seçilen satırlara bilet yazar: kişi başına tek bilet, hesabı olana REGISTERED, misafire misafir bileti; kapasite ve bekleme listesi her zamanki gibi uygulanır, başvuru kapalı olsa da yazılır ve bilet e-postası gider. ids ile hemen yazılır ve 200 ile recorded, waitlisted, full (dolu etkinlikte satır listede kalır) ve skipped (bileti olan, onay bekleyen ya da etkinliğin olmayan satır) döner; all true ile arka planda iş başlar ve 202 ile jobId döner, aynı etkinlik ve form için bekleyen iş varsa onun jobId'si gelir. Seçim kuralı önizlemedekiyle aynıdır; her istek ekip denetim kaydına yazılır.
 //	@Description
-//	@Description	Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.
+//	@Description	Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.
 //	@ID				sendFormRespondentTickets
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
@@ -251,7 +251,7 @@ func (h *FormRespondentHandler) Send(c fiber.Ctx) error {
 //	@Summary		Bilet gönderme işinin durumunu al
 //	@Description	all true ile başlatılan bilet gönderme işinin durumunu (queued, running, done, failed) ve şimdiye kadarki sayılarını döner. Başarısız iş beş kez denenir, sonra failed olur; etkinlik iptal edilir ya da biterse iş hemen failed olur. Biten iş 30 gün tutulur; yanıt önbelleğe alınmaz (no-store).
 //	@Description
-//	@Description	Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.
+//	@Description	Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.
 //	@ID				getFormRespondentTicketJob
 //	@Tags			Etkinlik formları
 //	@Security		keycloak

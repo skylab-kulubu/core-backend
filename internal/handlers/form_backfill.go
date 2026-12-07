@@ -53,7 +53,7 @@ type formBackfillAnswer struct {
 //	@Summary		Formun yanıtlarını yeniden topla
 //	@Description	Formun bütün yanıtlarının yeniden toplanmasını kuyruğa koyar; toplanan yanıtlar biletsiz yanıtlayanlar listesine yazılır, bilet yazılmaz. Gövde yoktur; kuyruğa girerse 202 ile queued true, formun bekleyen bir toplaması varsa 200 ile queued false döner. Aynı form için iki istek arasında en az 15 dakika olmalıdır; daha erken istek 429 alır ve Retry-After kalan saniyeyi verir. Form, etkinliğin başvuru ya da ek formu olmalıdır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
 //	@ID				backfillEventForm
 //	@Tags			Etkinlik formları
 //	@Security		keycloak

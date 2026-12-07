@@ -15,7 +15,7 @@ package openapi
 //	@description
 //	@description	Yetki satırlarında roller core istemcisinin rolleridir (ör. ticket:manage). Gruplar Keycloak gruplarıdır: ADMIN, YK (Yönetim Kurulu) ve DK (Denetim Kurulu). DK grubu ve global:read rolü okur, değiştiremez. Lider, ekibin lideridir.
 //	@description
-//	@description	Hatalar RFC 9457 problem+json gövdesiyle döner; code alanı hatanın adıdır. Girişli her uç, kişinin hesap durumu ya da grupları okunamazsa 503 dönebilir; bu işlemlerde ayrıca yazılmaz.
+//	@description	Hatalar RFC 9457 problem+json gövdesiyle döner; code alanı hatanın adıdır. Token isteyen her uç, kişinin hesap durumu ya da grupları okunamazsa 503 dönebilir; bu işlemlerde ayrıca yazılmaz.
 
 //	@securityDefinitions.oauth2.accessCode	keycloak
 //	@authorizationUrl						https://e.yildizskylab.com/realms/e-skylab/protocol/openid-connect/auth

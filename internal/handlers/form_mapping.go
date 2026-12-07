@@ -108,7 +108,7 @@ func (h *FormMappingHandler) ids(c fiber.Ctx) (authz.Principal, uuid.UUID, uuid.
 //	@Summary		Formun sorularını al
 //	@Description	Formun başlığını ve sorularını Forms'tan okuyup döner; Forms inputType ya da identity vermezse bu alanlar yer almaz. suggestion, formun kimlik alanlarından önerilen eşlemedir; phone, university, department ve grade hiç önerilmez (null). Form, etkinliğin başvuru ya da ek formu olmalıdır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
 //	@ID				listFormQuestions
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
@@ -143,7 +143,7 @@ func (h *FormMappingHandler) Questions(c fiber.Ctx) error {
 //	@Summary		Form eşlemesini al
 //	@Description	Formun kayıtlı eşlemesini döner: her alan formun bir soru kimliği ya da null, updatedAt son kayıt zamanı. Form, etkinliğin başvuru ya da ek formu olmalıdır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
 //	@ID				getFormMapping
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
@@ -177,7 +177,7 @@ func (h *FormMappingHandler) Get(c fiber.Ctx) error {
 //	@Summary		Form eşlemesini kaydet
 //	@Description	Formun hangi sorusunun misafirin adını, soyadını (ya da tek soruda ad soyadını), e-postasını ve isteğe bağlı olarak telefonunu, üniversitesini, bölümünü ve sınıfını tuttuğunu kaydeder; önceki eşlemenin yerine geçer. email zorunludur, ayrıca ya firstName ile lastName ya da fullName verilir; bir soru iki kez geçemez, soru kimliği en çok 100 karakterdir ve virgül içermez, null, boş ya da gönderilmeyen alan o bilginin olmadığını söyler, gövdedeki updatedAt okunmaz. Kimlikler formda olmalı ve aynı formun öbür etkinliklerdeki eşlemeleriyle birlikte en çok 20 soru kullanılabilir; ilk kayıt 201 döner ve formun yanıtlarının toplanmasını kuyruğa koyar, sonrakiler 200 döner. Form, etkinliğin başvuru ya da ek formu olmalıdır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
 //	@ID				putFormMapping
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
@@ -226,7 +226,7 @@ func (h *FormMappingHandler) Put(c fiber.Ctx) error {
 //	@Summary		Form eşlemesini sil
 //	@Description	Formun kayıtlı eşlemesini siler; Forms'ta artık olmayan formun eşlemesi de silinebilir. Form, etkinliğin başvuru ya da ek formu olmalıdır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
 //	@ID				deleteFormMapping
 //	@Tags			Etkinlik formları
 //	@Security		keycloak

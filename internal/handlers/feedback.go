@@ -55,7 +55,7 @@ func (h *FeedbackHandler) RemindWith(reminders FeedbackReminders) *FeedbackHandl
 //	@Summary		Etkinlik geri bildirim hatırlatmalarını iptal et
 //	@Description	Etkinliğin kendi geri bildirim formu Forms'ta kapatıldığında çağrılır: formun davetlerinden henüz gitmemiş hatırlatmaları kalıcı olarak iptal eder. Form yeniden açılsa da hatırlatmalar geri gelmez; cancelled iptal edilen hatırlatma sayısıdır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				closeEventFeedback
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -89,7 +89,7 @@ func (h *FeedbackHandler) CloseEvent(c fiber.Ctx) error {
 //	@Summary		Oturum geri bildirim hatırlatmalarını iptal et
 //	@Description	Oturumun geri bildirim formu Forms'ta kapatıldığında çağrılır: formun davetlerinden henüz gitmemiş hatırlatmaları kalıcı olarak iptal eder. Form yeniden açılsa da hatırlatmalar geri gelmez; cancelled iptal edilen hatırlatma sayısıdır.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				closeSessionFeedback
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -144,7 +144,7 @@ func (h *FeedbackHandler) SendWith(sender FeedbackSender) *FeedbackHandler {
 //	@Summary		Etkinliğin geri bildirim formunu şimdi gönder
 //	@Description	Etkinliğin kendi geri bildirim formunu bilet sahiplerine hemen e-postayla gönderir. Gönderim kuyruğa alınırsa 202 döner ve recipients kuyruğa giren bilet sayısıdır; form zamanlanmış gönderimle ya da elle zaten gönderildiyse 200 ve sent false döner.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				sendEventFeedback
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -180,7 +180,7 @@ func (h *FeedbackHandler) SendEventNow(c fiber.Ctx) error {
 //	@Summary		Oturumun geri bildirim formunu şimdi gönder
 //	@Description	Oturumun geri bildirim formunu bilet sahiplerine hemen e-postayla gönderir. Gönderim kuyruğa alınırsa 202 döner ve recipients kuyruğa giren bilet sayısıdır; form zamanlanmış gönderimle ya da elle zaten gönderildiyse 200 ve sent false döner.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				sendSessionFeedback
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -264,7 +264,7 @@ func NewFeedbackHandler(events event.Service, az authz.Authorizer, counts Feedba
 //	@Summary		Geri bildirim sayılarını getir
 //	@Description	Etkinliğin kendi formunun ve her oturum formunun kaç davetle gittiğini ve kaçının yanıtlandığını döner; etkinlik formu hiç gönderilmediyse event boştur. Yanıt kimseyi adlandırmaz.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi; DK grubu ya da global:read rolü (yalnız okur).
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi; DK grubu ya da global:read rolü (yalnız okur).
 //	@ID				getEventFeedbackCounts
 //	@Tags			Etkinlikler
 //	@Security		keycloak

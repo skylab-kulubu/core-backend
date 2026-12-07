@@ -30,7 +30,7 @@ type organizersBody struct {
 //	@Summary		Düzenleyenleri getir
 //	@Description	Etkinliğin sahip ekibini ve kuralını (ownerRule: ekipte kim düzenler), ortak düzenleyen ekipleri yönetim ve görünürlük seçimleriyle, ortak düzenleyen kişileri haklarının bitişiyle döner. canManage çağıran kişinin listeleri değiştirip değiştiremeyeceğini söyler; kişilerin e-posta adresini yalnız değiştirebilen görür.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				getEventOrganizers
 //	@Tags			Etkinlikler
 //	@Security		keycloak

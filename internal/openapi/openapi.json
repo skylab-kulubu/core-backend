@@ -13429,7 +13429,7 @@
         "url": ""
     },
     "info": {
-        "description": "SKY LAB üyelik, etkinlik, bilet, sertifika, haber, ekip ve medya API'si.\n\nYetki satırlarında roller core istemcisinin rolleridir (ör. ticket:manage). Gruplar Keycloak gruplarıdır: ADMIN, YK (Yönetim Kurulu) ve DK (Denetim Kurulu). DK grubu ve global:read rolü okur, değiştiremez. Lider, ekibin lideridir.\n\nHatalar RFC 9457 problem+json gövdesiyle döner; code alanı hatanın adıdır. Girişli her uç, kişinin hesap durumu ya da grupları okunamazsa 503 dönebilir; bu işlemlerde ayrıca yazılmaz.",
+        "description": "SKY LAB üyelik, etkinlik, bilet, sertifika, haber, ekip ve medya API'si.\n\nYetki satırlarında roller core istemcisinin rolleridir (ör. ticket:manage). Gruplar Keycloak gruplarıdır: ADMIN, YK (Yönetim Kurulu) ve DK (Denetim Kurulu). DK grubu ve global:read rolü okur, değiştiremez. Lider, ekibin lideridir.\n\nHatalar RFC 9457 problem+json gövdesiyle döner; code alanı hatanın adıdır. Token isteyen her uç, kişinin hesap durumu ya da grupları okunamazsa 503 dönebilir; bu işlemlerde ayrıca yazılmaz.",
         "title": "SKY LAB core",
         "version": "1.0"
     },
@@ -20307,7 +20307,7 @@
         },
         "/event-days": {
             "post": {
-                "description": "Etkinliğe gün ekler; eventId zorunludur ve etkinlik arşivde olmamalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Etkinliğe gün ekler; eventId zorunludur ve etkinlik arşivde olmamalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "createEventDay",
                 "requestBody": {
                     "content": {
@@ -20524,7 +20524,7 @@
                 ]
             },
             "put": {
-                "description": "Günün adını ve tarihlerini gövdedekilerle değiştirir; gönderilmeyen alan boşalır. eventId okunmaz, gün etkinliğinde kalır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Günün adını ve tarihlerini gövdedekilerle değiştirir; gönderilmeyen alan boşalır. eventId okunmaz, gün etkinliğinde kalır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "updateEventDay",
                 "parameters": [
                     {
@@ -21115,7 +21115,7 @@
                 ]
             },
             "post": {
-                "description": "Yeni etkinlik oluşturur. name ve location zorunlu; status draft ya da published olur, gönderilmezse published. Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalıdır; ortak düzenleyenler burada değil PUT /events/{id}/organizers ile yazılır.\n\nYetki: sahip ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte (GECEKODU) üye. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri yazar; başkasının gönderdiği yok sayılır. Form bağlayan kişi formun Forms'taki ekibinde olmalıdır.",
+                "description": "Yeni etkinlik oluşturur. name ve location zorunlu; status draft ya da published olur, gönderilmezse published. Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalıdır; ortak düzenleyenler burada değil PUT /events/{id}/organizers ile yazılır.\n\nYetki: sahip ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte üye. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri yazar; başkasının gönderdiği yok sayılır. Form bağlayan kişi formun Forms'taki ekibinde olmalıdır.",
                 "operationId": "createEvent",
                 "requestBody": {
                     "content": {
@@ -21255,7 +21255,7 @@
         },
         "/events/places": {
             "get": {
-                "description": "Etkinliklerin yapıldığı yerleri (ad, adres, harita noktası) en son kullanılan önce döner. ownerTeam verilirse o ekibin etkinliklerinin (taslaklar dahil) yerleri, verilmezse kulübün bütün yerleri gelir.\n\nYetki: ownerTeam ile o ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte (GECEKODU) üye. ownerTeam olmadan yalnız event:manage rolü, ADMIN ya da YK grubu.",
+                "description": "Etkinliklerin yapıldığı yerleri (ad, adres, harita noktası) en son kullanılan önce döner. ownerTeam verilirse o ekibin etkinliklerinin (taslaklar dahil) yerleri, verilmezse kulübün bütün yerleri gelir.\n\nYetki: ownerTeam ile o ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte üye. ownerTeam olmadan yalnız event:manage rolü, ADMIN ya da YK grubu.",
                 "operationId": "listEventPlaces",
                 "parameters": [
                     {
@@ -24705,7 +24705,7 @@
         },
         "/events/{eventId}/season": {
             "delete": {
-                "description": "Etkinliği döneminden çıkarır; dönemi yoksa da aynı yanıtı verir. Yanıt etkinliğin kendisidir.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. season:manage gerekmez.",
+                "description": "Etkinliği döneminden çıkarır; dönemi yoksa da aynı yanıtı verir. Yanıt etkinliğin kendisidir.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. season:manage gerekmez.",
                 "operationId": "removeEventFromSeason",
                 "parameters": [
                     {
@@ -25039,7 +25039,7 @@
                 ]
             },
             "patch": {
-                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirir; başkasının gönderdiği yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.",
+                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirir; başkasının gönderdiği yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.",
                 "operationId": "patchEvent",
                 "parameters": [
                     {
@@ -25158,7 +25158,7 @@
                 ]
             },
             "put": {
-                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirir; başkasının gönderdiği yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.",
+                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirir; başkasının gönderdiği yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.",
                 "operationId": "updateEvent",
                 "parameters": [
                     {
@@ -25279,7 +25279,7 @@
         },
         "/events/{id}/cancel": {
             "post": {
-                "description": "Bitmemiş yayımlanmış etkinliği ve iptal edilmemiş yarışmalarını iptal eder; iptal edilmiş etkinlik olduğu gibi döner. Etkinlik görünür kalır ama yeni başvuru, yoklama ve sertifika almaz; hiçbir şey silinmez ve POST /events/{id}/uncancel iptali geri alır. Gövde isteğe bağlıdır: reason en çok 500 karakterlik herkese açık gerekçedir; notifyTicketHolders true ise bilet sahiplerine iptal e-postası kuyruğa alınır, gönderilmezse e-posta gitmez.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Bitmemiş yayımlanmış etkinliği ve iptal edilmemiş yarışmalarını iptal eder; iptal edilmiş etkinlik olduğu gibi döner. Etkinlik görünür kalır ama yeni başvuru, yoklama ve sertifika almaz; hiçbir şey silinmez ve POST /events/{id}/uncancel iptali geri alır. Gövde isteğe bağlıdır: reason en çok 500 karakterlik herkese açık gerekçedir; notifyTicketHolders true ise bilet sahiplerine iptal e-postası kuyruğa alınır, gönderilmezse e-posta gitmez.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "cancelEvent",
                 "parameters": [
                     {
@@ -25456,7 +25456,7 @@
                 ]
             },
             "put": {
-                "description": "Kuralı ve listelenen oturumların işaretlerini tek işlemde yazar (hepsi ya da hiçbiri) ve kuralı GET gibi döner. rule none, once ya da count olabilir; minCount yalnız count kuralında kullanılır, en az 1'dir, oturum sayısından büyüğü oturum sayısı gibi uygulanır ve null varsayılandır (sayılan oturumların dörtte üçü); autoFinalize gönderilmezse ya da null ise korunur. Listelenen her oturum counted ve required'ı birlikte verir ve required olan counted da olmalıdır; bir oturum iki kez geçemez ve etkinliğin güncel oturumu olmalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Kuralı ve listelenen oturumların işaretlerini tek işlemde yazar (hepsi ya da hiçbiri) ve kuralı GET gibi döner. rule none, once ya da count olabilir; minCount yalnız count kuralında kullanılır, en az 1'dir, oturum sayısından büyüğü oturum sayısı gibi uygulanır ve null varsayılandır (sayılan oturumların dörtte üçü); autoFinalize gönderilmezse ya da null ise korunur. Listelenen her oturum counted ve required'ı birlikte verir ve required olan counted da olmalıdır; bir oturum iki kez geçemez ve etkinliğin güncel oturumu olmalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "setEventCertificateRule",
                 "parameters": [
                     {
@@ -25547,7 +25547,7 @@
         },
         "/events/{id}/copy": {
             "post": {
-                "description": "Etkinliğin yapısını yeni bir taslağa kopyalar: günler ve oturumlar tarihleri yeni başlangıca kaydırılarak, ortak düzenleyen ekipler her zaman gelir; kapı görevlileri, yarışmalar, dış kayıt bağlantısı, katılımcı notu ve ortak düzenleyen kişiler istenirse, sertifika şablonu includeCertificateTemplate false değilse kopyalanır. Biletler, yoklamalar, sertifikalar, yarışmacılar, e-posta listesi, galeri, dosyalar, videolar ve formlar kopyalanmaz; kopyalayanın yazamadığı ya da bir kuralın reddettiği parça atlanır ve skipped içinde adı geçer. id, name ve startDate zorunlu, ownerTeam boşsa kaynağınki kullanılır; id'yi istemci üretir ve aynı id ile aynı kaynaktan aynı ekibe gelen tekrar istek ilk kopyayı 200 ile döner.\n\nYetki: kaynağı görebilen ve sahip ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte (GECEKODU) üye. Başka bir sahip ekibe kopyalamak için kaynağın ekibinde düzenleme, hedef ekipte oluşturma yetkisi gerekir. Oluşturma yetkisi olmayan ortak düzenleyen, yalnız kaynağın sahip ekibine ve kopyayı yönetmeye devam edecekse kopyalayabilir.",
+                "description": "Etkinliğin yapısını yeni bir taslağa kopyalar: günler ve oturumlar tarihleri yeni başlangıca kaydırılarak, ortak düzenleyen ekipler her zaman gelir; kapı görevlileri, yarışmalar, dış kayıt bağlantısı, katılımcı notu ve ortak düzenleyen kişiler istenirse, sertifika şablonu includeCertificateTemplate false değilse kopyalanır. Biletler, yoklamalar, sertifikalar, yarışmacılar, e-posta listesi, galeri, dosyalar, videolar ve formlar kopyalanmaz; kopyalayanın yazamadığı ya da bir kuralın reddettiği parça atlanır ve skipped içinde adı geçer. id, name ve startDate zorunlu, ownerTeam boşsa kaynağınki kullanılır; id'yi istemci üretir ve aynı id ile aynı kaynaktan aynı ekibe gelen tekrar istek ilk kopyayı 200 ile döner.\n\nYetki: kaynağı görebilen ve sahip ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte üye. Başka bir sahip ekibe kopyalamak için kaynağın ekibinde düzenleme, hedef ekipte oluşturma yetkisi gerekir. Oluşturma yetkisi olmayan ortak düzenleyen, yalnız kaynağın sahip ekibine ve kopyayı yönetmeye devam edecekse kopyalayabilir.",
                 "operationId": "copyEvent",
                 "parameters": [
                     {
@@ -25668,7 +25668,7 @@
         },
         "/events/{id}/feedback": {
             "get": {
-                "description": "Etkinliğin kendi formunun ve her oturum formunun kaç davetle gittiğini ve kaçının yanıtlandığını döner; etkinlik formu hiç gönderilmediyse event boştur. Yanıt kimseyi adlandırmaz.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi; DK grubu ya da global:read rolü (yalnız okur).",
+                "description": "Etkinliğin kendi formunun ve her oturum formunun kaç davetle gittiğini ve kaçının yanıtlandığını döner; etkinlik formu hiç gönderilmediyse event boştur. Yanıt kimseyi adlandırmaz.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi; DK grubu ya da global:read rolü (yalnız okur).",
                 "operationId": "getEventFeedbackCounts",
                 "parameters": [
                     {
@@ -25747,7 +25747,7 @@
         },
         "/events/{id}/feedback/close": {
             "post": {
-                "description": "Etkinliğin kendi geri bildirim formu Forms'ta kapatıldığında çağrılır: formun davetlerinden henüz gitmemiş hatırlatmaları kalıcı olarak iptal eder. Form yeniden açılsa da hatırlatmalar geri gelmez; cancelled iptal edilen hatırlatma sayısıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Etkinliğin kendi geri bildirim formu Forms'ta kapatıldığında çağrılır: formun davetlerinden henüz gitmemiş hatırlatmaları kalıcı olarak iptal eder. Form yeniden açılsa da hatırlatmalar geri gelmez; cancelled iptal edilen hatırlatma sayısıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "closeEventFeedback",
                 "parameters": [
                     {
@@ -25826,7 +25826,7 @@
         },
         "/events/{id}/feedback/send": {
             "post": {
-                "description": "Etkinliğin kendi geri bildirim formunu bilet sahiplerine hemen e-postayla gönderir. Gönderim kuyruğa alınırsa 202 döner ve recipients kuyruğa giren bilet sayısıdır; form zamanlanmış gönderimle ya da elle zaten gönderildiyse 200 ve sent false döner.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Etkinliğin kendi geri bildirim formunu bilet sahiplerine hemen e-postayla gönderir. Gönderim kuyruğa alınırsa 202 döner ve recipients kuyruğa giren bilet sayısıdır; form zamanlanmış gönderimle ya da elle zaten gönderildiyse 200 ve sent false döner.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "sendEventFeedback",
                 "parameters": [
                     {
@@ -25925,7 +25925,7 @@
         },
         "/events/{id}/files": {
             "delete": {
-                "description": "Gövdedeki medya kimliklerini (JSON dizi) etkinliğin dosyalarının arasından çıkarır; biri listede yoksa hiçbiri çıkarılmaz. Başka hiçbir kayda bağlı kalmayan medya serbest kalır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Gövdedeki medya kimliklerini (JSON dizi) etkinliğin dosyalarının arasından çıkarır; biri listede yoksa hiçbiri çıkarılmaz. Başka hiçbir kayda bağlı kalmayan medya serbest kalır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "removeEventFiles",
                 "parameters": [
                     {
@@ -26017,7 +26017,7 @@
                 ]
             },
             "post": {
-                "description": "Gövdedeki medya kimliklerini (JSON dizi, eklenecek sırayla) etkinliğin dosyalarının sonuna ekler; listede olan ve boş kimlik atlanır. Medya etkinlik dosyası olarak yüklenmiş olmalı ve başka sahip ekibin etkinliğinde kullanılmamalıdır; biri bağlanamazsa hiçbiri eklenmez.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Gövdedeki medya kimliklerini (JSON dizi, eklenecek sırayla) etkinliğin dosyalarının sonuna ekler; listede olan ve boş kimlik atlanır. Medya etkinlik dosyası olarak yüklenmiş olmalı ve başka sahip ekibin etkinliğinde kullanılmamalıdır; biri bağlanamazsa hiçbiri eklenmez.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "addEventFiles",
                 "parameters": [
                     {
@@ -26121,7 +26121,7 @@
         },
         "/events/{id}/files/order": {
             "put": {
-                "description": "Etkinliğin dosyalarını gövdedeki sıraya dizer. Gövde, listedeki (sunulabilen) her öğenin medya kimliğini tam bir kez içermelidir.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Etkinliğin dosyalarını gövdedeki sıraya dizer. Gövde, listedeki (sunulabilen) her öğenin medya kimliğini tam bir kez içermelidir.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "orderEventFiles",
                 "parameters": [
                     {
@@ -26225,7 +26225,7 @@
         },
         "/events/{id}/forms/{formId}/backfill": {
             "post": {
-                "description": "Formun bütün yanıtlarının yeniden toplanmasını kuyruğa koyar; toplanan yanıtlar biletsiz yanıtlayanlar listesine yazılır, bilet yazılmaz. Gövde yoktur; kuyruğa girerse 202 ile queued true, formun bekleyen bir toplaması varsa 200 ile queued false döner. Aynı form için iki istek arasında en az 15 dakika olmalıdır; daha erken istek 429 alır ve Retry-After kalan saniyeyi verir. Form, etkinliğin başvuru ya da ek formu olmalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.",
+                "description": "Formun bütün yanıtlarının yeniden toplanmasını kuyruğa koyar; toplanan yanıtlar biletsiz yanıtlayanlar listesine yazılır, bilet yazılmaz. Gövde yoktur; kuyruğa girerse 202 ile queued true, formun bekleyen bir toplaması varsa 200 ile queued false döner. Aynı form için iki istek arasında en az 15 dakika olmalıdır; daha erken istek 429 alır ve Retry-After kalan saniyeyi verir. Form, etkinliğin başvuru ya da ek formu olmalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.",
                 "operationId": "backfillEventForm",
                 "parameters": [
                     {
@@ -26362,7 +26362,7 @@
         },
         "/events/{id}/forms/{formId}/mapping": {
             "delete": {
-                "description": "Formun kayıtlı eşlemesini siler; Forms'ta artık olmayan formun eşlemesi de silinebilir. Form, etkinliğin başvuru ya da ek formu olmalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.",
+                "description": "Formun kayıtlı eşlemesini siler; Forms'ta artık olmayan formun eşlemesi de silinebilir. Form, etkinliğin başvuru ya da ek formu olmalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.",
                 "operationId": "deleteFormMapping",
                 "parameters": [
                     {
@@ -26452,7 +26452,7 @@
                 ]
             },
             "get": {
-                "description": "Formun kayıtlı eşlemesini döner: her alan formun bir soru kimliği ya da null, updatedAt son kayıt zamanı. Form, etkinliğin başvuru ya da ek formu olmalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.",
+                "description": "Formun kayıtlı eşlemesini döner: her alan formun bir soru kimliği ya da null, updatedAt son kayıt zamanı. Form, etkinliğin başvuru ya da ek formu olmalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.",
                 "operationId": "getFormMapping",
                 "parameters": [
                     {
@@ -26549,7 +26549,7 @@
                 ]
             },
             "put": {
-                "description": "Formun hangi sorusunun misafirin adını, soyadını (ya da tek soruda ad soyadını), e-postasını ve isteğe bağlı olarak telefonunu, üniversitesini, bölümünü ve sınıfını tuttuğunu kaydeder; önceki eşlemenin yerine geçer. email zorunludur, ayrıca ya firstName ile lastName ya da fullName verilir; bir soru iki kez geçemez, soru kimliği en çok 100 karakterdir ve virgül içermez, null, boş ya da gönderilmeyen alan o bilginin olmadığını söyler, gövdedeki updatedAt okunmaz. Kimlikler formda olmalı ve aynı formun öbür etkinliklerdeki eşlemeleriyle birlikte en çok 20 soru kullanılabilir; ilk kayıt 201 döner ve formun yanıtlarının toplanmasını kuyruğa koyar, sonrakiler 200 döner. Form, etkinliğin başvuru ya da ek formu olmalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.",
+                "description": "Formun hangi sorusunun misafirin adını, soyadını (ya da tek soruda ad soyadını), e-postasını ve isteğe bağlı olarak telefonunu, üniversitesini, bölümünü ve sınıfını tuttuğunu kaydeder; önceki eşlemenin yerine geçer. email zorunludur, ayrıca ya firstName ile lastName ya da fullName verilir; bir soru iki kez geçemez, soru kimliği en çok 100 karakterdir ve virgül içermez, null, boş ya da gönderilmeyen alan o bilginin olmadığını söyler, gövdedeki updatedAt okunmaz. Kimlikler formda olmalı ve aynı formun öbür etkinliklerdeki eşlemeleriyle birlikte en çok 20 soru kullanılabilir; ilk kayıt 201 döner ve formun yanıtlarının toplanmasını kuyruğa koyar, sonrakiler 200 döner. Form, etkinliğin başvuru ya da ek formu olmalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.",
                 "operationId": "putFormMapping",
                 "parameters": [
                     {
@@ -26680,7 +26680,7 @@
         },
         "/events/{id}/forms/{formId}/questions": {
             "get": {
-                "description": "Formun başlığını ve sorularını Forms'tan okuyup döner; Forms inputType ya da identity vermezse bu alanlar yer almaz. suggestion, formun kimlik alanlarından önerilen eşlemedir; phone, university, department ve grade hiç önerilmez (null). Form, etkinliğin başvuru ya da ek formu olmalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.",
+                "description": "Formun başlığını ve sorularını Forms'tan okuyup döner; Forms inputType ya da identity vermezse bu alanlar yer almaz. suggestion, formun kimlik alanlarından önerilen eşlemedir; phone, university, department ve grade hiç önerilmez (null). Form, etkinliğin başvuru ya da ek formu olmalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.",
                 "operationId": "listFormQuestions",
                 "parameters": [
                     {
@@ -26779,7 +26779,7 @@
         },
         "/events/{id}/images": {
             "delete": {
-                "description": "Gövdedeki medya kimliklerini (JSON dizi) galeriden çıkarır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Gövdedeki medya kimliklerini (JSON dizi) galeriden çıkarır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "removeEventImages",
                 "parameters": [
                     {
@@ -26871,7 +26871,7 @@
                 ]
             },
             "post": {
-                "description": "Gövdedeki medya kimliklerini (JSON dizi) galeriye ekler; galeride olan ve boş kimlik atlanır. Görseller etkinlik görseli olarak yüklenmiş olmalı ve başka sahip ekibin etkinliğinde kullanılmamalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Gövdedeki medya kimliklerini (JSON dizi) galeriye ekler; galeride olan ve boş kimlik atlanır. Görseller etkinlik görseli olarak yüklenmiş olmalı ve başka sahip ekibin etkinliğinde kullanılmamalıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "addEventImages",
                 "parameters": [
                     {
@@ -26975,7 +26975,7 @@
         },
         "/events/{id}/organizers": {
             "get": {
-                "description": "Etkinliğin sahip ekibini ve kuralını (ownerRule: ekipte kim düzenler), ortak düzenleyen ekipleri yönetim ve görünürlük seçimleriyle, ortak düzenleyen kişileri haklarının bitişiyle döner. canManage çağıran kişinin listeleri değiştirip değiştiremeyeceğini söyler; kişilerin e-posta adresini yalnız değiştirebilen görür.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Etkinliğin sahip ekibini ve kuralını (ownerRule: ekipte kim düzenler), ortak düzenleyen ekipleri yönetim ve görünürlük seçimleriyle, ortak düzenleyen kişileri haklarının bitişiyle döner. canManage çağıran kişinin listeleri değiştirip değiştiremeyeceğini söyler; kişilerin e-posta adresini yalnız değiştirebilen görür.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "getEventOrganizers",
                 "parameters": [
                     {
@@ -27163,7 +27163,7 @@
         },
         "/events/{id}/publish": {
             "post": {
-                "description": "Taslağı yayımlar; yayımlanmış etkinlik olduğu gibi döner. Taslakta ad, yer ve başlangıç tarihi dolu olmalıdır. Gövde isteğe bağlıdır: notifyTicketHolders true ise taslakken yazılan biletlerin sahiplerine biletin hazır olduğunu bildiren e-posta kuyruğa alınır; gövdesiz istek e-posta göndermez.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Taslağı yayımlar; yayımlanmış etkinlik olduğu gibi döner. Taslakta ad, yer ve başlangıç tarihi dolu olmalıdır. Gövde isteğe bağlıdır: notifyTicketHolders true ise taslakken yazılan biletlerin sahiplerine biletin hazır olduğunu bildiren e-posta kuyruğa alınır; gövdesiz istek e-posta göndermez.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "publishEvent",
                 "parameters": [
                     {
@@ -27994,7 +27994,7 @@
         },
         "/events/{id}/respondents/ticket-jobs/{jobId}": {
             "get": {
-                "description": "all true ile başlatılan bilet gönderme işinin durumunu (queued, running, done, failed) ve şimdiye kadarki sayılarını döner. Başarısız iş beş kez denenir, sonra failed olur; etkinlik iptal edilir ya da biterse iş hemen failed olur. Biten iş 30 gün tutulur; yanıt önbelleğe alınmaz (no-store).\n\nYetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.",
+                "description": "all true ile başlatılan bilet gönderme işinin durumunu (queued, running, done, failed) ve şimdiye kadarki sayılarını döner. Başarısız iş beş kez denenir, sonra failed olur; etkinlik iptal edilir ya da biterse iş hemen failed olur. Biten iş 30 gün tutulur; yanıt önbelleğe alınmaz (no-store).\n\nYetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.",
                 "operationId": "getFormRespondentTicketJob",
                 "parameters": [
                     {
@@ -28083,7 +28083,7 @@
         },
         "/events/{id}/respondents/tickets": {
             "post": {
-                "description": "Seçilen satırlara bilet yazar: kişi başına tek bilet, hesabı olana REGISTERED, misafire misafir bileti; kapasite ve bekleme listesi her zamanki gibi uygulanır, başvuru kapalı olsa da yazılır ve bilet e-postası gider. ids ile hemen yazılır ve 200 ile recorded, waitlisted, full (dolu etkinlikte satır listede kalır) ve skipped (bileti olan, onay bekleyen ya da etkinliğin olmayan satır) döner; all true ile arka planda iş başlar ve 202 ile jobId döner, aynı etkinlik ve form için bekleyen iş varsa onun jobId'si gelir. Seçim kuralı önizlemedekiyle aynıdır; her istek ekip denetim kaydına yazılır.\n\nYetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.",
+                "description": "Seçilen satırlara bilet yazar: kişi başına tek bilet, hesabı olana REGISTERED, misafire misafir bileti; kapasite ve bekleme listesi her zamanki gibi uygulanır, başvuru kapalı olsa da yazılır ve bilet e-postası gider. ids ile hemen yazılır ve 200 ile recorded, waitlisted, full (dolu etkinlikte satır listede kalır) ve skipped (bileti olan, onay bekleyen ya da etkinliğin olmayan satır) döner; all true ile arka planda iş başlar ve 202 ile jobId döner, aynı etkinlik ve form için bekleyen iş varsa onun jobId'si gelir. Seçim kuralı önizlemedekiyle aynıdır; her istek ekip denetim kaydına yazılır.\n\nYetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.",
                 "operationId": "sendFormRespondentTickets",
                 "parameters": [
                     {
@@ -28204,7 +28204,7 @@
         },
         "/events/{id}/respondents/tickets/preview": {
             "post": {
-                "description": "Seçilen satırlara bilet göndermenin sonucunu sayar, hiçbir şey yazmaz: bileti olmayan kabul edilmiş satırlardan kaçının kapasite içinde etkin bilet alacağı (tickets), kaçının bekleme listesine gireceği (waitlisted) ya da yer bulamayacağı (full); bileti olanlar (alreadyTicketed) ve Forms'ta onay bekleyenler (pendingSkipped; bunlara bilet gönderilmez). Sayım bağlayıcı değildir, gönderimde sonuç değişebilir. Seçim ya ids (etkinliğin 1–200 satırı) ya da all true (etkinliğin bütün satırları; formId yalnız all ile okunur ve o formun satırlarını seçer) olur, ikisi birden ya da hiçbiri olamaz.\n\nYetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.",
+                "description": "Seçilen satırlara bilet göndermenin sonucunu sayar, hiçbir şey yazmaz: bileti olmayan kabul edilmiş satırlardan kaçının kapasite içinde etkin bilet alacağı (tickets), kaçının bekleme listesine gireceği (waitlisted) ya da yer bulamayacağı (full); bileti olanlar (alreadyTicketed) ve Forms'ta onay bekleyenler (pendingSkipped; bunlara bilet gönderilmez). Sayım bağlayıcı değildir, gönderimde sonuç değişebilir. Seçim ya ids (etkinliğin 1–200 satırı) ya da all true (etkinliğin bütün satırları; formId yalnız all ile okunur ve o formun satırlarını seçer) olur, ikisi birden ya da hiçbiri olamaz.\n\nYetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.",
                 "operationId": "previewFormRespondentTickets",
                 "parameters": [
                     {
@@ -28572,7 +28572,7 @@
         },
         "/events/{id}/uncancel": {
             "post": {
-                "description": "İptali geri alır: etkinlik, bitmiş olsa da, yeniden yayımlanır ve iptalden önceki gibi çalışır; onunla iptal edilen yarışmalar önceki durumlarına döner. İptalin zamanı ve gerekçesi silinir; yayımlanmış etkinlik olduğu gibi döner. Gövde isteğe bağlıdır: notifyTicketHolders true ise iptal e-postasını almış kişilere etkinliğin geri geldiğini bildiren e-posta kuyruğa alınır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "İptali geri alır: etkinlik, bitmiş olsa da, yeniden yayımlanır ve iptalden önceki gibi çalışır; onunla iptal edilen yarışmalar önceki durumlarına döner. İptalin zamanı ve gerekçesi silinir; yayımlanmış etkinlik olduğu gibi döner. Gövde isteğe bağlıdır: notifyTicketHolders true ise iptal e-postasını almış kişilere etkinliğin geri geldiğini bildiren e-posta kuyruğa alınır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "uncancelEvent",
                 "parameters": [
                     {
@@ -28672,7 +28672,7 @@
         },
         "/events/{id}/unpublish": {
             "post": {
-                "description": "Bileti ve güncel yarışmacısı olmayan yayımlanmış etkinliği yeniden taslak yapar; taslak olduğu gibi döner.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Bileti ve güncel yarışmacısı olmayan yayımlanmış etkinliği yeniden taslak yapar; taslak olduğu gibi döner.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "unpublishEvent",
                 "parameters": [
                     {
@@ -28761,7 +28761,7 @@
         },
         "/events/{id}/videos": {
             "delete": {
-                "description": "Gövdedeki medya kimliklerini (JSON dizi) etkinliğin videolarının arasından çıkarır; biri listede yoksa hiçbiri çıkarılmaz. Başka hiçbir kayda bağlı kalmayan medya serbest kalır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Gövdedeki medya kimliklerini (JSON dizi) etkinliğin videolarının arasından çıkarır; biri listede yoksa hiçbiri çıkarılmaz. Başka hiçbir kayda bağlı kalmayan medya serbest kalır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "removeEventVideos",
                 "parameters": [
                     {
@@ -28853,7 +28853,7 @@
                 ]
             },
             "post": {
-                "description": "Gövdedeki medya kimliklerini (JSON dizi, eklenecek sırayla) etkinliğin videolarının sonuna ekler; listede olan ve boş kimlik atlanır. Medya etkinlik videosu olarak yüklenmiş olmalı ve başka sahip ekibin etkinliğinde kullanılmamalıdır; biri bağlanamazsa hiçbiri eklenmez.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Gövdedeki medya kimliklerini (JSON dizi, eklenecek sırayla) etkinliğin videolarının sonuna ekler; listede olan ve boş kimlik atlanır. Medya etkinlik videosu olarak yüklenmiş olmalı ve başka sahip ekibin etkinliğinde kullanılmamalıdır; biri bağlanamazsa hiçbiri eklenmez.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "addEventVideos",
                 "parameters": [
                     {
@@ -28957,7 +28957,7 @@
         },
         "/events/{id}/videos/order": {
             "put": {
-                "description": "Etkinliğin videolarını gövdedeki sıraya dizer. Gövde, listedeki (sunulabilen) her öğenin medya kimliğini tam bir kez içermelidir.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Etkinliğin videolarını gövdedeki sıraya dizer. Gövde, listedeki (sunulabilen) her öğenin medya kimliğini tam bir kez içermelidir.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "orderEventVideos",
                 "parameters": [
                     {
@@ -29061,7 +29061,7 @@
         },
         "/events/{id}/videos/{mediaId}/poster": {
             "delete": {
-                "description": "Etkinliğin videosunun kapak görselini kaldırır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Etkinliğin videosunun kapak görselini kaldırır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "clearEventVideoPoster",
                 "parameters": [
                     {
@@ -29148,7 +29148,7 @@
                 ]
             },
             "put": {
-                "description": "Etkinliğin videosuna kapak görseli verir ya da kapağını değiştirir. posterId, etkinlik için yüklenmiş bir görselin (event_cover ya da event_gallery) medya kimliğidir.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Etkinliğin videosuna kapak görseli verir ya da kapağını değiştirir. posterId, etkinlik için yüklenmiş bir görselin (event_cover ya da event_gallery) medya kimliğidir.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "setEventVideoPoster",
                 "parameters": [
                     {
@@ -38762,7 +38762,7 @@
         },
         "/seasons/{id}/events/{eventId}": {
             "post": {
-                "description": "Etkinliği döneme bağlar; başka döneme bağlıysa bu döneme taşır. Gövde yoktur; arşivdeki dönem ya da etkinlik 404 döner.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. season:manage gerekmez.",
+                "description": "Etkinliği döneme bağlar; başka döneme bağlıysa bu döneme taşır. Gövde yoktur; arşivdeki dönem ya da etkinlik 404 döner.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. season:manage gerekmez.",
                 "operationId": "assignEventToSeason",
                 "parameters": [
                     {
@@ -38930,7 +38930,7 @@
         },
         "/sessions": {
             "post": {
-                "description": "Etkinlik gününe oturum ekler. eventDayId, title, speakerName ve sessionType zorunlu; endTime startTime'dan sonra olmalıdır. Gönderilmezse feedbackAutoSend true, certificateCounted sessionType NETWORKING değilse true, certificateRequired false olur; bu alanlara null gönderilemez.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Etkinlik gününe oturum ekler. eventDayId, title, speakerName ve sessionType zorunlu; endTime startTime'dan sonra olmalıdır. Gönderilmezse feedbackAutoSend true, certificateCounted sessionType NETWORKING değilse true, certificateRequired false olur; bu alanlara null gönderilemez.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "createSession",
                 "requestBody": {
                     "content": {
@@ -39157,7 +39157,7 @@
                 ]
             },
             "put": {
-                "description": "Oturumun alanlarını gövdedekilerle değiştirir; eventDayId okunmaz, oturum gününde kalır. title, speakerName, sessionType ve saatler her istekte yazılır; cancelled, feedbackFormUrl, feedbackFormAlias, feedbackAutoSend, certificateCounted ve certificateRequired gönderilmezse korunur.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Oturumun alanlarını gövdedekilerle değiştirir; eventDayId okunmaz, oturum gününde kalır. title, speakerName, sessionType ve saatler her istekte yazılır; cancelled, feedbackFormUrl, feedbackFormAlias, feedbackAutoSend, certificateCounted ve certificateRequired gönderilmezse korunur.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "updateSession",
                 "parameters": [
                     {
@@ -39258,7 +39258,7 @@
         },
         "/sessions/{id}/feedback/close": {
             "post": {
-                "description": "Oturumun geri bildirim formu Forms'ta kapatıldığında çağrılır: formun davetlerinden henüz gitmemiş hatırlatmaları kalıcı olarak iptal eder. Form yeniden açılsa da hatırlatmalar geri gelmez; cancelled iptal edilen hatırlatma sayısıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Oturumun geri bildirim formu Forms'ta kapatıldığında çağrılır: formun davetlerinden henüz gitmemiş hatırlatmaları kalıcı olarak iptal eder. Form yeniden açılsa da hatırlatmalar geri gelmez; cancelled iptal edilen hatırlatma sayısıdır.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "closeSessionFeedback",
                 "parameters": [
                     {
@@ -39337,7 +39337,7 @@
         },
         "/sessions/{id}/feedback/send": {
             "post": {
-                "description": "Oturumun geri bildirim formunu bilet sahiplerine hemen e-postayla gönderir. Gönderim kuyruğa alınırsa 202 döner ve recipients kuyruğa giren bilet sayısıdır; form zamanlanmış gönderimle ya da elle zaten gönderildiyse 200 ve sent false döner.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
+                "description": "Oturumun geri bildirim formunu bilet sahiplerine hemen e-postayla gönderir. Gönderim kuyruğa alınırsa 202 döner ve recipients kuyruğa giren bilet sayısıdır; form zamanlanmış gönderimle ya da elle zaten gönderildiyse 200 ve sent false döner.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "sendSessionFeedback",
                 "parameters": [
                     {
