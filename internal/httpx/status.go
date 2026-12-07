@@ -6,8 +6,10 @@ import (
 
 // serveHealth is liveness: 204 while the process answers; it asks nothing.
 //
-//	@Summary		Canlılık
-//	@Description	Süreç cevap verdiği sürece 204. Hiçbir bağımlılığa sormaz; yayın denetimleri bunu okur.
+//	@Summary		Canlılığı denetle
+//	@Description	Servis süreci cevap verdiği sürece 204 döner; hiçbir bağımlılığa sormaz.
+//	@Description
+//	@Description	Yetki: gerekmez.
 //	@ID				getHealth
 //	@Tags			Durum
 //	@Security
@@ -20,12 +22,14 @@ func serveHealth(c fiber.Ctx) error {
 // serveReady is readiness: the database and shutdown check, then the account
 // access gate's.
 //
-//	@Summary		Hazırlık
-//	@Description	Görev kapanmıyorsa ve veritabanı cevap veriyorsa, sonra hesap erişim kapısı cevap veriyorsa 204. gate=skip (konteynerin sağlık denetimi) kapıyı atlar. 503'te Cache-Control no-store ve Retry-After 1.
+//	@Summary		Hazırlığı denetle
+//	@Description	Servis kapanmıyorsa, veritabanı cevap veriyorsa ve hesap durumu denetimi hazırsa 204 döner. gate=skip hesap durumu denetimini atlar. Hazır değilse yanıt önbelleğe alınmaz ve Retry-After 1 taşır.
+//	@Description
+//	@Description	Yetki: gerekmez.
 //	@ID				getReadiness
 //	@Tags			Durum
 //	@Security
-//	@Param			gate	query	string	false	"skip: hesap erişim kapısını atlar"	Enums(skip)
+//	@Param			gate	query	string	false	"skip: hesap durumu denetimini atlar"	Enums(skip)
 //	@Success		204		"Hazır"
 //	@Failure		503		{object}	openapi.Problem	"Hazır değil"
 //	@Router			/ready [get]
@@ -56,8 +60,10 @@ func serveReady(deps Deps) fiber.Handler {
 // serveOpenAPI serves core's OpenAPI document (internal/openapi, ADR-0102):
 // public, no sign-in, revalidated on every read (no-cache with an ETag).
 //
-//	@Summary		OpenAPI belgesi
-//	@Description	core'un bütün belgelenmiş uçlarını anlatan OpenAPI 3.1 belgesi; api.yildizskylab.com kökündeki API belge sayfası bunu okur. Kimliksiz. Cache-Control no-cache ve ETag: If-None-Match ile 304.
+//	@Summary		OpenAPI belgesini getir
+//	@Description	core'un belgelenmiş bütün uçlarını anlatan OpenAPI 3.1 belgesini döner; bu API başvuru sayfası da bu belgeyi okur. Yanıt Cache-Control no-cache ve ETag taşır; If-None-Match eşleşirse 304 döner. İstemci adresi başına dakikada 120 istek yapılabilir.
+//	@Description
+//	@Description	Yetki: gerekmez.
 //	@ID				getOpenApiDocument
 //	@Tags			Durum
 //	@Security

@@ -42,7 +42,9 @@ func mapRegionError(c fiber.Ctx, err error) error {
 // List is GET /v1/map-regions.
 //
 //	@Summary		Harita bölgelerini listele
-//	@Description	media:manage (ya da ADMIN, YK grubu) taşıyana bütün bölgeler durumlarıyla (requested, extracting, ready, failed, retired; sizeBytes, progressBytes, sourceBuild, errorCode); girişli başka herkese yalnız hazır olanlar (ad, bbox, maxZoom, url): panelin nokta seçicisinin ihtiyacı.
+//	@Description	media:manage rolü, ADMIN ya da YK grubu olan kişiye bütün bölgeleri durumlarıyla (requested, extracting, ready, failed, retired; sizeBytes, progressBytes, sourceBuild, errorCode) döner. Öteki kişilere yalnız hazır bölgeler ad, bbox, maxZoom ve url alanlarıyla gelir.
+//	@Description
+//	@Description	Yetki: kişi token'ı taşıyan herkes.
 //	@ID				listMapRegions
 //	@Tags			Harita bölgeleri
 //	@Security		keycloak
@@ -73,17 +75,19 @@ type mapRegionBody struct {
 // background.
 //
 //	@Summary		Harita bölgesi iste
-//	@Description	Protomaps temel haritasından bbox kutusunun (en küçük boylam, en küçük enlem, en büyük boylam, en büyük enlem) maxZoom'a (0–15, varsayılan 15) kadar çıkarılmasını ister; çıkarma arka planda yapılır, yanıt requested durumdaki bölgedir. Ad 1–80 karakter, kutu en çok Türkiye'ninkinin dört katı; değilse ya da bbox dört sayı değilse 400 map_region_invalid. Canlı bir bölgenin (requested, extracting, ready) kutusu 409 map_region_exists. Yetki: media:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) değiştiremez, servis hesabı da.
+//	@Description	Protomaps temel haritasından bbox kutusunun (en küçük boylam, en küçük enlem, en büyük boylam, en büyük enlem) maxZoom düzeyine (0–15, varsayılan 15) kadar çıkarılmasını ister. Çıkarma arka planda yapılır; yanıt requested durumdaki bölgedir. Ad 1–80 karakter, bbox dört sayı olmalıdır ve kutu en çok Türkiye'ninkinin dört katı olabilir; canlı bir bölgenin (requested, extracting ya da ready) kutusu yeniden istenemez.
+//	@Description
+//	@Description	Yetki: media:manage rolü, ADMIN ya da YK grubu. DK grubu ve global:read rolü yalnız okur; servis hesabı 403 alır.
 //	@ID				requestMapRegion
 //	@Tags			Harita bölgeleri
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			body	body		mapRegionBody	true	"Bölge"
+//	@Param			body	body		mapRegionBody	true	"Bölgenin adı, kutusu (bbox) ve en büyük yakınlaştırma düzeyi (maxZoom)"
 //	@Success		202		{object}	mapregion.Region
 //	@Failure		400		{object}	openapi.Problem	"Gövde, ad, kutu ya da maxZoom geçersiz (map_region_invalid)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"media:manage yok"
+//	@Failure		403		{object}	openapi.Problem	"media:manage rolü yok ya da servis hesabı"
 //	@Failure		409		{object}	openapi.Problem	"Canlı bir bölgenin kutusu (map_region_exists)"
 //	@Router			/map-regions [post]
 func (h *MapRegionHandler) Request(c fiber.Ctx) error {
@@ -110,7 +114,9 @@ func (h *MapRegionHandler) Request(c fiber.Ctx) error {
 // Retry is POST /v1/map-regions/{id}/retry; Retire POST …/retire.
 //
 //	@Summary		Başarısız harita bölgesini yeniden iste
-//	@Description	failed durumdaki bölgeyi yeniden çıkarmaya alır (requested); başka durum 409 map_region_state, kutusu bu arada canlı bir bölgenin olduysa 409 map_region_exists. Kimlik UUID değilse de 404. Yetki: media:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) değiştiremez, servis hesabı da.
+//	@Description	failed durumdaki bölgeyi yeniden çıkarmaya alır ve requested durumuna getirir. Başka durumdaki bölge ya da kutusu bu arada canlı bir bölgenin olmuş bölge yeniden istenemez.
+//	@Description
+//	@Description	Yetki: media:manage rolü, ADMIN ya da YK grubu. DK grubu ve global:read rolü yalnız okur; servis hesabı 403 alır.
 //	@ID				retryMapRegion
 //	@Tags			Harita bölgeleri
 //	@Security		keycloak
@@ -118,7 +124,7 @@ func (h *MapRegionHandler) Request(c fiber.Ctx) error {
 //	@Param			id	path		string	true	"Bölge kimliği"	format(uuid)
 //	@Success		200	{object}	mapregion.Region
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"media:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"media:manage rolü yok ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Bölge yok ya da kimlik geçersiz"
 //	@Failure		409	{object}	openapi.Problem	"Durum izin vermiyor (map_region_state) ya da kutu canlı bir bölgenin (map_region_exists)"
 //	@Router			/map-regions/{id}/retry [post]
@@ -129,7 +135,9 @@ func (h *MapRegionHandler) Retry(c fiber.Ctx) error {
 // Retire is POST /v1/map-regions/{id}/retire: the region is used no more.
 //
 //	@Summary		Harita bölgesini kullanımdan kaldır
-//	@Description	requested, ready ya da failed durumdaki bölgeyi retired yapar; haritalar artık ondan çizilmez, nesnesi kovada kalır. Başka durum 409 map_region_state. Kimlik UUID değilse de 404. Yetki: media:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) değiştiremez, servis hesabı da.
+//	@Description	requested, ready ya da failed durumdaki bölgeyi retired yapar; haritalar artık bu bölgeden çizilmez, dosyası depoda kalır. Başka durumdaki bölge kaldırılamaz.
+//	@Description
+//	@Description	Yetki: media:manage rolü, ADMIN ya da YK grubu. DK grubu ve global:read rolü yalnız okur; servis hesabı 403 alır.
 //	@ID				retireMapRegion
 //	@Tags			Harita bölgeleri
 //	@Security		keycloak
@@ -137,7 +145,7 @@ func (h *MapRegionHandler) Retry(c fiber.Ctx) error {
 //	@Param			id	path		string	true	"Bölge kimliği"	format(uuid)
 //	@Success		200	{object}	mapregion.Region
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"media:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"media:manage rolü yok ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Bölge yok ya da kimlik geçersiz"
 //	@Failure		409	{object}	openapi.Problem	"Durum izin vermiyor (map_region_state)"
 //	@Router			/map-regions/{id}/retire [post]

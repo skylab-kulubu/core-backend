@@ -29,7 +29,9 @@ type attachBody struct {
 // malformed, and a person always gets 403.
 //
 //	@Summary		Medyayı ürünün kaydına bağla
-//	@Description	Ürünün servis hesabı Medyayı kendi kaydına (owner: service ürünün kendisi, type küçük harf snake_case, id en çok 200 karakter) bir rolle bağlar (Medya ilişiği); kişi adına bağlıyorsa onBehalfOf o kişinin kimliğidir (konuk yanıtında boş). Yeni ilişik 201, aynı bağ zaten varsa o ilişik 200 ile döner. Bağlanabilen Medya: ürünün kendi amaçlarından biri (kişisel amaçlar answer_file ve answer_file_large yalnız yükleyeni adına) ya da eski (legacy) Medya, yükleyeni adına ya da ürün zaten bağlamışsa; başkası yokmuş gibi 422 media_not_linkable. Arşivlenmiş, silinmekte ya da süresi geçmiş Medya da bağlanamaz. Bağlanan Medyanın silinme süresi durur. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	Ürünün servis hesabı medyayı kendi kaydına (owner: service ürünün kendisi, type küçük harfli snake_case, id en çok 200 karakter) bir rolle bağlar; kişi adına bağlıyorsa onBehalfOf o kişinin kimliğidir (konuk yanıtında boş). Yeni ilişik 201 ile, aynı bağ zaten varsa o ilişik 200 ile döner. Bağlanabilen medya ürünün kendi amaçlarından birindeki medyadır (answer_file ve answer_file_large yalnız yükleyenin adına) ya da legacy amaçlı medyadır (yükleyenin adına ya da ürün onu zaten bağlamışsa); öteki medya, var olup olmadığı belli edilmeden reddedilir. Arşivlenmiş, silinmekte ya da süresi geçmiş medya bağlanamaz; bağlanan medyanın silinme süresi durur.
+//	@Description
+//	@Description	Yetki: media:attach rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				attachMedia
 //	@Tags			Medya
 //	@Security		keycloakApp[media:attach]
@@ -42,8 +44,8 @@ type attachBody struct {
 //	@Success		201		{object}	media.Attachment	"Bağlandı"
 //	@Failure		400		{object}	openapi.Problem		"Kimlik, gövde, owner ya da onBehalfOf geçersiz; rol ürünün kayıtlarının rolü değil (media_role_unknown, role)"
 //	@Failure		401		{object}	openapi.Problem		"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem		"Servis hesabı değil ya da media:attach yok (media_attach_forbidden); kayıt başka ürünün (media_attach_wrong_service)"
-//	@Failure		422		{object}	openapi.Problem		"Medya bağlanamaz (media_not_linkable) ya da amacı bu role uymuyor (media_purpose_mismatch, purpose); gövde mediaId ve role taşır"
+//	@Failure		403		{object}	openapi.Problem		"Servis hesabı değil ya da media:attach rolü yok (media_attach_forbidden), kayıt başka ürünün (media_attach_wrong_service)"
+//	@Failure		422		{object}	openapi.Problem		"Medya bağlanamaz (media_not_linkable) ya da amacı bu role uymuyor (media_purpose_mismatch, purpose); problem gövdesi mediaId ve role taşır"
 //	@Router			/media/{id}/attachments [post]
 func (h *MediaHandler) Attach(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -77,7 +79,9 @@ func (h *MediaHandler) Attach(c fiber.Ctx) error {
 // it is not there (any more).
 //
 //	@Summary		Medya ilişiğini kaldır
-//	@Description	Ürünün servis hesabı kendi kaydındaki Medya ilişiğini kaldırır; ilişik yoksa (artık yoksa) da 204, yeniden denenebilir. Medyanın son ilişiğiyse Medya ayrılır ve yeniden bağlanmazsa 30 gün sonra silinir (eski Medya süresiz kalır). Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	Ürünün servis hesabı kendi kaydındaki medya ilişiğini kaldırır; ilişik yoksa da 204 döner ve istek tekrarlanabilir. Medyanın son ilişiğiyse medya hiçbir kayda bağlı kalmaz ve yeniden bağlanmazsa 30 gün sonra silinir; legacy amaçlı medya süresiz kalır.
+//	@Description
+//	@Description	Yetki: media:attach rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				detachMedia
 //	@Tags			Medya
 //	@Security		keycloakApp[media:attach]
@@ -88,7 +92,7 @@ func (h *MediaHandler) Attach(c fiber.Ctx) error {
 //	@Success		204				"Kaldırıldı ya da zaten yoktu"
 //	@Failure		400				{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401				{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403				{object}	openapi.Problem	"Servis hesabı değil ya da media:attach yok (media_attach_forbidden); ilişik başka ürünün (media_attach_wrong_service)"
+//	@Failure		403				{object}	openapi.Problem	"Servis hesabı değil ya da media:attach rolü yok (media_attach_forbidden), ilişik başka ürünün (media_attach_wrong_service)"
 //	@Router			/media/{id}/attachments/{attachmentId} [delete]
 func (h *MediaHandler) Detach(c fiber.Ctx) error {
 	p, err := caller(c)

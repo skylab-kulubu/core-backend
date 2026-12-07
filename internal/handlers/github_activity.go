@@ -29,15 +29,17 @@ func NewGithubActivityHandler(source GithubActivitySource) *GithubActivityHandle
 // GitHub was never reached). A last good answer GitHub could not refresh comes
 // with "stale": true.
 //
-//	@Summary		Kulübün GitHub etkinliğini al
-//	@Description	Kulübün GitHub organizasyonundaki etkinlik: depolar, katkıcılar, son olaylar ve toplamlar (özel depoların yalnız toplamları). Herkese aynı, en çok on dakika eski; GitHub yenilenemediyse son iyi yanıt stale true ile gelir. Yetki: github:activity:read (ya da ADMIN, YK, DK grubu, global:read); servis hesabı alamaz. Ayarlar eksikse rota yoktur (404).
+//	@Summary		Kulübün GitHub etkinliğini getir
+//	@Description	Kulübün GitHub organizasyonundaki etkinliği döner: depolar, katkıda bulunanlar, son olaylar ve toplamlar; özel depoların yalnız toplamları gelir. Yanıt herkese aynıdır ve en çok on dakika eskidir; GitHub'dan yenilenemediyse son başarılı yanıt stale true ile gelir. Özellik bu ortamda kurulu değilse uç 404 döner.
+//	@Description
+//	@Description	Yetki: github:activity:read rolü, global:read rolü, ADMIN, YK ya da DK grubu; servis hesabı 403 alır.
 //	@ID				getGithubActivity
 //	@Tags			Genel bakış
 //	@Security		keycloak
 //	@Produce		json
 //	@Success		200	{object}	githubactivity.Activity
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"github:activity:read yok"
+//	@Failure		403	{object}	openapi.Problem	"Yetki yok ya da servis hesabı"
 //	@Failure		503	{object}	openapi.Problem	"Etkinlik şu an okunamıyor: ayarlar yanlış ya da GitHub'a hiç ulaşılamadı (github_activity_unavailable)"
 //	@Router			/dashboard/github-activity [get]
 func (h *GithubActivityHandler) Get(c fiber.Ctx) error {
