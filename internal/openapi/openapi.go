@@ -13,7 +13,7 @@ package openapi
 //	@version		1.0
 //	@description	SKY LAB üyelik, etkinlik, bilet, sertifika, haber, ekip ve medya API'si.
 //	@description
-//	@description	Yetki satırlarında roller core istemcisinin rolleridir (ör. ticket:manage). Gruplar Keycloak gruplarıdır: ADMIN, YK (Yönetim Kurulu) ve DK (Denetim Kurulu). DK grubu ve global:read rolü okur, değiştiremez. Lider, ekibin lideridir.
+//	@description	Yetki satırlarında roller core istemcisinin rolleridir (ör. ticket:manage). Gruplar Keycloak gruplarıdır: ADMIN, YK (Yönetim Kurulu) ve DK (Denetim Kurulu). DK grubu ve global:read rolü okur, değiştiremez. Lider, ekibin lider grubundaki kişidir; üst ekibin lideri alt ekiplerde de lider sayılır.
 //	@description
 //	@description	Hatalar RFC 9457 problem+json gövdesiyle döner; code alanı hatanın adıdır. Token isteyen her uç, kişinin hesap durumu ya da grupları okunamazsa 503 dönebilir; bu işlemlerde ayrıca yazılmaz.
 
@@ -29,8 +29,8 @@ package openapi
 //	@in
 //	@name
 //	@scope.communication-preferences:read	Takip uygunluğu
-//	@scope.audience:read					Seçilen alıcıların çözümü, kişinin ekipleri
-//	@scope.members:read						Üye çözümü, YK listesi
+//	@scope.audience:read					Duyuru ve haber alıcılarının çözümü, kişinin ekipleri
+//	@scope.members:read						Üye arama, üye çözümü, YK listesi
 //	@scope.users:read						Kişinin ekipleri
 //	@scope.consent:record					İletişim izni kaydı, geri çekme ve sorgu
 //	@scope.consent:audience:read			İzinli alıcı listesi ve yenileme isteği
@@ -105,7 +105,7 @@ package openapi
 //	@tag.description	Etkinlik çekilişleri ve doğrulaması.
 
 //	@tag.name			Etkinlik formları
-//	@tag.description	Etkinliğe bağlı Forms formu: soru listesi, alan eşleme, geri doldurma ve biletsiz yanıtlayanlara bilet. Özellik bu ortamda kapalıysa bu uçlar 404 döner.
+//	@tag.description	Etkinliğe bağlı Forms formu: soru listesi, alan eşleme, geri doldurma ve biletsiz yanıtlayanlara bilet. Forms bağlantısı bu ortamda kapalıysa bu uçlar 404 ya da 503 (forms_pull_off) döner.
 
 //	@tag.name			Harita bölgeleri
 //	@tag.description	Kulübün etkinlik haritasındaki bölgeler.
