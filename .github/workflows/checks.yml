@@ -204,7 +204,7 @@ jobs:
       # The RabbitMQ event catalog (ADR-0071, 2026-12-04 addendum): the
       # document, every example against its schemas and the CloudEvents rule.
       # cmd/core-backend's test reads every example through core's decoders.
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22.22.1
 
