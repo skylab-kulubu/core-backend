@@ -66,7 +66,7 @@ package openapi
 //	@tag.description	Uygulama atamaları: bir uygulamanın rolünü kişiye ya da ekibe verme, geri alma ve geçmiş. Özellik bu ortamda kapalıysa bu uçlar 404 döner.
 
 //	@tag.name			Yönetim üyelikleri
-//	@tag.description	Yönetim gruplarındaki üyeliklerin dönemleri: uzatma, devir, kaldırma.
+//	@tag.description	Yönetim gruplarındaki üyeliklerin görev süreleri: uzatma, devir, kaldırma.
 
 //	@tag.name			Genel bakış
 //	@tag.description	Yönetim özet sayıları ve kulübün GitHub etkinliği.
