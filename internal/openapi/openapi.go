@@ -13,8 +13,6 @@ package openapi
 //	@version		1.0
 //	@description	SKY LAB üyelik, etkinlik, bilet, sertifika, haber, ekip ve medya API'si.
 //	@description
-//	@description	Kişi uçları kişinin Keycloak erişim token'ıyla (keycloak) çağrılır. "Uygulama izni" işaretli uçlar yalnız servis hesabının token'ıyla (keycloakApp, client credentials) çalışır; kişinin token'ı rolü taşısa da 403 alır.
-//	@description
 //	@description	Yetki satırlarında roller core istemcisinin rolleridir (ör. ticket:manage). Gruplar Keycloak gruplarıdır: ADMIN, YK (Yönetim Kurulu) ve DK (Denetim Kurulu). DK grubu ve global:read rolü okur, değiştiremez. Lider, ekibin lideridir.
 //	@description
 //	@description	Hatalar RFC 9457 problem+json gövdesiyle döner; code alanı hatanın adıdır. Girişli her uç, kişinin hesap durumu ya da grupları okunamazsa 503 dönebilir; bu işlemlerde ayrıca yazılmaz.
