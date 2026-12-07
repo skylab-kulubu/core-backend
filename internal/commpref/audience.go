@@ -153,7 +153,7 @@ type Recipient struct {
 	CategoryLabel  string `json:"categoryLabel"`
 	UnsubscribeURL string `json:"unsubscribeUrl"`
 	// AllowedChannels are the channels the person's preferences allow for
-	// the send (iletişim-servisi 06): what SkyNotify's POST /v1/notifications
+	// the send: what SkyNotify's POST /v1/notifications
 	// takes as allowed_channels. Core keeps preferences for e-mail alone
 	// today, and a person whose e-mail is off is not a recipient, so it is
 	// ["email"]. The in-app inbox does not look at preferences.
@@ -170,8 +170,8 @@ type AudienceCounts struct {
 // AudienceSkipped are the people left out, each counted once, under the
 // first reason that held, in this order.
 type AudienceSkipped struct {
-	// NotMember: a follower in no /UYELER Group. Faz 1 mails Members only
-	// (SPEC §10.2, §5.8; Karar D7).
+	// NotMember: a follower in no /UYELER Group; only Members are sent
+	// these e-mails.
 	NotMember int `json:"notMember"`
 	// NotVisible: the record is not visible to them (uyeler: no Member;
 	// ekipler: outside the visibility teams, and every follower).

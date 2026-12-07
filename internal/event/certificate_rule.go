@@ -161,7 +161,7 @@ type CertificateRule struct {
 	CountedTotal int      `json:"countedTotal"`
 	// Sessionless: the Event has no live Session. The Event itself is then
 	// the one counted unit (CountedTotal 1) and a Venue entry its
-	// attendance (docs/certificate-rule.md, "An Event with no Session").
+	// attendance.
 	Sessionless bool                     `json:"sessionless"`
 	Sessions    []CertificateRuleSession `json:"sessions"`
 }

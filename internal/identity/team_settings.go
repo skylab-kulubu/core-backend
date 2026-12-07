@@ -14,27 +14,22 @@ import (
 // TeamSettings are a Team's own settings, kept as its Group's attributes
 // (docs/team-delegation.md "Team settings").
 type TeamSettings struct {
-	// CompetitionManagers is who manages the Team's Events' Competitions
-	// ("Yarışmaları kim yönetir", authz.TeamAttrCompetitionManage; Yusuf,
-	// 2026-10-12 and 2026-10-31): CompetitionManagersLeaders, the default,
-	// or CompetitionManagersMembers.
+	// CompetitionManagers is who manages the Team's Events' Competitions:
+	// "leaders", the default, or "members".
 	CompetitionManagers string `json:"competitionManagers"`
-	// NewsMemberAuthoring is who writes the Team's News ("Haber
-	// yazabilenler", TeamAttrNewsMemberAuthoring; docs/news-workflow.md,
-	// ADR 0099 karar 6): NewsAuthoringLeaders, the default, or
-	// NewsAuthoringMembers. nil (left out) while NEWS_WORKFLOW is off
-	// (Options.NewsWorkflow), as the workspace's settings are.
+	// NewsMemberAuthoring is who writes the Team's News: "leaders", the
+	// default, or "members". nil (left out) while News is off on this
+	// server, as the workspace's settings are.
 	NewsMemberAuthoring *string `json:"newsMemberAuthoring,omitempty"`
 	// MeetingLateMinutes is how many minutes after a team meeting's start
-	// a check-in counts as Late (TeamAttrMeetingLateMinutes,
-	// docs/team-workspace.md): 0 to 240, 10 by default. It and
+	// a check-in counts as Late: 0 to 240, 10 by default. It and
 	// AbsenceNoticeExcused are a workspace's: nil (left out) for a Team
-	// whose team workspace is not open (Options.TeamWorkspace) and for a
-	// Sub-team, which has none of its own.
+	// whose team workspace is not open and for a Sub-team, which has none
+	// of its own.
 	MeetingLateMinutes *int `json:"meetingLateMinutes,omitempty"`
 	// AbsenceNoticeExcused is whether an absence notice counts as Excused
-	// at a team meeting's close (TeamAttrAbsenceNoticeExcused): on by
-	// default; off, the Leader decides each one.
+	// at a team meeting's close: on by default; off, the Leader decides
+	// each one.
 	AbsenceNoticeExcused *bool `json:"absenceNoticeExcused,omitempty"`
 }
 

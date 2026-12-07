@@ -31,8 +31,12 @@ type completeUploadBody struct {
 // address for every part. The answer carries those addresses, so it is
 // never stored by a cache, and nothing logs it.
 //
-//	@Summary		Doğrudan yüklemeyi başlat
-//	@Description	Büyük dosyayı tarayıcıdan doğrudan depoya gönderme (Doğrudan yükleme) başlatır: 201 ile yükleme ve her parça için imzalı adres (16 MiB'lık parçalar; her parçaya tam size bayt PUT edilir, yanıttaki ETag saklanır). Parça adresleri bir saat, yükleme 12 saat geçerli; yanıt önbelleğe alınmaz. Amaçlar: club_file (PDF, ZIP; 1 GiB) ve video (MP4; 2 GiB) etkinlik oluşturabilen ya da Ortak düzenleyici, news_file (PDF; 50 MiB) haber yazarı; yalnız sunucuda açılmış olanlar (MEDIA_DIRECT_UPLOAD_PURPOSES), özel amaçlar henüz değil. limits amacın türlerini ve en büyük boyutunu yalnız daraltabilir. size dosyanın tam bayt sayısıdır. Kişi başına Doğrudan yükleme bütçesi (aynı anda 3 açık yükleme, günde 10 GiB; sunucuda değişebilir) tek adımlı yüklemeninkinden ayrıdır; aşılınca 429 media_rate_limited (Retry-After; limit, maxOpenUploads, maxDailyBytes, retryAfterSeconds).
+//	@Summary		Parçalı yüklemeyi başlat
+//	@Description	Büyük bir dosyanın tarayıcıdan doğrudan depoya parça parça gönderileceği yüklemeyi başlatır ve 201 ile yüklemeyi, her parça için imzalı adresle döner. Parçalar 16 MiB'tır; her parçanın adresine tam olarak parçanın size değeri kadar bayt PUT edilir ve yanıttaki ETag saklanır. Parça adresleri bir saat, yükleme 12 saat geçerlidir; yanıt önbelleğe alınmaz. size dosyanın tam bayt sayısıdır; limits amacın türlerini ve en büyük boyutunu yalnız daraltabilir.
+//	@Description
+//	@Description	Amaçlar: club_file (PDF, ZIP; 1 GiB) ve video (MP4; 2 GiB) etkinlik oluşturabilen ya da ortak düzenleyen için, news_file (PDF; 50 MiB) haber yazarı için; yalnız bu ortamda parçalı yüklemeye açılmış amaçlar kullanılabilir, özel amaçlar kullanılamaz. Kişi başına parçalı yükleme sınırı (aynı anda 3 açık yükleme, günde 10 GiB; ortama göre değişebilir) tek adımlı yüklemeninkinden ayrıdır.
+//	@Description
+//	@Description	Yetki: kişi token'ı; her amaçta yukarıda yazan kişiler.
 //	@ID				startDirectUpload
 //	@Tags			Medya
 //	@Security		keycloak
@@ -40,13 +44,13 @@ type completeUploadBody struct {
 //	@Produce		json
 //	@Param			body	body		startUploadBody	true	"Amaç, dosya adı, boyut ve isteğe bağlı daraltılmış sınırlar"
 //	@Success		201		{object}	media.DirectUpload
-//	@Failure		400		{object}	openapi.Problem	"Gövde ya da boyut geçersiz; amaç bilinmiyor (purpose_unknown), amaç POST /media ile yüklenir (purpose_requires_single_step), sınırlar amacınkinden geniş (media_limits_too_wide, allowedTypes, maxBytes), dosya adı geçersiz (media_name_invalid)"
+//	@Failure		400		{object}	openapi.Problem	"Gövde ya da boyut geçersiz; amaç bilinmiyor (purpose_unknown), amaç POST /media ile tek adımda yüklenir (purpose_requires_single_step), sınırlar amacınkinden geniş (media_limits_too_wide, allowedTypes, maxBytes), dosya adı geçersiz (media_name_invalid)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Kişi bu amaçla yükleyemez (purpose_forbidden) ya da hesap silinmekte"
 //	@Failure		413		{object}	openapi.Problem	"Boyut amacın ya da daraltılmış sınırın üstünde (media_too_large, maxBytes)"
-//	@Failure		422		{object}	openapi.Problem	"Amaç burada Doğrudan yüklemeye açık değil ya da kullanılamıyor (purpose_not_available), özel Medya kapalı (private_media_disabled)"
-//	@Failure		429		{object}	openapi.Problem	"Kişinin Doğrudan yükleme bütçesi aşıldı (media_rate_limited)"
-//	@Failure		503		{object}	openapi.Problem	"Doğrudan yükleme bu core'da yok (direct_upload_unavailable)"
+//	@Failure		422		{object}	openapi.Problem	"Amaç bu ortamda parçalı yüklemeye açık değil ya da kullanılamıyor (purpose_not_available), özel medya bu ortamda kapalı (private_media_disabled)"
+//	@Failure		429		{object}	openapi.Problem	"Kişinin parçalı yükleme sınırı aşıldı (media_rate_limited; limit, maxOpenUploads, maxDailyBytes, retryAfterSeconds)"
+//	@Failure		503		{object}	openapi.Problem	"Parçalı yükleme bu ortamda kurulu değil (direct_upload_unavailable)"
 //	@Router			/uploads [post]
 func (h *MediaHandler) StartUpload(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -71,7 +75,9 @@ func (h *MediaHandler) StartUpload(c fiber.Ctx) error {
 // addresses for the others: an interrupted upload continues from there.
 //
 //	@Summary		Yüklemenin parçalarını yeniden al
-//	@Description	Kesilen Doğrudan yüklemeyi sürdürmek için: depodaki parçalar (uploaded, ETag'leriyle) ve kalan parçalara yeni imzalı adresler. Yalnız yüklemeyi başlatan kişi görür; başkasının, biten ya da süresi geçen yükleme 404. Amaç sunucuda kapatıldıysa yükleme sonlanır (422 purpose_not_available). Yanıt önbelleğe alınmaz.
+//	@Description	Kesilen parçalı yüklemeyi sürdürmek için depodaki parçaları (uploaded, ETag'leriyle) ve kalan parçalar için yeni imzalı adresleri döner. Amaç bu ortamda parçalı yüklemeye kapatıldıysa yükleme sonlanır. Yanıt önbelleğe alınmaz.
+//	@Description
+//	@Description	Yetki: yalnız yüklemeyi başlatan kişi; başkasının, biten ya da süresi geçen yükleme yokmuş gibi yanıtlanır.
 //	@ID				listDirectUploadParts
 //	@Tags			Medya
 //	@Security		keycloak
@@ -81,8 +87,8 @@ func (h *MediaHandler) StartUpload(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		404	{object}	openapi.Problem	"Yükleme yok, kişinin değil ya da bitti"
 //	@Failure		409	{object}	openapi.Problem	"Yükleme şu an tamamlanıyor (upload_completing, retryAfterSeconds)"
-//	@Failure		422	{object}	openapi.Problem	"Amaç Doğrudan yüklemeye artık açık değil, yükleme sonlandı (purpose_not_available)"
-//	@Failure		503	{object}	openapi.Problem	"Doğrudan yükleme bu core'da yok (direct_upload_unavailable)"
+//	@Failure		422	{object}	openapi.Problem	"Amaç parçalı yüklemeye artık açık değil, yükleme sonlandı (purpose_not_available)"
+//	@Failure		503	{object}	openapi.Problem	"Parçalı yükleme bu ortamda kurulu değil (direct_upload_unavailable)"
 //	@Router			/uploads/{id}/parts [post]
 func (h *MediaHandler) UploadParts(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -101,8 +107,10 @@ func (h *MediaHandler) UploadParts(c fiber.Ctx) error {
 // as POST /v1/media answers. A completion retried after its answer was lost
 // answers the same Media.
 //
-//	@Summary		Doğrudan yüklemeyi tamamla
-//	@Description	Gönderilen parçaları (her biri, sırayla, PUT yanıtındaki ETag'le) birleştirir; boyutu ve dosyanın türünü (ilk baytlarından) denetler, Medyayı oluşturur ve POST /media gibi 201 ile döner. Yanıtı kaybolan tamamlamanın tekrarı aynı Medyayı döner. Virüs taramalı amaçta Medya scanning durumunda başlar ve temiz bulununca sunulur. Amacın reddettiği dosya yüklemeyi sonlandırır; yeni yükleme başlatılmalı. Yalnız yüklemeyi başlatan kişi tamamlar.
+//	@Summary		Parçalı yüklemeyi tamamla
+//	@Description	Gönderilen parçaları (her biri sırayla, PUT yanıtındaki ETag'le) birleştirir; boyutu ve dosyanın türünü ilk baytlarından denetler, medyayı oluşturur ve POST /media gibi 201 ile döner. Yanıtı kaybolan tamamlama yeniden gönderilirse aynı medya döner. Virüs taramalı amaçta medya scanning durumunda başlar ve temiz bulununca sunulur; amacın reddettiği dosya yüklemeyi sonlandırır ve yeni bir yükleme başlatılmalıdır.
+//	@Description
+//	@Description	Yetki: yalnız yüklemeyi başlatan kişi.
 //	@ID				completeDirectUpload
 //	@Tags			Medya
 //	@Security		keycloak
@@ -115,11 +123,11 @@ func (h *MediaHandler) UploadParts(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Kişi bu amaçla artık yükleyemez (purpose_forbidden) ya da hesap silinmekte"
 //	@Failure		404		{object}	openapi.Problem	"Yükleme yok, kişinin değil ya da bitti"
-//	@Failure		409		{object}	openapi.Problem	"Başka bir istek tamamlıyor; birkaç saniye sonra yeniden deneyin (upload_completing, retryAfterSeconds)"
+//	@Failure		409		{object}	openapi.Problem	"Başka bir istek tamamlıyor; birkaç saniye sonra yeniden denenebilir (upload_completing, retryAfterSeconds)"
 //	@Failure		413		{object}	openapi.Problem	"Boyut amacın sınırının üstünde (media_too_large, maxBytes)"
 //	@Failure		415		{object}	openapi.Problem	"Dosyanın türü amaca uymuyor (media_type_not_allowed, allowedTypes)"
 //	@Failure		422		{object}	openapi.Problem	"Depodaki dosya bildirilen boyutta değil (upload_size_mismatch, declaredSize, size); amaç kullanılamıyor (purpose_not_available)"
-//	@Failure		503		{object}	openapi.Problem	"Tamamlama süresini aştı, yeniden deneyin (upload_claim_lost, retryAfterSeconds); Doğrudan yükleme bu core'da yok (direct_upload_unavailable)"
+//	@Failure		503		{object}	openapi.Problem	"Tamamlama süresini aştı, yeniden denenebilir (upload_claim_lost, retryAfterSeconds); parçalı yükleme bu ortamda kurulu değil (direct_upload_unavailable)"
 //	@Router			/uploads/{id}/complete [post]
 func (h *MediaHandler) CompleteUpload(c fiber.Ctx) error {
 	p, err := caller(c)

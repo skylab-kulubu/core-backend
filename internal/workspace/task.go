@@ -214,7 +214,7 @@ type Assignment struct {
 	TaskID uuid.UUID        `json:"taskId"`
 	UserID *uuid.UUID       `json:"userId"`
 	Status AssignmentStatus `json:"status"`
-	// State is what the panel shows: Status, with assigned past the due
+	// State is the status to show: Status, with assigned past the due
 	// read as missing and a late submission as late.
 	State string `json:"state"`
 	// DueAt is the person's due: their extension, else the task's.

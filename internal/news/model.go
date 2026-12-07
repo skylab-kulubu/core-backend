@@ -298,10 +298,10 @@ type Content struct {
 	Title   string `json:"title"`
 	Summary string `json:"summary"`
 	Body    string `json:"body"`
-	// BodyImages are the news_image Media the body shows (ticket 11): an
-	// img stays in the body only when its address is one of the version's
-	// own images, and these link those the cover and the gallery do not.
-	// A write keeps only those the cleaned body still shows.
+	// BodyImages are the news_image Media the body shows: an img stays in
+	// the body only when its address is one of the version's own images,
+	// and these link those the cover and the gallery do not. A write keeps
+	// only those the cleaned body still shows.
 	BodyImages     []uuid.UUID    `json:"bodyImages"`
 	Cover          *Cover         `json:"cover"`
 	Gallery        []GalleryImage `json:"gallery"`
@@ -336,9 +336,9 @@ type Workflow struct {
 	SelfApproved     bool       `json:"selfApproved"`
 	ApprovedSurfaces []string   `json:"approvedSurfaces,omitempty"`
 	ApprovedEmail    *Email     `json:"approvedEmail,omitempty"`
-	// Approval is how the version may go out: ApprovalApproved (YK) or
-	// ApprovalRestricted (a narrowing of the live version
-	// RestrictedFrom); empty, it may not.
+	// Approval is how the version may go out: "approved" (by YK) or
+	// "restricted" (a narrowing of the live version
+	// restrictedFromVersionId); empty, it may not.
 	Approval       string     `json:"approval,omitempty"`
 	RestrictedFrom *uuid.UUID `json:"restrictedFromVersionId,omitempty"`
 	// ApprovedPublishAt and ApprovedFeaturedUntil are YK's terms with

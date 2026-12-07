@@ -24,16 +24,18 @@ type newsCall struct {
 // newsApproveRequest is POST /v1/news/{id}/approve's body
 // (news.ApproveInput), for the document.
 type newsApproveRequest struct {
-	// VersionID is the version waiting for YK that is approved.
+	// The version waiting for YK's decision that is approved.
 	VersionID uuid.UUID `json:"versionId"`
-	// Surfaces keep a part of those the version asks; left out, all.
+	// A non-empty subset of the surfaces the version asks for; left out,
+	// all of them.
 	Surfaces []string `json:"surfaces"`
-	// Email: approved false takes the version's e-mail request off.
+	// The decision on the version's e-mail request: approved false takes
+	// it off.
 	Email *news.EmailDecision `json:"email"`
-	// PublishAt replaces the version's; left out, the version's; null, at
-	// once.
+	// Replaces the version's publishing time; left out, the version's
+	// stays; null publishes at once.
 	PublishAt *time.Time `json:"publishAt"`
-	// FeaturedUntil replaces the version's; left out, the version's;
+	// Replaces the version's featured end; left out, the version's stays;
 	// null, not featured.
 	FeaturedUntil *time.Time `json:"featuredUntil"`
 	Note          string     `json:"note"`
@@ -57,8 +59,8 @@ type newsDiff struct {
 	From    int               `json:"from"`
 	To      int               `json:"to"`
 	Changes []newsFieldChange `json:"changes"`
-	// Change sorts the fields readers see that a change between them
-	// narrows (restrictive) and widens (expansive).
+	// The changed fields readers see, sorted into those the change
+	// narrows (restrictive) and those it widens (expansive).
 	Change news.Change `json:"classification"`
 } //	@name	NewsDiff
 
@@ -104,7 +106,11 @@ func newsTransition[T any](c fiber.Ctx, ifMatchRequired bool, run func(p newsCal
 // Submit answers POST /v1/news/{id}/submit (If-Match required).
 //
 //	@Summary		Taslağı onaya sun
-//	@Description	Taslağı gönderir: üye yazarınki sahibi ekibin Liderlerine (leader_review), Liderin ve news:manage'in (ADMIN, YK) YK'ya (in_review); Liderlere ya da YK'ya bildirim gider. Bekleyen bir sürüm (Lider ya da YK önünde, ya da zamanını bekleyen onaylı) varsa geri çekilir, onayı düşer. Yayındaki haberin taslağı yalnız daraltıyorsa (yüzey çıkarma, erken bitiş, öne çıkarmayı ya da e-posta isteğini kaldırma) ve gönderen kısıtlayabiliyorsa onaysız hemen yayına girer (approval restricted); yayındakiyle aynıysa 409 news_no_change. Zorunlu alanlar: başlık, özet, gövde, en az bir yüzey (news_incomplete, field), kapağın alt metni (news_alt_required), duyurunun geçmemiş bitişi (news_expires_required, news_schedule_invalid), yayımlanmış haberde değişiklik notu (news_change_note_required); Medya yeniden denetlenir (news_media_invalid, news_media_rejected). If-Match zorunlu. Yazabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), news:manage (ADMIN, YK) ve ekibin "Haber yazabilenler" ayarı üyelere açıksa ekipte üye olan yazarı (ayar Liderlerdeyse 403 news_member_authoring_off). DK, DK olarak yazamaz (ekibin Lideriyse Lider olarak yazar). Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Taslağı karara gönderir: üye yazarın taslağı sahip ekibin liderlerine (leader_review), liderin ya da news:manage rolünün taslağı YK'ya (in_review) gider ve karar verecek kişilere bildirim gönderilir. Bekleyen bir sürüm varsa (lider ya da YK önünde ya da zamanını bekleyen onaylı) geri çekilir ve onayı düşer. Yayındaki haberin taslağı yalnız daraltıyorsa (yüzey çıkarma, erken bitiş, öne çıkarmayı ya da e-posta isteğini kaldırma) ve gönderen kısıtlayabiliyorsa taslak onaysız hemen yayına girer (approval: restricted).
+//	@Description
+//	@Description	Gönderilen taslakta başlık, özet, gövde, en az bir yüzey ve kapağın alt metni olmalı; duyuruda geçmemiş bir bitiş, yayımlanmış haberde değişiklik notu gerekir. Medya yeniden denetlenir. If-Match zorunludur. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description
+//	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); news:manage rolü, ADMIN ya da YK grubu; ekip haber yazmayı üyelerine açtıysa sahip ekipte üye olan yazar. DK grubu üyeliği yazma yetkisi vermez.
 //	@ID				submitNews
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -122,7 +128,7 @@ func newsTransition[T any](c fiber.Ctx, ifMatchRequired bool, run func(p newsCal
 //	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed), arşivde (news_archived), taslak yok (news_no_draft) ya da yayındakiyle aynı (news_no_change)"
 //	@Failure		412	{object}	openapi.Problem	"Haber okunduktan sonra değişti ya da If-Match bir sürüm değil (news_version_conflict)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
-//	@Failure		422	{object}	openapi.Problem	"Eksik alan (news_incomplete, field), kapak alt metni yok (news_alt_required), duyurunun bitişi yok ya da geçmiş (news_expires_required, news_schedule_invalid), değişiklik notu yok (news_change_note_required), Medya artık yok ya da zararlı bulundu (news_media_invalid, news_media_rejected); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+//	@Failure		422	{object}	openapi.Problem	"Eksik alan (news_incomplete, field), kapak alt metni yok (news_alt_required), duyurunun bitişi yok ya da geçmiş (news_expires_required, news_schedule_invalid), değişiklik notu yok (news_change_note_required), medya artık yok ya da zararlı bulundu (news_media_invalid, news_media_rejected); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
 //	@Failure		428	{object}	openapi.Problem	"If-Match yok, zayıf etiket ya da * (news_if_match_required)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/submit [post]
@@ -135,7 +141,9 @@ func (h *NewsHandler) Submit(c fiber.Ctx) error {
 // Withdraw answers POST /v1/news/{id}/withdraw.
 //
 //	@Summary		Bekleyen sürümü geri çek
-//	@Description	Bekleyen sürümü geri alır; içeriği yeniden taslak olur. Lider ya da YK önündeki sürümü gönderen, sahibi ekibin Liderleri ve koordinatörleri (üstündekiler de) ve news:manage geri çeker; zamanını bekleyen onaylı sürümü yalnız kısıtlayabilenler (onay düşer). Kısıtlayabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de), news:manage ve news:approve (ADMIN, YK); üye yazar ve DK, DK olarak kısıtlayamaz. If-Match isteğe bağlı. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Bekleyen sürümü geri çeker; içeriği yeniden taslak olur. Zamanını bekleyen onaylı sürüm geri çekilirse onay düşer. If-Match isteğe bağlıdır. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description
+//	@Description	Yetki: lider ya da YK önündeki sürümde gönderen kişi, sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü ya da news:manage rolü. Zamanını bekleyen onaylı sürümde yalnız kısıtlayabilenler: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü; news:manage ya da news:approve rolü, ADMIN ya da YK grubu. Üye yazar ve DK grubu üyeliği kısıtlama yetkisi vermez.
 //	@ID				withdrawNews
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -166,14 +174,16 @@ func (h *NewsHandler) Withdraw(c fiber.Ctx) error {
 // Forward answers POST /v1/news/{id}/review/forward.
 //
 //	@Summary		Üye sürümünü YK'ya ilet
-//	@Description	Liderin kararı: Lider önündeki (leader_review) üye sürümünü YK'ya iletir (in_review); gönderene ve YK'ya bildirim gider. versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Karar verebilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündekiler de), news:manage ve news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Lider önündeki (leader_review) üye sürümünü YK'ya iletir (in_review); gönderene ve YK'ya bildirim gider. versionId karar verilen sürümdür; bekleyen sürüm o arada değiştiyse istek reddedilir ve haber yeniden okunmalıdır. If-Match karşılaştırılmaz. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description
+//	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü; news:manage ya da news:approve rolü, ADMIN ya da YK grubu.
 //	@ID				forwardNewsReview
 //	@Tags			Haberler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path	string	true	"Haber kimliği"	format(uuid)
-//	@Param			If-Match	header	string	false	"Karşılaştırılmaz (karar versionId ile bağlanır); gönderilirse yalnız biçimi denetlenir"
+//	@Param			If-Match	header	string	false	"Karşılaştırılmaz, karar versionId'ye bağlıdır; gönderilirse yalnız biçimi denetlenir"
 //	@Param			body	body	news.DecisionInput	true	"versionId: karar verilen bekleyen sürüm; note isteğe bağlı"
 //	@Success		200	{object}	news.View
 //	@Header			200	{string}	ETag	"Haberin yeni sürümü (revision)"
@@ -181,7 +191,7 @@ func (h *NewsHandler) Withdraw(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Lider kararı veremez (news_not_reviewer)"
 //	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor"
-//	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed), Lider önünde sürüm yok (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
+//	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed), lider önünde sürüm yok (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
 //	@Failure		412	{object}	openapi.Problem	"If-Match tırnaklı ama bir sürüm değil (news_version_conflict)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
@@ -197,25 +207,27 @@ func (h *NewsHandler) Forward(c fiber.Ctx) error {
 // LeaderReturn answers POST /v1/news/{id}/review/return.
 //
 //	@Summary		Üye sürümünü geri gönder
-//	@Description	Liderin kararı: Lider önündeki (leader_review) üye sürümü notla yazarına döner (returned); içeriği yeniden taslak olur, gönderene bildirim gider. Not zorunlu (422 news_note_required). versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Karar verebilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündekiler de), news:manage ve news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Lider önündeki (leader_review) üye sürümünü notla yazarına geri gönderir (returned); içeriği yeniden taslak olur ve gönderene bildirim gider. note zorunludur. versionId karar verilen sürümdür; bekleyen sürüm o arada değiştiyse istek reddedilir ve haber yeniden okunmalıdır. If-Match karşılaştırılmaz. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description
+//	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü; news:manage ya da news:approve rolü, ADMIN ya da YK grubu.
 //	@ID				returnNewsReview
 //	@Tags			Haberler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path	string	true	"Haber kimliği"	format(uuid)
-//	@Param			If-Match	header	string	false	"Karşılaştırılmaz (karar versionId ile bağlanır); gönderilirse yalnız biçimi denetlenir"
-//	@Param			body	body	news.DecisionInput	true	"versionId: karar verilen bekleyen sürüm; note zorunlu, yazara gider"
+//	@Param			If-Match	header	string	false	"Karşılaştırılmaz, karar versionId'ye bağlıdır; gönderilirse yalnız biçimi denetlenir"
+//	@Param			body	body	news.DecisionInput	true	"versionId: karar verilen bekleyen sürüm; note zorunlu, yazara iletilir"
 //	@Success		200	{object}	news.View
 //	@Header			200	{string}	ETag	"Haberin yeni sürümü (revision)"
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Lider kararı veremez (news_not_reviewer)"
 //	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor"
-//	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed), Lider önünde sürüm yok (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
+//	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed), lider önünde sürüm yok (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
 //	@Failure		412	{object}	openapi.Problem	"If-Match tırnaklı ama bir sürüm değil (news_version_conflict)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
-//	@Failure		422	{object}	openapi.Problem	"Not yok (news_note_required); Medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+//	@Failure		422	{object}	openapi.Problem	"Not yok (news_note_required); medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
 //	@Failure		428	{object}	openapi.Problem	"If-Match zayıf etiket ya da * (news_if_match_required)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/review/return [post]
@@ -228,25 +240,27 @@ func (h *NewsHandler) LeaderReturn(c fiber.Ctx) error {
 // LeaderReject answers POST /v1/news/{id}/review/reject.
 //
 //	@Summary		Üye sürümünü reddet
-//	@Description	Liderin kararı: Lider önündeki (leader_review) üye sürümü reddedilir (rejected) ve notla yazarına döner; içeriği yeniden taslak olur, gönderene bildirim gider. Not zorunlu (422 news_note_required). versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Karar verebilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündekiler de), news:manage ve news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Lider önündeki (leader_review) üye sürümünü reddeder (rejected) ve notla yazarına döndürür; içeriği yeniden taslak olur ve gönderene bildirim gider. note zorunludur. versionId karar verilen sürümdür; bekleyen sürüm o arada değiştiyse istek reddedilir ve haber yeniden okunmalıdır. If-Match karşılaştırılmaz. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description
+//	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü; news:manage ya da news:approve rolü, ADMIN ya da YK grubu.
 //	@ID				rejectNewsReview
 //	@Tags			Haberler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path	string	true	"Haber kimliği"	format(uuid)
-//	@Param			If-Match	header	string	false	"Karşılaştırılmaz (karar versionId ile bağlanır); gönderilirse yalnız biçimi denetlenir"
-//	@Param			body	body	news.DecisionInput	true	"versionId: karar verilen bekleyen sürüm; note zorunlu, yazara gider"
+//	@Param			If-Match	header	string	false	"Karşılaştırılmaz, karar versionId'ye bağlıdır; gönderilirse yalnız biçimi denetlenir"
+//	@Param			body	body	news.DecisionInput	true	"versionId: karar verilen bekleyen sürüm; note zorunlu, yazara iletilir"
 //	@Success		200	{object}	news.View
 //	@Header			200	{string}	ETag	"Haberin yeni sürümü (revision)"
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Lider kararı veremez (news_not_reviewer)"
 //	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor"
-//	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed), Lider önünde sürüm yok (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
+//	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed), lider önünde sürüm yok (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
 //	@Failure		412	{object}	openapi.Problem	"If-Match tırnaklı ama bir sürüm değil (news_version_conflict)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
-//	@Failure		422	{object}	openapi.Problem	"Not yok (news_note_required); Medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+//	@Failure		422	{object}	openapi.Problem	"Not yok (news_note_required); medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
 //	@Failure		428	{object}	openapi.Problem	"If-Match zayıf etiket ya da * (news_if_match_required)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/review/reject [post]
@@ -259,25 +273,29 @@ func (h *NewsHandler) LeaderReject(c fiber.Ctx) error {
 // Approve answers POST /v1/news/{id}/approve.
 //
 //	@Summary		Sürümü onayla
-//	@Description	YK'nın onayı: YK önündeki (in_review) sürümü onaylar; kişi kendi gönderdiğini de onaylar (selfApproved). YK'nın koşulları: surfaces istenen yüzeylerden boş olmayan bir alt küme (eklenemez; 422 news_surface_not_allowed), email.approved false e-posta isteğini kaldırır (istenmemişse true 422 news_email_not_requested), publishAt ve featuredUntil sürümünkini değiştirir (gönderilmezse sürümünki, null: hemen, öne çıkarılmadan); yayın en çok 90 gün ileri ve bitişten önce, öne çıkarma yayından en çok 30 gün sonra ve aynı anda en çok 5 haber (409 news_featured_limit). İlk onayda slug sabitlenir (boş adres yoksa 409 news_slug_unavailable). Zamanı gelmiş (ya da zamansız) sürüm hemen yayına girer, değilse zamanını onaylı bekler; gönderene bildirim gider. versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Yetki: yalnız news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	YK önündeki (in_review) sürümü onaylar; çağıran kendi gönderdiği sürümü de onaylayabilir (selfApproved). Onaylarken surfaces ile istenen yüzeylerin boş olmayan bir alt kümesi seçilir (yüzey eklenemez), email.approved false e-posta isteğini kaldırır, publishAt ve featuredUntil sürümünkilerin yerine geçer (gönderilmezse sürümünkiler kalır; null hemen yayın ya da öne çıkarma yok demektir). Yayın en çok 90 gün ileri ve bitişten önce olmalı; öne çıkarma yayından en çok 30 gün sonra bitmeli ve aynı anda en çok 5 haber öne çıkarılabilir.
+//	@Description
+//	@Description	İlk onayda slug sabitlenir. Zamanı gelmiş ya da zamanı verilmemiş sürüm hemen yayına girer, değilse zamanını onaylı bekler; gönderene bildirim gider. versionId karar verilen sürümdür; bekleyen sürüm o arada değiştiyse istek reddedilir ve haber yeniden okunmalıdır. If-Match karşılaştırılmaz. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description
+//	@Description	Yetki: news:approve rolü, ADMIN ya da YK grubu.
 //	@ID				approveNews
 //	@Tags			Haberler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path	string	true	"Haber kimliği"	format(uuid)
-//	@Param			If-Match	header	string	false	"Karşılaştırılmaz (karar versionId ile bağlanır); gönderilirse yalnız biçimi denetlenir"
+//	@Param			If-Match	header	string	false	"Karşılaştırılmaz, karar versionId'ye bağlıdır; gönderilirse yalnız biçimi denetlenir"
 //	@Param			body	body	newsApproveRequest	true	"versionId ve YK'nın koşulları"
 //	@Success		200	{object}	news.View
 //	@Header			200	{string}	ETag	"Haberin yeni sürümü (revision)"
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"news:approve yok (news_not_approver)"
+//	@Failure		403	{object}	openapi.Problem	"news:approve rolü yok (news_not_approver)"
 //	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor"
 //	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed), arşivde (news_archived), YK önünde sürüm yok (news_not_pending), bekleyen başka sürüm (news_version_changed), 5 haber öne çıkarılmış (news_featured_limit) ya da başlık için boş adres yok (news_slug_unavailable)"
 //	@Failure		412	{object}	openapi.Problem	"If-Match tırnaklı ama bir sürüm değil (news_version_conflict)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
-//	@Failure		422	{object}	openapi.Problem	"Yüzey istenenlerde yok ya da boş (news_surface_not_allowed), e-posta istenmemiş (news_email_not_requested), zaman geçersiz (news_schedule_invalid, field), Medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+//	@Failure		422	{object}	openapi.Problem	"Yüzey istenenlerde yok ya da boş (news_surface_not_allowed), e-posta istenmemiş (news_email_not_requested), zaman geçersiz (news_schedule_invalid, field), medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
 //	@Failure		428	{object}	openapi.Problem	"If-Match zayıf etiket ya da * (news_if_match_required)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/approve [post]
@@ -289,26 +307,28 @@ func (h *NewsHandler) Approve(c fiber.Ctx) error {
 
 // Return answers POST /v1/news/{id}/return.
 //
-//	@Summary		Sürümü YK'dan geri gönder
-//	@Description	YK'nın kararı: YK önündeki (in_review) sürüm notla yazarına döner (returned); içeriği yeniden taslak olur, gönderene bildirim gider. Not zorunlu (422 news_note_required). versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Yetki: yalnız news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Summary		Sürümü YK kararıyla geri gönder
+//	@Description	YK önündeki (in_review) sürümü notla yazarına geri gönderir (returned); içeriği yeniden taslak olur ve gönderene bildirim gider. note zorunludur. versionId karar verilen sürümdür; bekleyen sürüm o arada değiştiyse istek reddedilir ve haber yeniden okunmalıdır. If-Match karşılaştırılmaz. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description
+//	@Description	Yetki: news:approve rolü, ADMIN ya da YK grubu.
 //	@ID				returnNews
 //	@Tags			Haberler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path	string	true	"Haber kimliği"	format(uuid)
-//	@Param			If-Match	header	string	false	"Karşılaştırılmaz (karar versionId ile bağlanır); gönderilirse yalnız biçimi denetlenir"
-//	@Param			body	body	news.DecisionInput	true	"versionId: karar verilen bekleyen sürüm; note zorunlu, yazara gider"
+//	@Param			If-Match	header	string	false	"Karşılaştırılmaz, karar versionId'ye bağlıdır; gönderilirse yalnız biçimi denetlenir"
+//	@Param			body	body	news.DecisionInput	true	"versionId: karar verilen bekleyen sürüm; note zorunlu, yazara iletilir"
 //	@Success		200	{object}	news.View
 //	@Header			200	{string}	ETag	"Haberin yeni sürümü (revision)"
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"news:approve yok (news_not_approver)"
+//	@Failure		403	{object}	openapi.Problem	"news:approve rolü yok (news_not_approver)"
 //	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor"
 //	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed), YK önünde sürüm yok (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
 //	@Failure		412	{object}	openapi.Problem	"If-Match tırnaklı ama bir sürüm değil (news_version_conflict)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
-//	@Failure		422	{object}	openapi.Problem	"Not yok (news_note_required); Medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+//	@Failure		422	{object}	openapi.Problem	"Not yok (news_note_required); medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
 //	@Failure		428	{object}	openapi.Problem	"If-Match zayıf etiket ya da * (news_if_match_required)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/return [post]
@@ -320,26 +340,28 @@ func (h *NewsHandler) Return(c fiber.Ctx) error {
 
 // Reject answers POST /v1/news/{id}/reject.
 //
-//	@Summary		Sürümü YK'da reddet
-//	@Description	YK'nın kararı: YK önündeki (in_review) sürüm reddedilir (rejected) ve notla yazarına döner; içeriği yeniden taslak olur, gönderene bildirim gider. Not zorunlu (422 news_note_required). versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Yetki: yalnız news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Summary		Sürümü YK kararıyla reddet
+//	@Description	YK önündeki (in_review) sürümü reddeder (rejected) ve notla yazarına döndürür; içeriği yeniden taslak olur ve gönderene bildirim gider. note zorunludur. versionId karar verilen sürümdür; bekleyen sürüm o arada değiştiyse istek reddedilir ve haber yeniden okunmalıdır. If-Match karşılaştırılmaz. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description
+//	@Description	Yetki: news:approve rolü, ADMIN ya da YK grubu.
 //	@ID				rejectNews
 //	@Tags			Haberler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path	string	true	"Haber kimliği"	format(uuid)
-//	@Param			If-Match	header	string	false	"Karşılaştırılmaz (karar versionId ile bağlanır); gönderilirse yalnız biçimi denetlenir"
-//	@Param			body	body	news.DecisionInput	true	"versionId: karar verilen bekleyen sürüm; note zorunlu, yazara gider"
+//	@Param			If-Match	header	string	false	"Karşılaştırılmaz, karar versionId'ye bağlıdır; gönderilirse yalnız biçimi denetlenir"
+//	@Param			body	body	news.DecisionInput	true	"versionId: karar verilen bekleyen sürüm; note zorunlu, yazara iletilir"
 //	@Success		200	{object}	news.View
 //	@Header			200	{string}	ETag	"Haberin yeni sürümü (revision)"
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"news:approve yok (news_not_approver)"
+//	@Failure		403	{object}	openapi.Problem	"news:approve rolü yok (news_not_approver)"
 //	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor"
 //	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed), YK önünde sürüm yok (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
 //	@Failure		412	{object}	openapi.Problem	"If-Match tırnaklı ama bir sürüm değil (news_version_conflict)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
-//	@Failure		422	{object}	openapi.Problem	"Not yok (news_note_required); Medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+//	@Failure		422	{object}	openapi.Problem	"Not yok (news_note_required); medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
 //	@Failure		428	{object}	openapi.Problem	"If-Match zayıf etiket ya da * (news_if_match_required)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/reject [post]
@@ -352,7 +374,11 @@ func (h *NewsHandler) Reject(c fiber.Ctx) error {
 // Restrict answers POST /v1/news/{id}/restrict.
 //
 //	@Summary		Yayındaki haberi daralt
-//	@Description	Yayındaki haberi onaysız hemen daraltır: kalacak yüzeyler (surfaces, yayındakilerin boş olmayan bir parçası), daha erken bitiş (expiresAt, gelecekte), öne çıkarmayı bitirme (endFeatured), e-posta isteğini geri çekme (withdrawEmail). Yeni yayın sürümü yazılır (approval restricted), zamanını bekleyen onay düşer, YK günün özetinde (09:00) bilgilenir. Genişleten değişiklik 422 news_not_restrictive (onaya sunulur), değişiklik yoksa 409 news_no_change, yayında değilse 409 news_not_published. Kısıtlayabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de), news:manage ve news:approve (ADMIN, YK); üye yazar ve DK, DK olarak kısıtlayamaz. If-Match isteğe bağlı. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Yayındaki haberi onaysız ve hemen daraltır: surfaces yayındaki yüzeylerin boş olmayan bir kısmını bırakır, expiresAt bitişi gelecekte daha erken bir zamana çeker, endFeatured öne çıkarmayı bitirir, withdrawEmail e-posta isteğini geri çeker. Yeni bir yayın sürümü yazılır (approval: restricted), zamanını bekleyen onay düşer ve YK günlük özetle bilgilendirilir. Genişleten değişiklik burada yapılamaz; taslak olarak onaya sunulur.
+//	@Description
+//	@Description	If-Match isteğe bağlıdır. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description
+//	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü; news:manage ya da news:approve rolü, ADMIN ya da YK grubu. Üye yazar ve DK grubu üyeliği kısıtlama yetkisi vermez.
 //	@ID				restrictNews
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -365,12 +391,12 @@ func (h *NewsHandler) Reject(c fiber.Ctx) error {
 //	@Header			200	{string}	ETag	"Haberin yeni sürümü (revision)"
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Kısıtlayamaz (news_restrict_not_allowed)"
+//	@Failure		403	{object}	openapi.Problem	"Kısıtlama yetkisi yok (news_restrict_not_allowed)"
 //	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor"
 //	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed), yayında değil (news_not_published) ya da değişiklik yok (news_no_change)"
 //	@Failure		412	{object}	openapi.Problem	"Haber okunduktan sonra değişti ya da If-Match bir sürüm değil (news_version_conflict)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
-//	@Failure		422	{object}	openapi.Problem	"Yüzey listesi boş (news_surface_not_allowed), bitiş geçmiş (news_schedule_invalid), değişiklik genişletiyor (news_not_restrictive), Medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+//	@Failure		422	{object}	openapi.Problem	"Yüzey listesi boş (news_surface_not_allowed), bitiş geçmiş (news_schedule_invalid), değişiklik genişletiyor (news_not_restrictive), medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
 //	@Failure		428	{object}	openapi.Problem	"If-Match zayıf etiket ya da * (news_if_match_required)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/restrict [post]
@@ -383,7 +409,9 @@ func (h *NewsHandler) Restrict(c fiber.Ctx) error {
 // Unpublish answers POST /v1/news/{id}/unpublish.
 //
 //	@Summary		Haberi yayından kaldır
-//	@Description	Yayındaki haberi onaysız okurların yüzeylerinden kaldırır; zamanını bekleyen onay düşer, YK günün özetinde (09:00) bilgilenir. Yeniden yayın yeni bir sunum ve YK onayıdır. Yayında değilse 409 news_not_published. Kısıtlayabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de), news:manage ve news:approve (ADMIN, YK); üye yazar ve DK, DK olarak kısıtlayamaz. If-Match isteğe bağlı. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Yayındaki haberi onaysız olarak okurlara açık bütün yüzeylerden kaldırır; zamanını bekleyen onay düşer ve YK günlük özetle bilgilendirilir. Haberi yeniden yayımlamak yeni bir sunum ve YK onayı ister. If-Match isteğe bağlıdır. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description
+//	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü; news:manage ya da news:approve rolü, ADMIN ya da YK grubu. Üye yazar ve DK grubu üyeliği kısıtlama yetkisi vermez.
 //	@ID				unpublishNews
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -396,7 +424,7 @@ func (h *NewsHandler) Restrict(c fiber.Ctx) error {
 //	@Header			200	{string}	ETag	"Haberin yeni sürümü (revision)"
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Kısıtlayamaz (news_restrict_not_allowed)"
+//	@Failure		403	{object}	openapi.Problem	"Kısıtlama yetkisi yok (news_restrict_not_allowed)"
 //	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor"
 //	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed) ya da yayında değil (news_not_published)"
 //	@Failure		412	{object}	openapi.Problem	"Haber okunduktan sonra değişti ya da If-Match bir sürüm değil (news_version_conflict)"
@@ -414,7 +442,9 @@ func (h *NewsHandler) Unpublish(c fiber.Ctx) error {
 // Archive answers POST /v1/news/{id}/archive.
 //
 //	@Summary		Haberi arşivle
-//	@Description	Haberi her durumdan arşive kaldırır: bekleyen sürüm taslağa döner, zamanını bekleyen onay düşer, yayındaki haber okurlardan kalkar. Arşivdeki haber düzenlenemez, sunulamaz, onaylanamaz. Yetki: yalnız news:manage (ADMIN, YK). If-Match isteğe bağlı. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Haberi hangi durumdaysa arşive kaldırır: bekleyen sürüm taslağa döner, zamanını bekleyen onay düşer, yayındaki haber okurlardan kalkar. Arşivdeki haber düzenlenemez, sunulamaz ve onaylanamaz. If-Match isteğe bağlıdır. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description
+//	@Description	Yetki: news:manage rolü, ADMIN ya da YK grubu.
 //	@ID				archiveNews
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -427,7 +457,7 @@ func (h *NewsHandler) Unpublish(c fiber.Ctx) error {
 //	@Header			200	{string}	ETag	"Haberin yeni sürümü (revision)"
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"news:manage yok (news_archive_not_allowed)"
+//	@Failure		403	{object}	openapi.Problem	"news:manage rolü yok (news_archive_not_allowed)"
 //	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor"
 //	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed) ya da zaten arşivde (news_archived)"
 //	@Failure		412	{object}	openapi.Problem	"Haber okunduktan sonra değişti ya da If-Match bir sürüm değil (news_version_conflict)"
@@ -445,7 +475,9 @@ func (h *NewsHandler) Archive(c fiber.Ctx) error {
 // Unarchive answers POST /v1/news/{id}/unarchive.
 //
 //	@Summary		Haberi arşivden çıkar
-//	@Description	Arşivdeki haberi geri getirir; yayımlanmış haber yayından kaldırılmış olarak döner (yeniden yayın yeni bir sunum ve YK onayıdır). Arşivde değilse 409 news_not_archived. Yetki: yalnız news:manage (ADMIN, YK). If-Match isteğe bağlı. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Arşivdeki haberi geri getirir; yayımlanmış haber yayından kaldırılmış olarak döner ve yeniden yayın için yeni bir sunum ve YK onayı gerekir. If-Match isteğe bağlıdır. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description
+//	@Description	Yetki: news:manage rolü, ADMIN ya da YK grubu.
 //	@ID				unarchiveNews
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -458,7 +490,7 @@ func (h *NewsHandler) Archive(c fiber.Ctx) error {
 //	@Header			200	{string}	ETag	"Haberin yeni sürümü (revision)"
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"news:manage yok (news_archive_not_allowed)"
+//	@Failure		403	{object}	openapi.Problem	"news:manage rolü yok (news_archive_not_allowed)"
 //	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor"
 //	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed) ya da arşivde değil (news_not_archived)"
 //	@Failure		412	{object}	openapi.Problem	"Haber okunduktan sonra değişti ya da If-Match bir sürüm değil (news_version_conflict)"
@@ -486,7 +518,9 @@ func versionNumber(raw string) (int, error) {
 // required).
 //
 //	@Summary		Eski sürümü taslak yap
-//	@Description	n numaralı sürümün okurlara gösterdiğini (YK'nın koşullarıyla) yeni taslak yapar, varsa taslağın üstüne; değişiklik notu boşalır ve taslak yeniden onaya gider. Gövde göndermeyin (ya da boş nesne). Sürüm yoksa 404 news_version_not_found. If-Match zorunlu. Yazabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), news:manage (ADMIN, YK) ve ekibin "Haber yazabilenler" ayarı üyelere açıksa ekipte üye olan yazarı (ayar Liderlerdeyse 403 news_member_authoring_off). DK, DK olarak yazamaz (ekibin Lideriyse Lider olarak yazar). Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	n numaralı sürümün okurlara gösterdiği içeriği (YK'nın onayladığı değerlerle) yeni taslak yapar; varsa mevcut taslağın üzerine yazar. Değişiklik notu boşalır ve taslağın yeniden onaya sunulması gerekir. İstek gövdesi gönderilmez ya da boş nesnedir; If-Match zorunludur. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description
+//	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); news:manage rolü, ADMIN ya da YK grubu; ekip haber yazmayı üyelerine açtıysa sahip ekipte üye olan yazar. DK grubu üyeliği yazma yetkisi vermez.
 //	@ID				restoreNewsVersion
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -520,7 +554,9 @@ func (h *NewsHandler) RestoreVersion(c fiber.Ctx) error {
 // Versions answers GET /v1/news/{id}/versions.
 //
 //	@Summary		Sürümleri listele
-//	@Description	Haberin bütün sürümleri, en yenisi önce; gövdesiz özet (durum, başlık, değişiklik notu, yüzeyler: onaylanmış sürümde YK'nınkiler, kim gönderdi ve karar verdi). people, sürümlerin andığı kişilerin (createdBy, submittedBy, leaderReviewedBy, decidedBy) core'daki adlarıdır: kimliğe göre displayName; engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı", core'da kaydı olmayan kişi haritada yok. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Haberin bütün sürümlerini en yenisi önce, gövdesiz özet olarak verir: durum, başlık, değişiklik notu, yüzeyler (onaylanmış sürümde YK'nın onayladıkları), gönderen ve karar veren. people, sürümlerde adı geçen kişilerin (createdBy, submittedBy, leaderReviewedBy, decidedBy) kimliğe göre görünen adlarıdır; engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı" olarak gelir, core'da kaydı olmayan kişi haritada yer almaz.
+//	@Description
+//	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.
 //	@ID				listNewsVersions
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -552,7 +588,9 @@ func (h *NewsHandler) Versions(c fiber.Ctx) error {
 // Version answers GET /v1/news/{id}/versions/{n}.
 //
 //	@Summary		Sürümü getir
-//	@Description	Bir sürümün bütün içeriği ve iş akışı alanları; terms okurlara gösterdiği hâlidir (YK'nın yüzeyleri, e-postası, yayın ve öne çıkarma zamanı sürümün istediklerinin yerine). Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Bir sürümün bütün içeriğini ve iş akışı alanlarını verir. terms, sürümün okurlara gösterilen hâlidir: YK yüzeyleri, e-postayı, yayın ya da öne çıkarma zamanını değiştirdiyse onaylanan değerleri taşır.
+//	@Description
+//	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.
 //	@ID				getNewsVersion
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -589,7 +627,9 @@ func (h *NewsHandler) Version(c fiber.Ctx) error {
 // Diff answers GET /v1/news/{id}/diff?from=&to=.
 //
 //	@Summary		İki sürümü karşılaştır
-//	@Description	from sürümünden to sürümüne okurlara gösterilenin (terms) alan alan farkı ve aradaki değişikliğin sınıfı: restrictive (daraltan) ve expansive (genişleten) alanlar; yalnız daraltan değişiklik onaysız yayına girebilir. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	from sürümünden to sürümüne, okurlara gösterilen hâlin (terms) alan alan farkını verir. classification, farkın daraltan (restrictive) ve genişleten (expansive) alanlarını ayırır; yalnız daraltan değişiklik onaysız yayına girebilir.
+//	@Description
+//	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.
 //	@ID				diffNewsVersions
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -630,8 +670,10 @@ func (h *NewsHandler) Diff(c fiber.Ctx) error {
 
 // Events answers GET /v1/news/{id}/events.
 //
-//	@Summary		Haberin denetim kaydını getir
-//	@Description	Haberin denetim kayıtları, en eskisi önce: kim (kimlik ve dayanağı: leader, member, manager, approver, system, import), ne zaman, hangi sürümde ne yaptı, notu ve yayıncı kayıtlarında inscribed sonucu (sync). people, satırların actorId'lerinin core'daki adlarıdır: kimliğe göre displayName; engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı", core'da kaydı olmayan kişi (sistem satırı dahil) haritada yok. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Summary		Haberin denetim kaydını listele
+//	@Description	Haberin denetim kayıtlarını en eskisi önce verir: kim (kimliği ve dayanağı: leader, member, manager, approver, system, import), ne zaman, hangi sürümde ne yaptı ve notu; yayın satırlarında sitelere yazmanın sonucu (sync). people, satırlardaki actorId'lerin kimliğe göre görünen adlarıdır; engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı" olarak gelir, core'da kaydı olmayan kişi ve sistem satırı haritada yer almaz.
+//	@Description
+//	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.
 //	@ID				listNewsEvents
 //	@Tags			Haberler
 //	@Security		keycloak

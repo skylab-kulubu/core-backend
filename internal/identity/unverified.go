@@ -21,15 +21,14 @@ const WarningNotYTUVerified = "not_ytu_verified"
 // MemberCheck is what the panel shows before it adds a person to a Group
 // (GET /v1/groups/{id}/member-check/{userId}). Nothing in it stops the add.
 type MemberCheck struct {
-	// Privileged: the Group is a Privileged root or under one
-	// (AUTHZ_PRIVILEGED_ROOTS). The panel learns it here, never from the
-	// Group's name.
+	// Privileged: the Group is one of the club's privileged Groups (ADMIN,
+	// YK, DK) or under one. Read it here, not from the Group's name.
 	Privileged bool `json:"privileged"`
 	// YTULinked: the person is YTÜ-linked. A person core has no account of
 	// is not.
 	YTULinked bool `json:"ytuLinked"`
-	// Warnings are WarningNotYTUVerified when the Group is Privileged and
-	// the person is not YTÜ-linked; empty otherwise.
+	// Warnings are "not_ytu_verified" when the Group is privileged and the
+	// person is not YTÜ-linked; empty otherwise.
 	Warnings []string `json:"warnings"`
 }
 

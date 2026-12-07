@@ -42,15 +42,14 @@ const (
 type Members struct {
 	Active int `json:"active"`
 	// NewByMonth counts the active Members by the month their Keycloak
-	// account was created, MemberMonths months up to this one, oldest
-	// first. Keycloak keeps no date for joining a Group, so this is when
+	// account was created, 12 months up to this one, oldest first. Keycloak keeps no date for joining a Group, so this is when
 	// the person registered, not when they were put in the tree.
 	NewByMonth []MonthCount `json:"newByMonth"`
 	// RecentJoiners are the active Members who registered last, newest
 	// first.
 	RecentJoiners []Joiner `json:"recentJoiners"`
-	// AsOf is when the Members tree was read: usually less than
-	// DefaultMembersTTL ago, older while Keycloak cannot be read.
+	// AsOf is when the Members tree was read: usually less than 5 minutes
+	// ago, older while Keycloak cannot be read.
 	AsOf time.Time `json:"asOf"`
 }
 
@@ -62,7 +61,7 @@ type Joiner struct {
 	LastName  string    `json:"lastName"`
 	// Teams are the names of the teams under UYELER the person sits in
 	// (leadership subgroups count as their team), sorted. A caller who may
-	// not read people whole (User ReadFull) gets the publicly listed ones only.
+	// not read people's full records gets the publicly listed ones only.
 	Teams []string `json:"teams"`
 	// RegisteredAt is when their Keycloak account was created.
 	RegisteredAt time.Time `json:"registeredAt"`

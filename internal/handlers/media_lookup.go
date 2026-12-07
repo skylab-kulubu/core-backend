@@ -40,7 +40,9 @@ var errLookupBodyTooLarge = errors.New("handlers: the lookup body is larger than
 // decoded from a Content-Encoding, and not at all past maxLookupBodyBytes.
 //
 //	@Summary		Medya adreslerini çöz
-//	@Description	Ürünün servis hesabı, içeriğinin sakladığı eski CDN adreslerinin hangi Medyayı gösterdiğini sorar (adres sorgusu), bir kişi adına (onBehalfOf zorunlu). Her adres için, gönderilen sırayla, bir sonuç döner: Medya kimliği, amacı ve durumu yalnız ürünün o kişi adına bağlayabileceği Medya için dolar (Medya ilişiği kuralı); başkası hiçbir Medyayı göstermeyen adres gibi null döner. linkable, Medyanın şimdi bağlanabilir olduğunu söyler. Bir sorguda en çok 100 adres, gövde en çok 256 KiB. Ürün başına dakikada 60 sorgu (sunucuda değişebilir); aşılınca 429 media_lookup_rate_limited (Retry-After; maxLookups, windowSeconds, retryAfterSeconds). Gövde yalnız yetki denetiminden sonra okunur. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	Ürünün içeriğinde saklanan CDN adreslerinin hangi medyayı gösterdiğini bir kişi adına sorar (onBehalfOf zorunlu). Her adres için gönderilen sırayla bir sonuç döner: medya kimliği, amacı ve durumu yalnız ürünün o kişi adına bağlayabileceği medya için dolar, öteki adresler hiçbir medyayı göstermeyen adres gibi null döner; linkable medyanın şu an bağlanabilir olduğunu söyler. Bir istekte en çok 100 adres gönderilir ve gövde en çok 256 KiB olabilir; ürün başına dakikada 60 istek yapılabilir (ortama göre değişebilir). Gövde yalnız yetki denetiminden sonra okunur.
+//	@Description
+//	@Description	Yetki: media:attach rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				lookUpMediaAddresses
 //	@Tags			Medya
 //	@Security		keycloakApp[media:attach]
@@ -51,9 +53,9 @@ var errLookupBodyTooLarge = errors.New("handlers: the lookup body is larger than
 //	@Success		200		{object}	lookupAnswer
 //	@Failure		400		{object}	openapi.Problem	"Gövde JSON değil, onBehalfOf ya da addresses yok; 100'den çok adres (media_lookup_too_many, maxAddresses)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da media:attach yok (media_attach_forbidden)"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da media:attach rolü yok (media_attach_forbidden)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'tan büyük (media_lookup_too_large, maxBytes, maxAddresses)"
-//	@Failure		429		{object}	openapi.Problem	"Ürünün sorgu bütçesi aşıldı (media_lookup_rate_limited)"
+//	@Failure		429		{object}	openapi.Problem	"Ürünün sorgu sınırı aşıldı (media_lookup_rate_limited; maxLookups, windowSeconds, retryAfterSeconds)"
 //	@Router			/media/lookup [post]
 func (h *MediaHandler) LookUp(c fiber.Ctx) error {
 	p, err := caller(c)

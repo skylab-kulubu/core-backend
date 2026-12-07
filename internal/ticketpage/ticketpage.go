@@ -163,9 +163,9 @@ type View struct {
 	EventStart *time.Time `json:"eventStart"`
 	EventEnd   *time.Time `json:"eventEnd"`
 	Venue      string     `json:"venue"`
-	// VenueAddress and the point are the place's (docs/event-location.md),
-	// left out while it has none; DirectionsURL and MapsURL are its links
-	// for "Yol tarifi" and "Haritada aç".
+	// VenueAddress and the point are the place's, left out while it has
+	// none; DirectionsURL and MapsURL are its links for directions and for
+	// opening the map.
 	// CoverImageURL is the Event's cover (a public media address), left
 	// out while it has none; CoverColors its colours, first the dominant
 	// one (empty without a cover).
@@ -176,17 +176,17 @@ type View struct {
 	VenueLng      *float64 `json:"venueLng,omitempty"`
 	DirectionsURL string   `json:"directionsUrl,omitempty"`
 	MapsURL       string   `json:"mapsUrl,omitempty"`
-	// MapImageURL is the map of the place's point core drew
-	// (docs/event-map.md), MapAttribution the credit to show under it,
-	// linked to MapAttributionURL; all left out while there is none.
+	// MapImageURL is the map of the place's point core drew,
+	// MapAttribution the credit to show under it, linked to
+	// MapAttributionURL; all left out while there is none.
 	MapImageURL       string `json:"mapImageUrl,omitempty"`
 	MapAttribution    string `json:"mapAttribution,omitempty"`
 	MapAttributionURL string `json:"mapAttributionUrl,omitempty"`
 	OwnerTeam         string `json:"ownerTeam"`
-	OrganizerName     string `json:"organizerName"` // organizer.Name(OwnerTeam): the club for YK, DK, ADMIN, none
-	// CoOrganizerTeams and CoOrganizerNames are the Event's Co-organizer
-	// teams shown outside the panel and their names (docs/co-organizers.md);
-	// left out for none, never a helper team or a person.
+	OrganizerName     string `json:"organizerName"` // who organizes the Event: the club's name for YK, DK, ADMIN or none, else the Owner team's
+	// CoOrganizerTeams and CoOrganizerNames are the Event's publicly shown
+	// Co-organizer teams and their names; left out for none, never a
+	// helper team or a person.
 	CoOrganizerTeams []string `json:"coOrganizerTeams,omitempty"`
 	CoOrganizerNames string   `json:"coOrganizerNames,omitempty"`
 	EventStatus      string   `json:"eventStatus"`
@@ -197,12 +197,12 @@ type View struct {
 	PDFURL           string   `json:"pdfUrl"`
 	State            string   `json:"state"`
 	// Cancellable is whether the holder may cancel the Ticket from the page
-	// now (POST …/cancel, ticket.HolderCancellable): an active Ticket until
-	// its Event starts, a waitlisted one until it ends.
+	// now (POST …/cancel): an active Ticket until its Event starts, a
+	// waitlisted one until it ends.
 	Cancellable bool  `json:"cancellable"`
 	Theme       Theme `json:"theme"`
 	// TicketAccentColor is the Event's own ticket colour, #RRGGBB, null
-	// for none (docs/event-theme.md); Theme.Accent already puts it first.
+	// for none; theme.accent already puts it first.
 	TicketAccentColor *string `json:"ticketAccentColor"`
 }
 

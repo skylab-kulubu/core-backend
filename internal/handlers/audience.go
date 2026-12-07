@@ -68,7 +68,11 @@ type audienceAnswer struct {
 // Resolve is POST /v1/audiences/resolve[?countOnly=true][&after=<userId>][&limit=1..500].
 //
 //	@Summary		Haber gönderiminin alıcılarını çöz
-//	@Description	SkyNotify bir Haber gönderiminin kime gideceğini sorar (docs/news-audience.md): type=members bütün Üyeler (teams boş), type=teams adı geçen ekipler (Group yolu ya da kimliği, en çok 32) ve onları izleyenler. newsKind duyuru ya da haber; visibility kaydın kime açık olduğu (boşsa herkes; uyeler ve ekipler yalnız NEWS_AUDIENCE_PRIVATE_VISIBILITY açıkken, ekipler visibilityTeams ister). Alıcılar kullanıcı kimliğine göre sayfa sayfa: after=next ile next null olana dek sorulur. Her alıcıda Primary e-posta, ad, girdiği kategoriler, neden satırı ve abonelikten çıkış bağlantısı; counts bütün kitlenin sayıları, skipped dışarıda kalanlar nedenleriyle. countOnly=true yalnız sayıları verir (items ve next yok). Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 audience_resolve_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	Bir haber gönderiminin alıcılarını döner: type=members bütün üyeler (teams boş), type=teams adı geçen ekipler (grup yolu ya da kimliği, en çok 32) ve onları takip edenler. newsKind duyuru ya da haber; visibility haberin kime açık olduğudur (boşsa herkes; uyeler ve ekipler yalnız bu ortamda açıksa kullanılır, ekipler visibilityTeams ister). Her alıcıda birincil e-posta adresi, ad, girdiği kategoriler, neden satırı ve abonelikten çıkış bağlantısı gelir; counts bütün kitlenin sayılarını, skipped dışarıda kalanları nedenleriyle verir.
+//	@Description
+//	@Description	Alıcılar kullanıcı kimliği sırasıyla sayfa sayfa döner; sonraki sayfa için next değeri after olarak gönderilir, son sayfada next null döner. countOnly=true yalnız sayıları verir (items ve next gelmez). İstemci başına dakikada 600 istek yapılabilir.
+//	@Description
+//	@Description	Yetki: audience:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				resolveAudience
 //	@Tags			Duyuru alıcıları
 //	@Security		keycloakApp[audience:read]
@@ -76,13 +80,13 @@ type audienceAnswer struct {
 //	@Accept			json
 //	@Produce		json
 //	@Param			countOnly	query		bool			false	"Yalnız sayılar"	default(false)
-//	@Param			after		query		string			false	"Önceki sayfanın next'i"	format(uuid)
-//	@Param			limit		query		int				false	"Sayfa boyu, 1–500"	minimum(1)	maximum(500)	default(500)
-//	@Param			body		body		audienceBody	true	"Kitle: tür, ekipler, haber türü, görünürlük"
+//	@Param			after		query		string			false	"Önceki sayfanın next değeri"	format(uuid)
+//	@Param			limit		query		int				false	"Sayfa boyutu, 1–500"	minimum(1)	maximum(500)	default(500)
+//	@Param			body		body		audienceBody	true	"Kitle: tür, ekipler, haber türü ve görünürlük"
 //	@Success		200			{object}	audienceAnswer
-//	@Failure		400			{object}	openapi.Problem	"Gövde ya da sorgu geçersiz (audience_invalid), ekip bilinmiyor (audience_team_unknown), uyeler/ekipler görünürlüğü kapalı (audience_visibility_not_enabled)"
+//	@Failure		400			{object}	openapi.Problem	"Gövde ya da sorgu geçersiz (audience_invalid), ekip bilinmiyor (audience_team_unknown), uyeler ya da ekipler görünürlüğü bu ortamda kapalı (audience_visibility_not_enabled)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403			{object}	openapi.Problem	"Servis hesabı değil (audience_service_only) ya da audience:read yok (audience_role_missing)"
+//	@Failure		403			{object}	openapi.Problem	"Servis hesabı değil (audience_service_only) ya da audience:read rolü yok (audience_role_missing)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (audience_resolve_rate_limited; retryAfterSeconds)"
 //	@Failure		503			{object}	openapi.Problem	"Duyuru tercihleri kapalı (audience_unavailable) ya da kişi dizini cevap vermiyor (audience_directory_unavailable)"
 //	@Router			/audiences/resolve [post]

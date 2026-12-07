@@ -105,8 +105,8 @@ type CertificateRef struct {
 	Serial    string     `json:"serial"`
 	IssuedAt  time.Time  `json:"issuedAt"`
 	RevokedAt *time.Time `json:"revokedAt,omitempty"`
-	// Mail is the active certificate's latest mail (docs/certificate-mail.md);
-	// left out for a revoked one and one issued before the queue.
+	// Mail is the active certificate's latest e-mail; left out for a
+	// revoked certificate and for one issued before e-mails were tracked.
 	Mail *MailState `json:"mail,omitempty"`
 }
 
@@ -139,7 +139,7 @@ type AttendanceList struct {
 	EffectiveMin int    `json:"effectiveMin"`
 	Rule         string `json:"rule"`
 	// Sessionless: the Event has no live Session; attended 1 is a Venue
-	// entry (docs/certificate-rule.md).
+	// entry.
 	Sessionless bool              `json:"sessionless"`
 	Required    []RequiredSession `json:"required"`
 	Rows        []AttendanceRow   `json:"rows"`

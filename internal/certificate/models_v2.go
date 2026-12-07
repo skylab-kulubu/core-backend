@@ -25,14 +25,13 @@ type Layout struct {
 	Orientation       string     `json:"orientation"`
 	BackgroundColor   string     `json:"backgroundColor"`
 	BackgroundMediaID *uuid.UUID `json:"backgroundMediaId,omitempty"`
-	// BackgroundPlacement places the background; nil (a layout written
-	// before it) prints the background as before (LegacyImagePlacement,
-	// LegacyPDFPlacement), and is stored as before, so the checksum of
-	// such a layout does not change.
+	// BackgroundPlacement places the background; nil places it the
+	// default way: an image covers the page, centred; a PDF is scaled to
+	// the page's width (a taller one to its height) and centred. A layout
+	// without it is stored without it, so its checksum does not change.
 	BackgroundPlacement *BackgroundPlacement `json:"backgroundPlacement,omitempty"`
 	// BackgroundOriginalMediaID is the PDF a background's text was
-	// converted from (POST /v1/certificate-assets/{id}/text-conversion,
-	// docs/certificate-template-errors.md, "Background text conversion"):
+	// converted from (POST /v1/certificate-assets/{id}/text-conversion):
 	// BackgroundMediaID is then that PDF without the converted text. It is
 	// never printed and a published version copies no asset of it; the
 	// template keeps it linked so the editor can go back to it.
@@ -62,19 +61,19 @@ type Element struct {
 	BorderRadius    float64    `json:"borderRadius,omitempty"`
 	Align           string     `json:"align,omitempty"`
 	Rotation        float64    `json:"rotation,omitempty"`
-	Opacity         *float64   `json:"opacity,omitempty"` // nil (left out) = 1, as the panel's editor shows it; an explicit 0 stays 0
+	Opacity         *float64   `json:"opacity,omitempty"` // nil (left out) = 1; an explicit 0 stays 0
 	Fit             string     `json:"fit,omitempty"`
 	Locked          bool       `json:"locked,omitempty"`
 	// FontStyle is "italic" or empty (normal).
 	FontStyle string `json:"fontStyle,omitempty"`
-	// Origin is OriginBackgroundText for an element converted from the
+	// Origin is "backgroundText" for an element converted from the
 	// background PDF's text, empty otherwise. SourceFont is then the PDF's
 	// font name, which FontFamily stands in for.
 	Origin     string `json:"origin,omitempty"`
 	SourceFont string `json:"sourceFont,omitempty"`
 	// FontMediaID names the checked file of a team's or the club's
-	// certificate font (docs/certificate-fonts.md) a text element is set
-	// in; FontFamily stays its name as the editor shows it. The page embeds
+	// certificate font a text element is set in; FontFamily stays its
+	// name as the editor shows it. The page embeds
 	// the file and falls back to FontFamily's stack.
 	FontMediaID *uuid.UUID `json:"fontMediaId,omitempty"`
 }
@@ -103,9 +102,8 @@ type Template struct {
 	Name      string    `json:"name"`
 	OwnerTeam string    `json:"ownerTeam"`
 	// EventID names the Event an Event template belongs to: it is bound to
-	// that Event only and its rules follow the Event's
-	// (docs/certificate-event-templates.md). Nil for a team or club
-	// template.
+	// that Event only and its rules follow the Event's. Nil for a team or
+	// club template.
 	EventID          *uuid.UUID       `json:"eventId,omitempty"`
 	SourceKind       string           `json:"sourceKind"`
 	SourceRef        string           `json:"sourceRef"`
@@ -207,8 +205,8 @@ type Batch struct {
 	Status            string     `json:"status"`
 	RequestedBy       *uuid.UUID `json:"requestedBy,omitempty"`
 	// Justification is why a manual issue was given, required below the
-	// rule's threshold (docs/certificate-rule.md); with RequestedBy and
-	// CreatedAt it is the manual issue's audit record.
+	// rule's threshold; with RequestedBy and CreatedAt it is the manual
+	// issue's audit record.
 	Justification *string `json:"justification,omitempty"`
 	// FinalizedSource is, on a finalization batch, who closes the
 	// attendance with it: FinalizedManual (the default) or FinalizedAuto.
@@ -258,17 +256,17 @@ type EventSummary struct {
 	EffectiveMin int `json:"effectiveMin"`
 	BelowCount   int `json:"belowCount"`
 	// Sessionless: the Event has no live Session, so N is the Event itself
-	// (1) and a Venue entry is its attendance (docs/certificate-rule.md).
+	// (1) and a Venue entry is its attendance.
 	Sessionless bool `json:"sessionless"`
 	// AutoFinalizeAt is when the attendance closes by itself: an hour after
 	// the last live Session ends, while the rule issues, the Event's switch
-	// is on, it is published and not closed yet, and that time is within
-	// AutoFinalizeWindow (docs/certificate-rule.md). FinalizedSource is who
-	// closed it, once closed: "manual" or "auto".
+	// is on, it is published and not closed yet, and that time is no more
+	// than 7 days past. FinalizedSource is who closed it, once closed:
+	// "manual" or "auto".
 	AutoFinalizeAt  *time.Time `json:"autoFinalizeAt,omitempty"`
 	FinalizedSource string     `json:"finalizedSource,omitempty"`
 	// MailQueuedCount and MailFailedCount are the active certificates whose
-	// latest mail waits or failed (docs/certificate-mail.md).
+	// latest e-mail waits or failed.
 	MailQueuedCount int `json:"mailQueuedCount"`
 	MailFailedCount int `json:"mailFailedCount"`
 }
@@ -278,10 +276,10 @@ type PublicCertificate struct {
 	RecipientName string `json:"recipientName"`
 	EventName     string `json:"eventName"`
 	OwnerTeam     string `json:"ownerTeam"`
-	OrganizerName string `json:"organizerName"` // organizer.Name(OwnerTeam)
-	// CoOrganizerNames names the Co-organizer teams shown outside the panel
-	// when it was issued (its snapshot, docs/co-organizers.md); left out
-	// for none and for a certificate issued before core kept it.
+	OrganizerName string `json:"organizerName"` // who organizes the Event, as shown publicly
+	// CoOrganizerNames names the Event's publicly shown Co-organizer teams
+	// as they were when it was issued; left out for none and for a
+	// certificate issued before core kept it.
 	CoOrganizerNames string     `json:"coOrganizerNames,omitempty"`
 	Status           string     `json:"status"`
 	VerifyURL        string     `json:"verifyUrl"`
@@ -332,7 +330,9 @@ type MineCertificateEvent struct {
 	ID        uuid.UUID `json:"id"`
 	Name      string    `json:"name"`
 	OwnerTeam string    `json:"ownerTeam"`
-	// OrganizerName is organizer.Name(OwnerTeam), as PublicCertificate's.
+	// OrganizerName is who organizes the Event, as shown publicly: the
+	// club's name for an Event of YK, DK, ADMIN or of no Owner team, else
+	// the Owner team's code and Turkish name ("WEBLAB · Web Geliştirme").
 	OrganizerName string `json:"organizerName"`
 }
 

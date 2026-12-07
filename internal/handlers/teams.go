@@ -16,7 +16,9 @@ func NewTeamHandler(svc identity.Service) *TeamHandler {
 // List answers GET /v1/teams: the Teams listed on the public sites.
 //
 //	@Summary		Herkese açık ekipleri listele
-//	@Description	Sitelerde listelenen ekipler (public_listing açık gruplar): kimlik, kod, yol ve görünen ad. Token göndermeden de çağrılabilir; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek, üç ekip rotası (bu, üyeler ve Liderler) bir bütçeyi paylaşır.
+//	@Description	Sitelerde listelenen ekipleri (public_listing açık gruplar) kimlik, kod, yol ve görünen adıyla döner; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek yapılabilir; herkese açık üç ekip ucu (liste, üyeler, liderler) bu bütçeyi paylaşır.
+//	@Description
+//	@Description	Yetki: gerekmez; token gönderilirse geçerli olmalıdır.
 //	@ID				listPublicTeams
 //	@Tags			Ekipler
 //	@Security		keycloak
@@ -24,7 +26,7 @@ func NewTeamHandler(svc identity.Service) *TeamHandler {
 //	@Produce		json
 //	@Success		200	{array}	identity.PublicTeam
 //	@Failure		401	{object}	openapi.Problem	"Gönderilen token geçersiz"
-//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı; üç ekip ucu bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
 //	@Router			/teams [get]
 func (h *TeamHandler) List(c fiber.Ctx) error {
 	teams, err := h.svc.ListPublicTeams(c.Context())
@@ -38,7 +40,9 @@ func (h *TeamHandler) List(c fiber.Ctx) error {
 // listed Team.
 //
 //	@Summary		Ekibin herkese açık üye listesini getir
-//	@Description	Listelenen (public_listing) ekibin ve altındaki grupların üyeleri. İtiraz etmeyen kişi tam görünür: ad, soyad, fotoğraf, LinkedIn, üniversite, fakülte, bölüm ve leader (ekibin Lideri mi). Ekip sayfasına itiraz eden görünmez ve count onu saymaz; YK listesinde itiraz eden YK üyesi yalnız adıyla görünür. Silinmiş ya da silinmekte olan kişi yoktur. İtiraz bir sonraki yanıtta geçerlidir; yanıt önbelleğe alınmaz. Listelenmeyen ya da bilinmeyen ekip 404. Token göndermeden de çağrılabilir; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek, üç ekip rotası bir bütçeyi paylaşır.
+//	@Description	Listelenen (public_listing) ekibin ve altındaki grupların üyelerini döner; yanıt herkese aynıdır. Ekip sayfalarında görünmeye itiraz etmeyen kişi ad, soyad, fotoğraf, LinkedIn, üniversite, fakülte, bölüm ve leader (ekibin lideri mi) alanlarıyla görünür; itiraz eden görünmez ve count onu saymaz, YK listesinde ise yalnız adıyla görünür. Silinmiş ya da silinmekte olan kişi listelenmez; itiraz bir sonraki yanıtta geçerli olur ve yanıt önbelleğe alınmaz. İstemci adresi başına dakikada 120 istek yapılabilir; herkese açık üç ekip ucu bu bütçeyi paylaşır.
+//	@Description
+//	@Description	Yetki: gerekmez; token gönderilirse geçerli olmalıdır.
 //	@ID				listPublicTeamMembers
 //	@Tags			Ekipler
 //	@Security		keycloak
@@ -48,7 +52,7 @@ func (h *TeamHandler) List(c fiber.Ctx) error {
 //	@Success		200	{object}	identity.Roster
 //	@Failure		401	{object}	openapi.Problem	"Gönderilen token geçersiz"
 //	@Failure		404	{object}	openapi.Problem	"Ekip yok ya da listelenmiyor"
-//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı; üç ekip ucu bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
 //	@Router			/teams/{team}/members [get]
 func (h *TeamHandler) Members(c fiber.Ctx) error {
 	// A person who withdraws their team page consent is gone from the next
@@ -64,8 +68,10 @@ func (h *TeamHandler) Members(c fiber.Ctx) error {
 // Leaders answers GET /v1/teams/{team}/leaders: the public roster of a
 // Team's Leaders.
 //
-//	@Summary		Ekibin herkese açık Lider listesini getir
-//	@Description	Ekibin Liderleri, üye listesindeki kurallarla: itiraz etmeyen tam görünür (ad, soyad, fotoğraf, LinkedIn, okul bilgileri), itiraz eden görünmez (YK listesinde YK üyesi yalnız adıyla). Ekip listelenmiyorsa (public_listing) Liderleri ayrıca açılmış olmalı (public_leaders); değilse ya da ekip bilinmiyorsa 404. İtiraz bir sonraki yanıtta geçerlidir; yanıt önbelleğe alınmaz. Token göndermeden de çağrılabilir; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek, üç ekip rotası bir bütçeyi paylaşır.
+//	@Summary		Ekibin herkese açık lider listesini getir
+//	@Description	Ekibin liderlerini üye listesindeki kurallarla döner: itiraz etmeyen kişi tam görünür (ad, soyad, fotoğraf, LinkedIn, okul bilgileri), itiraz eden görünmez, YK listesinde ise yalnız adıyla görünür. Listelenmeyen (public_listing kapalı) ekibin liderleri yalnız ayrıca açılmışsa (public_leaders) döner. İtiraz bir sonraki yanıtta geçerli olur ve yanıt önbelleğe alınmaz. İstemci adresi başına dakikada 120 istek yapılabilir; herkese açık üç ekip ucu bu bütçeyi paylaşır.
+//	@Description
+//	@Description	Yetki: gerekmez; token gönderilirse geçerli olmalıdır.
 //	@ID				listPublicTeamLeaders
 //	@Tags			Ekipler
 //	@Security		keycloak
@@ -74,8 +80,8 @@ func (h *TeamHandler) Members(c fiber.Ctx) error {
 //	@Param			team	path	string	true	"Ekibin kodu (grubun adı)"
 //	@Success		200	{object}	identity.Roster
 //	@Failure		401	{object}	openapi.Problem	"Gönderilen token geçersiz"
-//	@Failure		404	{object}	openapi.Problem	"Ekip yok ya da Liderleri açık değil"
-//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı; üç ekip rotası bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
+//	@Failure		404	{object}	openapi.Problem	"Ekip yok ya da liderleri herkese açık değil"
+//	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı; üç ekip ucu bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
 //	@Router			/teams/{team}/leaders [get]
 func (h *TeamHandler) Leaders(c fiber.Ctx) error {
 	// A person who withdraws their team page consent is gone from the next

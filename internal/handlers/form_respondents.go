@@ -52,11 +52,11 @@ type respondentJSON struct {
 // document.
 type respondentPage struct {
 	Items []respondentJSON `json:"items"`
-	// NextCursor is the next page's after, null on the last page.
+	// The after value of the next page, null on the last page.
 	NextCursor *string `json:"nextCursor"`
 	Total      int     `json:"total"`
-	// Collecting is true while a gathering of the Event's forms (of
-	// formId) waits or runs.
+	// True while collecting the responses of the Event's forms (of formId,
+	// when given) waits or runs.
 	Collecting bool                    `json:"collecting"`
 	Incomplete formsfeed.CollectCounts `json:"incomplete"`
 } //	@name	FormRespondentPage
@@ -86,17 +86,19 @@ func invalidRespondents(c fiber.Ctx) error {
 // 200 {items, nextCursor, total, collecting}.
 //
 //	@Summary		Biletsiz yanıtlayanları listele
-//	@Description	Etkinliğin başvuru ya da ek formunu yanıtlamış, Forms'ta reddedilmemiş ve etkinlikte bileti olmayan kişiler (panelde "Bilet gönderilmedi" ve "Forms'ta onay bekliyor"). submittedAt'e göre (tarihsizler sonda), sonra id. Girişli kişinin satırı (userId dolu) ad ve e-postayı core hesabından alır (silinmiş ya da engellenmiş kişide boş); q yalnız misafirin adında ve e-postasında arar. collecting, EVENTS_FORMS_ENABLED açıkken formların toplaması bekliyor ya da sürüyorsa true; incomplete son tam toplamalarda kimseyi adlandırmayan yanıtların sayıları. Yanıt saklanmaz (no-store). Yetki: etkinliğin biletlerini görebilen: ticket:manage (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read), düzenleyici ekiplerden birinin Lideri, etkinliği düzenleyebilen ekip üyesi, certificate:issue taşıyan ekip üyesi ya da Ortak düzenleyici kişi; servis hesabı reddedilir. Taslağı göremeyene 404, görüp yetkisi olmayana 403; arşivdeki etkinlik 404.
+//	@Description	Etkinliğin başvuru ya da ek formunu yanıtlamış, Forms'ta reddedilmemiş ve etkinlikte bileti olmayan kişileri sayfa sayfa döner; sıra submittedAt'e (tarihsizler sonda), sonra id'ye göredir. Hesabı olan kişinin satırında (userId dolu) ad ve e-posta core hesabından gelir, silinmiş ya da engellenmiş kişide boştur; q yalnız misafirin adında ve e-postasında arar. collecting, formlardan yanıt toplama bekliyor ya da sürüyorsa true olur; incomplete son tam toplamalarda kimseyi adlandırmayan yanıtların sayılarıdır; yanıt önbelleğe alınmaz (no-store).
+//	@Description
+//	@Description	Yetki: etkinliğin biletlerini okuyabilen kişi: ticket:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur); sahip ekibin ya da ortak düzenleyen bir ekibin lideri; etkinliği düzenleyebilen ya da certificate:issue rolünü taşıyan ekip üyesi; ortak düzenleyen kişi. Servis hesabı kabul edilmez.
 //	@ID				listFormRespondents
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			id			path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Param			formId		query		string	false	"Yalnız bu formun yanıtlayanları"	format(uuid)
-//	@Param			formsStatus	query		string	false	"Forms'taki durum"	Enums(accepted,pending)
+//	@Param			formsStatus	query		string	false	"Forms'taki durum: accepted kabul edilmiş, pending onay bekliyor"	Enums(accepted,pending)
 //	@Param			q			query		string	false	"Misafirin adında ya da e-postasında aranan, en çok 100 karakter"
 //	@Param			after		query		string	false	"Önceki sayfanın nextCursor'ı"
-//	@Param			limit		query		int		false	"Sayfa boyu"	minimum(1)	maximum(200)	default(50)
+//	@Param			limit		query		int		false	"Sayfa boyutu, 1–200"	minimum(1)	maximum(200)	default(50)
 //	@Success		200			{object}	respondentPage
 //	@Failure		400			{object}	openapi.Problem	"Kimlik geçersiz, ya da formId, formsStatus, q, limit ya da after geçersiz (respondents_invalid)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
@@ -167,7 +169,9 @@ func (h *FormRespondentHandler) selection(c fiber.Ctx) (formsfeed.Selection, boo
 // {tickets, waitlisted, full, alreadyTicketed, pendingSkipped}.
 //
 //	@Summary		Biletsiz yanıtlayanlara bilet göndermeyi önizle
-//	@Description	Seçilen kabul edilmiş satırlardan, bileti olmayanlarından kaçının kapasite içinde etkin bilet alacağı (tickets), kaçının bekleme listesine gireceği (waitlisted) ya da yer bulamayacağı (full); bileti olanlar (alreadyTicketed) ve Forms'ta onay bekleyenler (pendingSkipped, hiç gönderilmez). Bir sayımdır, söz değil; hiçbir şey yazılmaz. Seçim: ids (etkinliğin 1–200 satırı) ya da all true (etkinliğin bütün satırları; formId yalnız all ile okunur ve o formunkileri seçer). İkisi birden ya da hiçbiri 400 respondents_invalid. İptal edilmiş etkinlik 409 event_cancelled, bitmiş 409 event_ended. Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi (attendee import'un kuralı): event:manage ya da ticket:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi; üyelerine yalnız görmeyi açan Ortak düzenleyici ekip bilet göndermez. Servis hesabı reddedilir. Taslağı göremeyene 404, görüp yetkisi olmayana 403; arşivdeki etkinlik 404.
+//	@Description	Seçilen satırlara bilet göndermenin sonucunu sayar, hiçbir şey yazmaz: bileti olmayan kabul edilmiş satırlardan kaçının kapasite içinde etkin bilet alacağı (tickets), kaçının bekleme listesine gireceği (waitlisted) ya da yer bulamayacağı (full); bileti olanlar (alreadyTicketed) ve Forms'ta onay bekleyenler (pendingSkipped; bunlara bilet gönderilmez). Sayım bağlayıcı değildir, gönderimde sonuç değişebilir. Seçim ya ids (etkinliğin 1–200 satırı) ya da all true (etkinliğin bütün satırları; formId yalnız all ile okunur ve o formun satırlarını seçer) olur, ikisi birden ya da hiçbiri olamaz.
+//	@Description
+//	@Description	Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.
 //	@ID				previewFormRespondentTickets
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
@@ -180,7 +184,7 @@ func (h *FormRespondentHandler) selection(c fiber.Ctx) (formsfeed.Selection, boo
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Bilet gönderme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak"
-//	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal (event_cancelled) ya da bitti (event_ended)"
+//	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled) ya da bitmiş (event_ended)"
 //	@Router			/events/{id}/respondents/tickets/preview [post]
 func (h *FormRespondentHandler) Preview(c fiber.Ctx) error {
 	p, eventID, err := h.event(c)
@@ -203,7 +207,9 @@ func (h *FormRespondentHandler) Preview(c fiber.Ctx) error {
 // row names the caller (auditContext): without them it is refused 503.
 //
 //	@Summary		Biletsiz yanıtlayanlara bilet gönder
-//	@Description	Her kişi tek bilet kuralıyla bilet alır (girişliye REGISTERED, misafire misafir bileti; kapasite ve bekleme listesi her zamanki gibi, başvuru kapalı olsa da); aynı kişi ikinci bilet almaz, bilet e-postası her biletteki gibi gider. ids: hemen yazılır, 200 recorded, waitlisted, full (dolu etkinlikte satır kalır), skipped (bileti olan, onay bekleyen ya da etkinliğin olmayan satır). all true: arka planda iş, 202 jobId; aynı etkinlik ve form için bekleyen iş varsa aynı jobId. Seçim: ids (etkinliğin 1–200 satırı) ya da all true (etkinliğin bütün satırları; formId yalnız all ile okunur ve o formunkileri seçer). İkisi birden ya da hiçbiri 400 respondents_invalid. Her istek Ekip denetim kaydı (ticket.import) açar; açılamazsa bir şey yazılmaz (503 audit_unavailable). İptal edilmiş etkinlik 409 event_cancelled, bitmiş 409 event_ended. Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi (attendee import'un kuralı): event:manage ya da ticket:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi; üyelerine yalnız görmeyi açan Ortak düzenleyici ekip bilet göndermez. Servis hesabı reddedilir. Taslağı göremeyene 404, görüp yetkisi olmayana 403; arşivdeki etkinlik 404.
+//	@Description	Seçilen satırlara bilet yazar: kişi başına tek bilet, hesabı olana REGISTERED, misafire misafir bileti; kapasite ve bekleme listesi her zamanki gibi uygulanır, başvuru kapalı olsa da yazılır ve bilet e-postası gider. ids ile hemen yazılır ve 200 ile recorded, waitlisted, full (dolu etkinlikte satır listede kalır) ve skipped (bileti olan, onay bekleyen ya da etkinliğin olmayan satır) döner; all true ile arka planda iş başlar ve 202 ile jobId döner, aynı etkinlik ve form için bekleyen iş varsa onun jobId'si gelir. Seçim kuralı önizlemedekiyle aynıdır; her istek ekip denetim kaydına yazılır.
+//	@Description
+//	@Description	Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.
 //	@ID				sendFormRespondentTickets
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
@@ -217,8 +223,8 @@ func (h *FormRespondentHandler) Preview(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Bilet gönderme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak"
-//	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal (event_cancelled) ya da bitti (event_ended)"
-//	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı; bir şey yazılmadı (audit_unavailable)"
+//	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled) ya da bitmiş (event_ended)"
+//	@Failure		503		{object}	openapi.Problem	"Ekip denetim kaydı açılamadı; bir şey yazılmadı (audit_unavailable)"
 //	@Router			/events/{id}/respondents/tickets [post]
 func (h *FormRespondentHandler) Send(c fiber.Ctx) error {
 	p, eventID, err := h.event(c)
@@ -243,7 +249,9 @@ func (h *FormRespondentHandler) Send(c fiber.Ctx) error {
 // formId, state, recorded, waitlisted, full, skipped, createdAt, updatedAt}.
 //
 //	@Summary		Bilet gönderme işinin durumunu al
-//	@Description	all true ile başlatılan işin durumu (queued, running, done, failed) ve şimdiye kadarki sayıları. Başarısız iş beş kez denenir, sonra failed; etkinlik iptal edilir ya da biterse hemen failed. Biten iş 30 gün tutulur. Yanıt saklanmaz (no-store). Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi (attendee import'un kuralı): event:manage ya da ticket:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi; üyelerine yalnız görmeyi açan Ortak düzenleyici ekip bilet göndermez. Servis hesabı reddedilir. Taslağı göremeyene 404, görüp yetkisi olmayana 403; arşivdeki etkinlik 404.
+//	@Description	all true ile başlatılan bilet gönderme işinin durumunu (queued, running, done, failed) ve şimdiye kadarki sayılarını döner. Başarısız iş beş kez denenir, sonra failed olur; etkinlik iptal edilir ya da biterse iş hemen failed olur. Biten iş 30 gün tutulur; yanıt önbelleğe alınmaz (no-store).
+//	@Description
+//	@Description	Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte (GECEKODU) ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Servis hesabı kabul edilmez.
 //	@ID				getFormRespondentTicketJob
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
