@@ -720,7 +720,8 @@ func (a *authorizer) globalReader(p Principal) bool {
 // privileged is the Privileged answer of a check that role stands for
 // (roles.go) when the check changes something: p's Privileged Group in the
 // groups mode, role in the roles mode, either in the both mode, which
-// counts every check where the two disagree. A Privileged reader root (DK,
+// counts every check by outcome, and apart the ones where the two disagree
+// (role_metrics.go). A Privileged reader root (DK,
 // AUTHZ_PRIVILEGED_READER_ROOTS) and global:read never allow here. A role
 // that existed before the contract (url:moderator, url:access) counts in
 // every mode, as it always has, and holding it outside the Privileged
@@ -752,9 +753,7 @@ func (a *authorizer) decide(p Principal, role string, read bool) bool {
 		return byRole
 	case RoleModeBoth:
 		group := a.privilegedGroup(p, read)
-		if (group != "") != byRole && (group != "" || !preexistingRole(role)) {
-			a.metrics.record(role, group, p.Client)
-		}
+		a.metrics.observe(role, group, byRole, preexistingRole(role), p)
 		return group != "" || byRole
 	default:
 		return a.privilegedGroup(p, read) != "" || (hasRole(p, roleNames(role)...) && !p.ServiceAccount && preexistingRole(role))
@@ -776,9 +775,7 @@ func (a *authorizer) privilegedGroupOnly(p Principal, read bool, roles ...string
 	group := a.privilegedGroup(p, read)
 	if group != "" && a.mode == RoleModeBoth && !(read && a.globalReader(p)) {
 		for _, role := range roles {
-			if !hasRole(p, role) || p.ServiceAccount {
-				a.metrics.record(role, group, p.Client)
-			}
+			a.metrics.observe(role, group, hasRole(p, role) && !p.ServiceAccount, false, p)
 		}
 	}
 	return group != ""

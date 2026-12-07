@@ -239,12 +239,18 @@ func TestBothModeAllowsEitherAndCountsDisagreements(t *testing.T) {
 	text := e.metricsText(t)
 	for _, want := range []string{
 		`skylab_authz_role_mode{mode="both"} 1`,
-		`skylab_authz_role_disagreements_total{permission="season:manage",granted_by="group",client="admin"}`,
-		`skylab_authz_role_disagreements_total{permission="season:manage",granted_by="role",client="admin"}`,
+		`skylab_authz_role_disagreements_total{permission="season:manage",granted_by="group",client="admin",group="YK",route="POST /v1/seasons"}`,
+		`skylab_authz_role_disagreements_total{permission="season:manage",granted_by="role",client="admin",group="none",route="POST /v1/seasons"}`,
+		`skylab_authz_role_checks_total{outcome="group_only",client="admin"}`,
+		`skylab_authz_role_checks_total{outcome="role_only",client="admin"}`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("metrics lack %s:\n%s", want, text)
 		}
+	}
+	// The route label is the route's pattern, never the path asked for.
+	if strings.Contains(text, eventID) {
+		t.Errorf("metrics name a path's id:\n%s", text)
 	}
 	if !strings.Contains(e.logs.String(), `"event":"authz_role_disagreement"`) || strings.Contains(e.logs.String(), "@example.test") {
 		t.Errorf("logs:\n%s", e.logs.String())
