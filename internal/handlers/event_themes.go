@@ -27,7 +27,9 @@ type EventThemeView struct {
 // not, and changes only with a release.
 //
 //	@Summary		Etkinlik temalarını listele
-//	@Description	Etkinliğin seçebileceği temalar (PDF bilet, katılımcı e-postaları ve bilet sayfasının görünüşü), varsayılan (Kurumsal) önce; her biri renkleriyle. Herkese aynıdır, yalnız yeni sürümle değişir; token göndermeden de çağrılabilir. Cache-Control: public, max-age=300.
+//	@Description	Etkinliğin seçebileceği temaları renkleriyle döner; tema PDF biletin, katılımcı e-postalarının ve bilet sayfasının görünüşünü belirler. Varsayılan tema (Kurumsal) önce gelir. Liste herkese aynıdır, yalnız servis güncellendiğinde değişir; yanıt Cache-Control: public, max-age=300 taşır.
+//	@Description
+//	@Description	Yetki: gerekmez.
 //	@ID				listEventThemes
 //	@Tags			Etkinlikler
 //	@Security		keycloak
