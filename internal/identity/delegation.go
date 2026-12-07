@@ -796,7 +796,7 @@ type ManagedNode struct {
 	MemberCount int `json:"memberCount"`
 	LeaderCount int `json:"leaderCount"`
 	// Protected is whether the Team or a Group above it maps a protected
-	// role: only Privileged manages it.
+	// role: then only the ADMIN or YK Group manages it.
 	Protected bool `json:"protected"`
 	// Can are the caller's decisions on the Team: reading it and its
 	// members (group.read), changing its members (members.write) and its

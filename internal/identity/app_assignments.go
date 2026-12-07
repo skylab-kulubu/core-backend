@@ -79,11 +79,13 @@ type AppAssignment struct {
 	Type string `json:"type"`
 	ID   string `json:"id"`
 	Role string `json:"role"`
-	// Area is AppAreaPanel when the panel may take it off, AppAreaCode for
-	// a mapping the code owns (a Privileged root, /ROLLER, a service
-	// account, or a Group no app role belongs on).
+	// Area is "panel" when it may be removed through the API, "code" for a
+	// mapping the platform keeps (on one of the ADMIN, YK and DK Groups,
+	// under /ROLLER, on a service account, or on a Group no app role
+	// belongs on).
 	Area string `json:"area"`
-	// Reason is why a code mapping is not the panel's (authz.Placement…).
+	// Reason is why a "code" mapping cannot be removed, as a code such as
+	// service_account or privileged_subgroup.
 	Reason string `json:"reason,omitempty"`
 	// Path, Name and the counts are the Group's: its path, its Turkish
 	// display name (the code without one), how many Groups are below it
@@ -95,9 +97,9 @@ type AppAssignment struct {
 	InheritsTo int    `json:"inheritsTo"`
 	Members    int    `json:"members"`
 	// AssignedBy and AssignedAt are the last app.assign row that ended ok,
-	// when no later app.unassign did; nil without one (made before the
-	// panel, or in Keycloak's console) or for a caller who does not read
-	// the audit record (AppAssignments.AuditVisible).
+	// when no later app.unassign did; nil without one (an assignment made
+	// in Keycloak's console, or before the audit record kept them) or for
+	// a caller who does not read the audit record (auditVisible false).
 	AssignedBy *AppActor  `json:"assignedBy"`
 	AssignedAt *time.Time `json:"assignedAt"`
 }

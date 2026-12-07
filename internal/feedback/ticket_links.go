@@ -12,7 +12,7 @@ import (
 // tickets answer (`GET /v1/tickets/me`, sky-app; ticket 12): the link the
 // mail sent them (the same invite code), while the form still takes it.
 type TicketLink struct {
-	// URL is the form's address with the invite code (Link).
+	// URL is the form's address with the invite code.
 	URL string `json:"url"`
 	// Title is the Session's title, or the Event's name for the Event's
 	// form: the mail's item title.

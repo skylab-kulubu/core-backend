@@ -129,8 +129,8 @@ type Cell struct {
 	Enabled bool   `json:"enabled"`
 	Origin  Origin `json:"origin"`
 	// From is the team the value comes from when it is not the switch's
-	// own: an explicit choice above it (Karar D5) or, for a default, the
-	// team above the person is in (Y1).
+	// own: an explicit choice above it or, for a default, the team above
+	// the person is in.
 	From string `json:"from,omitempty"`
 	// Effective is whether the message goes: enabled and the channel's
 	// master switch on.
@@ -155,7 +155,7 @@ type TeamRow struct {
 	// Member is whether the person is in the team (or a team below it).
 	Member bool `json:"member"`
 	// Hidden marks a hidden team the person is not in but has a choice on:
-	// its code and path are left out and its name is HiddenTeamName. Its
+	// its code and path are left out and its name is "Gizli ekip". Its
 	// switches are off; forgetting the choice (null) removes the row.
 	Hidden   bool      `json:"hidden,omitempty"`
 	Kinds    KindCells `json:"kinds"`
@@ -183,14 +183,14 @@ type Screen struct {
 	// Teams are the person's teams, as trees from their top teams, every
 	// sub-team included.
 	Teams []TeamRow `json:"teams"`
-	// Following are the other teams the person made a choice on (Karar
-	// D7: following is off by default), as trees.
+	// Following are the other teams the person made a choice on
+	// (following is off by default), as trees.
 	Following []TeamRow `json:"following"`
 	// Followable are the publicly listed teams outside both lists.
 	Followable []TeamRef `json:"followable"`
-	// Tracking is whether the person is tracked (TrackingState): no
-	// channel, no category of the lists above. Kept for one release after
-	// B9 for an older Account center.
+	// Tracking is deprecated: the person has no switch for it. It says
+	// whether SkyNotify may track the person, apart from every channel
+	// and category above.
 	Tracking TrackingState `json:"tracking"`
 	// Partial marks the answer to a tracking-only PUT while Keycloak did
 	// not answer: only tracking is read, the rest is empty; read the screen

@@ -33,8 +33,8 @@ type Media struct {
 	// before core recorded sizes.
 	Width  int `json:"width,omitempty"`
 	Height int `json:"height,omitempty"`
-	// Sizes are the addresses of a raster image's sizes (SizeCard,
-	// SizePage), by size name: every size its purpose names in the
+	// Sizes are the addresses of a raster image's sizes ("card", "page"),
+	// by size name: every size its purpose names in the
 	// catalogue (image.sizes). Built when the Media is answered, from the
 	// configured base and address mode.
 	Sizes map[string]ImageAddress `json:"sizes,omitempty"`
@@ -44,7 +44,7 @@ type Media struct {
 	// the size backfill); empty when the image needs none or could not be
 	// read.
 	SizeObjects map[string]SizeObject `json:"-"`
-	// Purpose is the Media purpose the file was uploaded for; legacy for
+	// Purpose is the Media purpose the file was uploaded for; "legacy" for
 	// Media uploaded without a purpose and for Media stored before purposes
 	// existed.
 	Purpose string `json:"purpose"`
@@ -68,7 +68,8 @@ type Media struct {
 	// ExpiresAt is when a Media no Media attachment keeps is purged: a
 	// pending Media when its purpose's pending TTL runs out, a detached one
 	// 30 days after its last Media attachment was removed. Nil keeps the
-	// Media: it is attached, or legacy (a legacy Media never gets an expiry).
+	// Media: it is attached, or its purpose is "legacy", which never
+	// expires.
 	ExpiresAt           *time.Time `json:"expiresAt,omitempty"`
 	Key                 string     `json:"-"`
 	CoverColors         []string   `json:"coverColors"`

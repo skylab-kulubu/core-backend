@@ -364,15 +364,19 @@ type State struct {
 	ParentID string `json:"parentId,omitempty"`
 	// Code is the Group's Keycloak name: the Team code.
 	Code string `json:"code,omitempty"`
-	// Attributes are values of RecordedAttributes.
+	// Attributes are the recorded attributes' values: display_name_tr,
+	// display_name_en, description_tr, description_en, logo_media_id,
+	// public_listing, public_leaders, team_door_scan,
+	// members_manage_competitors, team_competition_manage and
+	// team_news_member_authoring.
 	Attributes map[string]string `json:"attributes,omitempty"`
 	// OtherAttributes are the names of other attributes that changed.
 	OtherAttributes []string `json:"otherAttributes,omitempty"`
 	// Roles are client roles as "client:role".
 	Roles []string `json:"roles,omitempty"`
-	// UnverifiedAck is set on a member.add to a Privileged Group of a
-	// person who is not YTÜ-linked (grup-yonetimi 07): whether the caller
-	// confirmed the panel's warning. Absent on every other row.
+	// UnverifiedAck is set on a member.add to a privileged Group of a
+	// person who is not YTÜ-linked: whether the caller confirmed the
+	// not_ytu_verified warning. Absent on every other row.
 	UnverifiedAck *bool `json:"unverifiedAck,omitempty"`
 	// Client and Role are the app role of an app.assign or app.unassign
 	// row; absent on every other row.
@@ -465,8 +469,7 @@ type ImportCounts struct {
 	// Mail is whether the new Tickets' mail was asked for.
 	Mail bool `json:"mail"`
 	// Source is what was imported: "form_respondents" for a sending of
-	// Unticketed respondents' Tickets (docs/form-respondents.md); empty
-	// for an attendee list (CSV). JobID is the send-all job the row
+	// Unticketed respondents' Tickets; empty for an attendee list (CSV). JobID is the send-all job the row
 	// counts (all: true), whose own counts it holds once the job ended;
 	// Skipped are that job's rows sent no Ticket (pending, or held one).
 	Source  string `json:"source,omitempty"`
