@@ -76,10 +76,9 @@ func (h *CapabilitiesHandler) WithAttendanceMail(source AttendanceMailSource) *C
 // capabilityFeatures says whether core sends what an Event's switches ask
 // for: the same for every caller, a hint for the panel that decides nothing.
 type capabilityFeatures struct {
-	// AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan
-	// queues the door's "hoş geldin" and "katılımın alındı" mails now;
-	// off, an Event's attendanceWelcomeMail/attendanceRecordedMail is kept
-	// but sends nothing.
+	// Whether a door scan sends the "hoş geldin" and "katılımın alındı"
+	// e-mails now. When off, an Event's attendanceWelcomeMail and
+	// attendanceRecordedMail settings are kept but send nothing.
 	AttendanceWelcomeMail  bool `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail bool `json:"attendanceRecordedMail"`
 } //	@name	CapabilityFeatures
@@ -116,33 +115,28 @@ func (h *CapabilitiesHandler) WithManagedTeams(teams ManagedTeamsSource) *Capabi
 // managed Teams.
 type capabilitiesAnswer struct {
 	authz.Capabilities
-	// ManagedTeams are the Teams the caller is a Leader of, read from
-	// Keycloak's current membership with core's service account
-	// (docs/team-delegation.md), in path order. A hint for the admin
-	// panel's "Ekiplerim" menu: core decides every request. Empty with
-	// team delegation off, and when Keycloak cannot be read.
+	// The Teams the caller is a Leader of, read from Keycloak, in path
+	// order. A hint for the interface: core decides every request. Empty
+	// when delegation to Leaders is off or Keycloak cannot be read.
 	ManagedTeams []identity.ManagedTeam `json:"managedTeams"`
-	// EditableSites are the Site clients the caller holds cms:access on, in
-	// the configured order. Only a hint for which "Düzenle" links to show:
-	// the CMS decides every edit. Empty when Keycloak cannot be read.
+	// The sites on which the caller holds cms:access, in a fixed order. A
+	// hint for which edit links to show: the CMS decides every edit. Empty
+	// when Keycloak cannot be read.
 	EditableSites []editablesites.Site `json:"editableSites"`
-	// ExpiredManagementMemberships are the caller's YK, DK and Team Leader
-	// memberships whose term has expired (they are still in the Group):
-	// the panel's banner (grup-yonetimi 11, 12). A hint: the term decides
-	// nothing. Empty when the terms are off or cannot be read.
+	// The caller's YK, DK and Team Leader memberships whose term has
+	// expired while they are still in the Group. A hint: the term decides
+	// nothing. Empty when terms are not kept or cannot be read.
 	ExpiredManagementMemberships []membershipterm.ExpiredMembership `json:"expiredManagementMemberships"`
-	// Features are what core sends now whatever an Event asks for
-	// (capabilityFeatures).
+	// What core sends now, whatever an Event's settings ask for; the same
+	// for every caller.
 	Features capabilityFeatures `json:"features"`
-	// Workspace is the team workspace's switch, the caller's workspaces
-	// with their role, and whether they see the club overview
-	// (docs/team-workspace.md): the panel's "İşlerim" and "Ekibim"
-	// menu. A hint: every request is decided again.
+	// Whether the team workspace is on, the caller's workspaces with their
+	// role, and whether they see the club overview. A hint: every request
+	// is decided again.
 	Workspace workspace.Capabilities `json:"workspace"`
-	// News is the News switch, the Teams whose News the caller writes and
+	// Whether News is on, the Teams whose News the caller writes and
 	// reviews, whether they approve and manage, and the surfaces they may
-	// target (docs/news-workflow.md): the panel's News menu. A hint: every
-	// request is decided again.
+	// target. A hint: every request is decided again.
 	News news.Capabilities `json:"news"`
 } //	@name	MyCapabilities
 
@@ -150,7 +144,9 @@ type capabilitiesAnswer struct {
 // so no cache keeps it.
 //
 //	@Summary		Yeteneklerimi getir
-//	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
+//	@Description	Çağıran kişinin yapabileceklerini core'un yetki kararlarından döner: izinler (permissions, can), ekip başına yetenekler, lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve haber yetenekleri. Okunamayan kısım boş döner, yanıt yine 200'dür. Yanıt arayüz için ipucudur; her istek ayrıca yetki denetiminden geçer.
+//	@Description
+//	@Description	Yetki: ek rol gerekmez.
 //	@ID				getMyCapabilities
 //	@Tags			Hesabım
 //	@Security		keycloak
