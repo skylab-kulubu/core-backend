@@ -11,16 +11,15 @@ import (
 // decides the caller's real requests; nothing here is a second copy of a
 // rule. Contract: docs/authz-roles.md.
 type Capabilities struct {
-	// Permissions are the roles of the contract (PermissionRoles) the
-	// caller holds as the role mode reads them, in the contract's order. In
-	// the groups mode a Privileged member holds them all.
+	// Permissions are the core roles the caller is granted, by a role or by
+	// a Group, in a fixed order.
 	Permissions []string `json:"permissions"`
-	// Can are the decisions that name no Owner team, every key of
-	// AppAbilities present.
+	// Can are the caller's yes/no answers that do not depend on a team; every
+	// key is always present.
 	Can map[string]bool `json:"can"`
-	// Teams are the Owner teams the caller is a member or Leader of, by
-	// name, with the decisions for a record of that team: the Sub-teams a
-	// Leader leads from above too (WithTeamTree).
+	// Teams are the teams the caller is a member or Leader of, by name, with
+	// the answers for a record owned by that team; a Leader's teams include
+	// the sub-teams under the team they lead.
 	Teams []TeamCapabilities `json:"teams"`
 	// OtherTeams are the decisions for a record of an Owner team the caller
 	// is in no Group of.
