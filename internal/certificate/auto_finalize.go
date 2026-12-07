@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -58,10 +59,12 @@ type AutoFinalizeStore interface {
 }
 
 // AutoFinalizedMailer tells an Event's publisher that its attendance closed
-// by itself and how many certificates it queued (S6). The certificate
-// Mailer may implement it; one that does not sends no such mail.
+// by itself and how many certificates it queued (S6), under the mail
+// outbox row's Idempotency-Key, and says what SkyNotify answered
+// (*mail.SkyNotify; docs/mail-outbox.md). The certificate Mailer may
+// implement it; one that does not sends no such mail.
 type AutoFinalizedMailer interface {
-	CertificateAutoFinalized(ctx context.Context, recipientEmail, fullName string, vars map[string]string)
+	CertificateAutoFinalizedMail(ctx context.Context, idempotencyKey, recipientEmail, fullName string, vars map[string]string) error
 }
 
 // AutoFinalizeResult is one pass.
@@ -144,7 +147,7 @@ func (s *service) autoFinalizeEvent(ctx context.Context, eventID uuid.UUID, now 
 	if err != nil {
 		return false, err
 	}
-	batch, err := s.jobs.CreateBatch(ctx, Batch{
+	_, err = s.jobs.CreateBatch(ctx, Batch{
 		ID: uuid.New(), EventID: ev.ID, TemplateVersionID: resolved.Version.ID, TemplateSource: resolved.Source,
 		Reason: "finalization", Status: "queued", FinalizedSource: FinalizedAuto,
 	}, finalizationTickets(ev, attendance))
@@ -154,7 +157,8 @@ func (s *service) autoFinalizeEvent(ctx context.Context, eventID uuid.UUID, now 
 	if err != nil {
 		return false, err
 	}
-	s.mailAutoFinalized(ctx, ev, batch.TotalCount)
+	// The publisher's mail was written into the mail outbox with the batch
+	// (CreateBatch); its worker sends it (DeliverMail).
 	return true, nil
 }
 
@@ -172,22 +176,51 @@ func finalizationTickets(ev event.Event, a Attendance) []uuid.UUID {
 	return ids
 }
 
-// mailAutoFinalized tells who published the Event that its attendance closed
-// by itself and how many certificates are on their way (S6). Nothing goes
-// when the mailer cannot send it, no one is known to have published the
-// Event, or that account is gone.
-func (s *service) mailAutoFinalized(ctx context.Context, ev event.Event, queued int) {
+var _ mailoutbox.Deliverer = (*service)(nil)
+
+// DeliverMail tells who published the Event of automatic finalization
+// batchID that its attendance closed by itself and how many certificates
+// are on their way (S6), under key: the mail outbox's worker calls it
+// (mailoutbox.Deliverer, kind certificate_auto_finalized). The publisher,
+// the Event and the count are read now. Nothing is owed
+// (mailoutbox.ErrNothingToSend) when no one is known to have published the
+// Event or that account is gone; the mail is off
+// (mailoutbox.ErrUnconfigured) when the mailer cannot send it.
+func (s *service) DeliverMail(ctx context.Context, batchID uuid.UUID, key string) error {
 	mailer, ok := s.mail.(AutoFinalizedMailer)
-	if !ok || ev.PublishedBy == nil || s.users == nil {
-		return
+	if !ok || mailer == nil || s.jobs == nil || s.users == nil {
+		return mailoutbox.ErrUnconfigured
+	}
+	batch, err := s.jobs.GetBatch(ctx, batchID)
+	if errors.Is(err, ErrNotFound) {
+		return mailoutbox.ErrNothingToSend
+	}
+	if err != nil {
+		return err
+	}
+	ev, err := s.events.GetIncludingArchived(ctx, batch.EventID)
+	if errors.Is(mapEventError(err), ErrNotFound) {
+		return mailoutbox.ErrNothingToSend
+	}
+	if err != nil {
+		return err
+	}
+	if ev.PublishedBy == nil {
+		return mailoutbox.ErrNothingToSend
 	}
 	u, err := s.users.Get(ctx, *ev.PublishedBy)
-	if err != nil || strings.TrimSpace(u.Email) == "" || (u.AccountState != "" && u.AccountState != user.AccountActive) {
-		return
+	if errors.Is(err, user.ErrNotFound) {
+		return mailoutbox.ErrNothingToSend
 	}
-	mailer.CertificateAutoFinalized(ctx, u.Email, strings.TrimSpace(u.FirstName+" "+u.LastName), map[string]string{
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(u.Email) == "" || (u.AccountState != "" && u.AccountState != user.AccountActive) {
+		return mailoutbox.ErrNothingToSend
+	}
+	return mailer.CertificateAutoFinalizedMail(ctx, key, u.Email, strings.TrimSpace(u.FirstName+" "+u.LastName), map[string]string{
 		"FirstName": u.FirstName, "EventName": ev.Name, "EventId": ev.ID.String(),
-		"CertificateCount": strconv.Itoa(queued), "OwnerTeam": organizer.Name(ev.OwnerTeam),
+		"CertificateCount": strconv.Itoa(batch.TotalCount), "OwnerTeam": organizer.Name(ev.OwnerTeam),
 		"CoOrganizers": organizer.CoNames(event.PublicCoOrganizerTeams(ev)),
 	})
 }

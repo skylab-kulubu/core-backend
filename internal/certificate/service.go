@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 	"time"
@@ -266,7 +265,14 @@ func (s *service) pdfURL(serial string) string {
 }
 
 func (s *service) materializeLegacy(ctx context.Context, ev event.Event, t ticket.Ticket) (Certificate, error) {
-	if _, err := s.store.GetActive(ctx, ev.ID, t.ID); err == nil {
+	if active, err := s.store.GetActive(ctx, ev.ID, t.ID); err == nil {
+		// Issued before; its issued mail is queued again if an earlier try
+		// wrote the certificate but not the mail (a queue outside the
+		// certificate store, createAndQueue). The queue keeps one issued
+		// mail per certificate, so this queues nothing otherwise.
+		if err := s.queueMail(ctx, active); err != nil {
+			return Certificate{}, err
+		}
 		return Certificate{}, ErrConflict
 	} else if !errors.Is(err, ErrNotFound) {
 		return Certificate{}, err
@@ -296,16 +302,44 @@ func (s *service) materializeLegacy(ctx context.Context, ev event.Event, t ticke
 		return Certificate{}, err
 	}
 	c := Certificate{EventID: ev.ID, TicketID: t.ID, OwnerID: t.OwnerID, Serial: serial, RecipientName: name, RecipientEmail: email, EventName: ev.Name, OwnerTeam: ev.OwnerTeam, VerifyURL: url, TemplateSource: "legacy", Attendance: attendance, CoOrganizerTeams: coOrganizerSnapshot(ev)}
+	return s.createAndQueue(ctx, c, pdf)
+}
+
+// createWithMail is a store that writes a certificate and its issued mail
+// in one transaction (PostgresStore, MemoryStore).
+type createWithMail interface {
+	CreateWithMail(ctx context.Context, c Certificate, pdf []byte, m Mail) (Certificate, error)
+}
+
+// createAndQueue writes c and queues its issued mail. With the queue in the
+// certificate store (production) they are one transaction: a certificate
+// never exists without its mail queued, and a queue that cannot be written
+// fails the issuance, which is tried again; nothing is sent inline (sector
+// alignment audit 2026-12, M10). With a queue outside the store a failed
+// queue write leaves the certificate, and the next try queues its mail
+// (materializeLegacy). Without a queue the mail is sent directly, as before
+// the queue.
+var _ createWithMail = (*PostgresStore)(nil)
+
+func (s *service) createAndQueue(ctx context.Context, c Certificate, pdf []byte) (Certificate, error) {
+	queue, _, ok := s.mailQueue()
+	if !ok {
+		created, err := s.store.Create(ctx, c, pdf)
+		if err != nil {
+			return Certificate{}, err
+		}
+		s.sendDirect(ctx, created)
+		return created, nil
+	}
+	if creator, same := s.store.(createWithMail); same && any(queue) == any(s.store) {
+		return creator.CreateWithMail(ctx, c, pdf, Mail{ID: uuid.New(), Reason: MailReasonIssued})
+	}
 	created, err := s.store.Create(ctx, c, pdf)
 	if err != nil {
 		return Certificate{}, err
 	}
 	if err := s.queueMail(ctx, created); err != nil {
-		// Not queued: sent inline instead, as before the queue.
-		log.Printf("ERROR certificate %s: mail not queued, sent inline (%s)", created.ID, databaseErrorClass(err))
-		s.sendDirect(ctx, created)
-	} else {
-		s.sendMail(ctx, created)
+		return Certificate{}, err
 	}
 	return created, nil
 }
@@ -329,8 +363,11 @@ func (s *service) RecomputeTicket(ctx context.Context, ticketID uuid.UUID) (*Cer
 	if err != nil || !ok {
 		return nil, err
 	}
-	if _, err := s.store.GetActive(ctx, ev.ID, t.ID); err == nil {
-		return nil, nil
+	if active, err := s.store.GetActive(ctx, ev.ID, t.ID); err == nil {
+		// Issued before: its issued mail is queued again if an earlier try
+		// wrote the certificate but not the mail (createAndQueue); the queue
+		// keeps one issued mail per certificate.
+		return nil, s.queueMail(ctx, active)
 	} else if !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}

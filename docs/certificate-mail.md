@@ -48,7 +48,7 @@ Both write `resend` rows (`requested_by` is who asked, `resend_scope` `one`, `fa
 
 ## Without the queue
 
-`certificate.NewService` (the synchronous embedders' contract) and any Mailer that is not a `certificate.CertificateMailer` send the mail inline as before; resend answers `400` there. On that synchronous path a mail the queue could not take is sent inline instead of being lost.
+`certificate.NewService` (the synchronous embedders' contract) and any Mailer that is not a `certificate.CertificateMailer` send the mail inline as before; resend answers `400` there. With the queue, the immediate issuance writes the certificate and its issued mail in one transaction (`PostgresStore.CreateWithMail`): a certificate never exists without its mail queued, and a queue that cannot be written fails the issuance, which is tried again. Nothing is sent inline as a fallback (sector alignment audit 2026-12, M10).
 
 ## Release
 
