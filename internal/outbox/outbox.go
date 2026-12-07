@@ -45,6 +45,9 @@ const (
 	NewsPublications         = "news_publications"
 	NewsNotices              = "news_notices"
 	MediaCDNPurges           = "media_cdn_purges"
+	// MailOutbox is the mails core used to post inline (docs/mail-outbox.md):
+	// the contact consent's confirm link and the auto-finalized mail.
+	MailOutbox = "mail_outbox"
 	// UserWelcomes is the Welcome mail (docs/user-sync.md): its outbox is
 	// the users table's unmarked rows, its relay the user sync.
 	UserWelcomes = "users"
@@ -84,6 +87,7 @@ var (
 		// A notice Notify does not take is tried for a day.
 		{NewsNotices, []Reason{Expired}},
 		{MediaCDNPurges, expiredOrRefused},
+		{MailOutbox, expiredOrRefused},
 		{UserWelcomes, expiredOrRefused},
 		// Never given up: tried again until the broker confirms
 		// (docs/core-events.md), and read again until core answers.

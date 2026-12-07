@@ -1,0 +1,357 @@
+// Package mailoutbox is core's outbox for the mails that used to be posted
+// once, inline, with nothing told back (docs/mail-outbox.md; sector
+// alignment audit 2026-12, M10): the contact consent's confirm link and the
+// "attendance closed by itself" mail to an Event's publisher.
+//
+// A mail is written in the transaction that makes it owed (Enqueue): it is
+// sent if and only if that transaction commits. A worker (Worker) claims due
+// rows, asks the kind's Deliverer to send each one under the row's own
+// Idempotency-Key, the same on every try, and settles it: sent, skipped
+// (nothing is owed any more), refused for good, or tried again with
+// backoff until MailRetryWindow from the first try has passed. SkyNotify
+// keeps a key 72 hours; no try is made after MailKeyLimit.
+//
+// A row holds ids only. The Deliverer reads the address, name and
+// variables when it sends, so a row of an erased person has nothing left
+// to send.
+package mailoutbox
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
+)
+
+// Kind is what a row is: one Deliverer sends each kind.
+type Kind string
+
+const (
+	// KindConsentConfirmation is a pending contact consent's confirm link
+	// (docs/contact-consents.md); the row's ref is the consent's id.
+	KindConsentConfirmation Kind = "consent_confirmation"
+	// KindCertificateAutoFinalized tells an Event's publisher that its
+	// attendance closed by itself (docs/certificate-rule.md, S6); the row's
+	// ref is the finalization's batch id.
+	KindCertificateAutoFinalized Kind = "certificate_auto_finalized"
+)
+
+// Outcome is how a row ended.
+type Outcome string
+
+const (
+	// Sent: SkyNotify took the mail (or had taken it under the same key).
+	Sent Outcome = "sent"
+	// Skipped: nothing is owed any more (the consent confirmed, ended or
+	// erased; the publisher gone), or the mail is turned off.
+	Skipped Outcome = "skipped"
+	// Refused: SkyNotify refused the request for good (400, 422).
+	Refused Outcome = "refused"
+	// Expired: SkyNotify did not take it within MailRetryWindow, or the
+	// row's key may be forgotten (MailKeyLimit).
+	Expired Outcome = "expired"
+)
+
+const (
+	// MailRetryWindow is how long a row is tried while SkyNotify does not
+	// take it, from its first try: tries 1, 2, 4 … 60 minutes apart, then
+	// hourly (docs/certificate-mail.md's rule).
+	MailRetryWindow = 24 * time.Hour
+	// MailKeyLimit is the hard end of a row's tries, from its first:
+	// SkyNotify keeps an Idempotency-Key 72 hours, and a try after that
+	// could mail twice.
+	MailKeyLimit = 48 * time.Hour
+	// SendTimeout bounds one row's send (the token and at most two posts).
+	SendTimeout = 45 * time.Second
+	// Batch is how many rows one claim takes.
+	Batch = 10
+	// Retention is how long a settled row is kept (ids, outcome and code
+	// only) before the worker deletes it.
+	Retention = 30 * 24 * time.Hour
+	// DefaultInterval is how often the worker looks for due rows when it is
+	// not kicked.
+	DefaultInterval = 10 * time.Second
+)
+
+// IdempotencyKeyPrefix names a row at SkyNotify: the prefix, the kind and
+// the row's id, the same on every try.
+const IdempotencyKeyPrefix = "core-mail-outbox:"
+
+// IdempotencyKey is the row's key at SkyNotify.
+func IdempotencyKey(kind Kind, id uuid.UUID) string {
+	return IdempotencyKeyPrefix + string(kind) + ":" + id.String()
+}
+
+// ErrNothingToSend: the row's mail is no longer owed. The row is settled as
+// skipped and not counted as given up.
+var ErrNothingToSend = errors.New("mailoutbox: nothing to send")
+
+// ErrUnconfigured: the mail is turned off (no template key, no SkyNotify);
+// mail.ErrTemplateUnconfigured, for a Deliverer that does not import mail.
+// The row is settled as skipped.
+var ErrUnconfigured = mail.ErrTemplateUnconfigured
+
+// ErrLeaseLost: the row is not claimed under the token any more.
+var ErrLeaseLost = errors.New("mailoutbox: lease lost")
+
+// Deliverer sends one kind's mail for ref under key. It returns nil once
+// SkyNotify took it, ErrNothingToSend when nothing is owed any more,
+// mail.ErrTemplateUnconfigured when the mail is turned off, a *mail.SendError
+// with what SkyNotify answered, or any other error for a failure of its own
+// (tried again).
+type Deliverer interface {
+	DeliverMail(ctx context.Context, ref uuid.UUID, key string) error
+}
+
+// Execer is a transaction (or a pool) Enqueue writes in.
+type Execer interface {
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+}
+
+// Enqueue writes a row of kind for ref in tx, due now. A row of the same
+// kind and ref still waiting (and a finalization's mail written before)
+// turns it into nothing: false.
+func Enqueue(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO mail_outbox (id, kind, ref_id) VALUES ($1, $2, $3)
+		ON CONFLICT DO NOTHING`, uuid.New(), string(kind), ref)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// Row is a claimed row.
+type Row struct {
+	ID           uuid.UUID
+	Kind         Kind
+	Ref          uuid.UUID
+	Attempts     int
+	FirstTriedAt time.Time
+	ClaimToken   uuid.UUID
+	// ClaimedAt is the database's clock at the claim: the retry window and
+	// the key limit are read against it, as first_tried_at was written by
+	// it, so the application's clock never shifts them.
+	ClaimedAt time.Time
+}
+
+// Store keeps the rows (PostgresStore).
+type Store interface {
+	// Claim takes up to limit due rows of kinds for lease, counting the try.
+	Claim(ctx context.Context, kinds []Kind, limit int, lease time.Duration) ([]Row, error)
+	// Finish settles a claimed row with outcome, or with outcome "" makes
+	// it due again retryIn from the database's now. ErrLeaseLost unless it
+	// is still claimed under token.
+	Finish(ctx context.Context, id, token uuid.UUID, outcome Outcome, code string, retryIn time.Duration) error
+	// Purge deletes the rows settled longer than olderThan ago.
+	Purge(ctx context.Context, olderThan time.Duration) (int64, error)
+}
+
+// Worker sends the rows of the kinds it has a Deliverer for.
+type Worker struct {
+	store      Store
+	deliverers map[Kind]Deliverer
+	kinds      []Kind
+	logf       func(string, ...any)
+	kick       chan struct{}
+
+	mu       sync.Mutex
+	purgedAt time.Time
+}
+
+// NewWorker sends the rows of every kind in deliverers through store. logf
+// takes a line with no address, name or variable.
+func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
+	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
+	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized} {
+		if d, ok := deliverers[kind]; ok && d != nil {
+			w.deliverers[kind] = d
+			w.kinds = append(w.kinds, kind)
+		}
+	}
+	if w.logf == nil {
+		w.logf = func(string, ...any) {}
+	}
+	return w
+}
+
+// Kick asks a running worker to look for due rows now: a request that
+// wrote one calls it after its commit, so the mail does not wait for the
+// next tick.
+func (w *Worker) Kick() {
+	if w == nil {
+		return
+	}
+	select {
+	case w.kick <- struct{}{}:
+	default:
+	}
+}
+
+// leaseFor is how long a claim of n rows holds them: every send at its
+// longest, and a minute's slack.
+func leaseFor(n int) time.Duration {
+	return time.Duration(max(n, 1))*SendTimeout + time.Minute
+}
+
+// Pass sends up to limit due rows and returns how many it claimed.
+func (w *Worker) Pass(ctx context.Context, limit int) (int, error) {
+	if len(w.kinds) == 0 {
+		return 0, nil
+	}
+	if limit <= 0 {
+		limit = Batch
+	}
+	rows, err := w.store.Claim(ctx, w.kinds, limit, leaseFor(limit))
+	if err != nil {
+		return 0, err
+	}
+	for _, row := range rows {
+		if ctx.Err() != nil {
+			// Stopping: the rows not tried wait for their lease to run out
+			// and are taken up again, under the same key.
+			break
+		}
+		outcome, code, retryIn := w.deliver(ctx, row)
+		// The send is done; its result is written even while stopping.
+		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		err := w.store.Finish(finishCtx, row.ID, row.ClaimToken, outcome, code, retryIn)
+		cancel()
+		if err != nil && !errors.Is(err, ErrLeaseLost) {
+			w.logf("ERROR mail outbox %s %s: not settled, it waits for its lease to run out (%s)", row.Kind, row.ID, errorClass(err))
+		}
+	}
+	return len(rows), nil
+}
+
+// deliver sends one claimed row and says how it ends: an outcome, or ""
+// and how long until it is tried again. Every time it compares is the
+// database's (ClaimedAt, FirstTriedAt).
+func (w *Worker) deliver(ctx context.Context, row Row) (Outcome, string, time.Duration) {
+	now := row.ClaimedAt
+	first := row.FirstTriedAt
+	if first.IsZero() {
+		first = now
+	}
+	if now.After(first.Add(MailKeyLimit)) {
+		// SkyNotify may have forgotten the key: a try could mail twice.
+		outbox.GaveUp(outbox.MailOutbox, outbox.Expired, 1)
+		w.logf("WARN mail outbox %s %s: expired before it went", row.Kind, row.ID)
+		return Expired, "expired", 0
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, SendTimeout)
+	defer cancel()
+	err := w.deliverers[row.Kind].DeliverMail(sendCtx, row.Ref, IdempotencyKey(row.Kind, row.ID))
+	var refused *mail.SendError
+	switch {
+	case err == nil:
+		return Sent, "", 0
+	case errors.Is(err, ErrNothingToSend):
+		return Skipped, "", 0
+	case errors.Is(err, mail.ErrTemplateUnconfigured):
+		w.logf("WARN mail outbox %s %s: not sent, the mail is not configured", row.Kind, row.ID)
+		return Skipped, "mail_unconfigured", 0
+	case errors.As(err, &refused) && refused.KeyReused():
+		// The first request under this key went: the variables read since
+		// differ (an Event renamed), and SkyNotify keeps one body a key.
+		return Sent, "key_reused", 0
+	case errors.As(err, &refused) && refused.Permanent():
+		outbox.GaveUp(outbox.MailOutbox, outbox.Refused, 1)
+		code := "skynotify_" + strconv.Itoa(refused.Status)
+		w.logf("WARN mail outbox %s %s: SkyNotify refused it (%s)", row.Kind, row.ID, code)
+		return Refused, code, 0
+	}
+	code := "failed"
+	if errors.As(err, &refused) {
+		code = "skynotify_unreachable"
+		if refused.Status != 0 {
+			code = "skynotify_" + strconv.Itoa(refused.Status)
+		}
+	}
+	wait := backoff(row.Attempts)
+	if now.Add(wait).After(first.Add(MailRetryWindow)) {
+		outbox.GaveUp(outbox.MailOutbox, outbox.Expired, 1)
+		w.logf("WARN mail outbox %s %s: given up after %d tries (%s)", row.Kind, row.ID, row.Attempts, code)
+		return Expired, code, 0
+	}
+	return "", code, wait
+}
+
+// backoff is the wait after the attempts-th try: 1, 2, 4 … minutes, at most
+// an hour.
+func backoff(attempts int) time.Duration {
+	return min(time.Duration(1<<min(max(attempts-1, 0), 6))*time.Minute, time.Hour)
+}
+
+// purge deletes the rows settled longer than Retention ago, at most once
+// an hour.
+func (w *Worker) purge(ctx context.Context) {
+	now := time.Now()
+	w.mu.Lock()
+	due := now.Sub(w.purgedAt) >= time.Hour
+	if due {
+		w.purgedAt = now
+	}
+	w.mu.Unlock()
+	if !due {
+		return
+	}
+	if _, err := w.store.Purge(ctx, Retention); err != nil {
+		w.logf("ERROR mail outbox: settled rows not purged (%s)", errorClass(err))
+	}
+}
+
+// Run sends due rows every interval and whenever kicked, until ctx is
+// cancelled; the channel closes once the pass in flight has returned.
+func (w *Worker) Run(ctx context.Context, interval time.Duration) <-chan struct{} {
+	if interval <= 0 {
+		interval = DefaultInterval
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			case <-w.kick:
+			}
+			for {
+				n, err := w.Pass(ctx, Batch)
+				if err != nil {
+					w.logf("ERROR mail outbox: claim failed (%s)", errorClass(err))
+					break
+				}
+				if n < Batch {
+					break
+				}
+			}
+			w.purge(ctx)
+		}
+	}()
+	return done
+}
+
+// errorClass names a failure without its text, which may quote a value.
+func errorClass(err error) string {
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.As(err, &pgErr):
+		return "sqlstate " + pgErr.Code
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return "context " + strings.TrimPrefix(fmt.Sprint(err), "context ")
+	default:
+		return "database"
+	}
+}
