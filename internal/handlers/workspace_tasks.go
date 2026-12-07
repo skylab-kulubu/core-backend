@@ -47,10 +47,10 @@ type workspaceTaskBody struct {
 	Title       *string    `json:"title"`
 	Description *string    `json:"description"`
 	DueAt       *time.Time `json:"dueAt"`
-	// CloseAt is not before dueAt; null clears it.
+	// When submissions close; not before dueAt. null clears it.
 	CloseAt        *time.Time                `json:"closeAt"`
 	SubmissionType *workspace.SubmissionType `json:"submissionType"`
-	// MaxScore is 1–1000; null is no score.
+	// Highest score, 1–1000; null means the task is not scored.
 	MaxScore        *int         `json:"maxScore"`
 	LeadersIncluded *bool        `json:"leadersIncluded"`
 	Scope           *[]string    `json:"scope"`
@@ -61,7 +61,7 @@ type workspaceTaskBody struct {
 // /v1/workspaces/{groupId}/tasks/{taskId}/assignments/{userId}'s body
 // (workspace.AssignmentInput), for the document.
 type workspaceAssignmentBody struct {
-	// DueAt is the person's own due; null takes the extension back.
+	// This person's own due date; null removes the extension.
 	DueAt   *time.Time `json:"dueAt"`
 	Excused *bool      `json:"excused"`
 } //	@name	WorkspaceAssignmentBody
@@ -70,12 +70,14 @@ type workspaceAssignmentBody struct {
 // scope=&archived=.
 //
 //	@Summary		Görevleri listele
-//	@Description	Ekibin görevlerinden çağıranın okuduklarını döner; her birinde can (manage, review, self, readAssignments), counts (atamalar duruma göre; kapsam dışı olanlar ayrıca outOfScope, total geri kalanı) ve kendi ataması mine (yoksa null). Üye adı geçen kişileri görmez (people []). Süzgeçler: status virgüllü liste (draft, published), season dönem kimliği, scope bir grup kimliği (ekibin kendi kimliği: bütün ekibin görevleri), archived=true yalnız arşivlenmişler. Geçersiz süzgeç 400. Okuma: kapsamın yöneticisi (kapsamdaki her grubun Lideri, ADMIN, YK) taslakları da; kendi alt ekibinin kişileri için olan yayımlanmış görevleri o alt ekibin Lideri; yayımlanmış görevi kapsamın üyesi (kişilere özel görevde yalnız adı geçenler); Privileged okuyucu (DK, global:read) taslakları da. Yetki: çalışma alanını okuyan kişi; çalışma alanını okuyamayan kişi (ekipte değil, Lider değil, Privileged değil) ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Ekibin görevlerinden çağıranın okuyabildiklerini döner. Her görevde çağıranın yapabilecekleri (can: manage, review, self, readAssignments), duruma göre atama sayıları (counts; kapsam dışına çıkmış kişilerin atamaları outOfScope'ta, total kapsamdaki atamaların toplamı) ve kendi ataması (mine, yoksa null) bulunur; people alanı yalnız görevi yönetene ve DK grubu ya da global:read rolüne dolu döner. Süzgeçler: status virgüllü durum listesi (draft, published), season dönem kimliği, scope bir grup kimliği (ekibin kendi kimliği bütün ekibin görevlerini verir), archived=true yalnız arşivlenmiş görevler.
+//	@Description
+//	@Description	Yetki: taslağı kapsamı yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu ve DK grubu ya da global:read rolü (yalnız okur) görür. Yayımlanmış görevi bunlara ek olarak kapsamdaki kişiler (belirli kişilere verilmiş görevde yalnız o kişiler) ve kendi alt ekibinin kişilerine verilmiş görevde o alt ekibin lideri görür.
 //	@ID				listWorkspaceTasks
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			status	query	string	false	"Virgüllü durum listesi: draft, published"
 //	@Param			season	query	string	false	"Dönem kimliği"	format(uuid)
 //	@Param			scope	query	string	false	"Kapsamında bu grup olan görevler; ekibin kendi kimliği bütün ekibinkiler"	format(uuid)
@@ -84,8 +86,8 @@ type workspaceAssignmentBody struct {
 //	@Failure		400	{object}	openapi.Problem	"Süzgeç geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks [get]
 func (h *WorkspaceHandler) ListTasks(c fiber.Ctx) error {
 	p, err := workspaceCaller(c)
@@ -126,20 +128,22 @@ func (h *WorkspaceHandler) ListTasks(c fiber.Ctx) error {
 // CreateTask answers POST /v1/workspaces/{groupId}/tasks.
 //
 //	@Summary		Görev oluştur
-//	@Description	Taslak görev açar (status draft); title, dueAt ve submissionType zorunlu. Alanlar: title 1–120, description HTML'siz Markdown (en çok 10 000), dueAt RFC 3339 (dakika), closeAt (dueAt'ten önce olamaz; null temizler), submissionType (file, link, text, none: Tamamladım), maxScore 1–1000 (null puan yok), leadersIncluded (yalnız Lider grubunda olanlar atama alır mı; varsayılan false), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), people (kapsamdaki adı geçen kişiler, en çok 200; kapsam dışı ya da fazlası 400 people_invalid). Dönemi teslim tarihinin düştüğü dönem, yoksa etkin dönem. Kural dışı ya da bilinmeyen alan 400. Yetki: verilen kapsamı yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); üye ve Privileged okuyucu (DK, global:read) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Taslak görev açar (status draft); title, dueAt ve submissionType zorunludur. Alanlar: title 1–120 karakter; description HTML içermeyen Markdown, en çok 10 000 karakter; dueAt RFC 3339 zaman, dakika hassasiyetinde; closeAt teslimin kapandığı an, dueAt'ten önce olamaz (null siler); submissionType file, link, text ya da none (içeriksiz, yalnız tamamlandı bildirimi); maxScore 1–1000 (null puansız); leadersIncluded yalnız liderler grubunda olan kişilerin de atama alıp almayacağı (varsayılan false); scope ekibin en çok 20 alt ekibi (boş bütün ekip demektir); people kapsamdan en çok 200 kişi. Görev, teslim tarihinin düştüğü döneme, yoksa etkin döneme bağlanır; bilinmeyen alan kabul edilmez.
+//	@Description
+//	@Description	Yetki: verilen kapsamı yöneten lider (alt ekibin lideri yalnız kendi alt ekibi için), workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				createWorkspaceTask
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			body	body	workspaceTaskBody	true	"Görev"
 //	@Success		201	{object}	workspace.TaskView
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, alan kuralı bozuk, zorunlu alan yok, kapsam (scope_invalid) ya da kişiler (people_invalid) geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks [post]
 func (h *WorkspaceHandler) CreateTask(c fiber.Ctx) error {
 	p, err := workspaceCaller(c)
@@ -160,18 +164,20 @@ func (h *WorkspaceHandler) CreateTask(c fiber.Ctx) error {
 // GetTask answers GET /v1/workspaces/{groupId}/tasks/{taskId}.
 //
 //	@Summary		Görevi getir
-//	@Description	Görev; can, counts ve kendi ataması mine (GET listesindeki gibi). Kapsama yeni katılan kişiye ataması ilk okumada açılır (teslim tarihine kadar). Okuma: kapsamın yöneticisi (kapsamdaki her grubun Lideri, ADMIN, YK) taslakları da; kendi alt ekibinin kişileri için olan yayımlanmış görevleri o alt ekibin Lideri; yayımlanmış görevi kapsamın üyesi (kişilere özel görevde yalnız adı geçenler); Privileged okuyucu (DK, global:read) taslakları da. Görevi okuyamayana 404, çalışma alanını okuyamayana ve servis hesabına 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Görevi verir; can, counts, mine ve people alanları görev listesindeki gibidir. Kapsama sonradan katılan kişinin ataması, teslim tarihi geçmediyse ilk okumada açılır.
+//	@Description
+//	@Description	Yetki: taslağı kapsamı yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu ve DK grubu ya da global:read rolü (yalnız okur) görür. Yayımlanmış görevi bunlara ek olarak kapsamdaki kişiler (belirli kişilere verilmiş görevde yalnız o kişiler) ve kendi alt ekibinin kişilerine verilmiş görevde o alt ekibin lideri görür.
 //	@ID				getWorkspaceTask
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
 //	@Success		200	{object}	workspace.TaskView
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz, çağıran görevi okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId} [get]
 func (h *WorkspaceHandler) GetTask(c fiber.Ctx) error {
 	p, id, err := taskRoute(c)
@@ -188,22 +194,24 @@ func (h *WorkspaceHandler) GetTask(c fiber.Ctx) error {
 // UpdateTask answers PATCH /v1/workspaces/{groupId}/tasks/{taskId}.
 //
 //	@Summary		Görevi değiştir
-//	@Description	Gövdede gönderilen alanları yazar; gönderilmeyen kalır. Alanlar POST'takiyle aynı: title 1–120, description HTML'siz Markdown (en çok 10 000), dueAt RFC 3339 (dakika), closeAt (dueAt'ten önce olamaz; null temizler), submissionType (file, link, text, none: Tamamladım), maxScore 1–1000 (null puan yok), leadersIncluded (yalnız Lider grubunda olanlar atama alır mı; varsayılan false), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), people (kapsamdaki adı geçen kişiler, en çok 200; kapsam dışı ya da fazlası 400 people_invalid). Taslakta her alan değişir; yayımlanmış görevde yalnız title, description, dueAt ve closeAt (öteki alanlar 409 task_not_editable); arşivlenmiş görev değişmez (409 task_not_editable). Teslim tarihi değişince dönem yeniden belirlenir. Yetki: görevin kapsamını (ve yeni kapsamı) yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Gövdede gönderilen alanları değiştirir, gönderilmeyenler aynı kalır; alan kuralları görev oluşturmadaki gibidir. Taslakta her alan, yayımlanmış görevde yalnız title, description, dueAt ve closeAt değişir; arşivlenmiş görev değiştirilemez. Teslim tarihi değişirse görevin dönemi yeniden belirlenir.
+//	@Description
+//	@Description	Yetki: görevin kapsamını ve yeni kapsamı yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				updateWorkspaceTask
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
 //	@Param			body	body	workspaceTaskBody	true	"Değişecek alanlar"
 //	@Success		200	{object}	workspace.TaskView
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, alan kuralı bozuk, kapsam (scope_invalid) ya da kişiler (people_invalid) geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Görevi ya da yeni kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		409	{object}	openapi.Problem	"Görev değiştirilemez (task_not_editable)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz, çağıran görevi okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		409	{object}	openapi.Problem	"Görev arşivlenmiş ya da yayımlanmış görevde değişmeyen bir alan gönderildi (task_not_editable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId} [patch]
 func (h *WorkspaceHandler) UpdateTask(c fiber.Ctx) error {
 	p, id, err := taskRoute(c)
@@ -224,19 +232,21 @@ func (h *WorkspaceHandler) UpdateTask(c fiber.Ctx) error {
 // PublishTask answers POST …/tasks/{taskId}/publish.
 //
 //	@Summary		Görevi yayımla
-//	@Description	Teslim tarihi ileride olan taslağı yayımlar (geçmişse 409 task_due_passed; yayımlanmışsa 409 task_not_draft; arşivdeyse 409 task_archived). Kişiler Keycloak'tan şimdi okunur ve her birine atama açılır: adı geçen kişiler kapsamdaysa onlar, yoksa kapsamın herkesi (Lider grupları yalnız leadersIncluded ile). Yetki: görevin kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Teslim tarihi gelmemiş taslak görevi yayımlar ve kişilere atama açar: görevde kişiler belirtilmişse kapsamdaki bu kişilere, belirtilmemişse kapsamdaki herkese. Yalnız liderler grubunda olan kişiler leadersIncluded true ise atama alır.
+//	@Description
+//	@Description	Yetki: görevin kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				publishWorkspaceTask
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
 //	@Success		200	{object}	workspace.TaskView
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Görevi yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz, çağıran görevi okuyamıyor ya da ekipte çalışma alanı kapalı"
 //	@Failure		409	{object}	openapi.Problem	"Görev taslak değil (task_not_draft), arşivde (task_archived) ya da teslim tarihi geçti (task_due_passed)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/publish [post]
 func (h *WorkspaceHandler) PublishTask(c fiber.Ctx) error {
 	p, id, err := taskRoute(c)
@@ -253,19 +263,21 @@ func (h *WorkspaceHandler) PublishTask(c fiber.Ctx) error {
 // ArchiveTask answers POST …/tasks/{taskId}/archive.
 //
 //	@Summary		Görevi arşivle
-//	@Description	Görevi arşivler: saklanır ve okuyanlarca okunur, liste yalnız archived=true ile gösterir; teslim, inceleme, uzatma ve yorum almaz (409 task_not_open). Zaten arşivdeyse 409 task_archived. Yetki: görevin kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Görevi arşivler. Arşivlenmiş görev saklanır ve okunabilir, ama listede yalnız archived=true ile görünür; teslim, inceleme, uzatma ve yorum kabul etmez.
+//	@Description
+//	@Description	Yetki: görevin kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				archiveWorkspaceTask
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
 //	@Success		200	{object}	workspace.TaskView
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Görevi yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz, çağıran görevi okuyamıyor ya da ekipte çalışma alanı kapalı"
 //	@Failure		409	{object}	openapi.Problem	"Görev zaten arşivde (task_archived)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/archive [post]
 func (h *WorkspaceHandler) ArchiveTask(c fiber.Ctx) error {
 	p, id, err := taskRoute(c)
@@ -282,19 +294,21 @@ func (h *WorkspaceHandler) ArchiveTask(c fiber.Ctx) error {
 // RestoreTask answers POST …/tasks/{taskId}/restore.
 //
 //	@Summary		Görevi arşivden geri al
-//	@Description	Arşivlenmiş görevi geri alır; arşivde değilse 409 task_not_archived. Yetki: görevin kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Arşivlenmiş görevi arşivden çıkarır.
+//	@Description
+//	@Description	Yetki: görevin kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				restoreWorkspaceTask
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
 //	@Success		200	{object}	workspace.TaskView
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Görevi yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz, çağıran görevi okuyamıyor ya da ekipte çalışma alanı kapalı"
 //	@Failure		409	{object}	openapi.Problem	"Görev arşivde değil (task_not_archived)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/restore [post]
 func (h *WorkspaceHandler) RestoreTask(c fiber.Ctx) error {
 	p, id, err := taskRoute(c)
@@ -311,22 +325,24 @@ func (h *WorkspaceHandler) RestoreTask(c fiber.Ctx) error {
 // ExtendTask answers POST …/tasks/{taskId}/extensions {dueAt}.
 //
 //	@Summary		Herkesin teslim tarihini uzat
-//	@Description	Hâlâ assigned durumda ve kapsamda olan, teslim tarihi verilen tarihten erken her atamaya o tarihi verir; kendi tarihi daha geç olan kişi olduğu gibi kalır. dueAt ileride ve görevin teslim tarihinden sonra olmalı (değilse 400). Yanıt güncellenen atama sayısı ve tarih. Taslak ya da arşivlenmiş görev 409 task_not_open. Yetki: görevin kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Kapsamda olup hâlâ assigned durumdaki ve teslim tarihi verilen tarihten erken olan her atamaya bu tarihi verir; daha geç tarihi olan kişi değişmez. dueAt gelecekte ve görevin teslim tarihinden sonra olmalıdır. Yanıt güncellenen atama sayısını ve tarihi verir.
+//	@Description
+//	@Description	Yetki: görevin kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				extendWorkspaceTask
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
 //	@Param			body	body	workspace.ExtensionInput	true	"Yeni teslim tarihi"
 //	@Success		200	{object}	workspace.Extensions
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, bilinmeyen alan ya da tarih geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Görevi yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz, çağıran görevi okuyamıyor ya da ekipte çalışma alanı kapalı"
 //	@Failure		409	{object}	openapi.Problem	"Görev açık değil (task_not_open)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/extensions [post]
 func (h *WorkspaceHandler) ExtendTask(c fiber.Ctx) error {
 	p, id, err := taskRoute(c)
@@ -347,23 +363,25 @@ func (h *WorkspaceHandler) ExtendTask(c fiber.Ctx) error {
 // Submit answers POST …/tasks/{taskId}/submission {files, links, text}.
 //
 //	@Summary		Görevi teslim et
-//	@Description	Çağıranın kendi atamasına yeni bir sürüm ekler (hiçbiri silinmez) ve atamasını sürümleriyle döner. İçerik görevin türüne göre: file için files (1–10 Media kimliği; önce POST /v1/media ile purpose=team_submission yüklenir), link için links (1–5 http(s) bağlantısı, en çok 500 karakter), text için text (en çok 10 000), none için {} (Tamamladım); öteki türlerde text nottur. Başka türün içeriği 400. Dosya yalnız çağıranın yüklediği ve bu atamanın önceki sürümleri dışında hiçbir şeye bağlı olmayan team_submission Media olabilir; değilse 422 file_invalid. Atama yok 403 not_assigned; kişi artık kapsamda değil 403 not_in_scope; muaf 409 assignment_excused; kabul edilmiş 409 assignment_accepted; kapanış geçti 409 submission_closed; taslak ya da arşivlenmiş görev 409 task_not_open. Teslim tarihinden sonraki sürüm late olarak işaretlenir. Yetki: atamanın sahibi kişi; görevi okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Çağıranın kendi atamasına yeni bir teslim sürümü ekler (önceki sürümler silinmez) ve atamayı sürümleriyle döner. İçerik görevin türüne uymalıdır: file için files (1–10 medya kimliği; dosyalar önce POST /v1/media ile purpose=team_submission olarak yüklenir), link için links (1–5 http(s) bağlantısı, her biri en çok 500 karakter), text için text (en çok 10 000 karakter), none için boş nesne ({}); öteki türlerde text isteğe bağlı nottur. Dosya çağıranın yüklediği ve bu atamanın önceki sürümleri dışında hiçbir yere bağlanmamış bir medya olmalıdır; teslim tarihinden sonra gelen sürüm late olarak işaretlenir.
+//	@Description
+//	@Description	Yetki: atamanın sahibi kişi.
 //	@ID				submitTaskAssignment
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
 //	@Param			body	body	workspace.SubmissionInput	true	"Teslim içeriği"
 //	@Success		201	{object}	workspace.AssignmentDetail
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, bilinmeyen alan ya da içerik görevin türüne uymuyor"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Atama yok (not_assigned), kişi kapsamda değil (not_in_scope), çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz, çağıran görevi okuyamıyor ya da ekipte çalışma alanı kapalı"
 //	@Failure		409	{object}	openapi.Problem	"Görev açık değil (task_not_open), teslim kapandı (submission_closed), kişi muaf (assignment_excused) ya da teslim kabul edildi (assignment_accepted)"
-//	@Failure		422	{object}	openapi.Problem	"Dosya çağıranın bu göreve yüklediği dosya değil (file_invalid)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		422	{object}	openapi.Problem	"Dosya çağıranın team_submission amacıyla yüklediği, başka bir yere bağlanmamış bir medya değil (file_invalid)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/submission [post]
 func (h *WorkspaceHandler) Submit(c fiber.Ctx) error {
 	p, id, err := taskRoute(c)
@@ -384,18 +402,20 @@ func (h *WorkspaceHandler) Submit(c fiber.Ctx) error {
 // ListAssignments answers GET …/tasks/{taskId}/assignments.
 //
 //	@Summary		Görevin atamalarını listele
-//	@Description	Görevin atama satırları (ad, soyad, erased, canReview; sürümler yok), ada göre. Yetki: görevin kapsamını yöneten Lider ve Privileged (ADMIN, YK) herkesi, alt ekip Lideri yalnız kendi alt ekibinin kişilerini, Privileged okuyucu (DK, global:read) herkesi görür (canReview false); üye 403, görevi okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Görevin atamalarını ada göre sıralı verir: ad, soyad, erased, canReview. Sürümler bu listede yoktur.
+//	@Description
+//	@Description	Yetki: görevin kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu bütün atamaları, alt ekibin lideri yalnız kendi alt ekibinin kişilerini görür; DK grubu ya da global:read rolü bütün atamaları okur (canReview false).
 //	@ID				listTaskAssignments
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
 //	@Success		200	{array}	workspace.AssignmentLine
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"İnceleyici ya da Privileged okuyucu değil, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		403	{object}	openapi.Problem	"Atamaları inceleyemiyor ve DK grubu ya da global:read rolü yok, çalışma alanını okuyamıyor ya da servis hesabı"
+//	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz, çağıran görevi okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/assignments [get]
 func (h *WorkspaceHandler) ListAssignments(c fiber.Ctx) error {
 	p, id, err := taskRoute(c)
@@ -412,19 +432,21 @@ func (h *WorkspaceHandler) ListAssignments(c fiber.Ctx) error {
 // GetAssignment answers GET …/tasks/{taskId}/assignments/{userId}.
 //
 //	@Summary		Atamayı getir
-//	@Description	Bir kişinin ataması bütün sürümleriyle (yeniden eskiye); can (submit, review, comment). Kişinin kendi atamasında canSubmit ve gerekirse submitRefusal (task_not_open, assignment_excused, assignment_accepted, submission_closed, not_in_scope). Yetki: atamanın kişisi, inceleyicileri (kapsamı yöneten Lider, Privileged; kendi alt ekibinin kişisi için alt ekip Lideri) ve Privileged okuyucu (DK, global:read); başkasına 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Bir kişinin atamasını bütün sürümleriyle (yeniden eskiye) verir; can (submit, review, comment) çağıranın yapabileceklerini gösterir. Kişinin kendi atamasında canSubmit döner; teslim edemiyorsa nedeni submitRefusal'dadır (task_not_open, assignment_excused, assignment_accepted, submission_closed, not_in_scope).
+//	@Description
+//	@Description	Yetki: atamanın kişisi; inceleyicileri (görevin kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu; kendi alt ekibinin kişisi için alt ekibin lideri); DK grubu ya da global:read rolü (yalnız okur).
 //	@ID				getTaskAssignment
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
-//	@Param			userId	path	string	true	"Atamanın kişisi (kişi kimliği)"	format(uuid)
+//	@Param			userId	path	string	true	"Atamanın kişisinin kimliği"	format(uuid)
 //	@Success		200	{object}	workspace.AssignmentDetail
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Görev ya da atama yok, kimlik geçersiz, ya da çağıran atamanın kişisi, inceleyicisi ya da Privileged okuyucu değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Görev ya da atama yok, kimlik geçersiz, çağıran atamayı okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/assignments/{userId} [get]
 func (h *WorkspaceHandler) GetAssignment(c fiber.Ctx) error {
 	p, id, person, err := assignmentRoute(c)
@@ -442,23 +464,25 @@ func (h *WorkspaceHandler) GetAssignment(c fiber.Ctx) error {
 // {dueAt, excused}.
 //
 //	@Summary		Kişinin teslim tarihini ya da muafiyetini değiştir
-//	@Description	dueAt kişiye özel uzatma (ileride ve görevin teslim tarihinden önce olamaz, değilse 400; null uzatmayı geri alır) ve/veya excused (muafiyet). Muafiyet puanı ve incelemeyi temizler; geri alınınca sürümü varsa submitted, yoksa assigned olur. İkisi de yoksa 400. Taslak ya da arşivlenmiş görev 409 task_not_open. Yetki: kişinin inceleyicisi (görevin kapsamını yöneten Lider, Privileged: ADMIN, YK; kendi alt ekibinin kişisi için alt ekip Lideri; kendisi hariç); Privileged okuyucu 403, atamayı okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Kişiye özel teslim tarihini (dueAt) ve muafiyeti (excused) değiştirir; en az biri gönderilmelidir. dueAt gelecekte olmalı ve görevin teslim tarihinden önce olamaz; null uzatmayı geri alır. Muafiyet puanı ve incelemeyi siler; muafiyet geri alınınca atama, sürümü varsa submitted, yoksa assigned olur.
+//	@Description
+//	@Description	Yetki: kişinin inceleyicisi (görevin kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu; kendi alt ekibinin kişisi için alt ekibin lideri). Kimse kendi atamasını değiştiremez.
 //	@ID				updateTaskAssignment
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
-//	@Param			userId	path	string	true	"Atamanın kişisi (kişi kimliği)"	format(uuid)
+//	@Param			userId	path	string	true	"Atamanın kişisinin kimliği"	format(uuid)
 //	@Param			body	body	workspaceAssignmentBody	true	"Uzatma ve/veya muafiyet"
 //	@Success		200	{object}	workspace.AssignmentDetail
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, bilinmeyen alan, boş ya da tarih geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"İnceleyici değil, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Görev ya da atama yok, kimlik geçersiz, ya da çağıran atamanın kişisi, inceleyicisi ya da Privileged okuyucu değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		404	{object}	openapi.Problem	"Görev ya da atama yok, kimlik geçersiz, çağıran atamayı okuyamıyor ya da ekipte çalışma alanı kapalı"
 //	@Failure		409	{object}	openapi.Problem	"Görev açık değil (task_not_open)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/assignments/{userId} [patch]
 func (h *WorkspaceHandler) UpdateAssignment(c fiber.Ctx) error {
 	p, id, person, err := assignmentRoute(c)
@@ -480,23 +504,25 @@ func (h *WorkspaceHandler) UpdateAssignment(c fiber.Ctx) error {
 // {decision, comment, score}.
 //
 //	@Summary		Teslimi incele
-//	@Description	Son sürümü kabul eder (accept) ya da düzeltme ister (return). version incelenen sürüm (zorunlu; arada yenisi geldiyse 409 submission_changed). score yalnız görevin maxScore'u varsa, 0 ile o arasında (değilse 400; null puanı temizler). comment en çok 2 000 karakter. dueAt yalnız return ile: kişiye aynı adımda yeni teslim tarihi (uzatma kuralıyla). Durumu ve puanı yazar, incelemeyi konuşmaya ekler. Teslim yoksa 409 not_submitted; taslak ya da arşivlenmiş görev 409 task_not_open. Yetki: kişinin inceleyicisi (görevin kapsamını yöneten Lider, Privileged: ADMIN, YK; kendi alt ekibinin kişisi için alt ekip Lideri; kendisi hariç); Privileged okuyucu 403, atamayı okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Atamanın son sürümünü kabul eder (decision: accept) ya da düzeltme ister (return). version incelenen sürümdür ve zorunludur; score yalnız görevde maxScore varsa 0 ile maxScore arasında verilir (null puanı siler); comment en çok 2 000 karakterdir. return ile birlikte dueAt verilirse kişiye uzatma kurallarıyla yeni teslim tarihi verilir; inceleme atamanın konuşmasına da eklenir.
+//	@Description
+//	@Description	Yetki: kişinin inceleyicisi (görevin kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu; kendi alt ekibinin kişisi için alt ekibin lideri). Kimse kendi atamasını inceleyemez.
 //	@ID				reviewTaskAssignment
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
-//	@Param			userId	path	string	true	"Atamanın kişisi (kişi kimliği)"	format(uuid)
+//	@Param			userId	path	string	true	"Atamanın kişisinin kimliği"	format(uuid)
 //	@Param			body	body	workspace.ReviewInput	true	"İnceleme"
 //	@Success		200	{object}	workspace.AssignmentDetail
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, bilinmeyen alan ya da alan kuralı bozuk (version, decision, score, comment, dueAt)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"İnceleyici değil, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Görev ya da atama yok, kimlik geçersiz, ya da çağıran atamanın kişisi, inceleyicisi ya da Privileged okuyucu değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		404	{object}	openapi.Problem	"Görev ya da atama yok, kimlik geçersiz, çağıran atamayı okuyamıyor ya da ekipte çalışma alanı kapalı"
 //	@Failure		409	{object}	openapi.Problem	"Görev açık değil (task_not_open), teslim yok (not_submitted) ya da yeni sürüm geldi (submission_changed)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/assignments/{userId}/review [post]
 func (h *WorkspaceHandler) Review(c fiber.Ctx) error {
 	p, id, person, err := assignmentRoute(c)
@@ -517,19 +543,21 @@ func (h *WorkspaceHandler) Review(c fiber.Ctx) error {
 // Comments answers GET …/tasks/{taskId}/assignments/{userId}/comments.
 //
 //	@Summary		Atamanın konuşmasını listele
-//	@Description	Atama altındaki konuşma, eskiden yeniye: yazar (authorId, ad; silinmiş yazarda erased true), body, incelemeyse decision ve score, createdAt. Yetki: atamanın kişisi, inceleyicileri ve Privileged okuyucu (DK, global:read; yalnız okur); başkasına 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Atamanın konuşmasını eskiden yeniye verir: yazar (authorId, ad; hesabı silinmiş yazarda erased true), body, inceleme kaydıysa decision ve score, createdAt.
+//	@Description
+//	@Description	Yetki: atamanın kişisi ve inceleyicileri; DK grubu ya da global:read rolü (yalnız okur).
 //	@ID				listAssignmentComments
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
-//	@Param			userId	path	string	true	"Atamanın kişisi (kişi kimliği)"	format(uuid)
+//	@Param			userId	path	string	true	"Atamanın kişisinin kimliği"	format(uuid)
 //	@Success		200	{array}	workspace.Comment
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Görev ya da atama yok, kimlik geçersiz, ya da çağıran atamanın kişisi, inceleyicisi ya da Privileged okuyucu değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Görev ya da atama yok, kimlik geçersiz, çağıran atamayı okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/assignments/{userId}/comments [get]
 func (h *WorkspaceHandler) Comments(c fiber.Ctx) error {
 	p, id, person, err := assignmentRoute(c)
@@ -551,23 +579,25 @@ type commentBody struct {
 // {body}.
 //
 //	@Summary		Atamaya yorum yaz
-//	@Description	Atamanın konuşmasına 1–2 000 karakterlik yorum ekler. Taslak ya da arşivlenmiş görev 409 task_not_open. Yetki: atamanın kişisi ve inceleyicileri; Privileged okuyucu (DK, global:read) 403, başkasına 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Atamanın konuşmasına 1–2 000 karakterlik yorum ekler.
+//	@Description
+//	@Description	Yetki: atamanın kişisi ve inceleyicileri.
 //	@ID				addAssignmentComment
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
-//	@Param			userId	path	string	true	"Atamanın kişisi (kişi kimliği)"	format(uuid)
+//	@Param			userId	path	string	true	"Atamanın kişisinin kimliği"	format(uuid)
 //	@Param			body	body	commentBody	true	"Yorum"
 //	@Success		201	{object}	workspace.Comment
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, bilinmeyen alan, yorum boş ya da 2 000 karakterden uzun"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Kişi ya da inceleyici değil, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Görev ya da atama yok, kimlik geçersiz, ya da çağıran atamanın kişisi, inceleyicisi ya da Privileged okuyucu değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		403	{object}	openapi.Problem	"Atamanın kişisi ya da inceleyicisi değil, çalışma alanını okuyamıyor ya da servis hesabı"
+//	@Failure		404	{object}	openapi.Problem	"Görev ya da atama yok, kimlik geçersiz, çağıran atamayı okuyamıyor ya da ekipte çalışma alanı kapalı"
 //	@Failure		409	{object}	openapi.Problem	"Görev açık değil (task_not_open)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/assignments/{userId}/comments [post]
 func (h *WorkspaceHandler) AddComment(c fiber.Ctx) error {
 	p, id, person, err := assignmentRoute(c)
@@ -590,23 +620,25 @@ func (h *WorkspaceHandler) AddComment(c fiber.Ctx) error {
 // /v1/media's (media_scanning, media_rejected).
 //
 //	@Summary		Teslim dosyasına okuma bağlantısı al
-//	@Description	Kişinin kendi sürümlerinden birindeki dosya için beş dakikalık, token'sız açılan okuma bağlantısı (url, expiresAt); her bağlantı ve her açılış erişim günlüğüne yazılır. Dosya bu atamanın değilse 404. Tarama sürüyorsa 409 media_scanning (retryAfterSeconds, Retry-After); tarama reddettiyse dosya silinmiştir, 410 media_rejected (scanResult). Özel Media kapalıysa 422 private_media_disabled. Yetki: atamanın kişisi, inceleyicileri ve Privileged okuyucu (DK, global:read); başkasına 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Atamanın sürümlerindeki bir dosya için beş dakika geçerli, token'sız açılan okuma bağlantısı (url, expiresAt) verir. Dosya bu atamanın bir sürümüne ait olmalıdır.
+//	@Description
+//	@Description	Yetki: atamanın kişisi ve inceleyicileri; DK grubu ya da global:read rolü (yalnız okur).
 //	@ID				createSubmissionFileLink
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
-//	@Param			userId	path	string	true	"Atamanın kişisi (kişi kimliği)"	format(uuid)
-//	@Param			mediaId	path	string	true	"Dosyanın Media kimliği"	format(uuid)
+//	@Param			userId	path	string	true	"Atamanın kişisinin kimliği"	format(uuid)
+//	@Param			mediaId	path	string	true	"Dosyanın medya kimliği"	format(uuid)
 //	@Success		201	{object}	media.ReadLink
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Dosya bu atamanın değil, görev ya da atama yok, kimlik geçersiz ya da çağıran okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		404	{object}	openapi.Problem	"Dosya bu atamanın değil, görev ya da atama yok, kimlik geçersiz, çağıran atamayı okuyamıyor ya da ekipte çalışma alanı kapalı"
 //	@Failure		409	{object}	openapi.Problem	"Dosya taranıyor (media_scanning; retryAfterSeconds)"
-//	@Failure		410	{object}	openapi.Problem	"Tarama dosyayı reddetti, silindi (media_rejected; scanResult)"
-//	@Failure		422	{object}	openapi.Problem	"Özel Media kapalı (private_media_disabled)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		410	{object}	openapi.Problem	"Tarama dosyayı reddetti ve dosya silindi (media_rejected; scanResult)"
+//	@Failure		422	{object}	openapi.Problem	"Özel medya bu ortamda kapalı (private_media_disabled)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/assignments/{userId}/files/{mediaId}/link [post]
 func (h *WorkspaceHandler) FileLink(c fiber.Ctx) error {
 	p, id, person, err := assignmentRoute(c)

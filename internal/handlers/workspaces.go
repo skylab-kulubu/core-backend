@@ -104,17 +104,19 @@ func workspaceAnswer(c fiber.Ctx, status int, v any) error {
 
 // MyWork answers GET /v1/users/me/work.
 //
-//	@Summary		İşlerim'i getir
-//	@Description	Girişli kişinin İşlerim sayfası: çalışma alanı açık olan ve üyesi ya da Lideri olduğu üst ekipler (teams, oradaki rolüyle: leader, subteam_leader, member; Keycloak'tan şimdi okunur), bu ekiplerin bugün (İstanbul) ve sonraki 14 gündeki planlı ve açık toplantılarından kapsamını okuduğu toplantılar (meetings, başlangıca göre; her birinde kendi yoklaması mine ve ekibi team), kendi yoklama oranları (attendanceRates: ekip ve döneme göre Var, Geç, Mazeretli, Yok sayıları; rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null; current bugünün dönemi; yalnız kapanmış ve arşivde olmayan toplantılar) ve yayımlanmış görevlerdeki açık atamaları (tasks: assigned, submitted, returned; teslim tarihi 30 gün öncesinden sonra olanlar, kişinin kendi teslim tarihine göre; assignment'ta canSubmit ve gerekirse submitRefusal). Ekibi yoksa listeler boş. Başkasının oranını kimse görmez. Yetki: her kişi; servis hesabı 403. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Summary		Kendi işlerini getir
+//	@Description	Çağıran kişinin çalışma alanı açık ekiplerdeki işlerini tek yanıtta verir: üyesi ya da lideri olduğu üst ekipler ve oradaki rolü (teams), bu ekiplerin bugünden (İstanbul saati) 14 gün sonrasına kadarki planlı ve yoklaması açık toplantıları (meetings, başlangıca göre; her birinde kendi yoklaması mine), ekip ve döneme göre yoklama oranları (attendanceRates) ve yayımlanmış görevlerdeki açık atamaları (tasks). Yoklama oranı (Var + Geç) / (Var + Geç + Yok) olarak yalnız kapanmış ve arşivlenmemiş toplantılardan hesaplanır; payda sıfırsa null'dur. tasks, kişiye özel teslim tarihi 30 günden daha önce geçmemiş assigned, submitted ve returned atamaları içerir; ekibi olmayan kişide listeler boştur.
+//	@Description
+//	@Description	Yetki: her kişi; yanıt yalnız çağıranın kendi verisini içerir.
 //	@ID				getMyWork
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
 //	@Success		200	{object}	workspace.Work
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"TEAM_WORKSPACE off (rota yok)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabı token'ı"
+//	@Failure		404	{object}	openapi.Problem	"Özellik bu ortamda kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/users/me/work [get]
 func (h *WorkspaceHandler) MyWork(c fiber.Ctx) error {
 	p, err := workspaceCaller(c)
@@ -131,17 +133,19 @@ func (h *WorkspaceHandler) MyWork(c fiber.Ctx) error {
 // Get answers GET /v1/workspaces/{groupId}.
 //
 //	@Summary		Çalışma alanı özetini getir
-//	@Description	Ekibin çalışma alanı özeti: ekip (team), çağıranın rolü (role: leader bütün ekibi yönetir; privileged ADMIN, YK; subteam_leader bir alt ekibi yönetir; member; reader DK ya da global:read, üye değilse), can (read; manage bütün ekip için; manageSome en az bir alt ekip için), alt ekipler (subTeams, kapsam seçicisi için; canManage her birinin) ve ekip ayarları (settings: lateAfterMinutes, absenceNoticeExcused; PUT /v1/groups/{id}/settings yazar). Yetki: çalışma alanını okuyan kişi: ekipte ya da altındaki bir grupta üye, ekibi ya da bir alt ekibini yöneten Lider, Privileged (ADMIN, YK: workspace:manage), Privileged okuyucu (DK, global:read); öteki kişiler ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Ekibin çalışma alanı özetini verir: ekip (team), çağıranın rolü (role), yapabilecekleri (can: read; manage bütün ekip için; manageSome en az bir alt ekip için), alt ekipler ve her birini yönetip yönetemediği (subTeams, canManage) ve ekip ayarları (settings: lateAfterMinutes, absenceNoticeExcused). role değerleri: leader (ekibi yönetir), subteam_leader (bir alt ekibi yönetir), member, privileged (workspace:manage rolü, ADMIN ya da YK grubu), reader (ekipte olmayan DK grubu üyesi ya da global:read rolü). Ayarlar PUT /v1/groups/{id}/settings ile değişir.
+//	@Description
+//	@Description	Yetki: ekibin ya da altındaki bir grubun üyesi, ekibi ya da bir alt ekibini yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur).
 //	@ID				getWorkspace
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Success		200	{object}	workspace.Summary
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId} [get]
 func (h *WorkspaceHandler) Get(c fiber.Ctx) error {
 	p, err := workspaceCaller(c)
@@ -158,18 +162,20 @@ func (h *WorkspaceHandler) Get(c fiber.Ctx) error {
 // ListSeries answers GET /v1/workspaces/{groupId}/meeting-series.
 //
 //	@Summary		Toplantı serilerini listele
-//	@Description	Ekibin haftalık toplantı serilerinden çağıranın kapsamını okuduklarını döner (kapsamın üyesi, yöneten Lider, Privileged, Privileged okuyucu). archived=true yalnız arşivlenmiş serileri verir. Yetki: çalışma alanını okuyan kişi; çalışma alanını okuyamayan kişi (ekipte değil, Lider değil, Privileged değil) ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Ekibin haftalık toplantı serilerinden çağıranın okuyabildiklerini döner. archived=true yalnız arşivlenmiş serileri verir.
+//	@Description
+//	@Description	Yetki: ekibin ya da altındaki bir grubun üyesi, ekibi ya da bir alt ekibini yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur).
 //	@ID				listMeetingSeries
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			archived	query	string	false	"true: arşivlenmiş seriler"	Enums(true)
 //	@Success		200	{array}	workspace.Series
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meeting-series [get]
 func (h *WorkspaceHandler) ListSeries(c fiber.Ctx) error {
 	p, err := workspaceCaller(c)
@@ -186,20 +192,22 @@ func (h *WorkspaceHandler) ListSeries(c fiber.Ctx) error {
 // CreateSeries answers POST /v1/workspaces/{groupId}/meeting-series.
 //
 //	@Summary		Toplantı serisi oluştur
-//	@Description	Haftalık toplantı serisi açar ve sonraki sekiz haftanın toplantılarını hemen oluşturur (sonra her 15 dakikada iş tamamlar; bitmiş gün oluşturulmaz). Alanlar: weekday 1 (Pazartesi) … 7 (Pazar), startTime "18:00" ve durationMinutes (5–720) İstanbul saatiyle; title 1–120, location en çok 200, onlineUrl http(s) adresi (en çok 500), startsOn gün (verilmezse bugün), endsOn gün (başlangıçtan en çok 400 gün sonra; "" bitişi temizler), leadersIncluded (varsayılan true), scope (ekibin alt ekipleri, en çok 20; boş ya da ekibin kendi kimliği bütün ekip; Lider grubu, alan ya da başka ekip 400 scope_invalid). Kural dışı alan ya da bilinmeyen alan 400. Yetki: verilen kapsamı yöneten Lider (alt ekip Lideri yalnız kendi alt ekibine) ya da Privileged (ADMIN, YK: workspace:manage); üye ve Privileged okuyucu (DK, global:read) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Haftalık toplantı serisi açar ve sonraki sekiz haftanın toplantılarını hemen oluşturur; seri sürdükçe sekiz haftalık pencere düzenli olarak tamamlanır, geçmiş günlere toplantı oluşturulmaz. Alanlar: weekday 1 (Pazartesi)–7 (Pazar); startTime (ör. "18:00") ve durationMinutes (5–720) İstanbul saatiyle; title 1–120 karakter; location en çok 200 karakter; onlineUrl en çok 500 karakterlik http(s) adresi; startsOn gün (verilmezse bugün); endsOn gün, başlangıçtan en çok 400 gün sonra ("" bitişi siler); leadersIncluded (varsayılan true); scope ekibin en çok 20 alt ekibi (boş ya da ekibin kendi kimliği bütün ekip demektir). Bilinmeyen alan kabul edilmez.
+//	@Description
+//	@Description	Yetki: verilen kapsamı yöneten lider (alt ekibin lideri yalnız kendi alt ekibi için), workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				createMeetingSeries
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			body	body	workspace.SeriesInput	true	"Seri"
 //	@Success		201	{object}	workspace.Series
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, alan kuralı bozuk ya da kapsam geçersiz (scope_invalid)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meeting-series [post]
 func (h *WorkspaceHandler) CreateSeries(c fiber.Ctx) error {
 	p, err := workspaceCaller(c)
@@ -220,21 +228,23 @@ func (h *WorkspaceHandler) CreateSeries(c fiber.Ctx) error {
 // UpdateSeries answers PATCH /v1/workspaces/{groupId}/meeting-series/{seriesId}.
 //
 //	@Summary		Toplantı serisini değiştir
-//	@Description	Gövdede gönderilen alanları yazar; gönderilmeyen kalır. Alanlar POST'takiyle aynı: weekday 1 (Pazartesi) … 7 (Pazar), startTime "18:00" ve durationMinutes (5–720) İstanbul saatiyle; title 1–120, location en çok 200, onlineUrl http(s) adresi (en çok 500), startsOn gün (verilmezse bugün), endsOn gün (başlangıçtan en çok 400 gün sonra; "" bitişi temizler), leadersIncluded (varsayılan true), scope (ekibin alt ekipleri, en çok 20; boş ya da ekibin kendi kimliği bütün ekip; Lider grubu, alan ya da başka ekip 400 scope_invalid). Değişiklik yalnız seriden geldiği gibi duran, henüz başlamamış planlı gelecek toplantılara yerinde uygulanır (kimlik ve mazeretler kalır); serinin artık olmayan günü mazeretleriyle silinir, yeni gün hemen oluşturulur; tek başına değiştirilmiş, iptal edilmiş ya da yapılmış toplantı kalır. Arşivlenmiş seri 404. Yetki: serinin kapsamını (ve yeni kapsamı) yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Gövdede gönderilen alanları değiştirir, gönderilmeyenler aynı kalır; alan kuralları seri oluşturmadaki gibidir. Değişiklik, seriden geldiği gibi duran ve henüz başlamamış planlı toplantılara yerinde uygulanır (kimlikleri ve mazeretleri kalır); serinin artık kapsamadığı günlerin toplantıları mazeretleriyle silinir, yeni günlerin toplantıları hemen oluşturulur. Tek başına değiştirilmiş, iptal edilmiş ya da yapılmış toplantılar değişmez.
+//	@Description
+//	@Description	Yetki: serinin kapsamını ve yeni kapsamı yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				updateMeetingSeries
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			seriesId	path	string	true	"Seri kimliği"	format(uuid)
 //	@Param			body	body	workspace.SeriesInput	true	"Değişecek alanlar"
 //	@Success		200	{object}	workspace.Series
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, alan kuralı bozuk ya da kapsam geçersiz (scope_invalid)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Seriyi ya da yeni kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Seri yok, arşivde, kimlik geçersiz ya da okunamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Seri yok, arşivde, kimlik geçersiz, çağıran seriyi okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meeting-series/{seriesId} [patch]
 func (h *WorkspaceHandler) UpdateSeries(c fiber.Ctx) error {
 	p, err := workspaceCaller(c)
@@ -259,18 +269,20 @@ func (h *WorkspaceHandler) UpdateSeries(c fiber.Ctx) error {
 // ArchiveSeries answers DELETE /v1/workspaces/{groupId}/meeting-series/{seriesId}.
 //
 //	@Summary		Toplantı serisini arşivle
-//	@Description	Seriyi durdurur: artık toplantı oluşturmaz; kimsenin tek başına değiştirmediği gelecek toplantıları da arşivlenir, yapılmışlar kalır. Arşivlenmiş seri 404. Yetki: serinin kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Seriyi durdurur; seri artık toplantı oluşturmaz. Tek başına değiştirilmemiş gelecek toplantıları da arşivlenir, yapılmış toplantılar kalır.
+//	@Description
+//	@Description	Yetki: serinin kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				archiveMeetingSeries
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			seriesId	path	string	true	"Seri kimliği"	format(uuid)
 //	@Success		204	"Arşivlendi"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Seriyi yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Seri yok, arşivde, kimlik geçersiz ya da okunamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Seri yok, arşivde, kimlik geçersiz, çağıran seriyi okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meeting-series/{seriesId} [delete]
 func (h *WorkspaceHandler) ArchiveSeries(c fiber.Ctx) error {
 	p, err := workspaceCaller(c)
@@ -291,12 +303,14 @@ func (h *WorkspaceHandler) ArchiveSeries(c fiber.Ctx) error {
 // status=&season=&series=&scope=&archived=.
 //
 //	@Summary		Toplantıları listele
-//	@Description	Ekibin toplantılarından çağıranın kapsamını okuduklarını başlangıca göre döner; her birinde can (manage, self) ve kapsamındaysa kendi yoklaması mine. Süzgeçler: from ve to RFC 3339 zaman (from'dan sonra biten, to'dan önce başlayan), status virgüllü liste (scheduled, open, closed, cancelled), season ve series kimlik, scope bir grup kimliği (ekibin kendi kimliği: bütün ekibin toplantıları), archived=true yalnız arşivlenmişler. Geçersiz süzgeç 400. Yetki: çalışma alanını okuyan kişi; çalışma alanını okuyamayan kişi (ekipte değil, Lider değil, Privileged değil) ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Ekibin toplantılarından çağıranın okuyabildiklerini başlangıca göre sıralı döner; her toplantıda çağıranın yapabilecekleri (can: manage, self) ve kapsamındaysa kendi yoklaması (mine) bulunur. Süzgeçler: from'dan sonra biten ve to'dan önce başlayan toplantılar (RFC 3339), status virgüllü durum listesi, season ve series kimlikleri, scope bir grup kimliği (ekibin kendi kimliği bütün ekibin toplantılarını verir), archived=true yalnız arşivlenmiş toplantılar.
+//	@Description
+//	@Description	Yetki: ekibin ya da altındaki bir grubun üyesi, ekibi ya da bir alt ekibini yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur).
 //	@ID				listWorkspaceMeetings
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			from	query	string	false	"Bu zamandan sonra bitenler (RFC 3339)"	format(date-time)
 //	@Param			to	query	string	false	"Bu zamandan önce başlayanlar (RFC 3339)"	format(date-time)
 //	@Param			status	query	string	false	"Virgüllü durum listesi: scheduled, open, closed, cancelled"
@@ -308,8 +322,8 @@ func (h *WorkspaceHandler) ArchiveSeries(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Süzgeç geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings [get]
 func (h *WorkspaceHandler) ListMeetings(c fiber.Ctx) error {
 	p, err := workspaceCaller(c)
@@ -363,20 +377,22 @@ func (h *WorkspaceHandler) ListMeetings(c fiber.Ctx) error {
 // CreateMeeting answers POST /v1/workspaces/{groupId}/meetings.
 //
 //	@Summary		Toplantı oluştur
-//	@Description	Seriden bağımsız tek toplantı açar (status scheduled). Alanlar: title 1–120, startsAt (yeni toplantıda zorunlu), endsAt ya da durationMinutes (5–720 dakika), location en çok 200, onlineUrl http(s) adresi (en çok 500), agenda HTML'siz Markdown metni (en çok 10 000), leadersIncluded (Liderler bekleniyor mu; varsayılan true), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz grup 400 scope_invalid). Dönemi başlangıcının düştüğü dönem, yoksa etkin dönem; geç kalma süresi ekibin ayarından kopyalanır. Kural dışı ya da bilinmeyen alan 400. Yetki: verilen kapsamı yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); üye ve Privileged okuyucu (DK, global:read) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Seriye bağlı olmayan tek bir toplantı açar (status scheduled). Alanlar: title 1–120 karakter; startsAt ile endsAt ya da durationMinutes (5–720 dakika) zorunlu; location en çok 200 karakter; onlineUrl en çok 500 karakterlik http(s) adresi; agenda HTML içermeyen Markdown, en çok 10 000 karakter; leadersIncluded liderlerin de beklenip beklenmediği (varsayılan true); scope ekibin en çok 20 alt ekibi (boş bütün ekip demektir). Toplantı, başlangıcının düştüğü döneme, yoksa etkin döneme bağlanır; geç kalma süresi ekibin ayarından alınır. Bilinmeyen alan kabul edilmez.
+//	@Description
+//	@Description	Yetki: verilen kapsamı yöneten lider (alt ekibin lideri yalnız kendi alt ekibi için), workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				createWorkspaceMeeting
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			body	body	workspace.MeetingInput	true	"Toplantı"
 //	@Success		201	{object}	workspace.MeetingView
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, alan kuralı bozuk, startsAt ya da süre yok, kapsam geçersiz (scope_invalid)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings [post]
 func (h *WorkspaceHandler) CreateMeeting(c fiber.Ctx) error {
 	p, err := workspaceCaller(c)
@@ -411,18 +427,20 @@ func meetingRoute(c fiber.Ctx) (authz.Principal, uuid.UUID, error) {
 // GetMeeting answers GET /v1/workspaces/{groupId}/meetings/{meetingId}.
 //
 //	@Summary		Toplantıyı getir
-//	@Description	Toplantı; can.manage çağıranın yönetip yönetmediği, can.self kapsamında olup olmadığı (kendi katılımı ve mazereti), mine kendi yoklaması (kapsam dışındaysa null; awaitingCode: yoklama açık ve satırı yok). Yetki: toplantının kapsamını okuyan kişi (kapsamın üyesi, yöneten Lider, Privileged, Privileged okuyucu); kapsamı okuyamayana 404, çalışma alanını okuyamayana ve servis hesabına 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Toplantıyı verir. can.manage çağıranın toplantıyı yönetip yönetemediğini, can.self kapsamda olup kendi katılımını ve mazeretini yazıp yazamayacağını gösterir. mine çağıranın kendi yoklamasıdır (kapsam dışındaysa null); awaitingCode, yoklama açıkken kişinin henüz kaydı yoksa true olur.
+//	@Description
+//	@Description	Yetki: toplantının kapsamındaki kişi, kapsamı yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur).
 //	@ID				getWorkspaceMeeting
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
 //	@Success		200	{object}	workspace.MeetingView
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz, çağıran toplantıyı okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId} [get]
 func (h *WorkspaceHandler) GetMeeting(c fiber.Ctx) error {
 	p, id, err := meetingRoute(c)
@@ -439,22 +457,24 @@ func (h *WorkspaceHandler) GetMeeting(c fiber.Ctx) error {
 // UpdateMeeting answers PATCH /v1/workspaces/{groupId}/meetings/{meetingId}.
 //
 //	@Summary		Toplantıyı değiştir
-//	@Description	Gövdede gönderilen alanları yazar; gönderilmeyen kalır. Alanlar POST'takiyle aynı: title 1–120, startsAt (yeni toplantıda zorunlu), endsAt ya da durationMinutes (5–720 dakika), location en çok 200, onlineUrl http(s) adresi (en çok 500), agenda HTML'siz Markdown metni (en çok 10 000), leadersIncluded (Liderler bekleniyor mu; varsayılan true), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz grup 400 scope_invalid). Zaman, kapsam ve leadersIncluded yalnız toplantı scheduled iken değişir; kapanmış, iptal edilmiş ya da arşivlenmiş toplantı 409 meeting_not_editable (araya başka değişiklik girdiyse de). Seriden gelen toplantı böyle değişince detached olur: serinin değişiklikleri artık ona ulaşmaz. Yetki: toplantının kapsamını (ve yeni kapsamı) yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Gövdede gönderilen alanları değiştirir, gönderilmeyenler aynı kalır; alan kuralları toplantı oluşturmadaki gibidir. Zaman, kapsam ve leadersIncluded yalnız toplantı planlıyken (scheduled) değişir; kapanmış, iptal edilmiş ya da arşivlenmiş toplantı değiştirilemez. Seriden gelen toplantı değiştirilince seriden ayrılır (detached) ve serinin sonraki değişiklikleri ona uygulanmaz.
+//	@Description
+//	@Description	Yetki: toplantının kapsamını ve yeni kapsamı yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				updateWorkspaceMeeting
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
 //	@Param			body	body	workspace.MeetingInput	true	"Değişecek alanlar"
 //	@Success		200	{object}	workspace.MeetingView
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, alan kuralı bozuk ya da kapsam geçersiz (scope_invalid)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı ya da yeni kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		409	{object}	openapi.Problem	"Toplantı değiştirilemez (meeting_not_editable)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz, çağıran toplantıyı okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		409	{object}	openapi.Problem	"Toplantı kapanmış, iptal edilmiş, arşivlenmiş, planlı değilken zamanı ya da kapsamı gönderildi ya da araya başka değişiklik girdi (meeting_not_editable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId} [patch]
 func (h *WorkspaceHandler) UpdateMeeting(c fiber.Ctx) error {
 	p, id, err := meetingRoute(c)
@@ -475,19 +495,21 @@ func (h *WorkspaceHandler) UpdateMeeting(c fiber.Ctx) error {
 // CancelMeeting answers POST …/meetings/{meetingId}/cancel.
 //
 //	@Summary		Toplantıyı iptal et
-//	@Description	Planlı (scheduled) toplantıyı iptal eder; başka durumda 409 meeting_not_scheduled. Serinin iptal edilen günü bir daha oluşturulmaz. Arşivlenmiş toplantı 404. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Planlı (scheduled) toplantıyı iptal eder. Seriden gelen toplantının iptal edilen günü yeniden oluşturulmaz.
+//	@Description
+//	@Description	Yetki: toplantının kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				cancelWorkspaceMeeting
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
 //	@Success		200	{object}	workspace.MeetingView
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, arşivde, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		409	{object}	openapi.Problem	"Toplantı planlı değil (meeting_not_scheduled)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, arşivde, kimlik geçersiz, çağıran toplantıyı okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		409	{object}	openapi.Problem	"Toplantı planlı değil ya da araya başka değişiklik girdi (meeting_not_scheduled)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/cancel [post]
 func (h *WorkspaceHandler) CancelMeeting(c fiber.Ctx) error {
 	p, id, err := meetingRoute(c)
@@ -504,19 +526,21 @@ func (h *WorkspaceHandler) CancelMeeting(c fiber.Ctx) error {
 // RestoreMeeting answers POST …/meetings/{meetingId}/restore.
 //
 //	@Summary		Toplantının iptalini geri al
-//	@Description	İptal edilmiş toplantıyı yeniden planlı yapar; iptal edilmemişse 409 meeting_not_cancelled, araya başka değişiklik girdiyse 409 meeting_not_scheduled. Arşivlenmiş toplantı 404. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	İptal edilmiş toplantıyı yeniden planlı (scheduled) duruma getirir.
+//	@Description
+//	@Description	Yetki: toplantının kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				restoreWorkspaceMeeting
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
 //	@Success		200	{object}	workspace.MeetingView
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, arşivde, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		409	{object}	openapi.Problem	"Toplantı iptal edilmemiş (meeting_not_cancelled) ya da araya değişiklik girdi (meeting_not_scheduled)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, arşivde, kimlik geçersiz, çağıran toplantıyı okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		409	{object}	openapi.Problem	"Toplantı iptal edilmemiş (meeting_not_cancelled) ya da araya başka değişiklik girdi (meeting_not_scheduled)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/restore [post]
 func (h *WorkspaceHandler) RestoreMeeting(c fiber.Ctx) error {
 	p, id, err := meetingRoute(c)
@@ -533,7 +557,11 @@ func (h *WorkspaceHandler) RestoreMeeting(c fiber.Ctx) error {
 // CheckIn answers POST /v1/workspaces/check-in {code, via?, meetingId?}.
 //
 //	@Summary		Yoklama koduyla katıl
-//	@Description	Toplantı ekranındaki altı haneli yoklama koduyla kişinin kendi yoklamasını yazar. Kod kişinin şu anki ekiplerinin açık toplantılarında aranır, sonra toplantının kapsamı denetlenir. Başlangıç artı toplantının lateAfterMinutes'ından sonra late, önce present. Kişinin satırı zaten varsa (kendi katılımı ya da yöneticinin işareti) değişmez: 200 ve already true. via: code (yazıldı, varsayılan) ya da qr. Kod kişinin iki toplantısında birden açıksa 409 ambiguous: options alanındaki toplantılardan birinin kimliği meetingId ile yeniden gönderilir. Yanlış kod 422 code_invalid (altı hane değil ya da hiçbir açık toplantıda yok) ve sayılır: son on dakikada beş yanlış koddan sonra 429 rate_limited (Retry-After başlığı ve retryAfterSeconds alanı). Sayılmayanlar: açık toplantının önceki dilimden gerçek kodu (422 code_expired, 10 dakikaya kadar), son 10 dakikada kapanmış toplantının kodu (409 meeting_closed), kapsam dışı (403 not_in_scope), hesabının silinmesi istenmiş ya da anonimleştirilmiş kişi (409 not_expected, satır yazılmaz). Bilinmeyen gövde alanı 400. Yetki: her kişi; servis hesabı 403. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Toplantıda gösterilen altı haneli yoklama koduyla çağıranın kendi yoklamasını yazar: başlangıçtan lateAfterMinutes dakika sonrasına kadar present, daha sonra late. Kişinin kaydı zaten varsa değişmez ve yanıtta already true döner. Kod, kişinin ekiplerindeki açık toplantılarda aranır; birden çok toplantıda açıksa yanıtın options alanı bu toplantıları verir ve istek birinin kimliği meetingId'de gönderilerek yinelenir. via code (varsayılan) ya da qr olur.
+//	@Description
+//	@Description	Son on dakikada beş yanlış koddan sonra yeni deneme bir süre kabul edilmez. Süresi geçmiş gerçek kod (10 dakikaya kadar), son 10 dakikada kapanmış toplantının kodu, kapsam dışı istek ve silinmesi istenmiş ya da anonimleştirilmiş hesap yanlış deneme sayılmaz; bu son durumda kayıt yazılmaz.
+//	@Description
+//	@Description	Yetki: her kişi; kod yalnız kişinin kapsamında olduğu toplantıda geçerlidir.
 //	@ID				checkInToMeeting
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
@@ -545,11 +573,11 @@ func (h *WorkspaceHandler) RestoreMeeting(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, bilinmeyen alan ya da via geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Servis hesabı ya da kişi toplantının kapsamında değil (not_in_scope)"
-//	@Failure		404	{object}	openapi.Problem	"TEAM_WORKSPACE off (rota yok)"
-//	@Failure		409	{object}	openapi.Problem	"Toplantının yoklaması kapandı (meeting_closed), hesap silinmekte (not_expected) ya da kod iki toplantıda açık (ambiguous; options)"
-//	@Failure		422	{object}	openapi.Problem	"Kod geçersiz (code_invalid) ya da eski dilimin kodu (code_expired)"
+//	@Failure		404	{object}	openapi.Problem	"Özellik bu ortamda kapalı"
+//	@Failure		409	{object}	openapi.Problem	"Toplantının yoklaması kapandı (meeting_closed), hesabın silinmesi istenmiş ya da hesap anonimleştirilmiş (not_expected) ya da kod birden çok toplantıda açık (ambiguous; options)"
+//	@Failure		422	{object}	openapi.Problem	"Kod geçersiz (code_invalid) ya da süresi geçmiş (code_expired)"
 //	@Failure		429	{object}	openapi.Problem	"Son on dakikada beş yanlış kod (rate_limited; retryAfterSeconds)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/check-in [post]
 func (h *WorkspaceHandler) CheckIn(c fiber.Ctx) error {
 	p, err := workspaceCaller(c)
@@ -570,19 +598,21 @@ func (h *WorkspaceHandler) CheckIn(c fiber.Ctx) error {
 // OpenAttendance answers POST …/meetings/{meetingId}/open.
 //
 //	@Summary		Yoklamayı aç
-//	@Description	Planlı toplantının yoklamasını açar (status open) ve yoklama kodunun sırrını üretir; başlangıçtan en erken 15 dakika önce (önce 409 attendance_not_yet), başka durumda ya da arşivliyse 409 meeting_not_scheduled. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Planlı toplantının yoklamasını açar (status open) ve yoklama kodlarını üretmeye başlar. Yoklama başlangıçtan en erken 15 dakika önce açılabilir.
+//	@Description
+//	@Description	Yetki: toplantının kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				openMeetingAttendance
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
 //	@Success		200	{object}	workspace.MeetingView
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		409	{object}	openapi.Problem	"Toplantı planlı değil (meeting_not_scheduled) ya da henüz erken (attendance_not_yet)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz, çağıran toplantıyı okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		409	{object}	openapi.Problem	"Toplantı planlı değil ya da arşivlenmiş (meeting_not_scheduled) ya da başlangıca 15 dakikadan çok var (attendance_not_yet)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/open [post]
 func (h *WorkspaceHandler) OpenAttendance(c fiber.Ctx) error {
 	p, id, err := meetingRoute(c)
@@ -599,19 +629,21 @@ func (h *WorkspaceHandler) OpenAttendance(c fiber.Ctx) error {
 // CloseAttendance answers POST …/meetings/{meetingId}/close.
 //
 //	@Summary		Yoklamayı kapat
-//	@Description	Açık yoklamayı kapatır (status closed); açık değilse 409 meeting_not_open. Kapsamdaki kişiler Keycloak'tan şimdi okunur ve dondurulur: satırı olmayan absent (source close) olur, mazeret bildirmişse ve ekip mazereti sayıyorsa excused (source notice). Liderler toplantı leadersIncluded false demedikçe sayılır. Kapanan toplantı yeniden açılmaz; satırları işaret almaya devam eder. Keycloak'tan kesin cevap alınamazsa yoklama açık kalır (503). Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Açık yoklamayı kapatır (status closed). Kapsamdaki kişiler o an Keycloak'tan okunur ve liste dondurulur: kaydı olmayan kişi absent (source: close) olur; mazeret bildirmişse ve ekip mazereti sayıyorsa excused (source: notice) olur. Liderler, toplantının leadersIncluded değeri false değilse listeye girer; kapanan yoklama yeniden açılmaz, ama kayıtlar işaretlenmeye devam edebilir.
+//	@Description
+//	@Description	Yetki: toplantının kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				closeMeetingAttendance
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
 //	@Success		200	{object}	workspace.MeetingView
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz, çağıran toplantıyı okuyamıyor ya da ekipte çalışma alanı kapalı"
 //	@Failure		409	{object}	openapi.Problem	"Yoklama açık değil (meeting_not_open)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı, yoklama açık kaldı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/close [post]
 func (h *WorkspaceHandler) CloseAttendance(c fiber.Ctx) error {
 	p, id, err := meetingRoute(c)
@@ -628,19 +660,21 @@ func (h *WorkspaceHandler) CloseAttendance(c fiber.Ctx) error {
 // Code answers GET …/meetings/{meetingId}/code.
 //
 //	@Summary		Yoklama kodunu getir
-//	@Description	Açık yoklamanın şu anki altı haneli kodu: toplantının sırrıyla toplantı kimliği ve 30 saniyelik dilim üzerinden HMAC-SHA256 (HOTP kırpması). Şu anki ve bir önceki dilimin kodu kabul edilir; kod saklanmaz. validUntil kodun ekrandan kalkacağı an, secondsLeft kalan saniye; panel yoklar ve QR'ı kendi çizer. Yoklama açık değilse 409 meeting_not_open. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); üye ve Privileged okuyucu (DK, global:read) 403; kaydı okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Açık yoklamanın şu anki altı haneli kodunu verir. Kod 30 saniyede bir değişir; şu anki ve bir önceki kod kabul edilir. validUntil kodun gösterilmesinin bittiği an, secondsLeft kalan saniyedir; istemci bu süre dolunca yeni kodu ister ve QR'ı kendisi çizer.
+//	@Description
+//	@Description	Yetki: toplantının kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				getMeetingCode
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
 //	@Success		200	{object}	workspace.Code
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz, çağıran toplantıyı okuyamıyor ya da ekipte çalışma alanı kapalı"
 //	@Failure		409	{object}	openapi.Problem	"Yoklama açık değil (meeting_not_open)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/code [get]
 func (h *WorkspaceHandler) Code(c fiber.Ctx) error {
 	p, id, err := meetingRoute(c)
@@ -657,18 +691,20 @@ func (h *WorkspaceHandler) Code(c fiber.Ctx) error {
 // Attendance answers GET …/meetings/{meetingId}/attendance.
 //
 //	@Summary		Yoklama listesini getir
-//	@Description	counts (present, late, excused, absent, pending, notices) toplantıyı okuyan herkese. rows (her kişinin userId, adı, status, source, markedAt, notice; ada göre) yalnız toplantıyı yönetene ve Privileged okuyucuya (DK, global:read); kimse yoksa []; üyeye null. mine çağıranın kendi yoklaması (kapsamında ya da satırı varsa). Yoklama kapanmadıkça kapsamda olup satırı olmayan kişi pending (hesabının silinmesi istenmiş ya da anonimleştirilmiş kişi hariç). notices yalnız listedeki kişilerin mazeretlerini sayar. Yetki: toplantıyı okuyan kişi; kaydı okuyamayana 404, çalışma alanını okuyamayana ve servis hesabına 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Toplantının yoklamasını verir. counts (present, late, excused, absent, pending, notices) toplantıyı okuyan herkese döner; rows (her kişinin userId, adı, status, source, markedAt, notice; ada göre) yalnız toplantıyı yönetene ve DK grubu ya da global:read rolüne döner (kimse yoksa []), öteki kişilere null'dur. mine çağıranın kendi kaydıdır (kapsamındaysa ya da kaydı varsa). Yoklama kapanana kadar kapsamda olup kaydı olmayan kişi pending sayılır (silinmesi istenmiş ya da anonimleştirilmiş hesaplar hariç); notices yalnız listedeki kişilerin mazeretlerini sayar.
+//	@Description
+//	@Description	Yetki: toplantının kapsamındaki kişi, kapsamı yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur).
 //	@ID				getMeetingAttendance
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
 //	@Success		200	{object}	workspace.AttendanceView
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz, çağıran toplantıyı okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/attendance [get]
 func (h *WorkspaceHandler) Attendance(c fiber.Ctx) error {
 	p, id, err := meetingRoute(c)
@@ -685,18 +721,20 @@ func (h *WorkspaceHandler) Attendance(c fiber.Ctx) error {
 // AttendanceChanges answers GET …/meetings/{meetingId}/attendance/changes.
 //
 //	@Summary		Yoklama değişikliklerini listele
-//	@Description	Yöneticilerin yoklama işaretleri: kişi, eski ve yeni durum, kim (changedBy), ne zaman ve dayanak (basis: leader ya da privileged). Yetki: toplantıyı yöneten Lider, Privileged (ADMIN, YK: workspace:manage) ve Privileged okuyucu (DK, global:read); üye 403, kaydı okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Yöneticilerin yoklamada yaptığı işaretleri verir: kişi, eski ve yeni durum, değiştiren (changedBy), zaman ve dayanak (basis: leader ya da privileged).
+//	@Description
+//	@Description	Yetki: toplantının kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur).
 //	@ID				listAttendanceChanges
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
 //	@Success		200	{array}	workspace.Change
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Yöneten ya da Privileged okuyucu değil, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor ve DK grubu ya da global:read rolü yok, çalışma alanını okuyamıyor ya da servis hesabı"
+//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz, çağıran toplantıyı okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/attendance/changes [get]
 func (h *WorkspaceHandler) AttendanceChanges(c fiber.Ctx) error {
 	p, id, err := meetingRoute(c)
@@ -717,13 +755,15 @@ type markBody struct {
 // Mark answers PUT …/meetings/{meetingId}/attendance/{userId} {status}.
 //
 //	@Summary		Kişinin yoklamasını işaretle
-//	@Description	Bir kişinin yoklama durumunu yazar (present, late, excused, absent; pending olmaz, 400). Yoklama açıkken kapsamda olan ya da satırı olan kişiye; kapandıktan sonra yalnız satırı olana (sonradan katılan beklenmez); hesabının silinmesi istenmiş ya da anonimleştirilmiş kişiye asla (409 not_expected). Yoklama açık ya da kapalı değilse 409 meeting_not_open. Her değişiklik eski ve yeni durum, kim ve dayanakla saklanır (attendance/changes). Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); üye ve Privileged okuyucu (DK, global:read) 403; kaydı okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Bir kişinin yoklama durumunu yazar: present, late, excused ya da absent (pending yazılamaz). Yoklama açıkken kapsamdaki ya da kaydı olan kişi, kapandıktan sonra yalnız kaydı olan kişi işaretlenebilir; silinmesi istenmiş ya da anonimleştirilmiş hesap işaretlenemez. Her değişiklik eski ve yeni durum, değiştiren ve dayanakla saklanır ve yoklama değişiklikleri listesinden okunur.
+//	@Description
+//	@Description	Yetki: toplantının kapsamını yöneten lider, workspace:manage rolü, ADMIN ya da YK grubu.
 //	@ID				markAttendance
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
 //	@Param			userId	path	string	true	"İşaretlenen kişinin kimliği"	format(uuid)
 //	@Param			body	body	markBody	true	"Yeni durum"
@@ -731,9 +771,9 @@ type markBody struct {
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, bilinmeyen alan ya da durum geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		409	{object}	openapi.Problem	"Yoklama açık ya da kapalı değil (meeting_not_open) ya da kişi beklenmiyor (not_expected)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz, çağıran toplantıyı okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		409	{object}	openapi.Problem	"Yoklama açılmamış ya da toplantı iptal edilmiş (meeting_not_open), kişi bu toplantıda beklenmiyor ya da hesabının silinmesi istenmiş (not_expected)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/attendance/{userId} [put]
 func (h *WorkspaceHandler) Mark(c fiber.Ctx) error {
 	p, id, err := meetingRoute(c)
@@ -762,22 +802,24 @@ type noticeBody struct {
 // PutNotice answers PUT …/meetings/{meetingId}/absence-notice {note}.
 //
 //	@Summary		Mazeret bildir
-//	@Description	Çağıranın kendi mazeretini yazar ya da değiştirir: tek satır, en çok 200 karakterlik not (boş olabilir; gövde de boş olabilir). Neden alanı yoktur; sağlık bilgisi yazılmamalı (KVKK). Not toplantıdan 30 gün sonra silinir. Ekip mazereti sayıyorsa kapanışta excused olur. Toplantı scheduled ya da open değilse (kapanmış, iptal) 409 meeting_not_editable. Yetki: toplantının kapsamındaki kişi (kendisi); kapsam dışı ve Privileged olarak okuyan 403, kaydı okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Çağıranın bu toplantı için mazeretini yazar ya da değiştirir. note en çok 200 karakterlik, tek satırlık isteğe bağlı açıklamadır; gövde boş da gönderilebilir. Not sağlık bilgisi içermemelidir ve toplantıdan 30 gün sonra silinir; ekip mazereti sayıyorsa kişi yoklama kapanınca excused olur. Mazeret yalnız toplantı planlıyken ya da yoklaması açıkken değişir.
+//	@Description
+//	@Description	Yetki: toplantının kapsamındaki kişi, yalnız kendisi için.
 //	@ID				putAbsenceNotice
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
 //	@Param			body	body	noticeBody	false	"Not; gövde gönderilmeyebilir"
 //	@Success		200	{object}	workspace.Notice
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, bilinmeyen alan ya da not 200 karakterden uzun"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kişi toplantının kapsamında değil, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		409	{object}	openapi.Problem	"Toplantının yoklaması kapandı ya da toplantı iptal (meeting_not_editable)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz, çağıran toplantıyı okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		409	{object}	openapi.Problem	"Toplantının yoklaması kapandı ya da toplantı iptal edildi (meeting_not_editable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/absence-notice [put]
 func (h *WorkspaceHandler) PutNotice(c fiber.Ctx) error {
 	p, id, err := meetingRoute(c)
@@ -800,19 +842,21 @@ func (h *WorkspaceHandler) PutNotice(c fiber.Ctx) error {
 // DeleteNotice answers DELETE …/meetings/{meetingId}/absence-notice.
 //
 //	@Summary		Mazereti geri al
-//	@Description	Çağıranın kendi mazeretini siler; mazeret yoksa 404. Toplantı scheduled ya da open değilse (kapanmış, iptal) 409 meeting_not_editable. Yetki: toplantının kapsamındaki kişi (kendisi); kapsam dışı 403, kaydı okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Çağıranın bu toplantıdaki mazeretini siler. Mazeret yalnız toplantı planlıyken ya da yoklaması açıkken silinir.
+//	@Description
+//	@Description	Yetki: toplantının kapsamındaki kişi, yalnız kendisi için.
 //	@ID				deleteAbsenceNotice
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
+//	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği (ekip kodu değil)"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
 //	@Success		204	"Silindi"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kişi toplantının kapsamında değil, çalışma alanını okuyamıyor ya da servis hesabı"
-//	@Failure		404	{object}	openapi.Problem	"Mazeret yok, toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		409	{object}	openapi.Problem	"Toplantının yoklaması kapandı ya da toplantı iptal (meeting_not_editable)"
-//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
+//	@Failure		404	{object}	openapi.Problem	"Mazeret yok, toplantı yok, kimlik geçersiz, çağıran toplantıyı okuyamıyor ya da ekipte çalışma alanı kapalı"
+//	@Failure		409	{object}	openapi.Problem	"Toplantının yoklaması kapandı ya da toplantı iptal edildi (meeting_not_editable)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After: 30)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/absence-notice [delete]
 func (h *WorkspaceHandler) DeleteNotice(c fiber.Ctx) error {
 	p, id, err := meetingRoute(c)
