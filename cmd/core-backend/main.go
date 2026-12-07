@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -59,6 +60,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/memlimit"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/news"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
@@ -80,6 +82,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 	"github.com/skylab-kulubu/core-backend/internal/usersync"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 func main() {
@@ -148,6 +151,18 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == instagramImportCommandName {
 		os.Exit(runInstagramImport(os.Args[2:], os.Getenv, os.Stdout))
+	}
+	// The observability contract (docs/observability.md): one JSON object
+	// per log line on stdout (slog, and the log package's lines through
+	// obslog's bridge), and OpenTelemetry tracing from the OTEL_*
+	// variables; without OTEL_EXPORTER_OTLP_ENDPOINT no span leaves the
+	// process. Before anything logs.
+	logHandler := obs.NewLogHandler(os.Stdout, obs.LogOptions{Service: serviceName})
+	slog.SetDefault(slog.New(logHandler))
+	obslog.Install(logHandler)
+	shutdownTracing, err := obs.Setup(context.Background(), obs.Config{ServiceName: serviceName})
+	if err != nil {
+		log.Fatal(err)
 	}
 	// A soft memory limit under the container's, so the collector works
 	// harder near it instead of the kernel killing core
@@ -1567,9 +1582,10 @@ func main() {
 		log.Print("apps launcher: Keycloak is not configured: only the apps everyone opens are answered")
 	}
 	app := httpx.New(httpx.Deps{
-		Users:        user.NewService(users, dir),
-		Identity:     identityService,
-		UserAccounts: userAccounts,
+		Observability: obs.NewHTTP(obs.HTTPOptions{}),
+		Users:         user.NewService(users, dir),
+		Identity:      identityService,
+		UserAccounts:  userAccounts,
 		Events: event.NewServiceWithOptions(events, az, event.ServiceOptions{
 			PublicBase:       cdnBase,
 			ImageAddressMode: imageAddressMode,
@@ -1675,6 +1691,13 @@ func main() {
 		StopWorkers: stopWorkers,
 		Wait:        workersStopped,
 		Close: append(gateClose,
+			closing{name: "tracing", close: func() {
+				flush, cancel := context.WithTimeout(context.Background(), tracingFlushTimeout)
+				defer cancel()
+				if err := shutdownTracing(flush); err != nil {
+					log.Printf("shutdown: tracing: %v", err)
+				}
+			}},
 			closing{name: "the readiness database pool", close: readinessDatabase.Close},
 			closing{name: "the database pool", close: pool.Close}),
 		Logf: log.Printf,
@@ -1703,7 +1726,7 @@ func sudoIntrospection(getenv func(string) string, issuer string) (authn.Introsp
 		URL:          issuer + "/protocol/openid-connect/token/introspect",
 		ClientID:     clientID,
 		ClientSecret: clientSecret,
-		HTTP:         &http.Client{Timeout: authn.DefaultIntrospectionTimeout},
+		HTTP:         &http.Client{Timeout: authn.DefaultIntrospectionTimeout, Transport: obs.Transport(nil)},
 		Timeout:      authn.DefaultIntrospectionTimeout,
 	}, true
 }
@@ -1849,7 +1872,7 @@ func newSkyNotify(base, realm, clientID, clientSecret, skyNotifyURL string, time
 	if missing && mail.MarkURLMissing() {
 		log.Print(mail.URLMissingLine)
 	}
-	client := &http.Client{Timeout: timeout}
+	client := &http.Client{Timeout: timeout, Transport: obs.Transport(nil)}
 	return &mail.SkyNotify{
 		BaseURL:    origin,
 		URLMissing: missing,
@@ -1989,7 +2012,7 @@ func newsPublisher(getenv func(string) string, mode news.Mode) (news.Inscribed, 
 	if !ok {
 		return nil, fmt.Errorf("%s needs KEYCLOAK_URL and KEYCLOAK_REALM: the publisher's token comes from core's realm", news.InscribedURLEnv)
 	}
-	client := &http.Client{Timeout: news.CallTimeout}
+	client := &http.Client{Timeout: news.CallTimeout, Transport: obs.Transport(nil)}
 	log.Printf("news publisher: on (%s, client %s)", news.InscribedURLEnv, config.ClientID)
 	return &news.HTTPInscribed{BaseURL: config.BaseURL, HTTP: client,
 		Tokens: &erasure.ClientCredentials{TokenURL: tokenURL, ClientID: config.ClientID, HTTP: client, Secret: config.Secret}}, nil

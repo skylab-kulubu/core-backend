@@ -5,9 +5,10 @@ import (
 	"log"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/skylab-kulubu/core-backend/internal/accessgate"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 func AccountAccessGate(reader accessgate.Reader, metricSets ...*accessgate.Metrics) fiber.Handler {
@@ -55,10 +56,10 @@ func logAccessDecision(logger *log.Logger, c fiber.Ctx, decision accessgate.Deci
 		Decision      string `json:"decision"`
 	}{
 		Event:         "account_access_gate",
-		CorrelationID: requestid.FromContext(c),
+		CorrelationID: obs.RequestID(c),
 		Decision:      string(decision),
 	})
 	if err == nil {
-		logger.Print(string(payload))
+		obslog.Print(c.Context(), logger, string(payload))
 	}
 }

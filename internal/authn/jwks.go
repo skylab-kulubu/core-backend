@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 type jwkRSA struct {
@@ -55,7 +56,7 @@ type JWKS struct {
 func NewJWKS(url string) *JWKS {
 	return &JWKS{
 		url:    url,
-		client: &http.Client{Timeout: 10 * time.Second},
+		client: &http.Client{Timeout: 10 * time.Second, Transport: obs.Transport(nil)},
 		now:    time.Now,
 		keys:   map[string]*rsa.PublicKey{},
 	}

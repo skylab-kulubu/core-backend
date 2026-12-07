@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/coreevents"
@@ -32,13 +33,16 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config eventsSettings,
 	keycloak *keycloakHandling, forms *formsfeed.Recorder, core *coreEventParts) (interface{ Prometheus() string }, <-chan struct{}) {
 	store := events.NewPostgres(pool)
 	cleanup := events.NewRetention(store, log.Printf)
+	// slog's records (docs/observability.md): the consumer's lines carry
+	// its span's trace_id and span_id; msg is the event's name.
+	cleanup.SetLogger(slog.Default())
 	cleanupStopped := cleanup.Run(ctx)
 	versionsStopped := formsfeed.RunVersionCleanup(ctx, pool, log.Printf)
 	var consumer *events.Consumer
 	consumerStopped := (<-chan struct{})(closedChannel())
 	if config.Enabled {
 		var err error
-		consumer, err = events.NewConsumer(config.Broker, store, events.Options{RetryExchange: retryExchange, Logf: log.Printf, Publishing: publishing})
+		consumer, err = events.NewConsumer(config.Broker, store, events.Options{RetryExchange: retryExchange, Logger: slog.Default(), Publishing: publishing})
 		if err != nil {
 			log.Fatal(err)
 		}

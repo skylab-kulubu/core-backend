@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,13 +12,13 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // auditedApp is the identity routes over dir with the Team audit record in
@@ -35,7 +36,7 @@ func auditedAppWith(t *testing.T, ident authn.Identity, dir *identity.Memory, au
 		authz.NewAuthorizer(authz.DefaultPolicy()), options)
 	h := NewIdentityHandler(svc)
 	app := fiber.New()
-	app.Use(requestid.New())
+	app.Use(obs.NewHTTP(obs.HTTPOptions{Logger: slog.New(slog.DiscardHandler)}).Middleware())
 	app.Use(func(c fiber.Ctx) error {
 		c.Locals(authn.LocalsIdentity, ident)
 		return c.Next()

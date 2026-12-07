@@ -25,7 +25,14 @@ const (
 	// returns and the process exits: the drain, then the background
 	// workers and the pools.
 	shutdownTimeout = 25 * time.Second
+	// tracingFlushTimeout bounds sending the last spans at shutdown, within
+	// shutdownTimeout (no exporter: nothing to send).
+	tracingFlushTimeout = 2 * time.Second
 )
+
+// serviceName is core's service name in the log lines and the traces when
+// OTEL_SERVICE_NAME is not set (docs/observability.md).
+const serviceName = "core-backend"
 
 // stopSignals is the context serve watches: it ends on SIGTERM (Docker's
 // stop) or SIGINT (Ctrl-C). Calling release restores the default, so a

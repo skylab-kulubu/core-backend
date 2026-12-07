@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -17,6 +16,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 type IdentityHandler struct {
@@ -145,7 +145,7 @@ func auditContext(c fiber.Ctx, p authz.Principal) context.Context {
 		return c.Context()
 	}
 	return teamaudit.WithActor(c.Context(), teamaudit.Actor{
-		ID: id, Basis: teamaudit.BasisPrivileged, Client: p.Client, CorrelationID: requestid.FromContext(c),
+		ID: id, Basis: teamaudit.BasisPrivileged, Client: p.Client, CorrelationID: obs.RequestID(c),
 	})
 }
 

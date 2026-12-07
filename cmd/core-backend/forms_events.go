@@ -12,6 +12,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/erasure"
 	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // formsEventsEnv is the one switch of Forms' integration (Yusuf,
@@ -66,7 +67,7 @@ func newFormsClient(getenv func(string) string, base, realm string) (*formsfeed.
 	if base == "" || realm == "" || clientID == "" || strings.TrimSpace(getenv("KEYCLOAK_CLIENT_SECRET")) == "" {
 		return nil, from, nil
 	}
-	httpClient := &http.Client{Timeout: skyNotifyTimeout}
+	httpClient := &http.Client{Timeout: skyNotifyTimeout, Transport: obs.Transport(nil)}
 	return &formsfeed.Client{
 		BaseURL: address,
 		HTTP:    httpClient,

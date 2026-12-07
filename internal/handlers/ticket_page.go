@@ -11,9 +11,10 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/limiter"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/ticketpage"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // TicketPageHandler answers the ticket page's public routes
@@ -115,7 +116,7 @@ func (h *TicketPageHandler) ticketPageError(c fiber.Ctx, route string, err error
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", ticketStatusUnavailableCode)
 	case errors.Is(err, ticketpage.ErrUnavailable):
 		if !errors.Is(err, context.Canceled) {
-			h.logger.Printf("ticket page: %s %s: %v", route, ticketpage.LogKey(c.Params("key")), err)
+			obslog.Printf(c.Context(), h.logger, "ticket page: %s %s: %v", route, ticketpage.LogKey(c.Params("key")), err)
 		}
 		c.Set(fiber.HeaderRetryAfter, "30")
 		// The page and the QR sign the Ticket QR; the PDF draws it too.
@@ -125,7 +126,7 @@ func (h *TicketPageHandler) ticketPageError(c fiber.Ctx, route string, err error
 		}
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", code)
 	default:
-		h.logger.Printf("ticket page: %s %s: %v", route, ticketpage.LogKey(c.Params("key")), err)
+		obslog.Printf(c.Context(), h.logger, "ticket page: %s %s: %v", route, ticketpage.LogKey(c.Params("key")), err)
 		return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
 	}
 }
@@ -182,7 +183,7 @@ func (h *TicketPageHandler) Cancel(c fiber.Ctx) error {
 	if err != nil {
 		return h.ticketPageError(c, "cancel", err)
 	}
-	h.logger.Printf(`{"event":"ticket_cancelled_by_holder","route":"ticket_page","correlation_id":%q}`, requestid.FromContext(c))
+	obslog.Printf(c.Context(), h.logger, `{"event":"ticket_cancelled_by_holder","route":"ticket_page","correlation_id":%q}`, obs.RequestID(c))
 	return c.JSON(view)
 }
 

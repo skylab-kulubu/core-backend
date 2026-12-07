@@ -9,6 +9,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/ticketpage"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -98,7 +99,7 @@ func ErrorHandler(c fiber.Ctx, err error) error {
 	// Name the route so an unmatched path or wrong method is traceable to its
 	// caller. The query string stays out: it can carry share tokens, and so
 	// does a ticket page's key in its path (loggedPath).
-	log.Printf("http error: %s %s: %v", c.Method(), loggedPath(c.Path()), err)
+	obslog.Printf(c.Context(), log.Default(), "http error: %s %s: %v", c.Method(), loggedPath(c.Path()), err)
 	var fe *fiber.Error
 	if errors.As(err, &fe) {
 		return problem(c, fe.Code, fe.Message)

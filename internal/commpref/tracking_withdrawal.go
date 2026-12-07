@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // Not started since B9 (ADR-0074, 2026-11-24 addendum: every mail is
@@ -133,7 +134,7 @@ type SkyNotifyWithdrawals struct {
 var directTransport = func() http.RoundTripper {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	return transport
+	return obs.Transport(transport)
 }()
 
 func (c *SkyNotifyWithdrawals) httpClient() *http.Client {
