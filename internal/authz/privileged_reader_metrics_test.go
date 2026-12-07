@@ -56,8 +56,8 @@ func TestBothMode_ReaderDisagreementsStillCounted(t *testing.T) {
 	}
 	text := metrics.Prometheus()
 	for _, want := range []string{
-		`skylab_authz_role_disagreements_total{permission="url:moderator",granted_by="group",client="admin"} 1`,
-		`skylab_authz_role_disagreements_total{permission="url:moderator",granted_by="group",client="skyl"} 1`,
+		`skylab_authz_role_disagreements_total{permission="url:moderator",granted_by="group",client="admin",group="DK",route="none"} 1`,
+		`skylab_authz_role_disagreements_total{permission="url:moderator",granted_by="group",client="skyl",group="YK",route="none"} 1`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("metrics lack %q:\n%s", want, text)
