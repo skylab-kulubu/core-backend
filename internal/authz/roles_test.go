@@ -211,13 +211,13 @@ func TestAuthorizer_BothModeCountsDisagreements(t *testing.T) {
 	auth := NewAuthorizer(policyIn(RoleModeBoth), WithRoleMetrics(metrics))
 
 	// A YK member whose token lacks event:manage: the group allows.
-	yk := Principal{ID: "secret-sub", Client: "admin", Groups: []string{"/UYELER/YK"}}
+	yk := Principal{ID: "secret-sub", Client: "admin", Groups: []string{"/UYELER/YK"}, Route: "DELETE /v1/events/:id"}
 	event := Resource{Type: TypeEvent, OwnerTeam: "WEBLAB"}
 	if !auth.Allow(yk, event, Delete) || !auth.Allow(yk, event, Delete) {
 		t.Fatal("both mode refused a Privileged member")
 	}
 	// A role holder outside the Privileged Groups: the role allows.
-	holder := Principal{ID: "other-sub", Client: "admin", Roles: []string{RoleSeasonManage}}
+	holder := Principal{ID: "other-sub", Client: "admin", Roles: []string{RoleSeasonManage}, Route: "POST /v1/seasons"}
 	if !auth.Allow(holder, Resource{Type: TypeSeason}, Create) {
 		t.Fatal("both mode refused a role holder")
 	}
@@ -235,8 +235,12 @@ func TestAuthorizer_BothModeCountsDisagreements(t *testing.T) {
 	text := metrics.Prometheus()
 	for _, want := range []string{
 		`skylab_authz_role_mode{mode="both"} 1`,
-		`skylab_authz_role_disagreements_total{permission="event:manage",granted_by="group",client="admin"} 2`,
-		`skylab_authz_role_disagreements_total{permission="season:manage",granted_by="role",client="admin"} 1`,
+		`skylab_authz_role_disagreements_total{permission="event:manage",granted_by="group",client="admin",group="YK",route="DELETE /v1/events/:id"} 2`,
+		`skylab_authz_role_disagreements_total{permission="season:manage",granted_by="role",client="admin",group="none",route="POST /v1/seasons"} 1`,
+		// Every Privileged check by outcome: the denominator of the weekly report.
+		`skylab_authz_role_checks_total{outcome="both",client="admin"} 1`,
+		`skylab_authz_role_checks_total{outcome="group_only",client="admin"} 2`,
+		`skylab_authz_role_checks_total{outcome="role_only",client="admin"} 1`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("metrics lack %q:\n%s", want, text)
@@ -248,13 +252,15 @@ func TestAuthorizer_BothModeCountsDisagreements(t *testing.T) {
 		}
 	}
 
-	// One line per permission, side and client a minute; nobody named.
+	// One line per permission, side, Group, client and route a minute;
+	// nobody named.
 	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
 	if len(lines) != 2 {
 		t.Fatalf("log lines = %d, want 2:\n%s", len(lines), logs.String())
 	}
 	if !strings.Contains(lines[0], `"event":"authz_role_disagreement"`) || !strings.Contains(lines[0], `"permission":"event:manage"`) ||
-		!strings.Contains(lines[0], `"granted_by":"group"`) || !strings.Contains(lines[0], `"group":"YK"`) || !strings.Contains(lines[0], `"client":"admin"`) {
+		!strings.Contains(lines[0], `"granted_by":"group"`) || !strings.Contains(lines[0], `"group":"YK"`) || !strings.Contains(lines[0], `"client":"admin"`) ||
+		!strings.Contains(lines[0], `"route":"DELETE /v1/events/:id"`) {
 		t.Errorf("log line = %s", lines[0])
 	}
 	if strings.Contains(logs.String(), "secret-sub") || strings.Contains(logs.String(), "other-sub") || strings.Contains(logs.String(), "/UYELER") {
@@ -280,7 +286,7 @@ func TestRoleMetrics_ClientLabelIsBounded(t *testing.T) {
 	if got := strings.Count(text, "skylab_authz_role_disagreements_total{"); got != maxClientLabels+2 {
 		t.Errorf("series = %d, want %d (the cap, other and none):\n%s", got, maxClientLabels+2, text)
 	}
-	for _, want := range []string{`client="other"} 5`, `client="none"} 1`} {
+	for _, want := range []string{`client="other",group="ADMIN",route="none"} 5`, `client="none",group="ADMIN",route="none"} 1`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("metrics lack %q", want)
 		}
@@ -392,5 +398,83 @@ func TestAuthorizer_BothModeCountsMissingURLRoles(t *testing.T) {
 		if !strings.Contains(text, `permission="`+role+`",granted_by="group",client="admin"`) {
 			t.Errorf("%s gap not counted:\n%s", role, text)
 		}
+	}
+}
+
+// The route label is bounded like the client label: past maxRouteLabels
+// patterns the rest count as "other", and a check outside a request is
+// "none".
+func TestRoleMetrics_RouteLabelIsBounded(t *testing.T) {
+	t.Parallel()
+	metrics := NewRoleMetrics(log.New(&bytes.Buffer{}, "", 0), time.Now)
+	auth := NewAuthorizer(policyIn(RoleModeBoth), WithRoleMetrics(metrics))
+	for i := range maxRouteLabels + 3 {
+		p := Principal{ID: "u", Client: "admin", Groups: []string{"/ADMIN"}, Route: "POST /v1/r" + strings.Repeat("x", i)}
+		auth.Allow(p, Resource{Type: TypeSeason}, Create)
+	}
+	auth.Allow(Principal{ID: "u", Client: "admin", Groups: []string{"/ADMIN"}}, Resource{Type: TypeSeason}, Create)
+	text := metrics.Prometheus()
+	if got := strings.Count(text, "skylab_authz_role_disagreements_total{"); got != maxRouteLabels+2 {
+		t.Errorf("series = %d, want %d (the cap, other and none):\n%s", got, maxRouteLabels+2, text)
+	}
+	for _, want := range []string{`route="other"} 3`, `route="none"} 1`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("metrics lack %q", want)
+		}
+	}
+}
+
+// Every Privileged check of the both mode is counted by outcome, so a week
+// without a disagreement can be told from a week without a check. A role
+// that existed before the contract, held outside the Groups, is its own
+// outcome and no disagreement.
+func TestRoleMetrics_BothModeCountsEveryCheckByOutcome(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	metrics := NewRoleMetrics(log.New(&logs, "", 0), time.Now)
+	auth := NewAuthorizer(policyIn(RoleModeBoth), WithRoleMetrics(metrics))
+	auth.Allow(Principal{ID: "u1", Client: "admin", Groups: []string{"/ADMIN"}, Roles: []string{RoleSeasonManage}}, Resource{Type: TypeSeason}, Create)
+	if auth.Allow(Principal{ID: "u2", Client: "admin"}, Resource{Type: TypeSeason}, Create) {
+		t.Fatal("nobody allowed")
+	}
+	if !auth.Permitted(Principal{ID: "u3", Client: "skyl", Roles: []string{RoleURLModerator}}, RoleURLModerator) {
+		t.Fatal("url:moderator refused")
+	}
+	text := metrics.Prometheus()
+	for _, want := range []string{
+		`skylab_authz_role_checks_total{outcome="both",client="admin"} 1`,
+		`skylab_authz_role_checks_total{outcome="neither",client="admin"} 1`,
+		`skylab_authz_role_checks_total{outcome="role_preexisting",client="skyl"} 1`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("metrics lack %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "skylab_authz_role_disagreements_total{") || logs.Len() != 0 {
+		t.Errorf("agreeing checks counted as disagreements:\n%s%s", text, logs.String())
+	}
+}
+
+// The groups and roles modes count no check either.
+func TestRoleMetrics_GroupsAndRolesModesCountNoCheck(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []RoleMode{RoleModeGroups, RoleModeRoles} {
+		metrics := NewRoleMetrics(log.New(&bytes.Buffer{}, "", 0), time.Now)
+		auth := NewAuthorizer(policyIn(mode), WithRoleMetrics(metrics))
+		auth.Allow(Principal{ID: "u", Groups: []string{"/ADMIN"}, Roles: []string{RoleSeasonManage}}, Resource{Type: TypeSeason}, Create)
+		if text := metrics.Prometheus(); strings.Contains(text, "skylab_authz_role_checks_total{") {
+			t.Errorf("%s mode counted checks:\n%s", mode, text)
+		}
+	}
+}
+
+// The capabilities answer counts no check.
+func TestAuthorizer_CapabilitiesCountNoCheck(t *testing.T) {
+	t.Parallel()
+	metrics := NewRoleMetrics(log.New(&bytes.Buffer{}, "", 0), time.Now)
+	auth := NewAuthorizer(policyIn(RoleModeBoth), WithRoleMetrics(metrics))
+	auth.Capabilities(Principal{ID: "u1", Client: "admin", Groups: []string{"/UYELER/YK"}, Roles: PermissionRoles()})
+	if text := metrics.Prometheus(); strings.Contains(text, "skylab_authz_role_checks_total{") {
+		t.Errorf("capabilities counted checks:\n%s", text)
 	}
 }

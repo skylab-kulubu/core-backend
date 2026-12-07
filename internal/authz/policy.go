@@ -99,6 +99,11 @@ type Principal struct {
 	// Client is the Keycloak client the token was issued to (azp). No
 	// decision reads it; it only labels the role mode's disagreement count.
 	Client string
+	// Route is the method and pattern of the route the request matched
+	// ("DELETE /v1/events/:id"), never the path it asked for; empty outside
+	// a request. No decision reads it; it only labels the role mode's
+	// disagreement count.
+	Route string
 	// ServiceAccount is true for a client's service account token, never a
 	// person. A service account is never Privileged through a role of the
 	// contract (roles.go), whatever roles it holds.
