@@ -8,10 +8,11 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // FormMappings serves an Event's form mappings (formsfeed.Mappings).
@@ -304,8 +305,8 @@ func (h *FormMappingHandler) log(c fiber.Ctx, action string, eventID, formID uui
 		FormID        string `json:"form_id"`
 		Outcome       string `json:"outcome"`
 		Reason        string `json:"reason,omitempty"`
-	}{"form_mapping", requestid.FromContext(c), action, eventID.String(), formID.String(), outcome, reason})
+	}{"form_mapping", obs.RequestID(c), action, eventID.String(), formID.String(), outcome, reason})
 	if marshalErr == nil {
-		h.logger.Print(string(payload))
+		obslog.Print(c.Context(), h.logger, string(payload))
 	}
 }

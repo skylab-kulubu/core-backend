@@ -11,9 +11,10 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // AppPreferencePath is the routes' root (docs/app-preferences.md).
@@ -138,12 +139,12 @@ func appPreferenceError(c fiber.Ctx, app string, err error) error {
 		return problemWithFields(c, fiber.StatusTooManyRequests, "Too Many Requests",
 			"Too many requests; retry after the given seconds.", "app_preference_rate_limited", fiber.Map{"retryAfterSeconds": seconds})
 	}
-	log.Printf(`{"event":"app_preference_error","correlation_id":%q,"app":%q,"error":%q}`, requestid.FromContext(c), app, err.Error())
+	obslog.Printf(c.Context(), log.Default(), `{"event":"app_preference_error","correlation_id":%q,"app":%q,"error":%q}`, obs.RequestID(c), app, err.Error())
 	return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
 }
 
 func logAppPreference(c fiber.Ctx, app, code string) {
-	log.Printf(`{"event":"app_preference_refused","correlation_id":%q,"app":%q,"code":%q}`, requestid.FromContext(c), app, code)
+	obslog.Printf(c.Context(), log.Default(), `{"event":"app_preference_refused","correlation_id":%q,"app":%q,"code":%q}`, obs.RequestID(c), app, code)
 }
 
 // begin sets the answer's cache header and reads the caller: no store

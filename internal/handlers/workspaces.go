@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"math"
 	"net/http"
 	"strconv"
@@ -27,7 +26,7 @@ type WorkspaceHandler struct {
 }
 
 func NewWorkspaceHandler(svc *workspace.Service) *WorkspaceHandler {
-	return &WorkspaceHandler{svc: svc, logf: log.Printf}
+	return &WorkspaceHandler{svc: svc}
 }
 
 // WorkspaceCapabilitiesSource answers the capabilities' workspace field

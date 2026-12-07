@@ -3,11 +3,11 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -15,6 +15,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 	"github.com/skylab-kulubu/core-backend/internal/ytu"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // unverifiedFixture: a YK Group and a team, a person who is YTÜ-linked and
@@ -60,7 +61,7 @@ func newUnverifiedFixtureAs(t *testing.T, caller authn.Identity) unverifiedFixtu
 		authz.NewAuthorizer(authz.DefaultPolicy()), identity.Options{})
 	h := NewIdentityHandler(svc)
 	f.app = fiber.New()
-	f.app.Use(requestid.New())
+	f.app.Use(obs.NewHTTP(obs.HTTPOptions{Logger: slog.New(slog.DiscardHandler)}).Middleware())
 	f.app.Use(func(c fiber.Ctx) error {
 		c.Locals(authn.LocalsIdentity, caller)
 		return c.Next()

@@ -25,7 +25,14 @@ const (
 	// returns and the process exits: the drain, then the background
 	// workers and the pools.
 	shutdownTimeout = 25 * time.Second
+	// tracingFlushTimeout bounds sending the last spans at shutdown, within
+	// shutdownTimeout (no exporter: nothing to send).
+	tracingFlushTimeout = 2 * time.Second
 )
+
+// serviceName is core's service name in the log lines and the traces when
+// OTEL_SERVICE_NAME is not set (docs/observability.md).
+const serviceName = "core-backend"
 
 // stopSignals is the context serve watches: it ends on SIGTERM (Docker's
 // stop) or SIGINT (Ctrl-C). Calling release restores the default, so a
@@ -98,7 +105,8 @@ func serve(ctx context.Context, app *fiber.App, ln net.Listener, plan shutdownPl
 	app.Server().CloseOnShutdown = true
 	served := make(chan error, 1)
 	if ctx.Err() == nil {
-		go func() { served <- app.Listener(ln) }()
+		// The banner would be a text block in the JSON log on stdout.
+		go func() { served <- app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }()
 		select {
 		case err := <-served:
 			return err

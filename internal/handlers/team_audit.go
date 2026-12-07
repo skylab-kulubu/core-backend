@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -11,6 +12,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 )
 
 // teamAuditRecordsPage is GET /v1/team-audit-records's answer, for the
@@ -63,10 +65,10 @@ func (h *IdentityHandler) TeamAuditRecords(c fiber.Ctx) error {
 		case errors.Is(err, identity.ErrInvalid):
 			outcome = "invalid"
 		}
-		logAuditRead(p.ID, p.Client, kinds, outcome, 0)
+		logAuditRead(c.Context(), p.ID, p.Client, kinds, outcome, 0)
 		return identityError(c, err)
 	}
-	logAuditRead(p.ID, p.Client, kinds, "ok", len(page.Items))
+	logAuditRead(c.Context(), p.ID, p.Client, kinds, "ok", len(page.Items))
 	answer := fiber.Map{"items": page.Items, "next": nil}
 	if page.Next != "" {
 		answer["next"] = page.Next
@@ -148,7 +150,7 @@ func auditFilterKinds(c fiber.Ctx) []string {
 
 // logAuditRead writes the access log line of one read of the record: who,
 // the kinds of filter (never their values) and how it ended.
-func logAuditRead(actor, client string, filters []string, outcome string, rows int) {
+func logAuditRead(ctx context.Context, actor, client string, filters []string, outcome string, rows int) {
 	line, err := json.Marshal(struct {
 		Event   string   `json:"event"`
 		Actor   string   `json:"actor"`
@@ -160,5 +162,5 @@ func logAuditRead(actor, client string, filters []string, outcome string, rows i
 	if err != nil {
 		return
 	}
-	log.Print(string(line))
+	obslog.Print(ctx, log.Default(), string(line))
 }
