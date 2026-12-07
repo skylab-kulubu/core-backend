@@ -15,19 +15,21 @@ import (
 // report so far) when inscribed could not be read to its end.
 //
 //	@Summary		Tutarlılık denetimini çalıştır
-//	@Description	inscribed'daki bütün haber kayıtlarını (arşivdekiler dahil) core'un beklediğiyle karşılaştırır: slug, yayında ya da arşivde olma, coreId, coreVersion ve verinin özeti. Rapor sayılar, haber kimlikleri ve slug'lardır; kişi ve metin yoktur. Kendiliğinden düzelen farklar (stale, not_written) hemen işe alınır (refreshed). reapply true ise core'un bildiği her fark için core'un durumu inscribed'a yeniden yazılır (reapplied), her biri isteyeni adlandıran denetim kaydıyla; core'un bilmediği kayıt yalnız raporlanır, silinmez. Gövde isteğe bağlı. Yetki: yalnız news:manage (ADMIN, YK); kişi değilse 403. Yayıncı kurulmamışsa 503 news_publisher_off; inscribed sonuna kadar okunamadıysa 503 news_inscribed_unavailable, o ana kadarki rapor report alanında, Retry-After 60. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Sitelerin okuduğu yayın deposundaki bütün haber kayıtlarını (arşivdekiler dahil) core'daki durumla karşılaştırır: slug, yayında ya da arşivde olma, coreId, coreVersion ve verinin özeti. Rapor yalnız sayılardan, haber kimliklerinden ve slug'lardan oluşur; kişi ve metin içermez. Kendiliğinden düzelen farklar (stale, not_written) hemen yeniden yazılmak üzere sıraya alınır (refreshed); reapply true ise core'un bildiği her fark için core'daki durum depoya yeniden yazılır (reapplied). Core'un bilmediği kayıt yalnız raporlanır, silinmez. Gövde isteğe bağlıdır.
+//	@Description
+//	@Description	Yetki: news:manage rolü, ADMIN ya da YK grubu; yalnız kişi token'ı.
 //	@ID				runNewsConsistencyCheck
 //	@Tags			Haberler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			body	body		news.ConsistencyInput	false	"reapply: farkları core'un durumuyla yeniden yaz"
+//	@Param			body	body		news.ConsistencyInput	false	"reapply: farkları core'daki durumla yeniden yaz"
 //	@Success		200		{object}	news.ConsistencyReport
 //	@Failure		400		{object}	openapi.Problem	"Gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Kişi değil ya da news:manage yok (news_not_manager)"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı ya da news:manage rolü yok (news_not_manager)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
-//	@Failure		503		{object}	openapi.Problem	"Yayıncı kurulmamış (news_publisher_off) ya da inscribed okunamadı (news_inscribed_unavailable; report, Retry-After 60)"
+//	@Failure		503		{object}	openapi.Problem	"Yayın deposu bu ortamda bağlı değil (news_publisher_off) ya da sonuna kadar okunamadı (news_inscribed_unavailable; o ana kadarki rapor report alanında, Retry-After 60)"
 //	@Router			/news/consistency-check [post]
 func (h *NewsHandler) ConsistencyCheck(c fiber.Ctx) error {
 	p, ctx, err := newsCaller(c)
@@ -60,14 +62,16 @@ func (h *NewsHandler) ConsistencyCheck(c fiber.Ctx) error {
 // report, 404 before the first.
 //
 //	@Summary		Son tutarlılık raporunu getir
-//	@Description	En son tutarlılık denetiminin raporu (gece ya da elle çalıştırılmış); ilk denetimden önce 404. Yetki: news:manage, news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); kişi değilse 403. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	En son tutarlılık denetiminin raporunu verir; denetim her gece kendiliğinden ya da istendiğinde elle çalışır.
+//	@Description
+//	@Description	Yetki: news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Yalnız kişi token'ı.
 //	@ID				getNewsConsistencyCheck
 //	@Tags			Haberler
 //	@Security		keycloak
 //	@Produce		json
 //	@Success		200	{object}	news.ConsistencyReport
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Kişi değil ya da bütün haberleri okuyamaz (news_not_manager)"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabı ya da bütün haberleri okuyamaz (news_not_manager)"
 //	@Failure		404	{object}	openapi.Problem	"Henüz denetim yapılmadı"
 //	@Router			/news/consistency-check [get]
 func (h *NewsHandler) LastConsistencyCheck(c fiber.Ctx) error {
