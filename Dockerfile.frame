@@ -19,11 +19,13 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/media-frame ./cmd/media-frame
 
 # Alpine 3.22 on purpose (its ffmpeg 6.1, what CI's FFMPEG_IMAGE matches); the
-# digest pins the patch release.
+# digest pins the patch release, and the build takes the branch's security
+# fixes (busybox, openssl) that came after it.
 FROM alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
 LABEL org.opencontainers.image.source="https://github.com/skylab-kulubu/core-backend" \
       org.opencontainers.image.description="core-backend video frame service (ffmpeg); internal network only"
-RUN apk add --no-cache ffmpeg ca-certificates \
+RUN apk upgrade --no-cache \
+ && apk add --no-cache ffmpeg ca-certificates \
  && adduser -D -H -u 10001 -s /sbin/nologin frame
 COPY --from=builder /out/media-frame /usr/local/bin/media-frame
 USER 10001:10001
