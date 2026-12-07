@@ -85,7 +85,7 @@ type trackingResolveAnswer struct {
 //	@Failure		400		{object}	openapi.Problem			"Gövde geçersiz: subs yok, 1000'den çok, tekrarlı ya da küçük harfli UUID değil (tracking_resolve_invalid)"
 //	@Failure		401		{object}	openapi.Problem			"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem			"Servis hesabı değil (tracking_resolve_service_only) ya da communication-preferences:read rolü yok (tracking_resolve_role_missing)"
-//	@Failure		429		{object}	openapi.Problem			"İstemci başına bütçe aşıldı (tracking_resolve_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+//	@Failure		429		{object}	openapi.Problem			"İstemci başına sınır aşıldı (tracking_resolve_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem			"Takip sorgusu kurulu değil (tracking_resolve_unavailable) ya da kişi dizini cevap vermiyor (tracking_resolve_directory_unavailable)"
 //	@Router			/communication-preferences/tracking/resolve [post]
 func (h *TrackingResolveHandler) Resolve(c fiber.Ctx) error {

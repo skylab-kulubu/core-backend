@@ -44,7 +44,7 @@ func mapRegionError(c fiber.Ctx, err error) error {
 //	@Summary		Harita bölgelerini listele
 //	@Description	media:manage rolü, ADMIN ya da YK grubu olan kişiye bütün bölgeleri durumlarıyla (requested, extracting, ready, failed, retired; sizeBytes, progressBytes, sourceBuild, errorCode) döner. Öteki kişilere yalnız hazır bölgeler ad, bbox, maxZoom ve url alanlarıyla gelir.
 //	@Description
-//	@Description	Yetki: kişi token'ı taşıyan herkes.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez.
 //	@ID				listMapRegions
 //	@Tags			Harita bölgeleri
 //	@Security		keycloak

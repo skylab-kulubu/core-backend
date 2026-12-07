@@ -64,7 +64,7 @@ func certError(c fiber.Ctx, err error) error {
 // Verify is GET /v1/certificates/verify/{serial}: a certificate's public
 // verification.
 //
-//	@Summary		Sertifikayı doğrula
+//	@Summary		Sertifikayı doğrula (kullanımdan kalktı)
 //	@Description	Kullanımdan kalktı; GET /public/certificates/{serial} ile aynı yanıtı döndürür.
 //	@Description
 //	@Description	Yetki: gerekmez; seri numarasını bilen okur. İstemci adresi başına dakikada 120 istek, sertifikanın herkese açık uçlarıyla ortak sayılır.
@@ -164,7 +164,7 @@ func (h *CertificateHandler) QR(c fiber.Ctx) error {
 //	@Summary		Kendi sertifikalarını listele
 //	@Description	Çağıran kişinin iptal edilmişler dahil bütün sertifikalarını döndürür: seri numarası, etkinlik (kimlik, ad, düzenleyen ekip), durum (status: valid ya da revoked), veriliş ve varsa iptal anı, PDF ve doğrulama adresleri, paylaşım metni (share). İptal edilmiş sertifikada pdfUrl gelmez. Sayfalama yoktur.
 //	@Description
-//	@Description	Yetki: giriş yapmış her kişi; yalnız kendi sertifikalarını görür.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi sertifikaları için.
 //	@ID				listMyCertificates
 //	@Tags			Sertifikalar
 //	@Security		keycloak

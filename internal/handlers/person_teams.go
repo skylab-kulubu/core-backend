@@ -75,7 +75,7 @@ func NewPersonTeamsHandler(teams PersonTeamsSource) *PersonTeamsHandler {
 //	@Failure		400	{object}	openapi.Problem	"sub UUID değil (person_teams_sub_invalid)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Servis hesabı değil (person_teams_service_only) ya da audience:read rolü yok ve Forms'un users:read rolü de yok (person_teams_role_missing)"
-//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (person_teams_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına sınır aşıldı (person_teams_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
 //	@Failure		503	{object}	openapi.Problem	"Ekip sorgusu kurulu değil (person_teams_unavailable) ya da kişi dizini cevap vermiyor (person_teams_directory_unavailable)"
 //	@Router			/users/{sub}/teams [get]
 func (h *PersonTeamsHandler) Get(c fiber.Ctx) error {

@@ -80,14 +80,14 @@ type audienceAnswer struct {
 //	@Accept			json
 //	@Produce		json
 //	@Param			countOnly	query		bool			false	"Yalnız sayılar"	default(false)
-//	@Param			after		query		string			false	"Önceki sayfanın next değeri"	format(uuid)
+//	@Param			after		query		string			false	"Önceki yanıtın next değeri"	format(uuid)
 //	@Param			limit		query		int				false	"Sayfa boyutu, 1–500"	minimum(1)	maximum(500)	default(500)
 //	@Param			body		body		audienceBody	true	"Kitle: tür, ekipler, haber türü ve görünürlük"
 //	@Success		200			{object}	audienceAnswer
 //	@Failure		400			{object}	openapi.Problem	"Gövde ya da sorgu geçersiz (audience_invalid), ekip bilinmiyor (audience_team_unknown), uyeler ya da ekipler görünürlüğü bu ortamda kapalı (audience_visibility_not_enabled)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Servis hesabı değil (audience_service_only) ya da audience:read rolü yok (audience_role_missing)"
-//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (audience_resolve_rate_limited; retryAfterSeconds)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına sınır aşıldı (audience_resolve_rate_limited; retryAfterSeconds)"
 //	@Failure		503			{object}	openapi.Problem	"Duyuru tercihleri kapalı (audience_unavailable) ya da kişi dizini cevap vermiyor (audience_directory_unavailable)"
 //	@Router			/audiences/resolve [post]
 func (h *AudienceHandler) Resolve(c fiber.Ctx) error {

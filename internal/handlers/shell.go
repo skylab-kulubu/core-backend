@@ -68,10 +68,10 @@ type shellAnswer struct {
 
 // Get answers GET /v1/users/me/shell.
 //
-//	@Summary		Uygulama başlatıcımı ve fotoğrafımı getir
+//	@Summary		Kendi uygulama başlatıcısını ve fotoğrafını getir
 //	@Description	Ürünlerin üst çubuğu için kişinin açabildiği uygulamaları (katalog sırasıyla, bu ortamın adresleriyle) ve profil fotoğrafının adresini döner. Uygulama kuralları token'dan değil Keycloak'tan okunur; aud içinde core olan her ürünün kişi token'ı aynı yanıtı alır, kuralı şu an okunamayan uygulama yanıtta yer almaz. Fotoğraf kart boyutundadır, yoksa resmin kendisidir; core kaydı ya da fotoğraf yoksa null döner ve bu uç kayıt açmaz. Yanıt yalnız ipucudur, kişi başına bir dakika önbelleğe alınabilir.
 //	@Description
-//	@Description	Yetki: yalnız kişi token'ı; ek rol gerekmez.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez. Servis hesabı 403 alır.
 //	@ID				getMyShell
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -79,7 +79,7 @@ type shellAnswer struct {
 //	@Success		200	{object}	shellAnswer
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz, ya da hesap kapalı ya da silinmekte"
 //	@Failure		403	{object}	openapi.Problem	"Servis hesabının token'ı"
-//	@Failure		503	{object}	openapi.Problem	"Hesabın erişim durumu şu an okunamadı; yeniden deneyin (Retry-After)"
+//	@Failure		503	{object}	openapi.Problem	"Hesabın erişim durumu şu an okunamadı; Retry-After süresinden sonra yeniden denenebilir"
 //	@Router			/users/me/shell [get]
 func (h *ShellHandler) Get(c fiber.Ctx) error {
 	ident, ok := c.Locals(authn.LocalsIdentity).(authn.Identity)

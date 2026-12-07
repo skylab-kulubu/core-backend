@@ -107,7 +107,7 @@ func workspaceAnswer(c fiber.Ctx, status int, v any) error {
 //	@Summary		Kendi işlerini getir
 //	@Description	Çağıran kişinin çalışma alanı açık ekiplerdeki işlerini tek yanıtta verir: üyesi ya da lideri olduğu üst ekipler ve oradaki rolü (teams), bu ekiplerin bugünden (İstanbul saati) 14 gün sonrasına kadarki planlı ve yoklaması açık toplantıları (meetings, başlangıca göre; her birinde kendi yoklaması mine), ekip ve döneme göre yoklama oranları (attendanceRates) ve yayımlanmış görevlerdeki açık atamaları (tasks). Yoklama oranı (Var + Geç) / (Var + Geç + Yok) olarak yalnız kapanmış ve arşivlenmemiş toplantılardan hesaplanır; payda sıfırsa null'dur. tasks, kişiye özel teslim tarihi 30 günden daha önce geçmemiş assigned, submitted ve returned atamaları içerir; ekibi olmayan kişide listeler boştur.
 //	@Description
-//	@Description	Yetki: her kişi; yanıt yalnız çağıranın kendi verisini içerir.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi verisi için. Servis hesabı 403 alır.
 //	@ID				getMyWork
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
@@ -557,11 +557,11 @@ func (h *WorkspaceHandler) RestoreMeeting(c fiber.Ctx) error {
 // CheckIn answers POST /v1/workspaces/check-in {code, via?, meetingId?}.
 //
 //	@Summary		Yoklama koduyla katıl
-//	@Description	Toplantıda gösterilen altı haneli yoklama koduyla çağıranın kendi yoklamasını yazar: başlangıçtan lateAfterMinutes dakika sonrasına kadar present, daha sonra late. Kişinin kaydı zaten varsa değişmez ve yanıtta already true döner. Kod, kişinin ekiplerindeki açık toplantılarda aranır; birden çok toplantıda açıksa yanıtın options alanı bu toplantıları verir ve istek birinin kimliği meetingId'de gönderilerek yinelenir. via code (varsayılan) ya da qr olur.
+//	@Description	Toplantıda gösterilen altı haneli yoklama koduyla çağıranın kendi yoklamasını yazar: başlangıçtan lateAfterMinutes dakika sonrasına kadar present, daha sonra late. Kişinin kaydı zaten varsa değişmez ve yanıtta already true döner. Kod, kişinin ekiplerindeki açık toplantılarda aranır ve yalnız kişinin kapsamında olduğu toplantıda geçerlidir; birden çok toplantıda açıksa yanıtın options alanı bu toplantıları verir ve istek birinin kimliği meetingId'de gönderilerek yinelenir. via code (varsayılan) ya da qr olur.
 //	@Description
 //	@Description	Son on dakikada beş yanlış koddan sonra yeni deneme bir süre kabul edilmez. Süresi geçmiş gerçek kod (10 dakikaya kadar), son 10 dakikada kapanmış toplantının kodu, kapsam dışı istek ve silinmesi istenmiş ya da anonimleştirilmiş hesap yanlış deneme sayılmaz; bu son durumda kayıt yazılmaz.
 //	@Description
-//	@Description	Yetki: her kişi; kod yalnız kişinin kapsamında olduğu toplantıda geçerlidir.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi yoklaması için. Servis hesabı 403 alır.
 //	@ID				checkInToMeeting
 //	@Tags			Çalışma alanı
 //	@Security		keycloak

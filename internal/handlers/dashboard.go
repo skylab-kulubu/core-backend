@@ -21,9 +21,9 @@ func NewDashboardHandler(svc dashboard.Service) *DashboardHandler {
 // It names people, so no cache keeps it.
 //
 //	@Summary		Yönetim özetini getir
-//	@Description	Yönetim özetini tek istekte döner: etkinlik sayıları, son 30 günün başvuruları (İstanbul saatiyle), süren, gelecek ve son 30 günde biten etkinlikler ve ana sayfa verileri (home). Üyeler bölümü (members) yalnız kişileri okuyabilene gelir, başkasına null döner; kişi dizini okunamazsa membersUnavailable true olur. Yanıt kişi adı taşır ve önbelleğe alınmaz.
+//	@Description	Yönetim özetini tek istekte döner: etkinlik sayıları, son 30 günün başvuruları (İstanbul saatiyle), süren, gelecek ve son 30 günde biten etkinlikler ve ana sayfa verileri (home). Üyeler bölümü (members) yalnız kişileri okuyabilene gelir, başkasına null döner; kişi dizini okunamazsa membersUnavailable true olur. Yanıt kişi adı taşır ve önbelleğe alınmaz. Özet, çağıranın başvurularını okuyabildiği etkinlikleri kapsar: ticket:manage rolü, global:read rolü, ADMIN, YK ya da DK grubu bütün etkinlikleri; etkinliğin düzenleyen ekiplerinin liderleri, düzenleyebilen ve sertifika verebilen üyeleri ve ortak düzenleyenler kendi etkinliklerini görür.
 //	@Description
-//	@Description	Yetki: kişi token'ı taşıyan herkes; yanıt kişinin başvurularını okuyabildiği etkinlikleri kapsar. ticket:manage rolü, global:read rolü, ADMIN, YK ya da DK grubu bütün etkinlikleri görür; etkinliğin düzenleyen ekiplerinin liderleri, düzenleyebilen ve sertifika verebilen üyeleri ve ortak düzenleyenler kendi etkinliklerini görür. Üyeler bölümü için users:read ya da users:manage rolü, global:read rolü, ADMIN, YK ya da DK grubu gerekir.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez. Üyeler bölümü için users:read ya da users:manage rolü, global:read rolü, ADMIN, YK ya da DK grubu gerekir.
 //	@ID				getDashboardSummary
 //	@Tags			Genel bakış
 //	@Security		keycloak
@@ -53,9 +53,9 @@ func (h *DashboardHandler) Summary(c fiber.Ctx) error {
 // view, so no cache keeps it.
 //
 //	@Summary		Etkinlik istatistiklerini getir
-//	@Description	Yönetim özetinin kapsadığı her etkinliği başvurularıyla döner; geçmiş ve tarihsiz etkinlikler de dahildir. Yanıt önbelleğe alınmaz.
+//	@Description	Yönetim özetinin kapsadığı her etkinliği başvurularıyla döner; geçmiş ve tarihsiz etkinlikler de dahildir. Yanıt önbelleğe alınmaz. Özet, çağıranın başvurularını okuyabildiği etkinlikleri kapsar: ticket:manage rolü, global:read rolü, ADMIN, YK ya da DK grubu bütün etkinlikleri; etkinliğin düzenleyen ekiplerinin liderleri, düzenleyebilen ve sertifika verebilen üyeleri ve ortak düzenleyenler kendi etkinliklerini görür.
 //	@Description
-//	@Description	Yetki: kişi token'ı taşıyan herkes; yanıt kişinin başvurularını okuyabildiği etkinlikleri kapsar. ticket:manage rolü, global:read rolü, ADMIN, YK ya da DK grubu bütün etkinlikleri görür; etkinliğin düzenleyen ekiplerinin liderleri, düzenleyebilen ve sertifika verebilen üyeleri ve ortak düzenleyenler kendi etkinliklerini görür.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez.
 //	@ID				getDashboardEventStats
 //	@Tags			Genel bakış
 //	@Security		keycloak

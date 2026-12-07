@@ -129,11 +129,7 @@ func newsAnswer(c fiber.Ctx, status int, v news.View) error {
 // Create answers POST /v1/news.
 //
 //	@Summary		Haber oluştur
-//	@Description	Yeni bir haber ya da duyuru ve ilk taslağını oluşturur; kind sonradan değişmez. ownerTeamId verilmezse haber kulübündür ve yalnız news:manage rolüyle yazılır. surfaces verilmezse sahip ekibin siteleri, ana site ve SkyApp seçilir; duyuruda expiresAt verilmezse yayından 30 gün sonrası atanır.
-//	@Description
-//	@Description	body şu HTML alt kümesidir: p, br, strong, em, s, code, pre, h2, h3, ul, ol, li, blockquote, hr, figure, figcaption, href'li a (https, http, mailto) ve src ile alt taşıyan img. img yalnız src sürümün kendi news_image medyasının https adresiyse ve alt metni varsa kalır; değilse çıkarılır ve yanıtın warnings alanında news_body_images_removed döner. Geri kalan her şey temizlenir: script, style ve iframe içerikleriyle, on* öznitelikleri, style, class, göreli adresler, javascript: ve data: adresleri. body en çok 200 000 bayt gönderilir, temizlendikten sonra en çok 100 000 karakter kalır.
-//	@Description
-//	@Description	Sınırlar: title 1–120, summary en çok 280 karakter; en çok 8 etiket (her biri en çok 40 karakter), 10 bağlantı (https, http, mailto), 40 galeri fotoğrafı, 10 dosya, 10 ilgili ekip. publishAt en çok 90 gün ileri olabilir, geçmiş tarih yalnız news:manage rolüyle verilir. featuredUntil news:approve rolü ister ve yayından en çok 30 gün sonra olabilir. Duyuruda expiresAt olmalı ve yayından sonra olmalı. Kapak, galeri, dosya ve gövde görselleri çağıranın kullanabildiği news_image ya da news_file medyası olmalı. İstek gövdesi en çok 512 KiB olabilir.
+//	@Description	Yeni bir haber ya da duyuru ve ilk taslağını oluşturur; kind sonradan değişmez. ownerTeamId verilmezse haber kulübündür ve yalnız news:manage rolüyle yazılır. surfaces verilmezse sahip ekibin siteleri, ana site ve SkyApp seçilir; duyuruda expiresAt verilmezse yayından 30 gün sonrası atanır. Gövdenin HTML alt kümesi ve alan sınırları şemada yazılıdır; istek gövdesi en çok 512 KiB olabilir.
 //	@Description
 //	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); news:manage rolü, ADMIN ya da YK grubu; ekip haber yazmayı üyelerine açtıysa sahip ekipte üye olan yazar. DK grubu üyeliği yazma yetkisi vermez. Servis hesabı 403 alır.
 //	@ID				createNews
@@ -175,11 +171,11 @@ func (h *NewsHandler) Create(c fiber.Ctx) error {
 // List answers GET /v1/news?view=&state=&team=&kind=&season=&limit=&cursor=.
 //
 //	@Summary		Haberleri listele
-//	@Description	Çağıranın görebildiği haberleri son değişen önce verir; sayfa doluysa nextCursor sonraki sayfanın cursor değeridir. view: mine (varsayılan) çağıranın yazdıkları; team lideri olduğu ekiplerin ve altlarındaki ekiplerin haberleri; review lider kararı bekleyen üye sürümleri (news:manage ya da news:approve rolüyle bütün ekiplerinki); queue YK kararı bekleyen sürümler; all bütün haberler. state son sürümün durumuna (çöptekiler için trashed), team sahip ekibe, season sezona, kind türe göre süzer.
+//	@Description	Çağıranın görebildiği haberleri son değişen önce verir; sayfa doluysa nextCursor sonraki sayfanın cursor değeridir. view: mine (varsayılan) çağıranın yazdıkları; team lideri olduğu ekiplerin ve alt ekiplerinin haberleri; review lider kararı bekleyen üye sürümleri (news:manage ya da news:approve rolüyle bütün ekiplerinki); queue YK kararı bekleyen sürümler; all bütün haberler. state, team, season ve kind sonucu süzer.
 //	@Description
-//	@Description	Her öğe okurlara görünen durumu (publication, GET /news/{id} ile aynı), yayının sitelere ne zamandan beri yazılamadığını (failingSince) ve bekleyen sürüm varsa özetini (pending) taşır. people, sayfada adı geçen kişilerin (createdBy, pending.submittedBy, pending.leaderReviewedBy) kimliğe göre görünen adlarıdır; engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı" olarak gelir, core'da kaydı olmayan kişi haritada yer almaz.
+//	@Description	Her öğe okurlara görünen durumu (publication), yayının sitelere ne zamandan beri yazılamadığını (failingSince) ve bekleyen sürümün özetini (pending) taşır. people, sayfada adı geçen kişilerin görünen adlarıdır; engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı" olarak gelir, core'da kaydı olmayan kişi people nesnesinde yer almaz.
 //	@Description
-//	@Description	Yetki: her kişi token'ı. queue görünümü news:approve rolü; all görünümü news:manage ya da news:approve rolü, DK grubu ya da global:read rolü ister. Servis hesabı 403 alır.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez. queue görünümü news:approve rolü; all görünümü news:manage ya da news:approve rolü, DK grubu ya da global:read rolü ister. Servis hesabı 403 alır.
 //	@ID				listNews
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -188,9 +184,9 @@ func (h *NewsHandler) Create(c fiber.Ctx) error {
 //	@Param			state	query		string	false	"Son sürümün durumu ya da trashed"	Enums(draft,leader_review,in_review,approved,live,superseded,returned,rejected,dropped,withdrawn,trashed)
 //	@Param			team	query		string	false	"Sahip ekibin kimliği"	format(uuid)
 //	@Param			kind	query		string	false	"Tür"	Enums(haber,duyuru)
-//	@Param			season	query		string	false	"Sezon kimliği"	format(uuid)
-//	@Param			limit	query		int		false	"Sayfa boyu, 1–100"	minimum(1)	maximum(100)	default(50)
-//	@Param			cursor	query		string	false	"Önceki sayfanın nextCursor'ı"
+//	@Param			season	query		string	false	"Dönem kimliği"	format(uuid)
+//	@Param			limit	query		int		false	"Sayfa boyutu, 1–100"	minimum(1)	maximum(100)	default(50)
+//	@Param			cursor	query		string	false	"Önceki yanıtın nextCursor değeri"
 //	@Success		200		{object}	news.Page
 //	@Failure		400		{object}	openapi.Problem	"Sorgu geçersiz (invalid_query, param)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
@@ -230,7 +226,7 @@ func (h *NewsHandler) List(c fiber.Ctx) error {
 // Get answers GET /v1/news/{id}.
 //
 //	@Summary		Haberi getir
-//	@Description	Haberin kaydını, taslağını, bekleyen ve yayındaki sürümünü, sahip ekibini, durumunu (state, pendingState), okurlara görünen durumunu (publication) ve yazarına son geri dönen sürümü notuyla (lastDecided) verir. can, çağıranın bu haberde yapabileceklerinin ipucudur; her istek yine ayrıca denetlenir. people, haberde adı geçen kişilerin kimliğe göre görünen adlarıdır (engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı" olarak gelir, core'da kaydı olmayan kişi haritada yer almaz); haber dönen her yazma yanıtında da gelir. ETag, yazma isteklerinde If-Match olarak gönderilir.
+//	@Description	Haberin kaydını, taslağını, bekleyen ve yayındaki sürümünü, sahip ekibini, durumunu (state, pendingState), okurlara görünen durumunu (publication) ve yazarına son geri dönen sürümü notuyla (lastDecided) verir. can, çağıranın bu haberde yapabileceklerinin ipucudur; her istek yine ayrıca denetlenir. people, haberde adı geçen kişilerin kimliğe göre görünen adlarıdır (engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı" olarak gelir, core'da kaydı olmayan kişi people nesnesinde yer almaz); haber dönen her yazma yanıtında da gelir. ETag, yazma isteklerinde If-Match olarak gönderilir.
 //	@Description
 //	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.
 //	@ID				getNews
@@ -265,11 +261,7 @@ func (h *NewsHandler) Get(c fiber.Ctx) error {
 // (application/merge-patch+json or application/json) with If-Match.
 //
 //	@Summary		Taslağı düzenle
-//	@Description	Haberin taslağına JSON merge patch (RFC 7396) uygular; içerik türü application/json ya da application/merge-patch+json olabilir. Gönderilmeyen alan kalır, null alanı siler, nesneler birleşir, listeler bütün olarak değişir. Taslak yoksa (son sürüm onayda ya da yayındaysa) yeni taslak o sürümün okurlara gösterdiği içerikten açılır. kind ve ownerTeamId değiştirilemez. Çağıranın kendisinin koyamayacağı değerler (izni olmayan yüzey, öne çıkarma, geçmiş yayın tarihi) yalnız değiştirildiğinde reddedilir; taslakta zaten olanlar korunur. If-Match zorunludur: okunan ETag gönderilir.
-//	@Description
-//	@Description	body şu HTML alt kümesidir: p, br, strong, em, s, code, pre, h2, h3, ul, ol, li, blockquote, hr, figure, figcaption, href'li a (https, http, mailto) ve src ile alt taşıyan img. img yalnız src sürümün kendi news_image medyasının https adresiyse ve alt metni varsa kalır; değilse çıkarılır ve yanıtın warnings alanında news_body_images_removed döner. Geri kalan her şey temizlenir: script, style ve iframe içerikleriyle, on* öznitelikleri, style, class, göreli adresler, javascript: ve data: adresleri. body en çok 200 000 bayt gönderilir, temizlendikten sonra en çok 100 000 karakter kalır.
-//	@Description
-//	@Description	Sınırlar: title 1–120, summary en çok 280 karakter; en çok 8 etiket (her biri en çok 40 karakter), 10 bağlantı (https, http, mailto), 40 galeri fotoğrafı, 10 dosya, 10 ilgili ekip. publishAt en çok 90 gün ileri olabilir, geçmiş tarih yalnız news:manage rolüyle verilir. featuredUntil news:approve rolü ister ve yayından en çok 30 gün sonra olabilir. Duyuruda expiresAt olmalı ve yayından sonra olmalı. Kapak, galeri, dosya ve gövde görselleri çağıranın kullanabildiği news_image ya da news_file medyası olmalı. İstek gövdesi en çok 512 KiB olabilir.
+//	@Description	Haberin taslağına JSON merge patch (RFC 7396) uygular; içerik türü application/json ya da application/merge-patch+json olabilir. Gönderilmeyen alan kalır, null alanı siler, nesneler birleşir, listeler bütün olarak değişir. Taslak yoksa (son sürüm onayda ya da yayındaysa) yeni taslak o sürümün okurlara gösterdiği içerikten açılır. kind ve ownerTeamId değiştirilemez. Çağıranın kendisinin koyamayacağı değerler (izni olmayan yüzey, öne çıkarma, geçmiş yayın tarihi) yalnız değiştirildiğinde reddedilir; taslakta zaten olanlar korunur. If-Match zorunludur: okunan ETag gönderilir. Gövdenin HTML alt kümesi ve alan sınırları şemada yazılıdır; istek gövdesi en çok 512 KiB olabilir.
 //	@Description
 //	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); news:manage rolü, ADMIN ya da YK grubu; ekip haber yazmayı üyelerine açtıysa sahip ekipte üye olan yazar. DK grubu üyeliği yazma yetkisi vermez.
 //	@ID				updateNewsDraft
@@ -362,7 +354,7 @@ func (h *NewsHandler) Trash(c fiber.Ctx) error {
 // Preview answers GET /v1/news/{id}/preview?version=latest|draft|pending|live.
 //
 //	@Summary		Haberi önizle
-//	@Description	Bir sürümü okurların göreceği biçimde verir: YK onaylarken değiştirdiyse yüzeyler, yayın ve öne çıkarma zamanı onaylanan değerlerle; sahip ve ilgili ekipler kodu ve adıyla; sezon adıyla; yazar olarak kişi değil ekip adı (kulübün haberinde SKY LAB); slug (sabitlendiyse o, değilse başlıktan şimdi üretilecek olan) ve kanonik adresle. version: latest (varsayılan; taslak, yoksa bekleyen, yoksa yayındaki sürüm), draft, pending ya da live.
+//	@Description	Bir sürümü okurların göreceği biçimde verir: YK onaylarken değiştirdiyse yüzeyler, yayın ve öne çıkarma zamanı onaylanan değerlerle; sahip ve ilgili ekipler kodu ve adıyla; dönem adıyla; yazar olarak kişi değil ekip adı (kulübün haberinde SKY LAB); slug (sabitlendiyse o, değilse başlıktan şimdi üretilecek olan) ve kanonik adresle. version: latest (varsayılan; taslak, yoksa bekleyen, yoksa yayındaki sürüm), draft, pending ya da live.
 //	@Description
 //	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.
 //	@ID				previewNews

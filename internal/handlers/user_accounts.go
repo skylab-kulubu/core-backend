@@ -114,7 +114,7 @@ type userRequiredActionsBody struct {
 //	@Produce		json
 //	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		200	{object}	identity.Account
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Hesabı okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişinin Keycloak hesabı yok"
@@ -169,7 +169,7 @@ func (h *UserAccountHandler) run(c fiber.Ctx, do func(context.Context, authz.Pri
 //	@Success		204	"Giriş açıldı ya da kapandı"
 //	@Failure		400	{object}	openapi.Problem	"id ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
@@ -204,7 +204,7 @@ func (h *UserAccountHandler) SetEnabled(c fiber.Ctx) error {
 //	@Success		200	{object}	identity.PasswordResult
 //	@Failure		400	{object}	openapi.Problem	"id ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
 //	@Failure		422	{object}	openapi.Problem	"Parola politikaya uymuyor (password_policy; policy alanı politikanın adını verir)"
@@ -245,9 +245,9 @@ func (h *UserAccountHandler) SetPassword(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		204	"E-posta gönderildi"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da Birincil e-posta yok (no_email)"
 //	@Failure		422	{object}	openapi.Problem	"Birincil e-posta kulüp alan adında (club_domain)"
@@ -272,9 +272,9 @@ func (h *UserAccountHandler) SendPasswordMail(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		204	"E-posta gönderildi"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da Birincil e-posta yok (no_email)"
 //	@Failure		422	{object}	openapi.Problem	"Birincil e-posta kulüp alan adında (club_domain)"
@@ -303,7 +303,7 @@ func (h *UserAccountHandler) SendVerificationMail(c fiber.Ctx) error {
 //	@Success		204	"E-posta değişti"
 //	@Failure		400	{object}	openapi.Problem	"id ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da adres başka hesapta (email_taken)"
 //	@Failure		422	{object}	openapi.Problem	"Adres geçersiz (email_invalid), okul alan adında (school_domain) ya da kulüp alan adında (club_domain)"
@@ -342,7 +342,7 @@ func (h *UserAccountHandler) ChangeEmail(c fiber.Ctx) error {
 //	@Success		204	"Doğrulanmış işaretlendi"
 //	@Failure		400	{object}	openapi.Problem	"id ya da gövde geçersiz, kind bilinmiyor"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da adres yok (no_email, no_address)"
 //	@Failure		422	{object}	openapi.Problem	"Adres kulüp alan adında (club_domain)"
@@ -376,7 +376,7 @@ func (h *UserAccountHandler) VerifyEmail(c fiber.Ctx) error {
 //	@Success		204	"Birincil e-posta seçildi"
 //	@Failure		400	{object}	openapi.Problem	"id ya da gövde geçersiz, kind school ya da personal değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active), adres yok (no_address) ya da Kişisel e-posta doğrulanmamış (email_not_verified)"
 //	@Failure		422	{object}	openapi.Problem	"Adres kulüp alan adında (club_domain)"
@@ -410,7 +410,7 @@ func (h *UserAccountHandler) SetPrimary(c fiber.Ctx) error {
 //	@Success		204	"Gerekli işlemler ayarlandı"
 //	@Failure		400	{object}	openapi.Problem	"id ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
 //	@Failure		422	{object}	openapi.Problem	"Bilinmeyen işlem (unknown_required_action)"
@@ -441,9 +441,9 @@ func (h *UserAccountHandler) SetRequiredActions(c fiber.Ctx) error {
 //	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Param			credentialId	path	string	true	"Kimlik bilgisinin kimliği; GET /users/{id}/account yanıtında bulunur"	format(uuid)
 //	@Success		204	"Silindi"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok, kimlik bilgisi yok ya da silinebilen bir türden değil (credential_not_found)"
 //	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
@@ -467,9 +467,9 @@ func (h *UserAccountHandler) DeleteCredential(c fiber.Ctx) error {
 //	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Param			provider	path	string	true	"Kimlik sağlayıcının takma adı (ör. OBS)"
 //	@Success		204	"Bağ kaldırıldı"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok ya da bu sağlayıcıyla bağı yok (provider_not_found)"
 //	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
@@ -492,9 +492,9 @@ func (h *UserAccountHandler) UnlinkIdentity(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		204	"Kilit kaldırıldı"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"

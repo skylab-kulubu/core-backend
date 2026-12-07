@@ -97,7 +97,7 @@ func invalidRespondents(c fiber.Ctx) error {
 //	@Param			formId		query		string	false	"Yalnız bu formun yanıtlayanları"	format(uuid)
 //	@Param			formsStatus	query		string	false	"Forms'taki durum: accepted kabul edilmiş, pending onay bekliyor"	Enums(accepted,pending)
 //	@Param			q			query		string	false	"Misafirin adında ya da e-postasında aranan, en çok 100 karakter"
-//	@Param			after		query		string	false	"Önceki sayfanın nextCursor'ı"
+//	@Param			after		query		string	false	"Önceki yanıtın nextCursor değeri"
 //	@Param			limit		query		int		false	"Sayfa boyutu, 1–200"	minimum(1)	maximum(200)	default(50)
 //	@Success		200			{object}	respondentPage
 //	@Failure		400			{object}	openapi.Problem	"Kimlik geçersiz, ya da formId, formsStatus, q, limit ya da after geçersiz (respondents_invalid)"

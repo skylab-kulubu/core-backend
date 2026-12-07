@@ -145,7 +145,7 @@ type clubMembersResolveAnswer struct {
 // order asked.
 //
 //	@Summary		Üyeleri çöz
-//	@Description	Verilen kişilerin (Keycloak sub, küçük harfli UUID, her biri bir kez, en çok 100) üye olup olmadığını, YK'da olup olmadığını ve hesabının açık olup olmadığını sorulan sırayla döner. Bilinmeyen kişi, servis hesabı ya da silinmiş kişi için yalnız sub ve found false gelir; silinmekte olan kişide erasing true olur, öteki bayraklar false döner ve ad gelmez. Ad yalnız üye ya da YK üyesi için döner; e-posta adresi ve grup yolu dönmez. Üç üye ucu istemci başına dakikada 60 isteklik ortak bir bütçeyi paylaşır.
+//	@Description	Verilen kişilerin (Keycloak sub, küçük harfli UUID, her biri bir kez, en çok 100) üye olup olmadığını, YK'da olup olmadığını ve hesabının açık olup olmadığını sorulan sırayla döner. Bilinmeyen kişi, servis hesabı ya da silinmiş kişi için yalnız sub ve found false gelir; silinmekte olan kişide erasing true olur, öteki bayraklar false döner ve ad gelmez. Ad yalnız üye ya da YK üyesi için döner; e-posta adresi ve grup yolu dönmez. GET /members, GET /members/yk ve POST /members/resolve istemci başına dakikada 60 isteklik ortak bir sınırı paylaşır.
 //	@Description
 //	@Description	Yetki: members:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				resolveMembers
@@ -159,7 +159,7 @@ type clubMembersResolveAnswer struct {
 //	@Failure		400		{object}	openapi.Problem				"Gövde geçersiz: subs yok, 100'den çok, tekrarlı ya da küçük harfli UUID değil (members_invalid; maxSubs, maxPage)"
 //	@Failure		401		{object}	openapi.Problem				"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem				"Servis hesabı değil (members_service_only) ya da members:read rolü yok (members_role_missing)"
-//	@Failure		429		{object}	openapi.Problem				"İstemci başına bütçe aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+//	@Failure		429		{object}	openapi.Problem				"İstemci başına sınır aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem				"Üye sorgusu kurulu değil (members_unavailable) ya da üye dizini cevap vermiyor (members_directory_unavailable)"
 //	@Router			/members/resolve [post]
 func (h *ClubMembersHandler) Resolve(c fiber.Ctx) error {
@@ -241,7 +241,7 @@ type clubMembersYKPage struct {
 // <sub>|null}, by subject; ask again with after=next until next is null.
 //
 //	@Summary		YK üyelerini listele
-//	@Description	YK'daki kişileri kimlik sırasıyla sayfa sayfa döner; sonraki sayfa için next değeri after olarak gönderilir, son sayfada next null döner. Hesabı kapalı kişi enabled false ile listelenir; silinmekte olan YK üyesi listelenmez. E-posta adresi dönmez. Üç üye ucu istemci başına dakikada 60 isteklik ortak bir bütçeyi paylaşır.
+//	@Description	YK'daki kişileri kimlik sırasıyla sayfa sayfa döner; sonraki sayfa için next değeri after olarak gönderilir, son sayfada next null döner. Hesabı kapalı kişi enabled false ile listelenir; silinmekte olan YK üyesi listelenmez. E-posta adresi dönmez. GET /members, GET /members/yk ve POST /members/resolve istemci başına dakikada 60 isteklik ortak bir sınırı paylaşır.
 //	@Description
 //	@Description	Yetki: members:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				listYKMembers
@@ -249,13 +249,13 @@ type clubMembersYKPage struct {
 //	@Security		keycloakApp[members:read]
 //	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
 //	@Produce		json
-//	@Param			after	query		string	false	"Önceki sayfanın next değeri (küçük harfli UUID)"	format(uuid)
+//	@Param			after	query		string	false	"Önceki yanıtın next değeri (küçük harfli UUID)"	format(uuid)
 //	@Param			limit	query		int		false	"Sayfa boyutu, 1–200"	minimum(1)	maximum(200)	default(100)
 //	@Success		200		{object}	clubMembersYKPage
 //	@Failure		400		{object}	openapi.Problem	"after ya da limit geçersiz (members_invalid; maxSubs, maxPage)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil (members_service_only) ya da members:read rolü yok (members_role_missing)"
-//	@Failure		429		{object}	openapi.Problem	"İstemci başına bütçe aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+//	@Failure		429		{object}	openapi.Problem	"İstemci başına sınır aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"Üye sorgusu kurulu değil (members_unavailable) ya da üye dizini cevap vermiyor (members_directory_unavailable)"
 //	@Router			/members/yk [get]
 func (h *ClubMembersHandler) YK(c fiber.Ctx) error {
@@ -323,7 +323,7 @@ type clubMembersSearchResult struct {
 // school e-mail masked.
 //
 //	@Summary		Üye ara
-//	@Description	Adında q'nun her kelimesi geçen etkin üyeleri soyada, ada ve kimliğe göre sıralı döner; Türkçe harfler yazılsa da yazılmasa da bulunur. Okul e-postası maskelenmiş olarak gelir. Üç üye ucu istemci başına dakikada 60 isteklik ortak bir bütçeyi paylaşır.
+//	@Description	Adında q'nun her kelimesi geçen etkin üyeleri soyada, ada ve kimliğe göre sıralı döner; Türkçe harfler yazılsa da yazılmasa da bulunur. Okul e-postası maskelenmiş olarak gelir. GET /members, GET /members/yk ve POST /members/resolve istemci başına dakikada 60 isteklik ortak bir sınırı paylaşır.
 //	@Description
 //	@Description	Yetki: members:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				searchMembers
@@ -337,7 +337,7 @@ type clubMembersSearchResult struct {
 //	@Failure		400		{object}	openapi.Problem	"q ya da limit geçersiz (members_invalid; minQuery, maxQuery, maxLimit)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil (members_service_only) ya da members:read rolü yok (members_role_missing)"
-//	@Failure		429		{object}	openapi.Problem	"İstemci başına bütçe aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+//	@Failure		429		{object}	openapi.Problem	"İstemci başına sınır aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"Üye sorgusu kurulu değil (members_unavailable) ya da üye dizini cevap vermiyor (members_directory_unavailable)"
 //	@Router			/members [get]
 func (h *ClubMembersHandler) Search(c fiber.Ctx) error {

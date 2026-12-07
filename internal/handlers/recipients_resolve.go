@@ -125,7 +125,7 @@ func (r recipientsResolveResult) MarshalJSON() ([]byte, error) {
 //	@Failure		400		{object}	openapi.Problem			"Gövde, kanal, kategori ya da alıcı geçersiz (recipients_resolve_invalid) ya da kategorinin ekibi bilinmiyor (recipients_resolve_category_unknown)"
 //	@Failure		401		{object}	openapi.Problem			"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem			"Servis hesabı değil (recipients_resolve_service_only) ya da audience:read rolü yok (recipients_resolve_role_missing)"
-//	@Failure		429		{object}	openapi.Problem			"İstemci başına bütçe aşıldı (recipients_resolve_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+//	@Failure		429		{object}	openapi.Problem			"İstemci başına sınır aşıldı (recipients_resolve_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem			"Duyuru tercihleri kapalı (communication_preferences_unavailable) ya da kişi ya da adres dizini cevap vermiyor (recipients_resolve_directory_unavailable)"
 //	@Router			/audiences/recipients/resolve [post]
 func (h *RecipientsResolveHandler) Resolve(c fiber.Ctx) error {

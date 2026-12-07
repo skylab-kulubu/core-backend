@@ -64,7 +64,7 @@ func communicationPreferencePerson(c fiber.Ctx) (authn.Identity, error) {
 //	@Summary		Kendi duyuru tercihlerini getir
 //	@Description	Çağıran kişinin duyuru tercihlerini döner: her kanalın ana anahtarı, kulüp geneli ve kişinin ekipleri (alt ekipler dahil) için duyuru ve haber anahtarları, takip ettiği öteki ekipler ve takip edilebilecek herkese açık ekipler. Her anahtar kanal başına verilir; şu an tek kanal email.
 //	@Description
-//	@Description	Yetki: kişi token'ı, yalnız kendisi için; servis hesabı 403 alır.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı 403 alır.
 //	@ID				getOwnCommunicationPreferences
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -141,7 +141,7 @@ type communicationPreferenceUpdate struct {
 //	@Summary		Kendi duyuru tercihlerini değiştir
 //	@Description	Çağıran kişinin anahtarlarını değiştirir ve güncel tercihleri döner. items'taki her değişiklik kategori (all, club:<tür> ya da team:<grupId>:<tür>; tür duyuru ya da haber), kanal (email) ve enabled taşır: true, false ya da null; null seçimi siler ve anahtar değerini üst ekipten ya da varsayılandan alır. En çok 200 değişiklik gönderilir, bilinmeyen alan reddedilir; items ya da tracking'den en az biri gerekir. tracking kullanımdan kalktı: true ya da false olmalıdır ve yok sayılır. Kişinin içinde olmadığı bir ekibi takip etmek yalnız üyelere açıktır.
 //	@Description
-//	@Description	Yetki: kişi token'ı, yalnız kendisi için; servis hesabı ve silinmekte olan ya da silinmiş hesap 403 alır.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı ve silinmekte olan ya da silinmiş hesap 403 alır.
 //	@ID				updateOwnCommunicationPreferences
 //	@Tags			Hesabım
 //	@Security		keycloak

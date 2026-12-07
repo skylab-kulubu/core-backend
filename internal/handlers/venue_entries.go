@@ -34,7 +34,7 @@ func eventDoorTarget(c fiber.Ctx) (ticket.DoorCheckInTarget, string) {
 //	@Summary		Kapıda bul ve mekân girişi yaz
 //	@Description	Oturum seçmeden etkinliğin kapısında bileti bulur ve günün mekân girişini yazar (source: desk). query bilet kodu, ad soyad ya da e-postadır (önce bilet kodu denenir), personId kişinin kimliğidir; biri gereklidir. Yalnız etkin bilet girer; kapı taslak, iptal edilmiş, arşivlenmiş ya da bitişinden bir gün geçmiş etkinlikte kapalıdır.
 //	@Description
-//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				resolveEventEntry
 //	@Tags			Kapı
 //	@Security		keycloak
@@ -75,7 +75,7 @@ func (h *TicketHandler) ResolveEntry(c fiber.Ctx) error {
 //	@Summary		Mekân girişini geri al
 //	@Description	Etkinliğin bir mekân girişini geri alır; günün oturum yoklamaları kalır. Başka etkinliğin girişi 404 döner.
 //	@Description
-//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				deleteEventEntry
 //	@Tags			Kapı
 //	@Security		keycloak
@@ -111,7 +111,7 @@ func (h *TicketHandler) UndoEntry(c fiber.Ctx) error {
 //	@Summary		Mekân girişlerinin özetini al
 //	@Description	Etkinliğin mekân girişlerini gün gün sayar: toplam ve kaynağa göre (scan, desk, attendance, walk_in). Yanıt önbelleğe alınmaz.
 //	@Description
-//	@Description	Yetki: etkinliğin kapısında yoklama alabilen kişi (ticket:validate rolü, ADMIN ya da YK grubu, kapı görevlisi, düzenleyen ekiplerden birinin lideri, ortak düzenleyen kişi, kapı taraması açık olan düzenleyen ekibin üyesi) ya da etkinliğin biletlerini okuyabilen kişi (ticket:manage rolü, DK grubu ya da global:read rolü, düzenleyen ekiplerin certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi).
+//	@Description	Yetki: etkinliğin kapısında yoklama alabilen kişi (ticket:validate rolü, ADMIN ya da YK grubu, kapı görevlisi, düzenleyen ekiplerden birinin lideri, ortak düzenleyen kişi, kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi) ya da etkinliğin biletlerini okuyabilen kişi (ticket:manage rolü, DK grubu ya da global:read rolü, düzenleyen ekiplerin certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi).
 //	@ID				getEventEntrySummary
 //	@Tags			Kapı
 //	@Security		keycloak
@@ -146,7 +146,7 @@ func (h *TicketHandler) EntrySummary(c fiber.Ctx) error {
 //	@Summary		Kapı görevlisi istatistiklerini al
 //	@Description	Etkinliğin kapısında kayıt yazan her kişinin yaptıklarını döner: içeri aldığı kişiler (her biri bir kez; scan, desk, walkIn), mekân girişleri, oturum yoklamaları, kapıda kayıtlar, geri alınanlar ve geri aldıkları, ilk ve son işlem zamanı, saat saat kişi sayısı; others kişilerin kendi girişlerini ve yazanı bilinmeyenleri toplar. Etkinliğin biletlerini okuyabilen kişi bütün satırları (scope: all), yalnız kapıda yoklama alabilen kişi kendi satırını (scope: self) görür. Yanıt önbelleğe alınmaz.
 //	@Description
-//	@Description	Yetki: etkinliğin biletlerini okuyabilen kişi (ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü, düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi, ortak düzenleyen kişi; servis hesabı değil) ya da kapıda yoklama alabilen kişi (ticket:validate rolü, kapı görevlisi, kapı taraması açık olan düzenleyen ekibin üyesi).
+//	@Description	Yetki: etkinliğin biletlerini okuyabilen kişi (ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü, düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi, ortak düzenleyen kişi; servis hesabı değil) ya da kapıda yoklama alabilen kişi (ticket:validate rolü, kapı görevlisi, kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi).
 //	@ID				getDoorStaffStats
 //	@Tags			Kapı
 //	@Security		keycloak
@@ -182,7 +182,7 @@ func (h *TicketHandler) DoorStaffStats(c fiber.Ctx) error {
 //	@Summary		Mekân girişlerini listele
 //	@Description	Etkinliğin bir günündeki mekân girişlerini en yenisi önce döner: ad, zaman ve kaynak (e-posta gelmez). date verilmezse şu anki kapı günü kullanılır: etkinlik gününün penceresi, kısa etkinlikte başlangıç günü, yoksa bugün (Europe/Istanbul). Yanıt önbelleğe alınmaz.
 //	@Description
-//	@Description	Yetki: etkinliğin kapısında yoklama alabilen kişi (ticket:validate rolü, ADMIN ya da YK grubu, kapı görevlisi, düzenleyen ekiplerden birinin lideri, ortak düzenleyen kişi, kapı taraması açık olan düzenleyen ekibin üyesi) ya da etkinliğin biletlerini okuyabilen kişi (ticket:manage rolü, DK grubu ya da global:read rolü, düzenleyen ekiplerin certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi).
+//	@Description	Yetki: etkinliğin kapısında yoklama alabilen kişi (ticket:validate rolü, ADMIN ya da YK grubu, kapı görevlisi, düzenleyen ekiplerden birinin lideri, ortak düzenleyen kişi, kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi) ya da etkinliğin biletlerini okuyabilen kişi (ticket:manage rolü, DK grubu ya da global:read rolü, düzenleyen ekiplerin certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi).
 //	@ID				listEventEntries
 //	@Tags			Kapı
 //	@Security		keycloak

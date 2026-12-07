@@ -75,7 +75,7 @@ type walkInBody struct {
 //	@Summary		Kapıda kayıt yap
 //	@Description	Kapıya biletsiz gelen kişiyi kaydeder; firstName, lastName ve email zorunlu, phoneNumber, university, department ve grade isteğe bağlıdır. Misafir bileti yazılır ve bilet e-postası gider (201, result: created; ticketMail); e-postanın bileti zaten varsa (misafir bileti ya da birincil veya okul e-postası bu olan üyenin bileti) ikinci bilet yazılmaz, etkin bilet döner (200, result: existing) ve sahibinin iptal ettiği bilet yeniden açılır. Kapasite aşılmaz, bekleme listesine yazılmaz; etkinlik mekân girişi kipindeyse günün mekân girişi de yazılır (entry; yeni bilette source: walk_in, bulunan bilette desk). Yanıt e-postayı ve telefonu içermez; kişi başına 10 dakikada 60 istek ve günde 300 yanıtlanan kayıt yapılabilir.
 //	@Description
-//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				registerWalkIn
 //	@Tags			Kapı
 //	@Security		keycloak

@@ -44,8 +44,8 @@ type teamAuditRecordsPage struct {
 //	@Param			outcome	query	string	false	"Sonuç"	Enums(pending,ok,failed,denied)
 //	@Param			from	query	string	false	"Başlangıç, dahil (RFC 3339)"	format(date-time)
 //	@Param			to		query	string	false	"Bitiş, hariç (RFC 3339); from'dan sonra olmalı"	format(date-time)
-//	@Param			limit	query	int		false	"Sayfa boyu"	minimum(1)	maximum(100)	default(100)
-//	@Param			cursor	query	string	false	"Önceki sayfanın next değeri"
+//	@Param			limit	query	int		false	"Sayfa boyutu"	minimum(1)	maximum(100)	default(100)
+//	@Param			cursor	query	string	false	"Önceki yanıtın next değeri"
 //	@Success		200	{object}	teamAuditRecordsPage
 //	@Failure		400	{object}	openapi.Problem	"Süzgeç okunamadı: groupId, actorId, userId kimlik değil, subtree groupId'siz ya da true/false değil, bilinmeyen action ya da outcome, from/to RFC 3339 değil ya da sırasız, limit 1–100 dışında, cursor geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"

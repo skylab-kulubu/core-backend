@@ -107,7 +107,7 @@ func (h *SeasonHandler) List(c fiber.Ctx) error {
 //	@Success		200	{object}	season.Season
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"season:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"season:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Dönem yok"
 //	@Router			/seasons/{id}/restore [post]
 func (h *SeasonHandler) Restore(c fiber.Ctx) error {
@@ -170,7 +170,7 @@ func (h *SeasonHandler) Get(c fiber.Ctx) error {
 //	@Success		201		{object}	season.Season
 //	@Failure		400		{object}	openapi.Problem	"Gövde okunamadı ya da name boş"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"season:manage yok"
+//	@Failure		403		{object}	openapi.Problem	"season:manage rolü yok"
 //	@Router			/seasons [post]
 func (h *SeasonHandler) Create(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -206,7 +206,7 @@ func (h *SeasonHandler) Create(c fiber.Ctx) error {
 //	@Success		200		{object}	season.Season
 //	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, name boş ya da active null"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"season:manage yok"
+//	@Failure		403		{object}	openapi.Problem	"season:manage rolü yok"
 //	@Failure		404		{object}	openapi.Problem	"Dönem yok ya da arşivde"
 //	@Router			/seasons/{id} [put]
 func (h *SeasonHandler) Update(c fiber.Ctx) error {
@@ -246,7 +246,7 @@ func (h *SeasonHandler) Update(c fiber.Ctx) error {
 //	@Success		200		{object}	season.Season
 //	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, name boş ya da active null"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"season:manage yok"
+//	@Failure		403		{object}	openapi.Problem	"season:manage rolü yok"
 //	@Failure		404		{object}	openapi.Problem	"Dönem yok ya da arşivde"
 //	@Router			/seasons/{id} [patch]
 func (h *SeasonHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
@@ -264,7 +264,7 @@ func (h *SeasonHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
 //	@Success		204	"Arşivlendi"
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"season:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"season:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Dönem yok"
 //	@Router			/seasons/{id} [delete]
 func (h *SeasonHandler) Delete(c fiber.Ctx) error {

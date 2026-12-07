@@ -156,10 +156,10 @@ func (h *AppPreferenceHandler) begin(c fiber.Ctx) (apppref.Caller, bool) {
 // the app, {"app", "items": {key: {value, schemaVersion, version,
 // updatedAt}}}. None is "items": {}, not 404.
 //
-//	@Summary		Uygulama tercihlerimi getir
+//	@Summary		Kendi uygulama tercihlerini getir
 //	@Description	Çağıran kişinin uygulamadaki bütün anahtarlarını döner; hiç anahtar yoksa items boş nesnedir (404 değil). Ad alanını token'ın azp'si (token'ın kesildiği istemci) seçer; istemci bu uygulamaya eşlenmiş olmalıdır, bu belge sayfasından alınan token eşlenmedikçe 403 alır. Yanıt hiçbir önbellekte saklanmaz (private, no-store).
 //	@Description
-//	@Description	Yetki: yalnız kişi token'ı; servis hesabı 403 alır.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı 403 alır.
 //	@ID				getAppPreferences
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -209,10 +209,10 @@ func parseIfMatch(header string) *apppref.Match {
 // with its key and an ETag of its version; an If-Match that does not hold
 // the stored version is 412.
 //
-//	@Summary		Uygulama tercihini yaz
+//	@Summary		Kendi uygulama tercihini yaz
 //	@Description	Anahtarı yazar ya da değiştirir ve saklanan değeri döner; sürüm ETag başlığındadır. If-Match verilirse saklı sürümle aynı olmalıdır ("*" için anahtar var olmalıdır). Sınırlar: gövde 8 KiB, değer 4096 bayt, uygulamada kişi başına 32 anahtar ve toplam 32 KiB; yazma, silme ve sıfırlama birlikte kişi başına dakikada 60 istek. Ad alanını token'ın azp'si (token'ın kesildiği istemci) seçer; istemci bu uygulamaya eşlenmiş olmalıdır, bu belge sayfasından alınan token eşlenmedikçe 403 alır.
 //	@Description
-//	@Description	Yetki: yalnız etkin hesabın kişi token'ı; servis hesabı 403 alır.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı ve silinmekte olan ya da silinmiş hesap 403 alır.
 //	@ID				putAppPreference
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -270,10 +270,10 @@ func (h *AppPreferenceHandler) Put(c fiber.Ctx) error {
 // DeleteKey is DELETE /v1/users/me/app-preferences/:app/:key: the app's
 // default is back. A missing key is 204 too.
 //
-//	@Summary		Uygulama tercihini sil
+//	@Summary		Kendi uygulama tercihini sil
 //	@Description	Anahtarı siler; uygulama varsayılan değerine döner. Olmayan anahtar için de 204 döner; istek kişi başına dakikada 60 yazma sınırına sayılır. Ad alanını token'ın azp'si (token'ın kesildiği istemci) seçer; istemci bu uygulamaya eşlenmiş olmalıdır, bu belge sayfasından alınan token eşlenmedikçe 403 alır.
 //	@Description
-//	@Description	Yetki: yalnız kişi token'ı; servis hesabı 403 alır.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı 403 alır.
 //	@ID				deleteAppPreference
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -302,10 +302,10 @@ func (h *AppPreferenceHandler) DeleteKey(c fiber.Ctx) error {
 // Reset is DELETE /v1/users/me/app-preferences/:app: every key of the app
 // goes. The app's own client and Account center may.
 //
-//	@Summary		Uygulama tercihlerimi sıfırla
-//	@Description	Kişinin uygulamadaki bütün anahtarlarını siler; istek kişi başına dakikada 60 yazma sınırına sayılır. Token'ın azp'si bu uygulamaya ya da Hesap Merkezi'nin account ad alanına eşlenmiş olmalıdır; Hesap Merkezi her uygulamayı sıfırlayabilir. Bu belge sayfasından alınan token eşlenmedikçe 403 alır.
+//	@Summary		Kendi uygulama tercihlerini sıfırla
+//	@Description	Kişinin uygulamadaki bütün anahtarlarını siler; istek kişi başına dakikada 60 yazma sınırına sayılır. Token'ın azp'si bu uygulamaya ya da account ad alanına eşlenmiş olmalıdır; account ad alanına eşli istemci her uygulamayı sıfırlayabilir. Bu belge sayfasından alınan token eşlenmedikçe 403 alır.
 //	@Description
-//	@Description	Yetki: yalnız kişi token'ı; servis hesabı 403 alır.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı 403 alır.
 //	@ID				resetAppPreferences
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -333,10 +333,10 @@ func (h *AppPreferenceHandler) Reset(c fiber.Ctx) error {
 // {"items": [{"app", "keys", "updatedAt"}]} for each app that holds a
 // preference. No value.
 //
-//	@Summary		Uygulama tercihlerimin özetini getir
-//	@Description	Çağıran kişinin tercih tuttuğu her uygulama için anahtar sayısını ve son değişiklik zamanını döner; değerler dönmez. Yalnız account ad alanına eşlenmiş istemcinin (Hesap Merkezi) token'ıyla çalışır; başka her istemci, bu belge sayfasınınki dahil, 403 alır.
+//	@Summary		Kendi uygulama tercihlerinin özetini getir
+//	@Description	Çağıran kişinin tercih tuttuğu her uygulama için anahtar sayısını ve son değişiklik zamanını döner; değerler dönmez. Yalnız account ad alanına eşlenmiş istemcinin token'ıyla çalışır; başka her istemci, bu belge sayfasınınki dahil, 403 alır.
 //	@Description
-//	@Description	Yetki: yalnız kişi token'ı; servis hesabı 403 alır.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı 403 alır.
 //	@ID				listAppPreferenceSummaries
 //	@Tags			Hesabım
 //	@Security		keycloak

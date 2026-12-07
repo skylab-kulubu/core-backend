@@ -377,9 +377,9 @@ func (h *CertificateHandler) Reissue(c fiber.Ctx) error {
 // ListTemplates is GET /v1/certificate-templates.
 //
 //	@Summary		Sertifika şablonlarını listele
-//	@Description	eventId verilmezse çağıran kişinin okuyabildiği ekip ve kulüp şablonlarını döndürür; etkinlik şablonları bu listeye girmez. eventId verilirse yalnız o etkinliğin etkinlik şablonu gelir, yoksa liste boştur. Arşivdeki şablonlar listelenmez.
+//	@Description	eventId verilmezse çağıran kişinin okuyabildiği ekip ve kulüp şablonlarını döndürür; etkinlik şablonları bu listeye girmez. eventId verilirse yalnız o etkinliğin etkinlik şablonu gelir, yoksa liste boştur. Arşivdeki şablonlar listelenmez; her şablon ayrı denetlenir, okunamayan şablon listede yer almaz.
 //	@Description
-//	@Description	Yetki: her şablon ayrı denetlenir, okunamayan şablon listede yer almaz. certificate:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur); şablonun sahip ekibinin ya da üst ekibinin lideri; sahip ekipte certificate:template:manage ya da certificate:binding:manage rolü olan üye. Kulüp şablonunu (ownerTeam boş) her ekibin lideri ve bu iki rolden birini taşıyan her ekip üyesi okur. Etkinlik şablonunu etkinliği düzenleyebilen ya da etkinliğin sertifikalarını okuyabilen kişi okur.
+//	@Description	Yetki: certificate:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur); şablonun sahip ekibinin ya da üst ekibinin lideri; sahip ekipte certificate:template:manage ya da certificate:binding:manage rolü olan üye. Kulüp şablonunu (ownerTeam boş) her ekibin lideri ve bu iki rolden birini taşıyan her ekip üyesi okur. Etkinlik şablonunu etkinliği düzenleyebilen ya da etkinliğin sertifikalarını okuyabilen kişi okur.
 //	@ID				listCertificateTemplates
 //	@Tags			Sertifika şablonları
 //	@Security		keycloak

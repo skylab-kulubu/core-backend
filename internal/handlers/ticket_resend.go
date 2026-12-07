@@ -56,7 +56,7 @@ func resendError(c fiber.Ctx, err error) error {
 //	@Failure		404				{object}	openapi.Problem	"Bilet yok ya da etkinlik çağıran kişinin göremediği bir taslak"
 //	@Failure		409				{object}	openapi.Problem	"Bilet iptal edilmiş (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), bilet sahibinin hesabı silinmiş (ticket_holder_erased), etkinlik taslak (event_not_published), iptal edilmiş (event_cancelled) ya da bitmiş (event_ended), bilet e-postaları kapalı (ticket_notification_off)"
 //	@Failure		429				{object}	openapi.Problem	"Biletin gönderim sınırı aşıldı (ticket_resend_rate_limited; Retry-After 3600)"
-//	@Failure		503				{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable)"
+//	@Failure		503				{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet yeniden gönderilmedi"
 //	@Router			/tickets/{id}/notification [post]
 func (h *TicketHandler) ResendTicket(c fiber.Ctx) error {
 	p, err := caller(c)

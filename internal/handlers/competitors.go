@@ -156,7 +156,7 @@ func (h *CompetitorHandler) Get(c fiber.Ctx) error {
 //	@Summary		Yarışmacı kaydı ekle
 //	@Description	Bir kişiyi bir etkinliğe yarışmacı olarak ekler; userId ve eventId zorunludur. Etkinlik yayımlanmış olmalıdır, bitmiş olabilir; kişi aynı etkinlikte yalnız bir kez yarışmacı olur. Kişi kendini ekleyebilir; bu durumda score ve isWinner yok sayılır.
 //	@Description
-//	@Description	Yetki: kendini eklemek için giriş yapmış her kişi. Başkasını eklemek için competition:manage rolü, ADMIN ya da YK grubu ya da etkinliğin yarışmalarını yöneten kişi: düzenleyen ekiplerden birinin ya da üst ekibinin lideri, ortak düzenleyen kişi, competitionManagers ayarı members olan düzenleyen ekibin üyesi.
+//	@Description	Yetki: kendini eklemek için kişi token'ı; ek rol gerekmez. Başkasını eklemek için competition:manage rolü, ADMIN ya da YK grubu ya da etkinliğin yarışmalarını yöneten kişi: düzenleyen ekiplerden birinin ya da üst ekibinin lideri, ortak düzenleyen kişi, competitionManagers ayarı members olan düzenleyen ekibin üyesi.
 //	@ID				createCompetitor
 //	@Tags			Yarışmacılar
 //	@Security		keycloak
@@ -266,7 +266,7 @@ func (h *CompetitorHandler) Delete(c fiber.Ctx) error {
 //	@Summary		Kendi yarışmacı kayıtlarını listele
 //	@Description	Çağıran kişinin geri çekilmemiş yarışmacı kayıtlarını etkinlikleriyle döner; göremediği taslak etkinliklerin kayıtları çıkarılır.
 //	@Description
-//	@Description	Yetki: giriş yapmış her kişi.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi kayıtları için.
 //	@ID				listMyCompetitors
 //	@Tags			Yarışmacılar
 //	@Security		keycloak
@@ -291,7 +291,7 @@ func (h *CompetitorHandler) Mine(c fiber.Ctx) error {
 //	@Summary		Etkinliğin yarışmacılarını listele
 //	@Description	Etkinliğin geri çekilmemiş yarışmacı kayıtlarını döner. Etkinliğin düzenleyen ekiplerinden birinin üyesi ya da lideri, ortak düzenleyen kişi, competition:manage rolü, ADMIN, YK ya da DK grubu ve global:read rolü bütün kayıtları görür; başka kişi yalnız kendi kaydını görür, kaydı yoksa 403 alır.
 //	@Description
-//	@Description	Yetki: giriş yapmış her kişi; liste yukarıdaki gibi süzülür.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez.
 //	@ID				listEventCompetitors
 //	@Tags			Yarışmacılar
 //	@Security		keycloak
@@ -389,7 +389,7 @@ func (h *CompetitorHandler) ListByUser(c fiber.Ctx) error {
 //	@Summary		Ekibin yarışmacı kayıtlarını listele
 //	@Description	Sahip ekibi bu ekip olan etkinliklerin geri çekilmemiş yarışmacı kayıtlarını döner. Ekibin üyeleri, competition:manage rolü, ADMIN, YK ya da DK grubu ve global:read rolü bütün kayıtları görür; başka kişi yalnız ortak düzenleyen kişi olduğu ya da ortak düzenleyen ekibinde bulunduğu etkinliklerin kayıtlarını görür, hiçbiri yoksa 403 alır.
 //	@Description
-//	@Description	Yetki: giriş yapmış her kişi; liste yukarıdaki gibi süzülür.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez.
 //	@ID				listTeamCompetitors
 //	@Tags			Yarışmacılar
 //	@Security		keycloak

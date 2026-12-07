@@ -273,9 +273,9 @@ func (h *NewsHandler) LeaderReject(c fiber.Ctx) error {
 // Approve answers POST /v1/news/{id}/approve.
 //
 //	@Summary		Sürümü onayla
-//	@Description	YK önündeki (in_review) sürümü onaylar; çağıran kendi gönderdiği sürümü de onaylayabilir (selfApproved). Onaylarken surfaces ile istenen yüzeylerin boş olmayan bir alt kümesi seçilir (yüzey eklenemez), email.approved false e-posta isteğini kaldırır, publishAt ve featuredUntil sürümünkilerin yerine geçer (gönderilmezse sürümünkiler kalır; null hemen yayın ya da öne çıkarma yok demektir). Yayın en çok 90 gün ileri ve bitişten önce olmalı; öne çıkarma yayından en çok 30 gün sonra bitmeli ve aynı anda en çok 5 haber öne çıkarılabilir.
+//	@Description	YK önündeki (in_review) sürümü onaylar; çağıran kendi gönderdiği sürümü de onaylayabilir (selfApproved). versionId karar verilen sürümdür; bekleyen sürüm o arada değiştiyse istek reddedilir. surfaces istenen yüzeylerin boş olmayan bir alt kümesi olmalıdır, email.approved false e-posta isteğini kaldırır; publishAt ve featuredUntil gönderilirse sürümünkilerin yerine geçer (null: hemen yayın, öne çıkarma yok). Yayın en çok 90 gün ileri ve bitişten önce olmalı, öne çıkarma yayından en çok 30 gün sonra bitmelidir.
 //	@Description
-//	@Description	İlk onayda slug sabitlenir. Zamanı gelmiş ya da zamanı verilmemiş sürüm hemen yayına girer, değilse zamanını onaylı bekler; gönderene bildirim gider. versionId karar verilen sürümdür; bekleyen sürüm o arada değiştiyse istek reddedilir ve haber yeniden okunmalıdır. If-Match karşılaştırılmaz. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
+//	@Description	Zamanı gelmiş ya da zamanı verilmemiş sürüm hemen yayına girer, değilse zamanını bekler; ilk onayda slug sabitlenir ve gönderene bildirim gider. Yanıt GET /news/{id} ile aynıdır ve yeni ETag'i taşır; warnings yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).
 //	@Description
 //	@Description	Yetki: news:approve rolü, ADMIN ya da YK grubu.
 //	@ID				approveNews
@@ -554,7 +554,7 @@ func (h *NewsHandler) RestoreVersion(c fiber.Ctx) error {
 // Versions answers GET /v1/news/{id}/versions.
 //
 //	@Summary		Sürümleri listele
-//	@Description	Haberin bütün sürümlerini en yenisi önce, gövdesiz özet olarak verir: durum, başlık, değişiklik notu, yüzeyler (onaylanmış sürümde YK'nın onayladıkları), gönderen ve karar veren. people, sürümlerde adı geçen kişilerin (createdBy, submittedBy, leaderReviewedBy, decidedBy) kimliğe göre görünen adlarıdır; engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı" olarak gelir, core'da kaydı olmayan kişi haritada yer almaz.
+//	@Description	Haberin bütün sürümlerini en yenisi önce, gövdesiz özet olarak verir: durum, başlık, değişiklik notu, yüzeyler (onaylanmış sürümde YK'nın onayladıkları), gönderen ve karar veren. people, sürümlerde adı geçen kişilerin (createdBy, submittedBy, leaderReviewedBy, decidedBy) kimliğe göre görünen adlarıdır; engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı" olarak gelir, core'da kaydı olmayan kişi people nesnesinde yer almaz.
 //	@Description
 //	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.
 //	@ID				listNewsVersions
@@ -671,7 +671,7 @@ func (h *NewsHandler) Diff(c fiber.Ctx) error {
 // Events answers GET /v1/news/{id}/events.
 //
 //	@Summary		Haberin denetim kaydını listele
-//	@Description	Haberin denetim kayıtlarını en eskisi önce verir: kim (kimliği ve dayanağı: leader, member, manager, approver, system, import), ne zaman, hangi sürümde ne yaptı ve notu; yayın satırlarında sitelere yazmanın sonucu (sync). people, satırlardaki actorId'lerin kimliğe göre görünen adlarıdır; engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı" olarak gelir, core'da kaydı olmayan kişi ve sistem satırı haritada yer almaz.
+//	@Description	Haberin denetim kayıtlarını en eskisi önce verir: kim (kimliği ve dayanağı: leader, member, manager, approver, system, import), ne zaman, hangi sürümde ne yaptı ve notu; yayın satırlarında sitelere yazmanın sonucu (sync). people, satırlardaki actorId'lerin kimliğe göre görünen adlarıdır; engellenmiş ya da silinmekte olan hesap "Silinmiş kullanıcı" olarak gelir, core'da kaydı olmayan kişi ve sistem satırı people nesnesinde yer almaz.
 //	@Description
 //	@Description	Yetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.
 //	@ID				listNewsEvents

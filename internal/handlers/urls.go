@@ -476,7 +476,7 @@ func (h *URLHandler) Create(c fiber.Ctx) error {
 //	@Param			lifecycle	query		string	false	"Etkin, kapatılmış ya da hepsi"	Enums(current,inactive,all)	default(current)
 //	@Param			source		query		string	false	"Yöneten taraf"	Enums(form,event,personal)
 //	@Success		200			{array}		shorturl.URL
-//	@Failure		400			{object}	openapi.Problem	"lifecycle geçersiz ya da kişinin kimliği uuid değil"
+//	@Failure		400			{object}	openapi.Problem	"lifecycle ya da kişinin kimliği geçersiz"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Yetki yok"
 //	@Router			/urls [get]

@@ -65,9 +65,9 @@ func readLinkRequest(raw []byte) media.ReadLinkRequest {
 // its private Media, for the person it acts for: 201 {url, expiresAt}.
 //
 //	@Summary		Özel medyaya okuma bağlantısı al
-//	@Description	Özel medyanın içeriğini beş dakika açan bağlantıyı (url: GET /media/{id}/content?token=…) ve bitiş anını döner. Virüs taramalı amaçta medya ancak temiz bulununca açılır. Gövde yalnız yetki denetiminden sonra okunur; özel medya bu ortamda kapalıysa her çağrı reddedilir.
+//	@Description	Özel medyanın içeriğini beş dakika açan bağlantıyı (url: GET /media/{id}/content?token=…) ve bitiş anını döner. Virüs taramalı amaçta medya ancak temiz bulununca açılır. Gövde yalnız yetki denetiminden sonra okunur; özel medya bu ortamda kapalıysa her çağrı reddedilir. Servis hesabı bağlantıyı açacak kişiyi onBehalfOf'ta verir (zorunlu); core'da kaydı olmayan kişi Keycloak'tan okunur, hesabı etkin olmayan kişiye bağlantı verilmez. Kişi bağlantıyı kendi adına alır; onBehalfOf gönderilmez (boş ya da null da olamaz).
 //	@Description
-//	@Description	Yetki: amacın sahibi ürünün media:attach rolü taşıyan servis hesabı, kendi özel amacındaki medya için ve bağlantıyı açacak kişinin adına (onBehalfOf zorunlu; core'da kaydı olmayan kişi Keycloak'tan alınır, hesabı etkin olmayan kişi için bağlantı verilmez); ya da media:private:read rolü, ADMIN, YK ya da DK grubu ya da global:read rolü olan kişi, core'un kendi özel medyası (sertifika dosyaları) için kendi adına (onBehalfOf hiç gönderilmez; boş ya da null da olamaz).
+//	@Description	Yetki: amacın sahibi ürünün media:attach rolü taşıyan servis hesabı, kendi özel amacındaki medya için ve bağlantıyı açacak kişinin adına; ya da media:private:read rolü, ADMIN, YK ya da DK grubu ya da global:read rolü olan kişi, core'un kendi özel medyası (sertifika dosyaları) için kendi adına.
 //	@ID				createMediaReadLink
 //	@Tags			Medya
 //	@Security		keycloak
@@ -103,7 +103,7 @@ func (h *MediaHandler) IssueReadLink(c fiber.Ctx) error {
 // and always downloads, never renders.
 //
 //	@Summary		Okuma bağlantısıyla özel medyayı indir
-//	@Description	POST /media/{id}/links ile alınan bağlantıyı açar; token beş dakika geçerlidir. Dosya çözülerek akıtılır ve her zaman indirme olarak döner (Content-Disposition attachment, Content-Type medyanın türü). İstemci adresi başına dakikada 120 istek yapılabilir.
+//	@Description	POST /media/{id}/links ile alınan bağlantıyı açar; token beş dakika geçerlidir. Dosya çözülerek akıtılır ve her zaman indirme olarak döner (Content-Disposition attachment, Content-Type medyanın türü). Her açılış istemci adresiyle erişim kaydına yazılır. İstemci adresi başına dakikada 120 istek yapılabilir.
 //	@Description
 //	@Description	Yetki: gerekmez; bağlantıdaki token yetkidir.
 //	@ID				downloadMediaContent

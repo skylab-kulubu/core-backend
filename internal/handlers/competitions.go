@@ -577,7 +577,7 @@ func (h *CompetitionHandler) SetScore(c fiber.Ctx) error {
 // RevokeEntry is POST /v1/competitions/{id}/entries/{entryId}/revoke.
 //
 //	@Summary		Puan satırını geri çek
-//	@Description	Puan defterindeki canlı bir satırı nedeniyle geri çeker; satır silinmez, revokedAt ve revokeReason dolar. Neden zorunludur (en çok 1000 karakter); kimse üyesi olduğu katılımcının satırını geri çekemez.
+//	@Description	Puan defterindeki canlı bir satırı, nedenini yazarak geri çeker; satır silinmez, revokedAt ve revokeReason dolar. Neden zorunludur (en çok 1000 karakter); kimse üyesi olduğu katılımcının satırını geri çekemez.
 //	@Description
 //	@Description	Yetki: competition:manage rolü, ADMIN ya da YK grubu; düzenleyen ekiplerden birinin ya da üst ekibinin lideri; ortak düzenleyen kişi; competitionManagers ayarı members olan düzenleyen ekibin üyesi.
 //	@ID				revokeCompetitionEntry

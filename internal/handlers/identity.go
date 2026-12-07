@@ -340,7 +340,7 @@ func (h *IdentityHandler) GetGroup(c fiber.Ctx) error {
 //	@Success		201	{object}	identity.Group
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, name boş, üst grup bir lider grubu ya da Keycloak grubu reddetti"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"groups:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Üst grup yok"
 //	@Failure		409	{object}	openapi.Problem	"Ad kullanımda (name_taken), ADMIN, YK ya da DK grubuna dokunuyor (privileged_root) ya da üst grup bir rol grubu (role_placement; reason alanı nedeni verir)"
 //	@Failure		422	{object}	openapi.Problem	"Ad ekip kodu biçiminde değil (invalid_name) ya da ayrılmış (reserved_name)"
@@ -381,7 +381,7 @@ func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 //	@Success		200	{object}	identity.Group
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı ya da Keycloak değişikliği reddetti"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"groups:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
 //	@Failure		409	{object}	openapi.Problem	"Ad kullanımda (name_taken), ADMIN, YK ya da DK grubuna dokunuyor (privileged_root) ya da grubun istemci rolleri yeni yerde verilemez (role_placement; reason alanı nedeni verir)"
 //	@Failure		422	{object}	openapi.Problem	"Ad ekip kodu biçiminde değil (invalid_name) ya da ayrılmış (reserved_name)"
@@ -611,7 +611,7 @@ func (h *IdentityHandler) AddTeamLeader(c fiber.Ctx) error {
 //	@Param			groupId	path	string	true	"Grubun Keycloak kimliği"
 //	@Param			userId	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		200	{object}	identity.LeaderRemoval
-//	@Failure		400	{object}	openapi.Problem	"userId uuid değil ya da grup ekip değil"
+//	@Failure		400	{object}	openapi.Problem	"userId geçersiz ya da grup ekip değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Lider çıkarma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok ya da kişi ekibin lider gruplarında değil"
@@ -743,7 +743,7 @@ func (h *IdentityHandler) Members(c fiber.Ctx) error {
 // ManagedGroups answers GET /v1/users/me/managed-groups: the Teams the
 // caller manages, as a tree (docs/team-delegation.md).
 //
-//	@Summary		Yönettiğim ekipleri getir
+//	@Summary		Kendi yönettiği ekipleri getir
 //	@Description	Çağıran kişinin yönettiği ekipleri ağaç olarak döner; her düğümde kişinin o ekipte yapabilecekleri yer alır (can: group.read, members.write, leaders.write). groups:manage rolü, ADMIN ya da YK grubu bütün ekipleri, DK grubu ya da global:read rolü bütün ekipleri yalnız okuma hakkıyla, liderlere yetki devri açıksa lider kendi ekiplerini görür; başkası ve servis hesabı boş liste alır. Yanıt arayüz için ipucudur; her istek ayrıca yetki denetiminden geçer.
 //	@Description
 //	@Description	Yetki: ek rol gerekmez.
@@ -869,7 +869,7 @@ func (h *IdentityHandler) MemberCandidates(c fiber.Ctx) error {
 //	@Param			groupId	path	string	true	"Grubun Keycloak kimliği; liderler dışındaki yetkililer grubun adını da verebilir"
 //	@Param			userId	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		200	{object}	identity.MemberCheck
-//	@Failure		400	{object}	openapi.Problem	"userId uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"userId geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Grubu okuma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
@@ -948,7 +948,7 @@ func (h *IdentityHandler) AddMember(c fiber.Ctx) error {
 //	@Param			groupId	path	string	true	"Grubun Keycloak kimliği; liderler dışındaki yetkililer grubun adını da verebilir"
 //	@Param			userId	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		204	"Kişi gruptan çıkarıldı"
-//	@Failure		400	{object}	openapi.Problem	"userId uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"userId geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Üye çıkarma yetkisi yok, korunan grup (protected_group), lider grubundan yalnız üstteki ekibin lideri çıkarır (leader_group_needs_parent) ya da grup Keycloak yönetim rolü taşıyor (keycloak_admin_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup ya da kişi yok"
@@ -1000,9 +1000,9 @@ func (h *IdentityHandler) ListClientRoles(c fiber.Ctx) error {
 // ListUsers answers GET /v1/users?q=&role=.
 //
 //	@Summary		Kişileri listele
-//	@Description	Keycloak'taki kişileri döner; silinmiş ya da silinmekte olanlar listede yoktur, ötekiler status active ile gelir. q ad, soyad ve e-postada arar; role verilirse yalnız o Forms rolünü taşıyanlar döner. users:manage ya da global:read rolü, ADMIN, YK ya da DK grubu kaydın tamamını, yalnız users:read taşıyan sınırlı kaydı (id, e-posta, ad, soyad, fotoğraf, status, displayName) görür.
+//	@Description	Keycloak'taki kişileri döner; silinmiş ya da silinmekte olanlar listede yoktur, ötekiler status active ile gelir. q ad, soyad ve e-postada arar; role verilirse yalnız o Forms rolünü taşıyanlar döner. users:manage ya da global:read rolü, ADMIN, YK ya da DK grubu kaydın tamamını, yalnız users:read taşıyan sınırlı kaydı (id, e-posta, ad, soyad, fotoğraf, status, displayName) görür. Okuma yetkisi olmayan kişinin araması (bu ortamda açıksa) yalnız role=skyforms:access ile çalışır: q en az 3 harf olmalıdır (daha kısası boş liste döner), en çok 10 kişi döner, e-posta q'nun kendisi değilse maskelenir; kişi başına dakikada 30 arama yapılabilir.
 //	@Description
-//	@Description	Yetki: users:read, users:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. users:read taşıyan servis hesabı da okur. Okuma yetkisi olmayan kişi, bu arama bu ortamda açıksa yalnız role=skyforms:access ile Forms koltuğu olanları arayabilir: q en az 3 harf (daha kısası boş liste), en çok 10 kişi, e-posta q'nun kendisi değilse maskeli, kişi başına dakikada 30 arama.
+//	@Description	Yetki: users:read, users:manage ya da global:read rolü; ADMIN, YK ya da DK grubu; users:read rolü taşıyan servis hesabı. Okuma yetkisi olmayan kişi, bu arama bu ortamda açıksa yalnız Forms koltuğu olanları (role=skyforms:access) arayabilir.
 //	@ID				listUsers
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1100,7 +1100,7 @@ func (h *IdentityHandler) UserDirectory(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		200	{object}	identity.UserCard
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kişileri okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
@@ -1138,7 +1138,7 @@ func (h *IdentityHandler) GetUser(c fiber.Ctx) error {
 //	@Success		200	{object}	identity.UserCard
 //	@Failure		400	{object}	openapi.Problem	"id ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), servis hesabı (service_account), YTÜ'den gelen alan (ytu_managed_field) ya da hesap durumu çakışıyor"
 //	@Failure		422	{object}	openapi.Problem	"Keycloak adı reddetti (name_invalid, account_invalid)"
@@ -1238,7 +1238,7 @@ func (h *IdentityHandler) GroupClientRoles(c fiber.Ctx) error {
 //	@Success		204	"Roller yazıldı"
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı ya da Keycloak yazmayı reddetti"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"groups:manage yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
+//	@Failure		403	{object}	openapi.Problem	"groups:manage rolü yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
 //	@Failure		404	{object}	openapi.Problem	"Grup, istemci ya da rol yok"
 //	@Failure		409	{object}	openapi.Problem	"Rol bu gruba eşlenemez (role_placement; reason: members_root, area, team, top_team_admin_role, sub_team_leader_group, privileged_subgroup, roles_root, roles_group_not_leaf, roles_nested, outside_role_places, use_app_assignments)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı ya da ekip kodu denetlenemedi; değişiklik yapılmadı (audit_unavailable)"
@@ -1274,7 +1274,7 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 //	@Success		204	"Rol verildi"
 //	@Failure		400	{object}	openapi.Problem	"id ya da gövde geçersiz, clientId ya da role boş"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok, kişiye doğrudan rol bu ortamda kapalı (direct_role_not_allowed) ya da Keycloak yönetim rolü (keycloak_admin_role)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok, kişiye doğrudan rol bu ortamda kapalı (direct_role_not_allowed) ya da Keycloak yönetim rolü (keycloak_admin_role)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi, istemci ya da rol yok"
 //	@Router			/users/{id}/client-roles [post]
 func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
@@ -1310,9 +1310,9 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 //	@Param			clientId	query	string	true	"Rolün istemcisi"
 //	@Param			role	query	string	true	"Rolün adı"
 //	@Success		204	"Rol kaldırıldı"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil, clientId ya da role boş"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz, clientId ya da role boş"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi, istemci ya da rol yok"
 //	@Router			/users/{id}/client-roles [delete]
 func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
@@ -1346,7 +1346,7 @@ func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 //	@Success		201	{object}	identity.Person
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, email yok ya da Keycloak hesabı reddetti (adres kullanımda)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok"
 //	@Failure		409	{object}	openapi.Problem	"core kaydı başka bir hesapla çakışıyor"
 //	@Router			/users [post]
 func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
@@ -1381,9 +1381,9 @@ func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		204	"Silme isteği açıldı"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), kişi zaten silinmiş ya da kaydı çakışıyor"
 //	@Failure		503	{object}	openapi.Problem	"Hesap silme bu ortamda kapalı ya da hesabın erişimi kapatılamadı (Retry-After)"
@@ -1415,9 +1415,9 @@ func (h *IdentityHandler) DeleteUser(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		204	"Oturumlar kapandı"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Router			/users/{id}/logout [post]
 func (h *IdentityHandler) LogoutAllSessions(c fiber.Ctx) error {

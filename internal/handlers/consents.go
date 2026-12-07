@@ -127,7 +127,7 @@ type grantAnswer struct {
 // any other grant answers pending and waits for the person's confirmation.
 //
 //	@Summary		İletişim iznini kaydet
-//	@Description	Kişinin üründe verdiği iletişim iznini, yazdığı e-posta adresi için kaydeder. İzin pending olarak kaydedilir ve kişiye giden onay e-postasındaki bağlantıyla active olur; adresi kendisi doğrulayan istemci olarak tanımlanmış istemciden emailVerified true gelirse izin hemen active olur. Aynı adres ve amaç için açık izin varsa yenisi yazılmaz ve 200 döner, yeni kayıt 201 döner; textVersion boşsa amacın güncel metni kaydedilir. Beş servis ucu istemci başına dakikada 600 isteklik ortak bir bütçeyi paylaşır.
+//	@Description	Kişinin üründe verdiği iletişim iznini, yazdığı e-posta adresi için kaydeder. İzin pending olarak kaydedilir ve kişiye giden onay e-postasındaki bağlantıyla active olur; adresi kendisi doğrulayan bir istemciden emailVerified true gelirse izin hemen active olur. Aynı adres ve amaç için açık izin varsa yenisi yazılmaz ve 200 döner, yeni kayıt 201 döner; textVersion boşsa amacın güncel metni kaydedilir. POST /consents, POST /consents/withdrawals, POST /consents/lookup, GET /consents/audience ve POST /consents/renewal-requests istemci başına dakikada 600 isteklik ortak bir sınırı paylaşır.
 //	@Description
 //	@Description	Yetki: consent:record rolü taşıyan servis hesabı; istemcisi bir izin kaynağına (forms, place, guessr) eşlenmiş olmalı. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				recordConsent
@@ -142,7 +142,7 @@ type grantAnswer struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde, amaç ya da adres geçersiz (consent_invalid), metin sürümü bilinmiyor (consent_text_unknown), amaç bu ortamda kapalı (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:record rolü yok (consent_role_missing), istemci bir izin kaynağına eşlenmemiş (consent_source_unknown)"
-//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına sınır aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents [post]
 func (h *ConsentHandler) Record(c fiber.Ctx) error {
@@ -191,7 +191,7 @@ type consentAddressWithdrawal struct {
 // the box in the product. The address travels in the body, not the path.
 //
 //	@Summary		Adresin iletişim iznini geri çek
-//	@Description	Kişi üründe izin kutusunun işaretini kaldırdığında çağrılır: amacın bu adrese e-posta gönderen bütün açık izinlerini bitirir. Adres yolda değil gövdede gönderilir; amaç event_invitations ya da promotional olmalıdır. İstek tekrarlanabilir: bitecek izin yoksa withdrawn false döner. Beş servis ucu istemci başına dakikada 600 isteklik ortak bir bütçeyi paylaşır.
+//	@Description	Kişi üründe izin kutusunun işaretini kaldırdığında çağrılır: amacın bu adrese e-posta gönderen bütün açık izinlerini bitirir. Adres yolda değil gövdede gönderilir; amaç event_invitations ya da promotional olmalıdır. İstek tekrarlanabilir: bitecek izin yoksa withdrawn false döner. POST /consents, POST /consents/withdrawals, POST /consents/lookup, GET /consents/audience ve POST /consents/renewal-requests istemci başına dakikada 600 isteklik ortak bir sınırı paylaşır.
 //	@Description
 //	@Description	Yetki: consent:record rolü taşıyan servis hesabı; istemcisi bir izin kaynağına eşlenmiş olmalı. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				withdrawConsentForAddress
@@ -205,7 +205,7 @@ type consentAddressWithdrawal struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde, amaç ya da adres geçersiz (consent_invalid), amaç bu ortamda kapalı (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:record rolü yok (consent_role_missing), istemci bir izin kaynağına eşlenmemiş (consent_source_unknown)"
-//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına sınır aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents/withdrawals [post]
 func (h *ConsentHandler) WithdrawForAddress(c fiber.Ctx) error {
@@ -247,7 +247,7 @@ type consentLookupResult struct {
 // grants for a purpose. An address with none open is absent.
 //
 //	@Summary		Adreslerin iletişim iznini sorgula
-//	@Description	Verilen adreslerin amaçtaki açık izinlerinin durumunu (active ya da pending) döner; açık izni olmayan adres yanıtta yer almaz. Adresler küçük harfe çevrilmiş olarak döner. Bir istekte en çok 500 adres gönderilir; amaç event_invitations ya da promotional olmalıdır. Beş servis ucu istemci başına dakikada 600 isteklik ortak bir bütçeyi paylaşır.
+//	@Description	Verilen adreslerin amaçtaki açık izinlerinin durumunu (active ya da pending) döner; açık izni olmayan adres yanıtta yer almaz. Adresler küçük harfe çevrilmiş olarak döner. Bir istekte en çok 500 adres gönderilir; amaç event_invitations ya da promotional olmalıdır. POST /consents, POST /consents/withdrawals, POST /consents/lookup, GET /consents/audience ve POST /consents/renewal-requests istemci başına dakikada 600 isteklik ortak bir sınırı paylaşır.
 //	@Description
 //	@Description	Yetki: consent:record rolü taşıyan servis hesabı; istemcisi bir izin kaynağına eşlenmiş olmalı. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				lookupConsents
@@ -261,7 +261,7 @@ type consentLookupResult struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde ya da amaç geçersiz, 500'den çok adres (consent_invalid), amaç bu ortamda kapalı (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:record rolü yok (consent_role_missing), istemci bir izin kaynağına eşlenmemiş (consent_source_unknown)"
-//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına sınır aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents/lookup [post]
 func (h *ConsentHandler) Lookup(c fiber.Ctx) error {
@@ -298,7 +298,7 @@ type consentAudiencePage struct {
 // purpose's mail may go to.
 //
 //	@Summary		İzinli alıcıları listele
-//	@Description	Amacın e-postasının gönderilebileceği adresleri, yani onaylı ve açık izinleri, izin kimliği sırasıyla sayfa sayfa döner. Her kayıt, e-postanın altına ve List-Unsubscribe başlığına konacak geri çekme bağlantısını taşır; yenileme zamanı gelen izinde renewalDue true olur ve renewUrl gelir, bu adrese davet yerine yenileme sorusu gönderilir. Sonraki sayfa için next değeri after olarak gönderilir; son sayfada next null döner. Beş servis ucu istemci başına dakikada 600 isteklik ortak bir bütçeyi paylaşır.
+//	@Description	Amacın e-postasının gönderilebileceği adresleri, yani onaylı ve açık izinleri, izin kimliği sırasıyla sayfa sayfa döner. Her kayıt, e-postanın altına ve List-Unsubscribe başlığına konacak geri çekme bağlantısını taşır; yenileme zamanı gelen izinde renewalDue true olur ve renewUrl gelir, bu adrese davet yerine yenileme sorusu gönderilir. Sonraki sayfa için next değeri after olarak gönderilir; son sayfada next null döner. POST /consents, POST /consents/withdrawals, POST /consents/lookup, GET /consents/audience ve POST /consents/renewal-requests istemci başına dakikada 600 isteklik ortak bir sınırı paylaşır.
 //	@Description
 //	@Description	Yetki: consent:audience:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				listConsentAudience
@@ -307,13 +307,13 @@ type consentAudiencePage struct {
 //	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
 //	@Produce		json
 //	@Param			purpose	query		string	true	"Amaç: event_invitations ya da promotional"
-//	@Param			after	query		string	false	"Önceki sayfanın next değeri (bu izinden sonrası)"	format(uuid)
+//	@Param			after	query		string	false	"Önceki yanıtın next değeri (bu izinden sonrası)"	format(uuid)
 //	@Param			limit	query		int		false	"Sayfa boyutu, 1–1000"							minimum(1)	maximum(1000)	default(1000)
 //	@Success		200		{object}	consentAudiencePage
 //	@Failure		400		{object}	openapi.Problem	"Amaç, after ya da limit geçersiz (consent_invalid), amaç bu ortamda kapalı (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:audience:read rolü yok (consent_role_missing)"
-//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına sınır aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents/audience [get]
 func (h *ConsentHandler) Audience(c fiber.Ctx) error {
@@ -374,7 +374,7 @@ type consentRenewalAnswer struct {
 // renewal question to these grants.
 //
 //	@Summary		Yenileme sorusunun gönderildiğini bildir
-//	@Description	Verilen izinlere yenileme sorusunun gönderildiğini kaydeder. Yalnız amacın açık, onaylı, yenileme zamanı gelmiş ve bekleyen sorusu olmayan izinleri değişir; requested kaç iznin değiştiğini verir. Yanıtlanmayan soru bir süre sonra izni bitirir; yenilenmeyen amaçta (promotional) hiçbir şey değişmez. ids, izinli alıcılar listesinden 1–1000 izin kimliğidir. Beş servis ucu istemci başına dakikada 600 isteklik ortak bir bütçeyi paylaşır.
+//	@Description	Verilen izinlere yenileme sorusunun gönderildiğini kaydeder. Yalnız amacın açık, onaylı, yenileme zamanı gelmiş ve bekleyen sorusu olmayan izinleri değişir; requested kaç iznin değiştiğini verir. Yanıtlanmayan soru bir süre sonra izni bitirir; yenilenmeyen amaçta (promotional) hiçbir şey değişmez. ids, izinli alıcılar listesinden 1–1000 izin kimliğidir. POST /consents, POST /consents/withdrawals, POST /consents/lookup, GET /consents/audience ve POST /consents/renewal-requests istemci başına dakikada 600 isteklik ortak bir sınırı paylaşır.
 //	@Description
 //	@Description	Yetki: consent:audience:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				requestConsentRenewal
@@ -388,7 +388,7 @@ type consentRenewalAnswer struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde ya da amaç geçersiz, kimlik yok ya da 1000'den çok (consent_invalid), amaç bu ortamda kapalı (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:audience:read rolü yok (consent_role_missing)"
-//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına sınır aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents/renewal-requests [post]
 func (h *ConsentHandler) RequestRenewal(c fiber.Ctx) error {
@@ -427,7 +427,7 @@ type ownGrantBody struct {
 //	@Summary		Kendi iletişim iznini ver
 //	@Description	Çağıran kişi kendi hesabı için izin verir; hesabın izni doğrulanmış sayılır ve hemen active olur. Amaçlar: event_invitations, promotional ve team_page_objection (ekip sayfalarında görünmeme itirazı). source boş ya da self olur; signup, iznin hesap açıldıktan hemen sonra verildiğini belirtir. Açık izin varsa yenisi yazılmaz ve 200 döner, yeni kayıt 201 döner.
 //	@Description
-//	@Description	Yetki: kişi token'ı, yalnız kendisi için; servis hesabı 403 alır.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi izinleri için. Servis hesabı 403 alır.
 //	@ID				grantOwnConsent
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -492,7 +492,7 @@ type ownConsentWithdrawal struct {
 //	@Summary		Kendi iletişim izinlerini listele
 //	@Description	Çağıran kişinin bitenler dahil bütün izinlerini en yenisi önce döner: hesabına verilmiş izinler ve adreslerinden birine (Keycloak'taki kişisel e-posta dahil) verilmiş izinler.
 //	@Description
-//	@Description	Yetki: kişi token'ı, yalnız kendisi için; servis hesabı 403 alır.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi izinleri için. Servis hesabı 403 alır.
 //	@ID				listOwnConsents
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -523,7 +523,7 @@ func (h *ConsentHandler) Mine(c fiber.Ctx) error {
 //	@Summary		Kendi iletişim iznini geri çek
 //	@Description	Çağıran kişinin amaçtaki bütün açık izinlerini bitirir: hesabına verilmiş izni ve adreslerinden birine (Keycloak'taki kişisel e-posta dahil) e-posta gönderen her izni; withdrawn kaç iznin bittiğini verir. Adresler okunamazsa ulaşılabilen izinler yine biter, yanıt 503 olur ve istek yeniden gönderilmelidir. İstek tekrarlanabilir.
 //	@Description
-//	@Description	Yetki: kişi token'ı, yalnız kendisi için; servis hesabı 403 alır.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi izinleri için. Servis hesabı 403 alır.
 //	@ID				withdrawOwnConsent
 //	@Tags			Hesabım
 //	@Security		keycloak

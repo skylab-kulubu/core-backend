@@ -208,7 +208,7 @@ func (h *SkyPassHandler) DoorJWKS(c fiber.Ctx) error { return h.JWKS(c) }
 //	@Summary		Öğrenci kartını bağla
 //	@Description	Çağıran kişi öğrenci kartının UID'ini SkyPass'ına bağlar (onaltılık 8–20 hane, çift sayıda; ":", "-" ve boşluk yok sayılır); boş uid kendi kartını kaldırır. userId başka bir kişiyi gösterirse yalnız o kişinin kartını kaldırmak için kullanılır (uid boş); başkasına kart bağlanamaz. Yanıt kişinin güncel kaydıdır.
 //	@Description
-//	@Description	Yetki: kendi kartı için her kişi; başkasının kartını kaldırmak için users:manage rolü, ADMIN ya da YK grubu.
+//	@Description	Yetki: kendi kartı için kişi token'ı, ek rol gerekmez; başkasının kartını kaldırmak için users:manage rolü, ADMIN ya da YK grubu.
 //	@ID				bindSkyPassCard
 //	@Tags			SkyPass
 //	@Security		keycloak
@@ -243,7 +243,7 @@ func (h *SkyPassHandler) BindCard(c fiber.Ctx) error {
 //	@Summary		Öğrenci kartını kaldır
 //	@Description	Çağıran kişinin SkyPass'ına bağlı öğrenci kartını kaldırır; bağlı kart yoksa da 204 döner.
 //	@Description
-//	@Description	Yetki: kişi token'ı, yalnız kendi kartı için.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi kartı için.
 //	@ID				unbindSkyPassCard
 //	@Tags			SkyPass
 //	@Security		keycloak
@@ -296,9 +296,9 @@ func (h *SkyPassHandler) LookupCard(c fiber.Ctx) error {
 // Mint is POST /v1/skypass/qr: the caller's SkyPass QR token.
 //
 //	@Summary		SkyPass QR'ı üret
-//	@Description	Çağıran kişinin uygulamada gösterdiği SkyPass QR'ının değerini döner: 60 saniye geçerli, ES256 imzalı token (kid sp-e1); exp bitiş anıdır.
+//	@Description	Çağıran kişinin uygulamada gösterdiği SkyPass QR'ının değerini döner: 60 saniye geçerli, ES256 imzalı token (kid sp-e1); exp bitiş anıdır. Çağıranın core'da etkin kaydı olmalıdır.
 //	@Description
-//	@Description	Yetki: core'da etkin kaydı olan her kişi.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi pası için.
 //	@ID				mintSkyPassQR
 //	@Tags			SkyPass
 //	@Security		keycloak
@@ -365,7 +365,7 @@ func (h *SkyPassHandler) Verify(c fiber.Ctx) error {
 //	@Description
 //	@Description	scannedAt, çevrimdışı taranan değerin tarama anıdır (RFC 3339, en çok 72 saat önce); zaten kayıtlı bir taramayı yeniden gönderen istek 200 ile duplicate true ve var olan kaydı alır. Yanlış Wallet kodları tarayıcı ve pas başına sınırlıdır.
 //	@Description
-//	@Description	Yetki: etkinliğin kapısında yoklama alabilen kişi: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlileri; etkinliğin düzenleyen ekiplerinden birinin lideri ya da ortak düzenleyen; ekip kapı taraması (team_door_scan) açıksa o ekibin üyeleri.
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				scanCheckIn
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -448,7 +448,7 @@ func (h *SkyPassHandler) CheckInSession(c fiber.Ctx) error {
 //	@Description
 //	@Description	scannedAt, çevrimdışı taranan değerin tarama anıdır (RFC 3339, en çok 72 saat önce); zaten kayıtlı bir taramayı yeniden gönderen istek 200 ile duplicate true ve var olan kaydı alır. Yanlış Wallet kodları tarayıcı ve pas başına sınırlıdır.
 //	@Description
-//	@Description	Yetki: etkinliğin kapısında yoklama alabilen kişi: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlileri; etkinliğin düzenleyen ekiplerinden birinin lideri ya da ortak düzenleyen; ekip kapı taraması (team_door_scan) açıksa o ekibin üyeleri.
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				checkInBySkyPass
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -479,7 +479,7 @@ func (h *SkyPassHandler) CheckInSessionSkyPass(c fiber.Ctx) error { return h.Che
 //	@Description
 //	@Description	scannedAt, çevrimdışı taranan değerin tarama anıdır (RFC 3339, en çok 72 saat önce); kapı o ana göre değerlendirilir. Zaten yazılmış bir girişi yeniden gönderen istek 200 ile duplicate true ve var olan girişi alır. Yanlış Wallet kodları tarayıcı ve pas başına sınırlıdır.
 //	@Description
-//	@Description	Yetki: etkinliğin kapısında yoklama alabilen kişi: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlileri; etkinliğin düzenleyen ekiplerinden birinin lideri ya da ortak düzenleyen; ekip kapı taraması (team_door_scan) açıksa o ekibin üyeleri.
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				scanEventEntry
 //	@Tags			Kapı
 //	@Security		keycloak
@@ -564,9 +564,9 @@ func ticketQRError(c fiber.Ctx, err error) error {
 // Wallet" (docs/skypass-google-wallet.md).
 //
 //	@Summary		Google Wallet durumunu getir
-//	@Description	Uygulamanın Google Wallet'a ekleme seçeneğini gösterip göstermeyeceğini söyler: google.available, Google Wallet bu ortamda kurulu değilse false olur; google.issued, kişinin kapıda geçen bir pası varsa true olur ve pasın telefona kaydedildiğini göstermez.
+//	@Description	Uygulamanın Google Wallet'a ekleme seçeneğini gösterip göstermeyeceğini söyler: google.available, Google Wallet bu ortamda kurulu değilse false olur; google.issued, kişinin kapıda geçen bir pası varsa true olur ve pasın telefona kaydedildiğini göstermez. Çağıranın core'da etkin kaydı olmalıdır.
 //	@Description
-//	@Description	Yetki: core'da etkin kaydı olan her kişi.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi pası için.
 //	@ID				getSkyPassWallet
 //	@Tags			SkyPass
 //	@Security		keycloak
@@ -592,9 +592,9 @@ func (h *SkyPassHandler) WalletStatus(c fiber.Ctx) error {
 // GoogleWalletLink answers the caller's "Add to Google Wallet" link.
 //
 //	@Summary		Google Wallet'a ekleme bağlantısı al
-//	@Description	Çağıran kişinin pasını güncel adı ve SKY numarasıyla Google'a yazar (yoksa yeni pas oluşturur) ve Google Wallet'a ekleme bağlantısını döner. Kişi başına dakikada 10 istek yapılabilir; pas iptaliyle aynı bütçeyi paylaşır.
+//	@Description	Çağıran kişinin pasını güncel adı ve SKY numarasıyla Google'a yazar (yoksa yeni pas oluşturur) ve Google Wallet'a ekleme bağlantısını döner; çağıranın core'da etkin kaydı olmalıdır. Kişi başına dakikada 10 istek yapılabilir; pas iptaliyle (DELETE /skypass/wallet/google) aynı sınırı paylaşır.
 //	@Description
-//	@Description	Yetki: core'da etkin kaydı olan her kişi.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi pası için.
 //	@ID				createGoogleWalletLink
 //	@Tags			SkyPass
 //	@Security		keycloak
@@ -603,7 +603,7 @@ func (h *SkyPassHandler) WalletStatus(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Token'ın öznesi kimlik değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		404	{object}	openapi.Problem	"Kişinin etkin kaydı yok"
-//	@Failure		429	{object}	openapi.Problem	"Kişi başına bütçe aşıldı (skypass_wallet_link_rate_limited; retryAfterSeconds)"
+//	@Failure		429	{object}	openapi.Problem	"Kişi başına sınır aşıldı (skypass_wallet_link_rate_limited; retryAfterSeconds)"
 //	@Failure		502	{object}	openapi.Problem	"Google Wallet cevap vermedi (skypass_google_wallet_unavailable)"
 //	@Failure		503	{object}	openapi.Problem	"Google Wallet kurulu değil (skypass_google_wallet_off)"
 //	@Router			/skypass/wallet/google [post]
@@ -623,9 +623,9 @@ func (h *SkyPassHandler) GoogleWalletLink(c fiber.Ctx) error {
 // RevokeGoogleWallet ends the caller's Wallet pass.
 //
 //	@Summary		Google Wallet pasını iptal et
-//	@Description	Çağıran kişinin Wallet pasını bitirir: kodları hemen geçersiz olur, Google'daki kopyası etkisizleşir ve sonraki bağlantı yeni bir pas oluşturur; telefon kaybolduğunda kullanılır. Kişi başına dakikada 10 istek yapılabilir; ekleme bağlantısıyla aynı bütçeyi paylaşır.
+//	@Description	Çağıran kişinin Wallet pasını bitirir: kodları hemen geçersiz olur, Google'daki kopyası etkisizleşir ve sonraki bağlantı yeni bir pas oluşturur; telefon kaybolduğunda kullanılır. Çağıranın core'da etkin kaydı olmalıdır. Kişi başına dakikada 10 istek yapılabilir; ekleme bağlantısıyla (POST /skypass/wallet/google) aynı sınırı paylaşır.
 //	@Description
-//	@Description	Yetki: core'da etkin kaydı olan her kişi.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi pası için.
 //	@ID				revokeGoogleWallet
 //	@Tags			SkyPass
 //	@Security		keycloak
@@ -633,7 +633,7 @@ func (h *SkyPassHandler) GoogleWalletLink(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Token'ın öznesi kimlik değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		404	{object}	openapi.Problem	"Kişinin etkin kaydı yok"
-//	@Failure		429	{object}	openapi.Problem	"Kişi başına bütçe aşıldı (skypass_wallet_link_rate_limited; retryAfterSeconds)"
+//	@Failure		429	{object}	openapi.Problem	"Kişi başına sınır aşıldı (skypass_wallet_link_rate_limited; retryAfterSeconds)"
 //	@Failure		502	{object}	openapi.Problem	"Google Wallet cevap vermedi (skypass_google_wallet_unavailable)"
 //	@Failure		503	{object}	openapi.Problem	"Google Wallet kurulu değil ya da paslar Google'dan geri çekilmeyi bekliyor (skypass_google_wallet_off)"
 //	@Router			/skypass/wallet/google [delete]

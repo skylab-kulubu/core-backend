@@ -72,11 +72,11 @@ func deletionResponse(view account.SelfDeletionView, includeReceipt bool) accoun
 // deletes their own account from Account Center.
 //
 //	@Summary		Kendi hesabını sil
-//	@Description	Çağıran kişinin hesabını siler: hesap hemen bütün platformda kapanır, servislerdeki veriler sırayla silinir. Authorization'da account-center istemcisine verilmiş access token (Bearer) ve yeni bir kimlik kanıtı gerekir: X-Sky-Sudo (Sudo kipi token'ı) ya da X-Account-Reauth-Token (son 5 dakikadaki girişle account-center istemcisine verilmiş ID token); ikisi birlikte gelirse X-Sky-Sudo geçerlidir. Belge sayfasında alınan token kabul edilmez. Gövde boş olmalıdır.
+//	@Description	Çağıran kişinin hesabını siler: hesap hemen bütün platformda kapanır, servislerdeki veriler sırayla silinir. Authorization'da account-center istemcisine verilmiş access token ve yeni bir kimlik kanıtı gerekir: X-Sky-Sudo (Sudo kipi token'ı) ya da X-Account-Reauth-Token (son 5 dakikadaki girişle alınmış ID token); ikisi birlikte gelirse X-Sky-Sudo geçerlidir. Gövde boş olmalıdır.
 //	@Description
-//	@Description	Idempotency-Key zorunludur (32 rastgele bayt, dolgusuz base64url, 43 karakter): aynı anahtarla gelen tekrar istek aynı sonucu ve makbuzu döner; kabul edilmiş bir anahtarın X-Sky-Sudo'lu tekrarı Sudo kanıtına bakılmadan yanıtlanır. Yanıttaki receipt yalnız burada verilir; durum ve yeniden deneme uçları Authorization: DeletionReceipt <receipt> ile çağrılır. 202 silmenin sürdüğünü, 200 tamamlandığını ya da elle işlem beklediğini söyler. Yanıt önbelleğe alınmaz.
+//	@Description	Idempotency-Key zorunludur (32 rastgele bayt, dolgusuz base64url, 43 karakter); aynı anahtarla gelen tekrar istek aynı sonucu ve makbuzu döner, X-Sky-Sudo'lu tekrarda Sudo kanıtına yeniden bakılmaz. receipt yalnız bu yanıtta verilir; durum ve yeniden deneme uçları Authorization: DeletionReceipt <receipt> ile çağrılır. 202 silmenin sürdüğünü, 200 tamamlandığını ya da elle işlem beklediğini söyler.
 //	@Description
-//	@Description	Yetki: hesap sahibi; kimlik bu uçta Authorization ve kanıt başlıklarıyla doğrulanır.
+//	@Description	Yetki: hesap sahibi; kimlik Authorization ve kanıt başlıklarıyla doğrulanır.
 //	@ID				deleteOwnAccount
 //	@Tags			Hesap silme
 //	@Security

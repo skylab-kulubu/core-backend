@@ -109,7 +109,7 @@ func (h *AppsHandler) Assignments(c fiber.Ctx) error {
 //	@Success		201	{object}	identity.AppAssignment	"Rol verildi"
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı ya da type, id, role geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"groups:manage yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
+//	@Failure		403	{object}	openapi.Problem	"groups:manage rolü yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
 //	@Failure		404	{object}	openapi.Problem	"Uygulama, grup ya da kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Rol bu hedefe verilemez (role_placement; reason alanı nedeni verir)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
@@ -151,7 +151,7 @@ func (h *AppsHandler) Assign(c fiber.Ctx) error {
 //	@Success		204	"Rol kaldırıldı"
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı ya da type, id, role geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"groups:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Uygulama, grup ya da kişi yok, ya da hedef rolü doğrudan taşımıyor (not_assigned)"
 //	@Failure		409	{object}	openapi.Problem	"Rol bu hedeften bu uçla alınamaz (role_placement; reason alanı nedeni verir)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
@@ -185,7 +185,7 @@ func (h *AppsHandler) Unassign(c fiber.Ctx) error {
 //	@Param			clientId	path	string	true	"Uygulamanın Keycloak istemci kimliği (ör. forms)"
 //	@Success		200	{array}	identity.AppAuditEntry
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Atamaları okuma yetkisi ya da audit:read yok"
+//	@Failure		403	{object}	openapi.Problem	"Atamaları okuma yetkisi ya da audit:read rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Uygulama yok ya da özellik bu ortamda kapalı"
 //	@Router			/apps/{clientId}/audit [get]
 func (h *AppsHandler) Audit(c fiber.Ctx) error {
@@ -217,7 +217,7 @@ func (h *AppsHandler) Audit(c fiber.Ctx) error {
 //	@Success		200	{array}	identity.AppTarget
 //	@Failure		400	{object}	openapi.Problem	"type geçersiz ya da kişi aramasında q 3 harften kısa"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"groups:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Uygulama yok ya da özellik bu ortamda kapalı"
 //	@Router			/apps/{clientId}/targets [get]
 func (h *AppsHandler) Targets(c fiber.Ctx) error {

@@ -59,7 +59,9 @@ type AuditActor struct {
 	Basis string `json:"basis"`
 	// ViaGroupID is, for a Leader, the Team that grants the change.
 	ViaGroupID string `json:"viaGroupId,omitempty"`
-	// Client is the token's azp, or core's job (system:term-expiry).
+	// Client is the azp of the token that made the change; on a row core
+	// wrote itself (basis system) it names the job, such as
+	// system:term-expiry.
 	Client string `json:"client,omitempty"`
 }
 

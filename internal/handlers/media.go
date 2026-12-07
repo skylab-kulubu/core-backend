@@ -147,13 +147,11 @@ type mediaUploadForm struct {
 // without one.
 //
 //	@Summary		Medya yükle
-//	@Description	Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve medya kaydını 201 ile döner. purpose yalnız form gövdesinden okunur; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. purpose yoksa resim en çok 10 MiB, PDF ve öteki dosyalar en çok 20 MiB olabilir ve adda uzantı bulunmalıdır; istek gövdesi en çok 50 MiB'tır.
+//	@Description	Çok parçalı formun file alanındaki dosyayı, purpose form alanındaki amaçla tek adımda saklar ve medya kaydını döner; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. purpose yoksa resim en çok 10 MiB, öteki dosyalar en çok 20 MiB olabilir ve adda uzantı bulunmalıdır; istek gövdesi en çok 50 MiB'tır. Kişi başına 10 dakikada 100 yükleme ve günde 2 GiB yüklenebilir (ortama göre değişebilir).
 //	@Description
-//	@Description	Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi); event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da ortak düzenleyen); cms_image (resim ya da SVG; 10 MiB) ve cms_file (PDF; 20 MiB), her kişi; news_image (resim; 10 MiB; haber yazarı). Özel amaçlar: certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da ortak düzenleyen) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen). Özel ve virüs taramalı amaçlar: answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi), answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach rolü taşıyan Forms servis hesabı) ve team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; ekip çalışma alanı açıkken kişi). club_file, news_file ve video parçalı yüklemeyle (POST /uploads) gönderilir. Özel medyanın adresi (url) yoktur, okuma bağlantısıyla açılır.
+//	@Description	Amaçlar (tür; en büyük boyut; yükleyebilen): profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi); event_cover, event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da ortak düzenleyen); cms_image (resim ya da SVG; 10 MiB; her kişi); cms_file (PDF; 20 MiB; her kişi); news_image (resim; 10 MiB; haber yazarı); certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da ortak düzenleyen); certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen); answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi); answer_file_guest (PDF, JPEG, PNG; 50 MiB; media:attach rolü taşıyan Forms servis hesabı); team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; ekip çalışma alanı açıkken kişi). certificate_asset, certificate_font, answer_file, answer_file_guest ve team_submission özeldir: adresi (url) yoktur, okuma bağlantısıyla açılır; son üçü virüs taramasından geçer. club_file, news_file ve video POST /uploads ile gönderilir.
 //	@Description
-//	@Description	Kişi başına yükleme sınırı vardır: 10 dakikada 100 yükleme ve günde 2 GiB (ortama göre değişebilir); sunucu hatasıyla biten yükleme sayılmaz. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.
-//	@Description
-//	@Description	Yetki: kişi token'ı; her amaçta yukarıda yazan kişiler.
+//	@Description	Yetki: her amaçta yukarıdaki listede yazan kişi ya da servis hesabı.
 //	@ID				uploadMedia
 //	@Tags			Medya
 //	@Security		keycloak

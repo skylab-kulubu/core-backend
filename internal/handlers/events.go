@@ -349,7 +349,7 @@ func withoutCurrentDrafts(events []event.Event) []event.Event {
 //	@Param			managed			query		bool	false	"true: kişinin düzenleyebildiği etkinlikler (token gerekir)"
 //	@Param			period			query		string	false	"past: bitmiş etkinliklerin herkese açık sayfası"	Enums(past)
 //	@Param			season			query		string	false	"period=past: dönem kimliği"						format(uuid)
-//	@Param			before			query		string	false	"period=past: önceki sayfanın next değeri"
+//	@Param			before			query		string	false	"period=past: önceki yanıtın next değeri"
 //	@Param			limit			query		int		false	"period=past: sayfa boyutu, en az 1; 50'den büyüğü 50 sayılır"	minimum(1)	default(20)
 //	@Param			If-None-Match	header		string	false	"period=past: önceki yanıtın ETag'i"
 //	@Success		200				{array}		event.Event		"Etkinlikler; period=past ise bitmiş etkinliklerin sayfası"
@@ -491,7 +491,7 @@ func (h *EventHandler) Restore(c fiber.Ctx) error {
 //	@Success		200			{array}		event.Place
 //	@Failure		400			{object}	openapi.Problem	"limit geçersiz"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403			{object}	openapi.Problem	"ownerTeam'de etkinlik oluşturma yetkisi yok ya da ownerTeam'siz istekte event:manage yok"
+//	@Failure		403			{object}	openapi.Problem	"ownerTeam'de etkinlik oluşturma yetkisi yok ya da ownerTeam'siz istekte event:manage rolü yok"
 //	@Router			/events/places [get]
 func (h *EventHandler) Places(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -873,7 +873,9 @@ func (h *EventHandler) Create(c fiber.Ctx) error {
 //	@Summary		Etkinliği güncelle
 //	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirir; başkasının gönderdiği yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.
+//	@Description	Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirebilir; başkasının gönderdiği liste yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				updateEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -916,7 +918,9 @@ func (h *EventHandler) Update(c fiber.Ctx) error {
 //	@Summary		Etkinliği güncelle (PATCH)
 //	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.
 //	@Description
-//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirir; başkasının gönderdiği yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.
+//	@Description	Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirebilir; başkasının gönderdiği liste yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				patchEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak

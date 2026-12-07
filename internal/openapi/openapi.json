@@ -1954,7 +1954,7 @@
                         "type": "object"
                     },
                     "editableSites": {
-                        "description": "The sites on which the caller holds cms:access, in a fixed order. A\nhint for which edit links to show: the CMS decides every edit. Empty\nwhen Keycloak cannot be read.",
+                        "description": "The sites on which the caller holds cms:access, in a fixed order. A\nhint for which edit links to show; the site's content service checks\nevery edit itself. Empty when Keycloak cannot be read.",
                         "items": {
                             "$ref": "#/components/schemas/editablesites.Site"
                         },
@@ -7209,7 +7209,7 @@
                         "type": "string"
                     },
                     "client": {
-                        "description": "Client is the token's azp, or core's job (system:term-expiry).",
+                        "description": "Client is the azp of the token that made the change; on a row core\nwrote itself (basis system) it names the job, such as\nsystem:term-expiry.",
                         "type": "string"
                     },
                     "displayName": {
@@ -8611,6 +8611,7 @@
                 "description": "Terms are what it shows readers (YK's surfaces, e-mail, time and\nfeaturing in place of the content's own).",
                 "properties": {
                     "attachments": {
+                        "description": "At most 10 files.",
                         "items": {
                             "$ref": "#/components/schemas/news.Attachment"
                         },
@@ -8618,6 +8619,7 @@
                         "uniqueItems": false
                     },
                     "body": {
+                        "description": "HTML kept to this subset: p, br, strong, em, s, code, pre,\nh2, h3, ul, ol, li, blockquote, hr, figure, figcaption, a with an\nhref (https, http, mailto) and img with src and alt. An img stays\nonly when its src is the https address of one of the version's own\nnews_image Media and it has alt text; otherwise it is removed and the\nanswer's warnings carry news_body_images_removed. Everything else is\nremoved: script, style and iframe with their content, on* attributes,\nstyle, class, relative addresses, javascript: and data: addresses. At\nmost 200 000 bytes may be sent and at most 100 000 characters remain\nonce cleaned.",
                         "type": "string"
                     },
                     "bodyImages": {
@@ -8647,15 +8649,18 @@
                         "type": "string"
                     },
                     "expiresAt": {
+                        "description": "An announcement's (kind duyuru) end, after publication; left out when\nthe announcement is created, it is 30 days after publication.",
                         "type": "string"
                     },
                     "featuredUntil": {
+                        "description": "Needs the news:approve role; at most 30 days after publication.",
                         "type": "string"
                     },
                     "formUrl": {
                         "type": "string"
                     },
                     "gallery": {
+                        "description": "At most 40 photos. The cover, the gallery, the attachments and the\nbody's images must be news_image or news_file Media the caller may\nuse.",
                         "items": {
                             "$ref": "#/components/schemas/news.GalleryImage"
                         },
@@ -8663,6 +8668,7 @@
                         "uniqueItems": false
                     },
                     "links": {
+                        "description": "At most 10 links (https, http, mailto).",
                         "items": {
                             "$ref": "#/components/schemas/news.Link"
                         },
@@ -8670,9 +8676,11 @@
                         "uniqueItems": false
                     },
                     "publishAt": {
+                        "description": "At most 90 days ahead; a past time needs the news:manage role.",
                         "type": "string"
                     },
                     "relatedTeamIds": {
+                        "description": "At most 10 teams.",
                         "items": {
                             "type": "string"
                         },
@@ -8686,6 +8694,7 @@
                         "$ref": "#/components/schemas/news.SEO"
                     },
                     "summary": {
+                        "description": "At most 280 characters.",
                         "type": "string"
                     },
                     "surfaces": {
@@ -8696,6 +8705,7 @@
                         "uniqueItems": false
                     },
                     "tags": {
+                        "description": "At most 8 tags, each at most 40 characters.",
                         "items": {
                             "type": "string"
                         },
@@ -8703,6 +8713,7 @@
                         "uniqueItems": false
                     },
                     "title": {
+                        "description": "1–120 characters.",
                         "type": "string"
                     }
                 },
@@ -8726,6 +8737,7 @@
             "news.CreateInput": {
                 "properties": {
                     "attachments": {
+                        "description": "At most 10 files.",
                         "items": {
                             "$ref": "#/components/schemas/news.Attachment"
                         },
@@ -8733,6 +8745,7 @@
                         "uniqueItems": false
                     },
                     "body": {
+                        "description": "HTML kept to this subset: p, br, strong, em, s, code, pre,\nh2, h3, ul, ol, li, blockquote, hr, figure, figcaption, a with an\nhref (https, http, mailto) and img with src and alt. An img stays\nonly when its src is the https address of one of the version's own\nnews_image Media and it has alt text; otherwise it is removed and the\nanswer's warnings carry news_body_images_removed. Everything else is\nremoved: script, style and iframe with their content, on* attributes,\nstyle, class, relative addresses, javascript: and data: addresses. At\nmost 200 000 bytes may be sent and at most 100 000 characters remain\nonce cleaned.",
                         "type": "string"
                     },
                     "bodyImages": {
@@ -8762,15 +8775,18 @@
                         "type": "string"
                     },
                     "expiresAt": {
+                        "description": "An announcement's (kind duyuru) end, after publication; left out when\nthe announcement is created, it is 30 days after publication.",
                         "type": "string"
                     },
                     "featuredUntil": {
+                        "description": "Needs the news:approve role; at most 30 days after publication.",
                         "type": "string"
                     },
                     "formUrl": {
                         "type": "string"
                     },
                     "gallery": {
+                        "description": "At most 40 photos. The cover, the gallery, the attachments and the\nbody's images must be news_image or news_file Media the caller may\nuse.",
                         "items": {
                             "$ref": "#/components/schemas/news.GalleryImage"
                         },
@@ -8781,6 +8797,7 @@
                         "type": "string"
                     },
                     "links": {
+                        "description": "At most 10 links (https, http, mailto).",
                         "items": {
                             "$ref": "#/components/schemas/news.Link"
                         },
@@ -8791,9 +8808,11 @@
                         "type": "string"
                     },
                     "publishAt": {
+                        "description": "At most 90 days ahead; a past time needs the news:manage role.",
                         "type": "string"
                     },
                     "relatedTeamIds": {
+                        "description": "At most 10 teams.",
                         "items": {
                             "type": "string"
                         },
@@ -8807,6 +8826,7 @@
                         "$ref": "#/components/schemas/news.SEO"
                     },
                     "summary": {
+                        "description": "At most 280 characters.",
                         "type": "string"
                     },
                     "surfaces": {
@@ -8817,6 +8837,7 @@
                         "uniqueItems": false
                     },
                     "tags": {
+                        "description": "At most 8 tags, each at most 40 characters.",
                         "items": {
                             "type": "string"
                         },
@@ -8824,6 +8845,7 @@
                         "uniqueItems": false
                     },
                     "title": {
+                        "description": "1–120 characters.",
                         "type": "string"
                     }
                 },
@@ -9465,6 +9487,7 @@
                         "uniqueItems": false
                     },
                     "attachments": {
+                        "description": "At most 10 files.",
                         "items": {
                             "$ref": "#/components/schemas/news.Attachment"
                         },
@@ -9472,6 +9495,7 @@
                         "uniqueItems": false
                     },
                     "body": {
+                        "description": "HTML kept to this subset: p, br, strong, em, s, code, pre,\nh2, h3, ul, ol, li, blockquote, hr, figure, figcaption, a with an\nhref (https, http, mailto) and img with src and alt. An img stays\nonly when its src is the https address of one of the version's own\nnews_image Media and it has alt text; otherwise it is removed and the\nanswer's warnings carry news_body_images_removed. Everything else is\nremoved: script, style and iframe with their content, on* attributes,\nstyle, class, relative addresses, javascript: and data: addresses. At\nmost 200 000 bytes may be sent and at most 100 000 characters remain\nonce cleaned.",
                         "type": "string"
                     },
                     "bodyImages": {
@@ -9516,18 +9540,21 @@
                         "type": "string"
                     },
                     "expiresAt": {
+                        "description": "An announcement's (kind duyuru) end, after publication; left out when\nthe announcement is created, it is 30 days after publication.",
                         "type": "string"
                     },
                     "featuredEndedAt": {
                         "type": "string"
                     },
                     "featuredUntil": {
+                        "description": "Needs the news:approve role; at most 30 days after publication.",
                         "type": "string"
                     },
                     "formUrl": {
                         "type": "string"
                     },
                     "gallery": {
+                        "description": "At most 40 photos. The cover, the gallery, the attachments and the\nbody's images must be news_image or news_file Media the caller may\nuse.",
                         "items": {
                             "$ref": "#/components/schemas/news.GalleryImage"
                         },
@@ -9544,6 +9571,7 @@
                         "type": "string"
                     },
                     "links": {
+                        "description": "At most 10 links (https, http, mailto).",
                         "items": {
                             "$ref": "#/components/schemas/news.Link"
                         },
@@ -9557,6 +9585,7 @@
                         "type": "integer"
                     },
                     "publishAt": {
+                        "description": "At most 90 days ahead; a past time needs the news:manage role.",
                         "type": "string"
                     },
                     "publishedAt": {
@@ -9564,6 +9593,7 @@
                         "type": "string"
                     },
                     "relatedTeamIds": {
+                        "description": "At most 10 teams.",
                         "items": {
                             "type": "string"
                         },
@@ -9596,6 +9626,7 @@
                         "type": "string"
                     },
                     "summary": {
+                        "description": "At most 280 characters.",
                         "type": "string"
                     },
                     "surfaces": {
@@ -9606,6 +9637,7 @@
                         "uniqueItems": false
                     },
                     "tags": {
+                        "description": "At most 8 tags, each at most 40 characters.",
                         "items": {
                             "type": "string"
                         },
@@ -9613,6 +9645,7 @@
                         "uniqueItems": false
                     },
                     "title": {
+                        "description": "1–120 characters.",
                         "type": "string"
                     },
                     "updatedAt": {
@@ -9717,6 +9750,7 @@
                         "uniqueItems": false
                     },
                     "attachments": {
+                        "description": "At most 10 files.",
                         "items": {
                             "$ref": "#/components/schemas/news.Attachment"
                         },
@@ -9724,6 +9758,7 @@
                         "uniqueItems": false
                     },
                     "body": {
+                        "description": "HTML kept to this subset: p, br, strong, em, s, code, pre,\nh2, h3, ul, ol, li, blockquote, hr, figure, figcaption, a with an\nhref (https, http, mailto) and img with src and alt. An img stays\nonly when its src is the https address of one of the version's own\nnews_image Media and it has alt text; otherwise it is removed and the\nanswer's warnings carry news_body_images_removed. Everything else is\nremoved: script, style and iframe with their content, on* attributes,\nstyle, class, relative addresses, javascript: and data: addresses. At\nmost 200 000 bytes may be sent and at most 100 000 characters remain\nonce cleaned.",
                         "type": "string"
                     },
                     "bodyImages": {
@@ -9768,18 +9803,21 @@
                         "type": "string"
                     },
                     "expiresAt": {
+                        "description": "An announcement's (kind duyuru) end, after publication; left out when\nthe announcement is created, it is 30 days after publication.",
                         "type": "string"
                     },
                     "featuredEndedAt": {
                         "type": "string"
                     },
                     "featuredUntil": {
+                        "description": "Needs the news:approve role; at most 30 days after publication.",
                         "type": "string"
                     },
                     "formUrl": {
                         "type": "string"
                     },
                     "gallery": {
+                        "description": "At most 40 photos. The cover, the gallery, the attachments and the\nbody's images must be news_image or news_file Media the caller may\nuse.",
                         "items": {
                             "$ref": "#/components/schemas/news.GalleryImage"
                         },
@@ -9796,6 +9834,7 @@
                         "type": "string"
                     },
                     "links": {
+                        "description": "At most 10 links (https, http, mailto).",
                         "items": {
                             "$ref": "#/components/schemas/news.Link"
                         },
@@ -9809,6 +9848,7 @@
                         "type": "integer"
                     },
                     "publishAt": {
+                        "description": "At most 90 days ahead; a past time needs the news:manage role.",
                         "type": "string"
                     },
                     "publishedAt": {
@@ -9816,6 +9856,7 @@
                         "type": "string"
                     },
                     "relatedTeamIds": {
+                        "description": "At most 10 teams.",
                         "items": {
                             "type": "string"
                         },
@@ -9848,6 +9889,7 @@
                         "type": "string"
                     },
                     "summary": {
+                        "description": "At most 280 characters.",
                         "type": "string"
                     },
                     "surfaces": {
@@ -9858,6 +9900,7 @@
                         "uniqueItems": false
                     },
                     "tags": {
+                        "description": "At most 8 tags, each at most 40 characters.",
                         "items": {
                             "type": "string"
                         },
@@ -9868,6 +9911,7 @@
                         "$ref": "#/components/schemas/news.Content"
                     },
                     "title": {
+                        "description": "1–120 characters.",
                         "type": "string"
                     },
                     "updatedAt": {
@@ -13408,12 +13452,12 @@
                 "flows": {
                     "clientCredentials": {
                         "scopes": {
-                            "audience:read": "Seçilen alıcıların çözümü, kişinin ekipleri",
+                            "audience:read": "Duyuru ve haber alıcılarının çözümü, kişinin ekipleri",
                             "communication-preferences:read": "Takip uygunluğu",
                             "consent:audience:read": "İzinli alıcı listesi ve yenileme isteği",
                             "consent:record": "İletişim izni kaydı, geri çekme ve sorgu",
                             "media:attach": "Medyayı ürünün kaydına bağlama, adres sorgusu, okuma bağlantısı",
-                            "members:read": "Üye çözümü, YK listesi",
+                            "members:read": "Üye arama, üye çözümü, YK listesi",
                             "ticket:forms": "Forms yanıtı bildirimi (kullanımdan kalktı)",
                             "users:read": "Kişinin ekipleri"
                         },
@@ -13429,7 +13473,7 @@
         "url": ""
     },
     "info": {
-        "description": "SKY LAB üyelik, etkinlik, bilet, sertifika, haber, ekip ve medya API'si.\n\nYetki satırlarında roller core istemcisinin rolleridir (ör. ticket:manage). Gruplar Keycloak gruplarıdır: ADMIN, YK (Yönetim Kurulu) ve DK (Denetim Kurulu). DK grubu ve global:read rolü okur, değiştiremez. Lider, ekibin lideridir.\n\nHatalar RFC 9457 problem+json gövdesiyle döner; code alanı hatanın adıdır. Token isteyen her uç, kişinin hesap durumu ya da grupları okunamazsa 503 dönebilir; bu işlemlerde ayrıca yazılmaz.",
+        "description": "SKY LAB üyelik, etkinlik, bilet, sertifika, haber, ekip ve medya API'si.\n\nYetki satırlarında roller core istemcisinin rolleridir (ör. ticket:manage). Gruplar Keycloak gruplarıdır: ADMIN, YK (Yönetim Kurulu) ve DK (Denetim Kurulu). DK grubu ve global:read rolü okur, değiştiremez. Lider, ekibin lider grubundaki kişidir; üst ekibin lideri alt ekiplerde de lider sayılır.\n\nHatalar RFC 9457 problem+json gövdesiyle döner; code alanı hatanın adıdır. Token isteyen her uç, kişinin hesap durumu ya da grupları okunamazsa 503 dönebilir; bu işlemlerde ayrıca yazılmaz.",
         "title": "SKY LAB core",
         "version": "1.0"
     },
@@ -13437,7 +13481,7 @@
     "paths": {
         "/account-deletion-requests/self": {
             "post": {
-                "description": "Çağıran kişinin hesabını siler: hesap hemen bütün platformda kapanır, servislerdeki veriler sırayla silinir. Authorization'da account-center istemcisine verilmiş access token (Bearer) ve yeni bir kimlik kanıtı gerekir: X-Sky-Sudo (Sudo kipi token'ı) ya da X-Account-Reauth-Token (son 5 dakikadaki girişle account-center istemcisine verilmiş ID token); ikisi birlikte gelirse X-Sky-Sudo geçerlidir. Belge sayfasında alınan token kabul edilmez. Gövde boş olmalıdır.\n\nIdempotency-Key zorunludur (32 rastgele bayt, dolgusuz base64url, 43 karakter): aynı anahtarla gelen tekrar istek aynı sonucu ve makbuzu döner; kabul edilmiş bir anahtarın X-Sky-Sudo'lu tekrarı Sudo kanıtına bakılmadan yanıtlanır. Yanıttaki receipt yalnız burada verilir; durum ve yeniden deneme uçları Authorization: DeletionReceipt <receipt> ile çağrılır. 202 silmenin sürdüğünü, 200 tamamlandığını ya da elle işlem beklediğini söyler. Yanıt önbelleğe alınmaz.\n\nYetki: hesap sahibi; kimlik bu uçta Authorization ve kanıt başlıklarıyla doğrulanır.",
+                "description": "Çağıran kişinin hesabını siler: hesap hemen bütün platformda kapanır, servislerdeki veriler sırayla silinir. Authorization'da account-center istemcisine verilmiş access token ve yeni bir kimlik kanıtı gerekir: X-Sky-Sudo (Sudo kipi token'ı) ya da X-Account-Reauth-Token (son 5 dakikadaki girişle alınmış ID token); ikisi birlikte gelirse X-Sky-Sudo geçerlidir. Gövde boş olmalıdır.\n\nIdempotency-Key zorunludur (32 rastgele bayt, dolgusuz base64url, 43 karakter); aynı anahtarla gelen tekrar istek aynı sonucu ve makbuzu döner, X-Sky-Sudo'lu tekrarda Sudo kanıtına yeniden bakılmaz. receipt yalnız bu yanıtta verilir; durum ve yeniden deneme uçları Authorization: DeletionReceipt <receipt> ile çağrılır. 202 silmenin sürdüğünü, 200 tamamlandığını ya da elle işlem beklediğini söyler.\n\nYetki: hesap sahibi; kimlik Authorization ve kanıt başlıklarıyla doğrulanır.",
                 "operationId": "deleteOwnAccount",
                 "parameters": [
                     {
@@ -13771,7 +13815,7 @@
                                 }
                             }
                         },
-                        "description": "groups:manage yok"
+                        "description": "groups:manage rolü yok"
                     },
                     "404": {
                         "content": {
@@ -13985,7 +14029,7 @@
                                 }
                             }
                         },
-                        "description": "groups:manage yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
+                        "description": "groups:manage rolü yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
                     },
                     "404": {
                         "content": {
@@ -14076,7 +14120,7 @@
                                 }
                             }
                         },
-                        "description": "Atamaları okuma yetkisi ya da audit:read yok"
+                        "description": "Atamaları okuma yetkisi ya da audit:read rolü yok"
                     },
                     "404": {
                         "content": {
@@ -14178,7 +14222,7 @@
                                 }
                             }
                         },
-                        "description": "groups:manage yok"
+                        "description": "groups:manage rolü yok"
                     },
                     "404": {
                         "content": {
@@ -14267,7 +14311,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı (recipients_resolve_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+                        "description": "İstemci başına sınır aşıldı (recipients_resolve_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -14313,7 +14357,7 @@
                         }
                     },
                     {
-                        "description": "Önceki sayfanın next değeri",
+                        "description": "Önceki yanıtın next değeri",
                         "in": "query",
                         "name": "after",
                         "schema": {
@@ -14394,7 +14438,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı (audience_resolve_rate_limited; retryAfterSeconds)"
+                        "description": "İstemci başına sınır aşıldı (audience_resolve_rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -15664,7 +15708,7 @@
         },
         "/certificate-templates": {
             "get": {
-                "description": "eventId verilmezse çağıran kişinin okuyabildiği ekip ve kulüp şablonlarını döndürür; etkinlik şablonları bu listeye girmez. eventId verilirse yalnız o etkinliğin etkinlik şablonu gelir, yoksa liste boştur. Arşivdeki şablonlar listelenmez.\n\nYetki: her şablon ayrı denetlenir, okunamayan şablon listede yer almaz. certificate:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur); şablonun sahip ekibinin ya da üst ekibinin lideri; sahip ekipte certificate:template:manage ya da certificate:binding:manage rolü olan üye. Kulüp şablonunu (ownerTeam boş) her ekibin lideri ve bu iki rolden birini taşıyan her ekip üyesi okur. Etkinlik şablonunu etkinliği düzenleyebilen ya da etkinliğin sertifikalarını okuyabilen kişi okur.",
+                "description": "eventId verilmezse çağıran kişinin okuyabildiği ekip ve kulüp şablonlarını döndürür; etkinlik şablonları bu listeye girmez. eventId verilirse yalnız o etkinliğin etkinlik şablonu gelir, yoksa liste boştur. Arşivdeki şablonlar listelenmez; her şablon ayrı denetlenir, okunamayan şablon listede yer almaz.\n\nYetki: certificate:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur); şablonun sahip ekibinin ya da üst ekibinin lideri; sahip ekipte certificate:template:manage ya da certificate:binding:manage rolü olan üye. Kulüp şablonunu (ownerTeam boş) her ekibin lideri ve bu iki rolden birini taşıyan her ekip üyesi okur. Etkinlik şablonunu etkinliği düzenleyebilen ya da etkinliğin sertifikalarını okuyabilen kişi okur.",
                 "operationId": "listCertificateTemplates",
                 "parameters": [
                     {
@@ -16230,7 +16274,7 @@
         },
         "/certificates/me": {
             "get": {
-                "description": "Çağıran kişinin iptal edilmişler dahil bütün sertifikalarını döndürür: seri numarası, etkinlik (kimlik, ad, düzenleyen ekip), durum (status: valid ya da revoked), veriliş ve varsa iptal anı, PDF ve doğrulama adresleri, paylaşım metni (share). İptal edilmiş sertifikada pdfUrl gelmez. Sayfalama yoktur.\n\nYetki: giriş yapmış her kişi; yalnız kendi sertifikalarını görür.",
+                "description": "Çağıran kişinin iptal edilmişler dahil bütün sertifikalarını döndürür: seri numarası, etkinlik (kimlik, ad, düzenleyen ekip), durum (status: valid ya da revoked), veriliş ve varsa iptal anı, PDF ve doğrulama adresleri, paylaşım metni (share). İptal edilmiş sertifikada pdfUrl gelmez. Sayfalama yoktur.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi sertifikaları için.",
                 "operationId": "listMyCertificates",
                 "responses": {
                     "200": {
@@ -16316,7 +16360,7 @@
                     }
                 },
                 "security": [],
-                "summary": "Sertifikayı doğrula",
+                "summary": "Sertifikayı doğrula (kullanımdan kalktı)",
                 "tags": [
                     "Sertifikalar"
                 ]
@@ -16783,7 +16827,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı (tracking_resolve_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+                        "description": "İstemci başına sınır aşıldı (tracking_resolve_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -17790,7 +17834,7 @@
         },
         "/competitions/{id}/entries/{entryId}/revoke": {
             "post": {
-                "description": "Puan defterindeki canlı bir satırı nedeniyle geri çeker; satır silinmez, revokedAt ve revokeReason dolar. Neden zorunludur (en çok 1000 karakter); kimse üyesi olduğu katılımcının satırını geri çekemez.\n\nYetki: competition:manage rolü, ADMIN ya da YK grubu; düzenleyen ekiplerden birinin ya da üst ekibinin lideri; ortak düzenleyen kişi; competitionManagers ayarı members olan düzenleyen ekibin üyesi.",
+                "description": "Puan defterindeki canlı bir satırı, nedenini yazarak geri çeker; satır silinmez, revokedAt ve revokeReason dolar. Neden zorunludur (en çok 1000 karakter); kimse üyesi olduğu katılımcının satırını geri çekemez.\n\nYetki: competition:manage rolü, ADMIN ya da YK grubu; düzenleyen ekiplerden birinin ya da üst ekibinin lideri; ortak düzenleyen kişi; competitionManagers ayarı members olan düzenleyen ekibin üyesi.",
                 "operationId": "revokeCompetitionEntry",
                 "parameters": [
                     {
@@ -18501,7 +18545,7 @@
                 ]
             },
             "post": {
-                "description": "Bir kişiyi bir etkinliğe yarışmacı olarak ekler; userId ve eventId zorunludur. Etkinlik yayımlanmış olmalıdır, bitmiş olabilir; kişi aynı etkinlikte yalnız bir kez yarışmacı olur. Kişi kendini ekleyebilir; bu durumda score ve isWinner yok sayılır.\n\nYetki: kendini eklemek için giriş yapmış her kişi. Başkasını eklemek için competition:manage rolü, ADMIN ya da YK grubu ya da etkinliğin yarışmalarını yöneten kişi: düzenleyen ekiplerden birinin ya da üst ekibinin lideri, ortak düzenleyen kişi, competitionManagers ayarı members olan düzenleyen ekibin üyesi.",
+                "description": "Bir kişiyi bir etkinliğe yarışmacı olarak ekler; userId ve eventId zorunludur. Etkinlik yayımlanmış olmalıdır, bitmiş olabilir; kişi aynı etkinlikte yalnız bir kez yarışmacı olur. Kişi kendini ekleyebilir; bu durumda score ve isWinner yok sayılır.\n\nYetki: kendini eklemek için kişi token'ı; ek rol gerekmez. Başkasını eklemek için competition:manage rolü, ADMIN ya da YK grubu ya da etkinliğin yarışmalarını yöneten kişi: düzenleyen ekiplerden birinin ya da üst ekibinin lideri, ortak düzenleyen kişi, competitionManagers ayarı members olan düzenleyen ekibin üyesi.",
                 "operationId": "createCompetitor",
                 "requestBody": {
                     "content": {
@@ -18732,7 +18776,7 @@
         },
         "/competitors/me": {
             "get": {
-                "description": "Çağıran kişinin geri çekilmemiş yarışmacı kayıtlarını etkinlikleriyle döner; göremediği taslak etkinliklerin kayıtları çıkarılır.\n\nYetki: giriş yapmış her kişi.",
+                "description": "Çağıran kişinin geri çekilmemiş yarışmacı kayıtlarını etkinlikleriyle döner; göremediği taslak etkinliklerin kayıtları çıkarılır.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi kayıtları için.",
                 "operationId": "listMyCompetitors",
                 "responses": {
                     "200": {
@@ -18772,7 +18816,7 @@
         },
         "/competitors/team/{ownerTeam}": {
             "get": {
-                "description": "Sahip ekibi bu ekip olan etkinliklerin geri çekilmemiş yarışmacı kayıtlarını döner. Ekibin üyeleri, competition:manage rolü, ADMIN, YK ya da DK grubu ve global:read rolü bütün kayıtları görür; başka kişi yalnız ortak düzenleyen kişi olduğu ya da ortak düzenleyen ekibinde bulunduğu etkinliklerin kayıtlarını görür, hiçbiri yoksa 403 alır.\n\nYetki: giriş yapmış her kişi; liste yukarıdaki gibi süzülür.",
+                "description": "Sahip ekibi bu ekip olan etkinliklerin geri çekilmemiş yarışmacı kayıtlarını döner. Ekibin üyeleri, competition:manage rolü, ADMIN, YK ya da DK grubu ve global:read rolü bütün kayıtları görür; başka kişi yalnız ortak düzenleyen kişi olduğu ya da ortak düzenleyen ekibinde bulunduğu etkinliklerin kayıtlarını görür, hiçbiri yoksa 403 alır.\n\nYetki: kişi token'ı; ek rol gerekmez.",
                 "operationId": "listTeamCompetitors",
                 "parameters": [
                     {
@@ -19242,7 +19286,7 @@
         },
         "/consents": {
             "post": {
-                "description": "Kişinin üründe verdiği iletişim iznini, yazdığı e-posta adresi için kaydeder. İzin pending olarak kaydedilir ve kişiye giden onay e-postasındaki bağlantıyla active olur; adresi kendisi doğrulayan istemci olarak tanımlanmış istemciden emailVerified true gelirse izin hemen active olur. Aynı adres ve amaç için açık izin varsa yenisi yazılmaz ve 200 döner, yeni kayıt 201 döner; textVersion boşsa amacın güncel metni kaydedilir. Beş servis ucu istemci başına dakikada 600 isteklik ortak bir bütçeyi paylaşır.\n\nYetki: consent:record rolü taşıyan servis hesabı; istemcisi bir izin kaynağına (forms, place, guessr) eşlenmiş olmalı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "Kişinin üründe verdiği iletişim iznini, yazdığı e-posta adresi için kaydeder. İzin pending olarak kaydedilir ve kişiye giden onay e-postasındaki bağlantıyla active olur; adresi kendisi doğrulayan bir istemciden emailVerified true gelirse izin hemen active olur. Aynı adres ve amaç için açık izin varsa yenisi yazılmaz ve 200 döner, yeni kayıt 201 döner; textVersion boşsa amacın güncel metni kaydedilir. POST /consents, POST /consents/withdrawals, POST /consents/lookup, GET /consents/audience ve POST /consents/renewal-requests istemci başına dakikada 600 isteklik ortak bir sınırı paylaşır.\n\nYetki: consent:record rolü taşıyan servis hesabı; istemcisi bir izin kaynağına (forms, place, guessr) eşlenmiş olmalı. Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "recordConsent",
                 "requestBody": {
                     "content": {
@@ -19315,7 +19359,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
+                        "description": "İstemci başına sınır aşıldı (consents_rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -19348,7 +19392,7 @@
         },
         "/consents/audience": {
             "get": {
-                "description": "Amacın e-postasının gönderilebileceği adresleri, yani onaylı ve açık izinleri, izin kimliği sırasıyla sayfa sayfa döner. Her kayıt, e-postanın altına ve List-Unsubscribe başlığına konacak geri çekme bağlantısını taşır; yenileme zamanı gelen izinde renewalDue true olur ve renewUrl gelir, bu adrese davet yerine yenileme sorusu gönderilir. Sonraki sayfa için next değeri after olarak gönderilir; son sayfada next null döner. Beş servis ucu istemci başına dakikada 600 isteklik ortak bir bütçeyi paylaşır.\n\nYetki: consent:audience:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "Amacın e-postasının gönderilebileceği adresleri, yani onaylı ve açık izinleri, izin kimliği sırasıyla sayfa sayfa döner. Her kayıt, e-postanın altına ve List-Unsubscribe başlığına konacak geri çekme bağlantısını taşır; yenileme zamanı gelen izinde renewalDue true olur ve renewUrl gelir, bu adrese davet yerine yenileme sorusu gönderilir. Sonraki sayfa için next değeri after olarak gönderilir; son sayfada next null döner. POST /consents, POST /consents/withdrawals, POST /consents/lookup, GET /consents/audience ve POST /consents/renewal-requests istemci başına dakikada 600 isteklik ortak bir sınırı paylaşır.\n\nYetki: consent:audience:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "listConsentAudience",
                 "parameters": [
                     {
@@ -19361,7 +19405,7 @@
                         }
                     },
                     {
-                        "description": "Önceki sayfanın next değeri (bu izinden sonrası)",
+                        "description": "Önceki yanıtın next değeri (bu izinden sonrası)",
                         "in": "query",
                         "name": "after",
                         "schema": {
@@ -19430,7 +19474,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
+                        "description": "İstemci başına sınır aşıldı (consents_rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -19659,7 +19703,7 @@
         },
         "/consents/lookup": {
             "post": {
-                "description": "Verilen adreslerin amaçtaki açık izinlerinin durumunu (active ya da pending) döner; açık izni olmayan adres yanıtta yer almaz. Adresler küçük harfe çevrilmiş olarak döner. Bir istekte en çok 500 adres gönderilir; amaç event_invitations ya da promotional olmalıdır. Beş servis ucu istemci başına dakikada 600 isteklik ortak bir bütçeyi paylaşır.\n\nYetki: consent:record rolü taşıyan servis hesabı; istemcisi bir izin kaynağına eşlenmiş olmalı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "Verilen adreslerin amaçtaki açık izinlerinin durumunu (active ya da pending) döner; açık izni olmayan adres yanıtta yer almaz. Adresler küçük harfe çevrilmiş olarak döner. Bir istekte en çok 500 adres gönderilir; amaç event_invitations ya da promotional olmalıdır. POST /consents, POST /consents/withdrawals, POST /consents/lookup, GET /consents/audience ve POST /consents/renewal-requests istemci başına dakikada 600 isteklik ortak bir sınırı paylaşır.\n\nYetki: consent:record rolü taşıyan servis hesabı; istemcisi bir izin kaynağına eşlenmiş olmalı. Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "lookupConsents",
                 "requestBody": {
                     "content": {
@@ -19722,7 +19766,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
+                        "description": "İstemci başına sınır aşıldı (consents_rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -19755,7 +19799,7 @@
         },
         "/consents/renewal-requests": {
             "post": {
-                "description": "Verilen izinlere yenileme sorusunun gönderildiğini kaydeder. Yalnız amacın açık, onaylı, yenileme zamanı gelmiş ve bekleyen sorusu olmayan izinleri değişir; requested kaç iznin değiştiğini verir. Yanıtlanmayan soru bir süre sonra izni bitirir; yenilenmeyen amaçta (promotional) hiçbir şey değişmez. ids, izinli alıcılar listesinden 1–1000 izin kimliğidir. Beş servis ucu istemci başına dakikada 600 isteklik ortak bir bütçeyi paylaşır.\n\nYetki: consent:audience:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "Verilen izinlere yenileme sorusunun gönderildiğini kaydeder. Yalnız amacın açık, onaylı, yenileme zamanı gelmiş ve bekleyen sorusu olmayan izinleri değişir; requested kaç iznin değiştiğini verir. Yanıtlanmayan soru bir süre sonra izni bitirir; yenilenmeyen amaçta (promotional) hiçbir şey değişmez. ids, izinli alıcılar listesinden 1–1000 izin kimliğidir. POST /consents, POST /consents/withdrawals, POST /consents/lookup, GET /consents/audience ve POST /consents/renewal-requests istemci başına dakikada 600 isteklik ortak bir sınırı paylaşır.\n\nYetki: consent:audience:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "requestConsentRenewal",
                 "requestBody": {
                     "content": {
@@ -19818,7 +19862,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
+                        "description": "İstemci başına sınır aşıldı (consents_rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -20017,7 +20061,7 @@
         },
         "/consents/withdrawals": {
             "post": {
-                "description": "Kişi üründe izin kutusunun işaretini kaldırdığında çağrılır: amacın bu adrese e-posta gönderen bütün açık izinlerini bitirir. Adres yolda değil gövdede gönderilir; amaç event_invitations ya da promotional olmalıdır. İstek tekrarlanabilir: bitecek izin yoksa withdrawn false döner. Beş servis ucu istemci başına dakikada 600 isteklik ortak bir bütçeyi paylaşır.\n\nYetki: consent:record rolü taşıyan servis hesabı; istemcisi bir izin kaynağına eşlenmiş olmalı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "Kişi üründe izin kutusunun işaretini kaldırdığında çağrılır: amacın bu adrese e-posta gönderen bütün açık izinlerini bitirir. Adres yolda değil gövdede gönderilir; amaç event_invitations ya da promotional olmalıdır. İstek tekrarlanabilir: bitecek izin yoksa withdrawn false döner. POST /consents, POST /consents/withdrawals, POST /consents/lookup, GET /consents/audience ve POST /consents/renewal-requests istemci başına dakikada 600 isteklik ortak bir sınırı paylaşır.\n\nYetki: consent:record rolü taşıyan servis hesabı; istemcisi bir izin kaynağına eşlenmiş olmalı. Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "withdrawConsentForAddress",
                 "requestBody": {
                     "content": {
@@ -20080,7 +20124,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
+                        "description": "İstemci başına sınır aşıldı (consents_rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -20113,7 +20157,7 @@
         },
         "/dashboard/event-stats": {
             "get": {
-                "description": "Yönetim özetinin kapsadığı her etkinliği başvurularıyla döner; geçmiş ve tarihsiz etkinlikler de dahildir. Yanıt önbelleğe alınmaz.\n\nYetki: kişi token'ı taşıyan herkes; yanıt kişinin başvurularını okuyabildiği etkinlikleri kapsar. ticket:manage rolü, global:read rolü, ADMIN, YK ya da DK grubu bütün etkinlikleri görür; etkinliğin düzenleyen ekiplerinin liderleri, düzenleyebilen ve sertifika verebilen üyeleri ve ortak düzenleyenler kendi etkinliklerini görür.",
+                "description": "Yönetim özetinin kapsadığı her etkinliği başvurularıyla döner; geçmiş ve tarihsiz etkinlikler de dahildir. Yanıt önbelleğe alınmaz. Özet, çağıranın başvurularını okuyabildiği etkinlikleri kapsar: ticket:manage rolü, global:read rolü, ADMIN, YK ya da DK grubu bütün etkinlikleri; etkinliğin düzenleyen ekiplerinin liderleri, düzenleyebilen ve sertifika verebilen üyeleri ve ortak düzenleyenler kendi etkinliklerini görür.\n\nYetki: kişi token'ı; ek rol gerekmez.",
                 "operationId": "getDashboardEventStats",
                 "responses": {
                     "200": {
@@ -20207,7 +20251,7 @@
         },
         "/dashboard/summary": {
             "get": {
-                "description": "Yönetim özetini tek istekte döner: etkinlik sayıları, son 30 günün başvuruları (İstanbul saatiyle), süren, gelecek ve son 30 günde biten etkinlikler ve ana sayfa verileri (home). Üyeler bölümü (members) yalnız kişileri okuyabilene gelir, başkasına null döner; kişi dizini okunamazsa membersUnavailable true olur. Yanıt kişi adı taşır ve önbelleğe alınmaz.\n\nYetki: kişi token'ı taşıyan herkes; yanıt kişinin başvurularını okuyabildiği etkinlikleri kapsar. ticket:manage rolü, global:read rolü, ADMIN, YK ya da DK grubu bütün etkinlikleri görür; etkinliğin düzenleyen ekiplerinin liderleri, düzenleyebilen ve sertifika verebilen üyeleri ve ortak düzenleyenler kendi etkinliklerini görür. Üyeler bölümü için users:read ya da users:manage rolü, global:read rolü, ADMIN, YK ya da DK grubu gerekir.",
+                "description": "Yönetim özetini tek istekte döner: etkinlik sayıları, son 30 günün başvuruları (İstanbul saatiyle), süren, gelecek ve son 30 günde biten etkinlikler ve ana sayfa verileri (home). Üyeler bölümü (members) yalnız kişileri okuyabilene gelir, başkasına null döner; kişi dizini okunamazsa membersUnavailable true olur. Yanıt kişi adı taşır ve önbelleğe alınmaz. Özet, çağıranın başvurularını okuyabildiği etkinlikleri kapsar: ticket:manage rolü, global:read rolü, ADMIN, YK ya da DK grubu bütün etkinlikleri; etkinliğin düzenleyen ekiplerinin liderleri, düzenleyebilen ve sertifika verebilen üyeleri ve ortak düzenleyenler kendi etkinliklerini görür.\n\nYetki: kişi token'ı; ek rol gerekmez. Üyeler bölümü için users:read ya da users:manage rolü, global:read rolü, ADMIN, YK ya da DK grubu gerekir.",
                 "operationId": "getDashboardSummary",
                 "responses": {
                     "200": {
@@ -20244,7 +20288,7 @@
         },
         "/door/events": {
             "get": {
-                "description": "Çağıran kişinin kapısında yoklama alabildiği yayımlanmış etkinlikleri listeler; taslak ve iptal edilmiş etkinlikler gelmez. ticket:validate rolü, ADMIN ya da YK grubu bütün etkinlikleri görür; kapı görevlisi, düzenleyen ekiplerden birinin lideri ve ortak düzenleyen kişi kendi etkinliklerini; kapı taraması açık olan ekibin üyeleri o ekibin etkinliklerini.\n\nYetki: giriş yapmış her kişi.",
+                "description": "Çağıran kişinin kapısında yoklama alabildiği yayımlanmış etkinlikleri listeler; taslak ve iptal edilmiş etkinlikler gelmez. ticket:validate rolü, ADMIN ya da YK grubu bütün etkinlikleri görür; kapı görevlisi, düzenleyen ekiplerden birinin lideri ve ortak düzenleyen kişi kendi etkinliklerini; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyeleri o ekibin etkinliklerini.\n\nYetki: kişi token'ı; ek rol gerekmez.",
                 "operationId": "listDoorEvents",
                 "responses": {
                     "200": {
@@ -21004,7 +21048,7 @@
                         }
                     },
                     {
-                        "description": "period=past: önceki sayfanın next değeri",
+                        "description": "period=past: önceki yanıtın next değeri",
                         "in": "query",
                         "name": "before",
                         "schema": {
@@ -21320,7 +21364,7 @@
                                 }
                             }
                         },
-                        "description": "ownerTeam'de etkinlik oluşturma yetkisi yok ya da ownerTeam'siz istekte event:manage yok"
+                        "description": "ownerTeam'de etkinlik oluşturma yetkisi yok ya da ownerTeam'siz istekte event:manage rolü yok"
                     }
                 },
                 "security": [
@@ -21336,7 +21380,7 @@
         },
         "/events/{eventId}/applications/guest": {
             "post": {
-                "description": "Etkinliğe misafir (hesabı olmayan kişi) bileti yazar; firstName, lastName ve email zorunludur. O e-postanın bileti zaten varsa onu döndürür (ad ya da telefon güncellenebilir), iptal edilmişse yeniden açar; taslak ya da başvuruya kapalı etkinlikte de çalışır ve kapasite aşılabilir (overCapacity). consents misafirin işaretlediği iletişim izinleridir (amaç adı ya da {purpose, textVersion}); bilet yazıldıktan sonra izin kaydedilemezse aynı istek yeniden gönderilebilir, var olan bilet bulunur. Token'sız istek gövdesiz 404 alır; kişi başına 10 dakikada 60 istek ve günde 300 yanıtlanan başvuru yapılabilir.\n\nYetki: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; düzenleyen ekiplerden birinin lideri, etkinliği düzenleyebilen üye ya da ortak düzenleyen kişi. Servis hesabı çağıramaz.",
+                "description": "Etkinliğe misafir (hesabı olmayan kişi) bileti yazar; firstName, lastName ve email zorunludur. O e-postanın bileti zaten varsa onu döndürür (ad ya da telefon güncellenebilir), iptal edilmişse yeniden açar; taslak ya da başvuruya kapalı etkinlikte de çalışır ve kapasite aşılabilir (overCapacity). consents misafirin işaretlediği iletişim izinleridir (amaç adı ya da {purpose, textVersion}); izin alanı geçersizse istek 400 alır ve bilet yazılmaz, bilet yazıldıktan sonra izin kaydedilemezse aynı istek yeniden gönderilebilir, var olan bilet bulunur. Token'sız istek gövdesiz 404 alır; kişi başına 10 dakikada 60 istek ve günde 300 yanıtlanan başvuru yapılabilir.\n\nYetki: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; düzenleyen ekiplerden birinin lideri, etkinliği düzenleyebilen üye ya da ortak düzenleyen kişi. Servis hesabı çağıramaz.",
                 "operationId": "applyGuest",
                 "parameters": [
                     {
@@ -21453,7 +21497,7 @@
         },
         "/events/{eventId}/applications/me": {
             "post": {
-                "description": "Çağıran kişi kendi adına etkinliğe kaydolur; bilet yayımlanmış ve başvuruya açık etkinlikte yazılır. Gövde isteğe bağlıdır: etkinlik doluysa joinWaitlist true kişiyi bekleme listesine yazar, gönderilmezse başvuru reddedilir (problemdeki waitlistEnabled bekleme listesinin açık olup olmadığını söyler). Kişinin iptal edilmiş bileti varsa yeniden açılır: yeni bağlantı, yeni QR ve bilet e-postası.\n\nYetki: giriş yapmış her kişi.",
+                "description": "Çağıran kişi kendi adına etkinliğe kaydolur; bilet yayımlanmış ve başvuruya açık etkinlikte yazılır. Gövde isteğe bağlıdır: etkinlik doluysa joinWaitlist true kişiyi bekleme listesine yazar, gönderilmezse başvuru reddedilir (problemdeki waitlistEnabled bekleme listesinin açık olup olmadığını söyler). Kişinin iptal edilmiş bileti varsa yeniden açılır: yeni bağlantı, yeni QR ve bilet e-postası.\n\nYetki: kişi token'ı; ek rol gerekmez.",
                 "operationId": "applyToEvent",
                 "parameters": [
                     {
@@ -23407,7 +23451,7 @@
         },
         "/events/{eventId}/competitors": {
             "get": {
-                "description": "Etkinliğin geri çekilmemiş yarışmacı kayıtlarını döner. Etkinliğin düzenleyen ekiplerinden birinin üyesi ya da lideri, ortak düzenleyen kişi, competition:manage rolü, ADMIN, YK ya da DK grubu ve global:read rolü bütün kayıtları görür; başka kişi yalnız kendi kaydını görür, kaydı yoksa 403 alır.\n\nYetki: giriş yapmış her kişi; liste yukarıdaki gibi süzülür.",
+                "description": "Etkinliğin geri çekilmemiş yarışmacı kayıtlarını döner. Etkinliğin düzenleyen ekiplerinden birinin üyesi ya da lideri, ortak düzenleyen kişi, competition:manage rolü, ADMIN, YK ya da DK grubu ve global:read rolü bütün kayıtları görür; başka kişi yalnız kendi kaydını görür, kaydı yoksa 403 alır.\n\nYetki: kişi token'ı; ek rol gerekmez.",
                 "operationId": "listEventCompetitors",
                 "parameters": [
                     {
@@ -23665,7 +23709,7 @@
         },
         "/events/{eventId}/door-attendees": {
             "get": {
-                "description": "Etkinliğin etkin biletlerinin sahiplerini arar: q bilet koduysa (XXXX-XXXX) yalnız o bilet, değilse adında ya da e-postasında q geçenler; sonuç yoksa kulüp dizininde eşleşen üyelerin biletleri gelir. Ada göre sıralı, en çok 20 sonuç; q iki karakterden kısaysa boş liste döner.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.",
+                "description": "Etkinliğin etkin biletlerinin sahiplerini arar: q bilet koduysa (XXXX-XXXX) yalnız o bilet, değilse adında ya da e-postasında q geçenler; sonuç yoksa kulüp dizininde eşleşen üyelerin biletleri gelir. Ada göre sıralı, en çok 20 sonuç; q iki karakterden kısaysa boş liste döner.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.",
                 "operationId": "searchDoorAttendees",
                 "parameters": [
                     {
@@ -23755,7 +23799,7 @@
         },
         "/events/{eventId}/door-staff/stats": {
             "get": {
-                "description": "Etkinliğin kapısında kayıt yazan her kişinin yaptıklarını döner: içeri aldığı kişiler (her biri bir kez; scan, desk, walkIn), mekân girişleri, oturum yoklamaları, kapıda kayıtlar, geri alınanlar ve geri aldıkları, ilk ve son işlem zamanı, saat saat kişi sayısı; others kişilerin kendi girişlerini ve yazanı bilinmeyenleri toplar. Etkinliğin biletlerini okuyabilen kişi bütün satırları (scope: all), yalnız kapıda yoklama alabilen kişi kendi satırını (scope: self) görür. Yanıt önbelleğe alınmaz.\n\nYetki: etkinliğin biletlerini okuyabilen kişi (ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü, düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi, ortak düzenleyen kişi; servis hesabı değil) ya da kapıda yoklama alabilen kişi (ticket:validate rolü, kapı görevlisi, kapı taraması açık olan düzenleyen ekibin üyesi).",
+                "description": "Etkinliğin kapısında kayıt yazan her kişinin yaptıklarını döner: içeri aldığı kişiler (her biri bir kez; scan, desk, walkIn), mekân girişleri, oturum yoklamaları, kapıda kayıtlar, geri alınanlar ve geri aldıkları, ilk ve son işlem zamanı, saat saat kişi sayısı; others kişilerin kendi girişlerini ve yazanı bilinmeyenleri toplar. Etkinliğin biletlerini okuyabilen kişi bütün satırları (scope: all), yalnız kapıda yoklama alabilen kişi kendi satırını (scope: self) görür. Yanıt önbelleğe alınmaz.\n\nYetki: etkinliğin biletlerini okuyabilen kişi (ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü, düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi, ortak düzenleyen kişi; servis hesabı değil) ya da kapıda yoklama alabilen kişi (ticket:validate rolü, kapı görevlisi, kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi).",
                 "operationId": "getDoorStaffStats",
                 "parameters": [
                     {
@@ -23844,7 +23888,7 @@
         },
         "/events/{eventId}/entries": {
             "get": {
-                "description": "Etkinliğin bir günündeki mekân girişlerini en yenisi önce döner: ad, zaman ve kaynak (e-posta gelmez). date verilmezse şu anki kapı günü kullanılır: etkinlik gününün penceresi, kısa etkinlikte başlangıç günü, yoksa bugün (Europe/Istanbul). Yanıt önbelleğe alınmaz.\n\nYetki: etkinliğin kapısında yoklama alabilen kişi (ticket:validate rolü, ADMIN ya da YK grubu, kapı görevlisi, düzenleyen ekiplerden birinin lideri, ortak düzenleyen kişi, kapı taraması açık olan düzenleyen ekibin üyesi) ya da etkinliğin biletlerini okuyabilen kişi (ticket:manage rolü, DK grubu ya da global:read rolü, düzenleyen ekiplerin certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi).",
+                "description": "Etkinliğin bir günündeki mekân girişlerini en yenisi önce döner: ad, zaman ve kaynak (e-posta gelmez). date verilmezse şu anki kapı günü kullanılır: etkinlik gününün penceresi, kısa etkinlikte başlangıç günü, yoksa bugün (Europe/Istanbul). Yanıt önbelleğe alınmaz.\n\nYetki: etkinliğin kapısında yoklama alabilen kişi (ticket:validate rolü, ADMIN ya da YK grubu, kapı görevlisi, düzenleyen ekiplerden birinin lideri, ortak düzenleyen kişi, kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi) ya da etkinliğin biletlerini okuyabilen kişi (ticket:manage rolü, DK grubu ya da global:read rolü, düzenleyen ekiplerin certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi).",
                 "operationId": "listEventEntries",
                 "parameters": [
                     {
@@ -23935,7 +23979,7 @@
         },
         "/events/{eventId}/entries/resolve": {
             "post": {
-                "description": "Oturum seçmeden etkinliğin kapısında bileti bulur ve günün mekân girişini yazar (source: desk). query bilet kodu, ad soyad ya da e-postadır (önce bilet kodu denenir), personId kişinin kimliğidir; biri gereklidir. Yalnız etkin bilet girer; kapı taslak, iptal edilmiş, arşivlenmiş ya da bitişinden bir gün geçmiş etkinlikte kapalıdır.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.",
+                "description": "Oturum seçmeden etkinliğin kapısında bileti bulur ve günün mekân girişini yazar (source: desk). query bilet kodu, ad soyad ya da e-postadır (önce bilet kodu denenir), personId kişinin kimliğidir; biri gereklidir. Yalnız etkin bilet girer; kapı taslak, iptal edilmiş, arşivlenmiş ya da bitişinden bir gün geçmiş etkinlikte kapalıdır.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.",
                 "operationId": "resolveEventEntry",
                 "parameters": [
                     {
@@ -24036,7 +24080,7 @@
         },
         "/events/{eventId}/entries/scan": {
             "post": {
-                "description": "Oturum seçmeden etkinliğin kapısında okutulan değerle günün mekân girişini yazar (source scan): bilet QR'ı (kid tk-e1) kendi biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (okutulunca harcanır) ya da öğrenci kartı UID'i kişinin etkinlikteki biletine yazılır. Önce kapı yetkisi ve kapının açık olduğu denetlenir, sonra değer okunur; taslak, iptal edilmiş, arşivlenmiş ya da bitişinin üstünden bir gün geçmiş etkinlikte kapı kapalıdır. Yalnız etkin bilet girer; gövdenin checkIn alanı burada yok sayılır.\n\nscannedAt, çevrimdışı taranan değerin tarama anıdır (RFC 3339, en çok 72 saat önce); kapı o ana göre değerlendirilir. Zaten yazılmış bir girişi yeniden gönderen istek 200 ile duplicate true ve var olan girişi alır. Yanlış Wallet kodları tarayıcı ve pas başına sınırlıdır.\n\nYetki: etkinliğin kapısında yoklama alabilen kişi: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlileri; etkinliğin düzenleyen ekiplerinden birinin lideri ya da ortak düzenleyen; ekip kapı taraması (team_door_scan) açıksa o ekibin üyeleri.",
+                "description": "Oturum seçmeden etkinliğin kapısında okutulan değerle günün mekân girişini yazar (source scan): bilet QR'ı (kid tk-e1) kendi biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (okutulunca harcanır) ya da öğrenci kartı UID'i kişinin etkinlikteki biletine yazılır. Önce kapı yetkisi ve kapının açık olduğu denetlenir, sonra değer okunur; taslak, iptal edilmiş, arşivlenmiş ya da bitişinin üstünden bir gün geçmiş etkinlikte kapı kapalıdır. Yalnız etkin bilet girer; gövdenin checkIn alanı burada yok sayılır.\n\nscannedAt, çevrimdışı taranan değerin tarama anıdır (RFC 3339, en çok 72 saat önce); kapı o ana göre değerlendirilir. Zaten yazılmış bir girişi yeniden gönderen istek 200 ile duplicate true ve var olan girişi alır. Yanlış Wallet kodları tarayıcı ve pas başına sınırlıdır.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.",
                 "operationId": "scanEventEntry",
                 "parameters": [
                     {
@@ -24177,7 +24221,7 @@
         },
         "/events/{eventId}/entries/summary": {
             "get": {
-                "description": "Etkinliğin mekân girişlerini gün gün sayar: toplam ve kaynağa göre (scan, desk, attendance, walk_in). Yanıt önbelleğe alınmaz.\n\nYetki: etkinliğin kapısında yoklama alabilen kişi (ticket:validate rolü, ADMIN ya da YK grubu, kapı görevlisi, düzenleyen ekiplerden birinin lideri, ortak düzenleyen kişi, kapı taraması açık olan düzenleyen ekibin üyesi) ya da etkinliğin biletlerini okuyabilen kişi (ticket:manage rolü, DK grubu ya da global:read rolü, düzenleyen ekiplerin certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi).",
+                "description": "Etkinliğin mekân girişlerini gün gün sayar: toplam ve kaynağa göre (scan, desk, attendance, walk_in). Yanıt önbelleğe alınmaz.\n\nYetki: etkinliğin kapısında yoklama alabilen kişi (ticket:validate rolü, ADMIN ya da YK grubu, kapı görevlisi, düzenleyen ekiplerden birinin lideri, ortak düzenleyen kişi, kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi) ya da etkinliğin biletlerini okuyabilen kişi (ticket:manage rolü, DK grubu ya da global:read rolü, düzenleyen ekiplerin certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi).",
                 "operationId": "getEventEntrySummary",
                 "parameters": [
                     {
@@ -24256,7 +24300,7 @@
         },
         "/events/{eventId}/entries/walk-in": {
             "post": {
-                "description": "Kapıya biletsiz gelen kişiyi kaydeder; firstName, lastName ve email zorunlu, phoneNumber, university, department ve grade isteğe bağlıdır. Misafir bileti yazılır ve bilet e-postası gider (201, result: created; ticketMail); e-postanın bileti zaten varsa (misafir bileti ya da birincil veya okul e-postası bu olan üyenin bileti) ikinci bilet yazılmaz, etkin bilet döner (200, result: existing) ve sahibinin iptal ettiği bilet yeniden açılır. Kapasite aşılmaz, bekleme listesine yazılmaz; etkinlik mekân girişi kipindeyse günün mekân girişi de yazılır (entry; yeni bilette source: walk_in, bulunan bilette desk). Yanıt e-postayı ve telefonu içermez; kişi başına 10 dakikada 60 istek ve günde 300 yanıtlanan kayıt yapılabilir.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.",
+                "description": "Kapıya biletsiz gelen kişiyi kaydeder; firstName, lastName ve email zorunlu, phoneNumber, university, department ve grade isteğe bağlıdır. Misafir bileti yazılır ve bilet e-postası gider (201, result: created; ticketMail); e-postanın bileti zaten varsa (misafir bileti ya da birincil veya okul e-postası bu olan üyenin bileti) ikinci bilet yazılmaz, etkin bilet döner (200, result: existing) ve sahibinin iptal ettiği bilet yeniden açılır. Kapasite aşılmaz, bekleme listesine yazılmaz; etkinlik mekân girişi kipindeyse günün mekân girişi de yazılır (entry; yeni bilette source: walk_in, bulunan bilette desk). Yanıt e-postayı ve telefonu içermez; kişi başına 10 dakikada 60 istek ve günde 300 yanıtlanan kayıt yapılabilir.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.",
                 "operationId": "registerWalkIn",
                 "parameters": [
                     {
@@ -24387,7 +24431,7 @@
         },
         "/events/{eventId}/entries/{entryId}": {
             "delete": {
-                "description": "Etkinliğin bir mekân girişini geri alır; günün oturum yoklamaları kalır. Başka etkinliğin girişi 404 döner.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.",
+                "description": "Etkinliğin bir mekân girişini geri alır; günün oturum yoklamaları kalır. Başka etkinliğin girişi 404 döner.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.",
                 "operationId": "deleteEventEntry",
                 "parameters": [
                     {
@@ -25039,7 +25083,7 @@
                 ]
             },
             "patch": {
-                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirir; başkasının gönderdiği yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.",
+                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.\n\nSahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirebilir; başkasının gönderdiği liste yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "patchEvent",
                 "parameters": [
                     {
@@ -25158,7 +25202,7 @@
                 ]
             },
             "put": {
-                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirir; başkasının gönderdiği yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.",
+                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.\n\nSahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirebilir; başkasının gönderdiği liste yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.\n\nYetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.",
                 "operationId": "updateEvent",
                 "parameters": [
                     {
@@ -27910,7 +27954,7 @@
                         }
                     },
                     {
-                        "description": "Önceki sayfanın nextCursor'ı",
+                        "description": "Önceki yanıtın nextCursor değeri",
                         "in": "query",
                         "name": "after",
                         "schema": {
@@ -29315,7 +29359,7 @@
                         ]
                     }
                 ],
-                "summary": "Form yanıtını bildir",
+                "summary": "Form yanıtını bildir (kullanımdan kalktı)",
                 "tags": [
                     "Etkinlik formları"
                 ],
@@ -29940,7 +29984,7 @@
                                 }
                             }
                         },
-                        "description": "groups:manage yok"
+                        "description": "groups:manage rolü yok"
                     },
                     "404": {
                         "content": {
@@ -30225,7 +30269,7 @@
                                 }
                             }
                         },
-                        "description": "groups:manage yok"
+                        "description": "groups:manage rolü yok"
                     },
                     "404": {
                         "content": {
@@ -30540,7 +30584,7 @@
                                 }
                             }
                         },
-                        "description": "groups:manage yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
+                        "description": "groups:manage rolü yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
                     },
                     "404": {
                         "content": {
@@ -30960,7 +31004,7 @@
                                 }
                             }
                         },
-                        "description": "userId uuid değil ya da grup ekip değil"
+                        "description": "userId geçersiz ya da grup ekip değil"
                     },
                     "401": {
                         "content": {
@@ -31189,7 +31233,7 @@
                                 }
                             }
                         },
-                        "description": "userId uuid değil"
+                        "description": "userId geçersiz"
                     },
                     "401": {
                         "content": {
@@ -31472,7 +31516,7 @@
                                 }
                             }
                         },
-                        "description": "userId uuid değil"
+                        "description": "userId geçersiz"
                     },
                     "401": {
                         "content": {
@@ -31902,11 +31946,11 @@
         },
         "/management-memberships": {
             "get": {
-                "description": "Yönetim gruplarındaki açık üyelik dönemlerini bitiş tarihine, sonra grup yoluna göre sıralı döner. Silinmiş ya da silinmekte olan kişinin adı boş gelir. Özellik bu ortamda kapalıysa bu uçlar 404 döner.\n\nYetki: groups:manage ya da global:read rolü, ADMIN, YK ya da DK grubu bütün dönemleri görür; başkası yalnız üyeliğini değiştirebildiği grupların dönemlerini görür.",
+                "description": "Yönetim gruplarındaki açık görev sürelerini bitiş tarihine, sonra grup yoluna göre sıralı döner. Silinmiş ya da silinmekte olan kişinin adı boş gelir. Özellik bu ortamda kapalıysa bu uçlar 404 döner.\n\nYetki: groups:manage ya da global:read rolü, ADMIN, YK ya da DK grubu bütün görev sürelerini görür; başkası yalnız üyeliğini değiştirebildiği grupların görev sürelerini görür.",
                 "operationId": "listManagementMemberships",
                 "parameters": [
                     {
-                        "description": "Sezon kimliği",
+                        "description": "Dönem kimliği",
                         "in": "query",
                         "name": "season",
                         "schema": {
@@ -31929,7 +31973,7 @@
                         }
                     },
                     {
-                        "description": "Dönemin durumu: active, expiring (14 gün içinde bitiyor), expired (bitişi geçti)",
+                        "description": "Görev süresinin durumu: active, expiring (14 gün içinde bitiyor), expired (bitişi geçti)",
                         "in": "query",
                         "name": "status",
                         "schema": {
@@ -31992,7 +32036,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Yönetim üyeliği dönemlerini listele",
+                "summary": "Yönetim üyeliklerinin görev sürelerini listele",
                 "tags": [
                     "Yönetim üyelikleri"
                 ]
@@ -32000,11 +32044,11 @@
         },
         "/management-memberships/{termId}": {
             "delete": {
-                "description": "Süresi dolmuş dönemin sahibini gruptan çıkarır ve dönemi kapatır. Süresi dolmamış dönemde çalışmaz; o durumda gruptan üye çıkarma ucu kullanılır.\n\nYetki: grubun üyeliğini değiştirebilen kişi: groups:manage rolü, ADMIN ya da YK grubu; liderlere yetki devri açıksa ekibi yöneten lider de.",
+                "description": "Süresi dolmuş görev süresinin sahibini gruptan çıkarır ve görev süresini kapatır. Görev süresi dolmamışsa çalışmaz; o durumda gruptan üye çıkarma ucu kullanılır.\n\nYetki: grubun üyeliğini değiştirebilen kişi: groups:manage rolü, ADMIN ya da YK grubu; liderlere yetki devri açıksa ekibi yöneten lider de.",
                 "operationId": "removeManagementMembership",
                 "parameters": [
                     {
-                        "description": "Dönem kimliği",
+                        "description": "Görev süresi kimliği",
                         "in": "path",
                         "name": "termId",
                         "required": true,
@@ -32056,7 +32100,7 @@
                                 }
                             }
                         },
-                        "description": "Dönem yok, kapanmış ya da kişi grupta değil"
+                        "description": "Görev süresi yok, kapanmış ya da kişi grupta değil"
                     },
                     "409": {
                         "content": {
@@ -32066,7 +32110,7 @@
                                 }
                             }
                         },
-                        "description": "Dönemin süresi dolmamış (term_not_expired) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+                        "description": "Görev süresi dolmamış (term_not_expired) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
                     },
                     "429": {
                         "content": {
@@ -32102,11 +32146,11 @@
         },
         "/management-memberships/{termId}/extend": {
             "post": {
-                "description": "Açık dönemin bitişini endsAt gününün sonuna (İstanbul saatiyle) taşır; süresi doldu işareti ve önceki uyarılar silinir, yeni bitiş için yeniden uyarı gider. endsAt bugünden sonra ve en geç bir sonraki sezonun sonunda (sezon tanımlı değilse bir yıl sonra) olmalıdır. Kişi kendi dönemini uzatamaz.\n\nYetki: grubun üyeliğini değiştirebilen kişi: groups:manage rolü, ADMIN ya da YK grubu; liderlere yetki devri açıksa ekibi yöneten lider de.",
+                "description": "Açık görev süresinin bitişini endsAt gününün sonuna (İstanbul saatiyle) taşır; süresi doldu işareti ve önceki uyarılar silinir, yeni bitiş için yeniden uyarı gider. endsAt bugünden sonra ve en geç bir sonraki dönemin sonunda (dönem tanımlı değilse bir yıl sonra) olmalıdır. Kişi kendi görev süresini uzatamaz.\n\nYetki: grubun üyeliğini değiştirebilen kişi: groups:manage rolü, ADMIN ya da YK grubu; liderlere yetki devri açıksa ekibi yöneten lider de.",
                 "operationId": "extendManagementMembership",
                 "parameters": [
                     {
-                        "description": "Dönem kimliği",
+                        "description": "Görev süresi kimliği",
                         "in": "path",
                         "name": "termId",
                         "required": true,
@@ -32167,7 +32211,7 @@
                                 }
                             }
                         },
-                        "description": "Grubun üyeliğini değiştirme yetkisi yok ya da kendi dönemi (self_extension)"
+                        "description": "Grubun üyeliğini değiştirme yetkisi yok ya da kendi görev süresi (self_extension)"
                     },
                     "404": {
                         "content": {
@@ -32177,7 +32221,7 @@
                                 }
                             }
                         },
-                        "description": "Dönem yok, kapanmış ya da grup yok"
+                        "description": "Görev süresi yok, kapanmış ya da grup yok"
                     },
                     "409": {
                         "content": {
@@ -32225,7 +32269,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Dönemi uzat",
+                "summary": "Görev süresini uzat",
                 "tags": [
                     "Yönetim üyelikleri"
                 ]
@@ -32233,11 +32277,11 @@
         },
         "/management-memberships/{termId}/handover": {
             "post": {
-                "description": "userId'deki kişiyi dönemin grubuna üye olarak ekler ve ona bir dönem açar; yanıt yeni sahibin dönemidir. mode immediate dönemin şimdiki sahibini hemen gruptan çıkarır, at_term_end onu kendi döneminin sonuna kadar bırakır; endsAt verilmezse yeni dönem etkin sezonun sonunda biter. YTÜ hesabı bağlı olmayan birini ADMIN, YK ya da DK altındaki bir gruba eklerken uyarı unverifiedAck ile onaylanır; kişi dönemi kendine devredemez.\n\nYetki: grubun üyeliğini değiştirebilen kişi: groups:manage rolü, ADMIN ya da YK grubu; liderlere yetki devri açıksa ekibi yöneten lider de.",
+                "description": "userId'deki kişiyi görev süresinin grubuna üye olarak ekler ve ona bir görev süresi açar; yanıt yeni sahibin görev süresidir. mode immediate görev süresinin şimdiki sahibini hemen gruptan çıkarır, at_term_end onu kendi görev süresinin sonuna kadar bırakır; endsAt verilmezse yeni görev süresi etkin dönemin sonunda biter. YTÜ hesabı bağlı olmayan birini ADMIN, YK ya da DK altındaki bir gruba eklerken uyarı unverifiedAck ile onaylanır; kişi görev süresini kendine devredemez.\n\nYetki: grubun üyeliğini değiştirebilen kişi: groups:manage rolü, ADMIN ya da YK grubu; liderlere yetki devri açıksa ekibi yöneten lider de.",
                 "operationId": "handOverManagementMembership",
                 "parameters": [
                     {
-                        "description": "Dönem kimliği",
+                        "description": "Görev süresi kimliği",
                         "in": "path",
                         "name": "termId",
                         "required": true,
@@ -32308,7 +32352,7 @@
                                 }
                             }
                         },
-                        "description": "Dönem yok, kapanmış, ya da grup ya da kişi yok"
+                        "description": "Görev süresi yok, kapanmış, ya da grup ya da kişi yok"
                     },
                     "409": {
                         "content": {
@@ -32356,7 +32400,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Dönemi devret",
+                "summary": "Görev süresini devret",
                 "tags": [
                     "Yönetim üyelikleri"
                 ]
@@ -32364,7 +32408,7 @@
         },
         "/map-regions": {
             "get": {
-                "description": "media:manage rolü, ADMIN ya da YK grubu olan kişiye bütün bölgeleri durumlarıyla (requested, extracting, ready, failed, retired; sizeBytes, progressBytes, sourceBuild, errorCode) döner. Öteki kişilere yalnız hazır bölgeler ad, bbox, maxZoom ve url alanlarıyla gelir.\n\nYetki: kişi token'ı taşıyan herkes.",
+                "description": "media:manage rolü, ADMIN ya da YK grubu olan kişiye bütün bölgeleri durumlarıyla (requested, extracting, ready, failed, retired; sizeBytes, progressBytes, sourceBuild, errorCode) döner. Öteki kişilere yalnız hazır bölgeler ad, bbox, maxZoom ve url alanlarıyla gelir.\n\nYetki: kişi token'ı; ek rol gerekmez.",
                 "operationId": "listMapRegions",
                 "responses": {
                     "200": {
@@ -32713,7 +32757,7 @@
                 ]
             },
             "post": {
-                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve medya kaydını 201 ile döner. purpose yalnız form gövdesinden okunur; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. purpose yoksa resim en çok 10 MiB, PDF ve öteki dosyalar en çok 20 MiB olabilir ve adda uzantı bulunmalıdır; istek gövdesi en çok 50 MiB'tır.\n\nTek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi); event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da ortak düzenleyen); cms_image (resim ya da SVG; 10 MiB) ve cms_file (PDF; 20 MiB), her kişi; news_image (resim; 10 MiB; haber yazarı). Özel amaçlar: certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da ortak düzenleyen) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen). Özel ve virüs taramalı amaçlar: answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi), answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach rolü taşıyan Forms servis hesabı) ve team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; ekip çalışma alanı açıkken kişi). club_file, news_file ve video parçalı yüklemeyle (POST /uploads) gönderilir. Özel medyanın adresi (url) yoktur, okuma bağlantısıyla açılır.\n\nKişi başına yükleme sınırı vardır: 10 dakikada 100 yükleme ve günde 2 GiB (ortama göre değişebilir); sunucu hatasıyla biten yükleme sayılmaz. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.\n\nYetki: kişi token'ı; her amaçta yukarıda yazan kişiler.",
+                "description": "Çok parçalı formun file alanındaki dosyayı, purpose form alanındaki amaçla tek adımda saklar ve medya kaydını döner; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. purpose yoksa resim en çok 10 MiB, öteki dosyalar en çok 20 MiB olabilir ve adda uzantı bulunmalıdır; istek gövdesi en çok 50 MiB'tır. Kişi başına 10 dakikada 100 yükleme ve günde 2 GiB yüklenebilir (ortama göre değişebilir).\n\nAmaçlar (tür; en büyük boyut; yükleyebilen): profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi); event_cover, event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da ortak düzenleyen); cms_image (resim ya da SVG; 10 MiB; her kişi); cms_file (PDF; 20 MiB; her kişi); news_image (resim; 10 MiB; haber yazarı); certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da ortak düzenleyen); certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen); answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi); answer_file_guest (PDF, JPEG, PNG; 50 MiB; media:attach rolü taşıyan Forms servis hesabı); team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; ekip çalışma alanı açıkken kişi). certificate_asset, certificate_font, answer_file, answer_file_guest ve team_submission özeldir: adresi (url) yoktur, okuma bağlantısıyla açılır; son üçü virüs taramasından geçer. club_file, news_file ve video POST /uploads ile gönderilir.\n\nYetki: her amaçta yukarıdaki listede yazan kişi ya da servis hesabı.",
                 "operationId": "uploadMedia",
                 "requestBody": {
                     "content": {
@@ -33255,7 +33299,7 @@
         },
         "/media/{id}/content": {
             "get": {
-                "description": "POST /media/{id}/links ile alınan bağlantıyı açar; token beş dakika geçerlidir. Dosya çözülerek akıtılır ve her zaman indirme olarak döner (Content-Disposition attachment, Content-Type medyanın türü). İstemci adresi başına dakikada 120 istek yapılabilir.\n\nYetki: gerekmez; bağlantıdaki token yetkidir.",
+                "description": "POST /media/{id}/links ile alınan bağlantıyı açar; token beş dakika geçerlidir. Dosya çözülerek akıtılır ve her zaman indirme olarak döner (Content-Disposition attachment, Content-Type medyanın türü). Her açılış istemci adresiyle erişim kaydına yazılır. İstemci adresi başına dakikada 120 istek yapılabilir.\n\nYetki: gerekmez; bağlantıdaki token yetkidir.",
                 "operationId": "downloadMediaContent",
                 "parameters": [
                     {
@@ -33426,7 +33470,7 @@
         },
         "/media/{id}/links": {
             "post": {
-                "description": "Özel medyanın içeriğini beş dakika açan bağlantıyı (url: GET /media/{id}/content?token=…) ve bitiş anını döner. Virüs taramalı amaçta medya ancak temiz bulununca açılır. Gövde yalnız yetki denetiminden sonra okunur; özel medya bu ortamda kapalıysa her çağrı reddedilir.\n\nYetki: amacın sahibi ürünün media:attach rolü taşıyan servis hesabı, kendi özel amacındaki medya için ve bağlantıyı açacak kişinin adına (onBehalfOf zorunlu; core'da kaydı olmayan kişi Keycloak'tan alınır, hesabı etkin olmayan kişi için bağlantı verilmez); ya da media:private:read rolü, ADMIN, YK ya da DK grubu ya da global:read rolü olan kişi, core'un kendi özel medyası (sertifika dosyaları) için kendi adına (onBehalfOf hiç gönderilmez; boş ya da null da olamaz).",
+                "description": "Özel medyanın içeriğini beş dakika açan bağlantıyı (url: GET /media/{id}/content?token=…) ve bitiş anını döner. Virüs taramalı amaçta medya ancak temiz bulununca açılır. Gövde yalnız yetki denetiminden sonra okunur; özel medya bu ortamda kapalıysa her çağrı reddedilir. Servis hesabı bağlantıyı açacak kişiyi onBehalfOf'ta verir (zorunlu); core'da kaydı olmayan kişi Keycloak'tan okunur, hesabı etkin olmayan kişiye bağlantı verilmez. Kişi bağlantıyı kendi adına alır; onBehalfOf gönderilmez (boş ya da null da olamaz).\n\nYetki: amacın sahibi ürünün media:attach rolü taşıyan servis hesabı, kendi özel amacındaki medya için ve bağlantıyı açacak kişinin adına; ya da media:private:read rolü, ADMIN, YK ya da DK grubu ya da global:read rolü olan kişi, core'un kendi özel medyası (sertifika dosyaları) için kendi adına.",
                 "operationId": "createMediaReadLink",
                 "parameters": [
                     {
@@ -33655,7 +33699,7 @@
         },
         "/members": {
             "get": {
-                "description": "Adında q'nun her kelimesi geçen etkin üyeleri soyada, ada ve kimliğe göre sıralı döner; Türkçe harfler yazılsa da yazılmasa da bulunur. Okul e-postası maskelenmiş olarak gelir. Üç üye ucu istemci başına dakikada 60 isteklik ortak bir bütçeyi paylaşır.\n\nYetki: members:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "Adında q'nun her kelimesi geçen etkin üyeleri soyada, ada ve kimliğe göre sıralı döner; Türkçe harfler yazılsa da yazılmasa da bulunur. Okul e-postası maskelenmiş olarak gelir. GET /members, GET /members/yk ve POST /members/resolve istemci başına dakikada 60 isteklik ortak bir sınırı paylaşır.\n\nYetki: members:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "searchMembers",
                 "parameters": [
                     {
@@ -33726,7 +33770,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+                        "description": "İstemci başına sınır aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -33759,7 +33803,7 @@
         },
         "/members/resolve": {
             "post": {
-                "description": "Verilen kişilerin (Keycloak sub, küçük harfli UUID, her biri bir kez, en çok 100) üye olup olmadığını, YK'da olup olmadığını ve hesabının açık olup olmadığını sorulan sırayla döner. Bilinmeyen kişi, servis hesabı ya da silinmiş kişi için yalnız sub ve found false gelir; silinmekte olan kişide erasing true olur, öteki bayraklar false döner ve ad gelmez. Ad yalnız üye ya da YK üyesi için döner; e-posta adresi ve grup yolu dönmez. Üç üye ucu istemci başına dakikada 60 isteklik ortak bir bütçeyi paylaşır.\n\nYetki: members:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "Verilen kişilerin (Keycloak sub, küçük harfli UUID, her biri bir kez, en çok 100) üye olup olmadığını, YK'da olup olmadığını ve hesabının açık olup olmadığını sorulan sırayla döner. Bilinmeyen kişi, servis hesabı ya da silinmiş kişi için yalnız sub ve found false gelir; silinmekte olan kişide erasing true olur, öteki bayraklar false döner ve ad gelmez. Ad yalnız üye ya da YK üyesi için döner; e-posta adresi ve grup yolu dönmez. GET /members, GET /members/yk ve POST /members/resolve istemci başına dakikada 60 isteklik ortak bir sınırı paylaşır.\n\nYetki: members:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "resolveMembers",
                 "requestBody": {
                     "content": {
@@ -33822,7 +33866,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+                        "description": "İstemci başına sınır aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -33855,11 +33899,11 @@
         },
         "/members/yk": {
             "get": {
-                "description": "YK'daki kişileri kimlik sırasıyla sayfa sayfa döner; sonraki sayfa için next değeri after olarak gönderilir, son sayfada next null döner. Hesabı kapalı kişi enabled false ile listelenir; silinmekte olan YK üyesi listelenmez. E-posta adresi dönmez. Üç üye ucu istemci başına dakikada 60 isteklik ortak bir bütçeyi paylaşır.\n\nYetki: members:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "YK'daki kişileri kimlik sırasıyla sayfa sayfa döner; sonraki sayfa için next değeri after olarak gönderilir, son sayfada next null döner. Hesabı kapalı kişi enabled false ile listelenir; silinmekte olan YK üyesi listelenmez. E-posta adresi dönmez. GET /members, GET /members/yk ve POST /members/resolve istemci başına dakikada 60 isteklik ortak bir sınırı paylaşır.\n\nYetki: members:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "listYKMembers",
                 "parameters": [
                     {
-                        "description": "Önceki sayfanın next değeri (küçük harfli UUID)",
+                        "description": "Önceki yanıtın next değeri (küçük harfli UUID)",
                         "in": "query",
                         "name": "after",
                         "schema": {
@@ -33928,7 +33972,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+                        "description": "İstemci başına sınır aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -33961,7 +34005,7 @@
         },
         "/news": {
             "get": {
-                "description": "Çağıranın görebildiği haberleri son değişen önce verir; sayfa doluysa nextCursor sonraki sayfanın cursor değeridir. view: mine (varsayılan) çağıranın yazdıkları; team lideri olduğu ekiplerin ve altlarındaki ekiplerin haberleri; review lider kararı bekleyen üye sürümleri (news:manage ya da news:approve rolüyle bütün ekiplerinki); queue YK kararı bekleyen sürümler; all bütün haberler. state son sürümün durumuna (çöptekiler için trashed), team sahip ekibe, season sezona, kind türe göre süzer.\n\nHer öğe okurlara görünen durumu (publication, GET /news/{id} ile aynı), yayının sitelere ne zamandan beri yazılamadığını (failingSince) ve bekleyen sürüm varsa özetini (pending) taşır. people, sayfada adı geçen kişilerin (createdBy, pending.submittedBy, pending.leaderReviewedBy) kimliğe göre görünen adlarıdır; engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\" olarak gelir, core'da kaydı olmayan kişi haritada yer almaz.\n\nYetki: her kişi token'ı. queue görünümü news:approve rolü; all görünümü news:manage ya da news:approve rolü, DK grubu ya da global:read rolü ister. Servis hesabı 403 alır.",
+                "description": "Çağıranın görebildiği haberleri son değişen önce verir; sayfa doluysa nextCursor sonraki sayfanın cursor değeridir. view: mine (varsayılan) çağıranın yazdıkları; team lideri olduğu ekiplerin ve alt ekiplerinin haberleri; review lider kararı bekleyen üye sürümleri (news:manage ya da news:approve rolüyle bütün ekiplerinki); queue YK kararı bekleyen sürümler; all bütün haberler. state, team, season ve kind sonucu süzer.\n\nHer öğe okurlara görünen durumu (publication), yayının sitelere ne zamandan beri yazılamadığını (failingSince) ve bekleyen sürümün özetini (pending) taşır. people, sayfada adı geçen kişilerin görünen adlarıdır; engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\" olarak gelir, core'da kaydı olmayan kişi people nesnesinde yer almaz.\n\nYetki: kişi token'ı; ek rol gerekmez. queue görünümü news:approve rolü; all görünümü news:manage ya da news:approve rolü, DK grubu ya da global:read rolü ister. Servis hesabı 403 alır.",
                 "operationId": "listNews",
                 "parameters": [
                     {
@@ -34023,7 +34067,7 @@
                         }
                     },
                     {
-                        "description": "Sezon kimliği",
+                        "description": "Dönem kimliği",
                         "in": "query",
                         "name": "season",
                         "schema": {
@@ -34032,7 +34076,7 @@
                         }
                     },
                     {
-                        "description": "Sayfa boyu, 1–100",
+                        "description": "Sayfa boyutu, 1–100",
                         "in": "query",
                         "name": "limit",
                         "schema": {
@@ -34043,7 +34087,7 @@
                         }
                     },
                     {
-                        "description": "Önceki sayfanın nextCursor'ı",
+                        "description": "Önceki yanıtın nextCursor değeri",
                         "in": "query",
                         "name": "cursor",
                         "schema": {
@@ -34114,7 +34158,7 @@
                 ]
             },
             "post": {
-                "description": "Yeni bir haber ya da duyuru ve ilk taslağını oluşturur; kind sonradan değişmez. ownerTeamId verilmezse haber kulübündür ve yalnız news:manage rolüyle yazılır. surfaces verilmezse sahip ekibin siteleri, ana site ve SkyApp seçilir; duyuruda expiresAt verilmezse yayından 30 gün sonrası atanır.\n\nbody şu HTML alt kümesidir: p, br, strong, em, s, code, pre, h2, h3, ul, ol, li, blockquote, hr, figure, figcaption, href'li a (https, http, mailto) ve src ile alt taşıyan img. img yalnız src sürümün kendi news_image medyasının https adresiyse ve alt metni varsa kalır; değilse çıkarılır ve yanıtın warnings alanında news_body_images_removed döner. Geri kalan her şey temizlenir: script, style ve iframe içerikleriyle, on* öznitelikleri, style, class, göreli adresler, javascript: ve data: adresleri. body en çok 200 000 bayt gönderilir, temizlendikten sonra en çok 100 000 karakter kalır.\n\nSınırlar: title 1–120, summary en çok 280 karakter; en çok 8 etiket (her biri en çok 40 karakter), 10 bağlantı (https, http, mailto), 40 galeri fotoğrafı, 10 dosya, 10 ilgili ekip. publishAt en çok 90 gün ileri olabilir, geçmiş tarih yalnız news:manage rolüyle verilir. featuredUntil news:approve rolü ister ve yayından en çok 30 gün sonra olabilir. Duyuruda expiresAt olmalı ve yayından sonra olmalı. Kapak, galeri, dosya ve gövde görselleri çağıranın kullanabildiği news_image ya da news_file medyası olmalı. İstek gövdesi en çok 512 KiB olabilir.\n\nYetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); news:manage rolü, ADMIN ya da YK grubu; ekip haber yazmayı üyelerine açtıysa sahip ekipte üye olan yazar. DK grubu üyeliği yazma yetkisi vermez. Servis hesabı 403 alır.",
+                "description": "Yeni bir haber ya da duyuru ve ilk taslağını oluşturur; kind sonradan değişmez. ownerTeamId verilmezse haber kulübündür ve yalnız news:manage rolüyle yazılır. surfaces verilmezse sahip ekibin siteleri, ana site ve SkyApp seçilir; duyuruda expiresAt verilmezse yayından 30 gün sonrası atanır. Gövdenin HTML alt kümesi ve alan sınırları şemada yazılıdır; istek gövdesi en çok 512 KiB olabilir.\n\nYetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); news:manage rolü, ADMIN ya da YK grubu; ekip haber yazmayı üyelerine açtıysa sahip ekipte üye olan yazar. DK grubu üyeliği yazma yetkisi vermez. Servis hesabı 403 alır.",
                 "operationId": "createNews",
                 "requestBody": {
                     "content": {
@@ -34454,7 +34498,7 @@
         },
         "/news/{id}": {
             "get": {
-                "description": "Haberin kaydını, taslağını, bekleyen ve yayındaki sürümünü, sahip ekibini, durumunu (state, pendingState), okurlara görünen durumunu (publication) ve yazarına son geri dönen sürümü notuyla (lastDecided) verir. can, çağıranın bu haberde yapabileceklerinin ipucudur; her istek yine ayrıca denetlenir. people, haberde adı geçen kişilerin kimliğe göre görünen adlarıdır (engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\" olarak gelir, core'da kaydı olmayan kişi haritada yer almaz); haber dönen her yazma yanıtında da gelir. ETag, yazma isteklerinde If-Match olarak gönderilir.\n\nYetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.",
+                "description": "Haberin kaydını, taslağını, bekleyen ve yayındaki sürümünü, sahip ekibini, durumunu (state, pendingState), okurlara görünen durumunu (publication) ve yazarına son geri dönen sürümü notuyla (lastDecided) verir. can, çağıranın bu haberde yapabileceklerinin ipucudur; her istek yine ayrıca denetlenir. people, haberde adı geçen kişilerin kimliğe göre görünen adlarıdır (engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\" olarak gelir, core'da kaydı olmayan kişi people nesnesinde yer almaz); haber dönen her yazma yanıtında da gelir. ETag, yazma isteklerinde If-Match olarak gönderilir.\n\nYetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.",
                 "operationId": "getNews",
                 "parameters": [
                     {
@@ -34541,7 +34585,7 @@
         },
         "/news/{id}/approve": {
             "post": {
-                "description": "YK önündeki (in_review) sürümü onaylar; çağıran kendi gönderdiği sürümü de onaylayabilir (selfApproved). Onaylarken surfaces ile istenen yüzeylerin boş olmayan bir alt kümesi seçilir (yüzey eklenemez), email.approved false e-posta isteğini kaldırır, publishAt ve featuredUntil sürümünkilerin yerine geçer (gönderilmezse sürümünkiler kalır; null hemen yayın ya da öne çıkarma yok demektir). Yayın en çok 90 gün ileri ve bitişten önce olmalı; öne çıkarma yayından en çok 30 gün sonra bitmeli ve aynı anda en çok 5 haber öne çıkarılabilir.\n\nİlk onayda slug sabitlenir. Zamanı gelmiş ya da zamanı verilmemiş sürüm hemen yayına girer, değilse zamanını onaylı bekler; gönderene bildirim gider. versionId karar verilen sürümdür; bekleyen sürüm o arada değiştiyse istek reddedilir ve haber yeniden okunmalıdır. If-Match karşılaştırılmaz. Yanıt GET /news/{id} ile aynı biçimdedir ve yeni ETag'i taşır; warnings, yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).\n\nYetki: news:approve rolü, ADMIN ya da YK grubu.",
+                "description": "YK önündeki (in_review) sürümü onaylar; çağıran kendi gönderdiği sürümü de onaylayabilir (selfApproved). versionId karar verilen sürümdür; bekleyen sürüm o arada değiştiyse istek reddedilir. surfaces istenen yüzeylerin boş olmayan bir alt kümesi olmalıdır, email.approved false e-posta isteğini kaldırır; publishAt ve featuredUntil gönderilirse sürümünkilerin yerine geçer (null: hemen yayın, öne çıkarma yok). Yayın en çok 90 gün ileri ve bitişten önce olmalı, öne çıkarma yayından en çok 30 gün sonra bitmelidir.\n\nZamanı gelmiş ya da zamanı verilmemiş sürüm hemen yayına girer, değilse zamanını bekler; ilk onayda slug sabitlenir ve gönderene bildirim gider. Yanıt GET /news/{id} ile aynıdır ve yeni ETag'i taşır; warnings yeni sürüme taşınamayan medyayı bildirebilir (news_media_left_out).\n\nYetki: news:approve rolü, ADMIN ya da YK grubu.",
                 "operationId": "approveNews",
                 "parameters": [
                     {
@@ -34973,7 +35017,7 @@
         },
         "/news/{id}/draft": {
             "patch": {
-                "description": "Haberin taslağına JSON merge patch (RFC 7396) uygular; içerik türü application/json ya da application/merge-patch+json olabilir. Gönderilmeyen alan kalır, null alanı siler, nesneler birleşir, listeler bütün olarak değişir. Taslak yoksa (son sürüm onayda ya da yayındaysa) yeni taslak o sürümün okurlara gösterdiği içerikten açılır. kind ve ownerTeamId değiştirilemez. Çağıranın kendisinin koyamayacağı değerler (izni olmayan yüzey, öne çıkarma, geçmiş yayın tarihi) yalnız değiştirildiğinde reddedilir; taslakta zaten olanlar korunur. If-Match zorunludur: okunan ETag gönderilir.\n\nbody şu HTML alt kümesidir: p, br, strong, em, s, code, pre, h2, h3, ul, ol, li, blockquote, hr, figure, figcaption, href'li a (https, http, mailto) ve src ile alt taşıyan img. img yalnız src sürümün kendi news_image medyasının https adresiyse ve alt metni varsa kalır; değilse çıkarılır ve yanıtın warnings alanında news_body_images_removed döner. Geri kalan her şey temizlenir: script, style ve iframe içerikleriyle, on* öznitelikleri, style, class, göreli adresler, javascript: ve data: adresleri. body en çok 200 000 bayt gönderilir, temizlendikten sonra en çok 100 000 karakter kalır.\n\nSınırlar: title 1–120, summary en çok 280 karakter; en çok 8 etiket (her biri en çok 40 karakter), 10 bağlantı (https, http, mailto), 40 galeri fotoğrafı, 10 dosya, 10 ilgili ekip. publishAt en çok 90 gün ileri olabilir, geçmiş tarih yalnız news:manage rolüyle verilir. featuredUntil news:approve rolü ister ve yayından en çok 30 gün sonra olabilir. Duyuruda expiresAt olmalı ve yayından sonra olmalı. Kapak, galeri, dosya ve gövde görselleri çağıranın kullanabildiği news_image ya da news_file medyası olmalı. İstek gövdesi en çok 512 KiB olabilir.\n\nYetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); news:manage rolü, ADMIN ya da YK grubu; ekip haber yazmayı üyelerine açtıysa sahip ekipte üye olan yazar. DK grubu üyeliği yazma yetkisi vermez.",
+                "description": "Haberin taslağına JSON merge patch (RFC 7396) uygular; içerik türü application/json ya da application/merge-patch+json olabilir. Gönderilmeyen alan kalır, null alanı siler, nesneler birleşir, listeler bütün olarak değişir. Taslak yoksa (son sürüm onayda ya da yayındaysa) yeni taslak o sürümün okurlara gösterdiği içerikten açılır. kind ve ownerTeamId değiştirilemez. Çağıranın kendisinin koyamayacağı değerler (izni olmayan yüzey, öne çıkarma, geçmiş yayın tarihi) yalnız değiştirildiğinde reddedilir; taslakta zaten olanlar korunur. If-Match zorunludur: okunan ETag gönderilir. Gövdenin HTML alt kümesi ve alan sınırları şemada yazılıdır; istek gövdesi en çok 512 KiB olabilir.\n\nYetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); news:manage rolü, ADMIN ya da YK grubu; ekip haber yazmayı üyelerine açtıysa sahip ekipte üye olan yazar. DK grubu üyeliği yazma yetkisi vermez.",
                 "operationId": "updateNewsDraft",
                 "parameters": [
                     {
@@ -35141,7 +35185,7 @@
         },
         "/news/{id}/events": {
             "get": {
-                "description": "Haberin denetim kayıtlarını en eskisi önce verir: kim (kimliği ve dayanağı: leader, member, manager, approver, system, import), ne zaman, hangi sürümde ne yaptı ve notu; yayın satırlarında sitelere yazmanın sonucu (sync). people, satırlardaki actorId'lerin kimliğe göre görünen adlarıdır; engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\" olarak gelir, core'da kaydı olmayan kişi ve sistem satırı haritada yer almaz.\n\nYetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.",
+                "description": "Haberin denetim kayıtlarını en eskisi önce verir: kim (kimliği ve dayanağı: leader, member, manager, approver, system, import), ne zaman, hangi sürümde ne yaptı ve notu; yayın satırlarında sitelere yazmanın sonucu (sync). people, satırlardaki actorId'lerin kimliğe göre görünen adlarıdır; engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\" olarak gelir, core'da kaydı olmayan kişi ve sistem satırı people nesnesinde yer almaz.\n\nYetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.",
                 "operationId": "listNewsEvents",
                 "parameters": [
                     {
@@ -35396,7 +35440,7 @@
         },
         "/news/{id}/preview": {
             "get": {
-                "description": "Bir sürümü okurların göreceği biçimde verir: YK onaylarken değiştirdiyse yüzeyler, yayın ve öne çıkarma zamanı onaylanan değerlerle; sahip ve ilgili ekipler kodu ve adıyla; sezon adıyla; yazar olarak kişi değil ekip adı (kulübün haberinde SKY LAB); slug (sabitlendiyse o, değilse başlıktan şimdi üretilecek olan) ve kanonik adresle. version: latest (varsayılan; taslak, yoksa bekleyen, yoksa yayındaki sürüm), draft, pending ya da live.\n\nYetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.",
+                "description": "Bir sürümü okurların göreceği biçimde verir: YK onaylarken değiştirdiyse yüzeyler, yayın ve öne çıkarma zamanı onaylanan değerlerle; sahip ve ilgili ekipler kodu ve adıyla; dönem adıyla; yazar olarak kişi değil ekip adı (kulübün haberinde SKY LAB); slug (sabitlendiyse o, değilse başlıktan şimdi üretilecek olan) ve kanonik adresle. version: latest (varsayılan; taslak, yoksa bekleyen, yoksa yayındaki sürüm), draft, pending ya da live.\n\nYetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.",
                 "operationId": "previewNews",
                 "parameters": [
                     {
@@ -37126,7 +37170,7 @@
         },
         "/news/{id}/versions": {
             "get": {
-                "description": "Haberin bütün sürümlerini en yenisi önce, gövdesiz özet olarak verir: durum, başlık, değişiklik notu, yüzeyler (onaylanmış sürümde YK'nın onayladıkları), gönderen ve karar veren. people, sürümlerde adı geçen kişilerin (createdBy, submittedBy, leaderReviewedBy, decidedBy) kimliğe göre görünen adlarıdır; engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\" olarak gelir, core'da kaydı olmayan kişi haritada yer almaz.\n\nYetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.",
+                "description": "Haberin bütün sürümlerini en yenisi önce, gövdesiz özet olarak verir: durum, başlık, değişiklik notu, yüzeyler (onaylanmış sürümde YK'nın onayladıkları), gönderen ve karar veren. people, sürümlerde adı geçen kişilerin (createdBy, submittedBy, leaderReviewedBy, decidedBy) kimliğe göre görünen adlarıdır; engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\" olarak gelir, core'da kaydı olmayan kişi people nesnesinde yer almaz.\n\nYetki: sahip ekibin ya da üst ekiplerinden birinin lideri ya da koordinatörü (korunan ekipte değil); sahip ekipte üye kaldıkça yazar; news:manage ya da news:approve rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur). Okuyamayan kişi ve servis hesabı 404 alır.",
                 "operationId": "listNewsVersions",
                 "parameters": [
                     {
@@ -37839,7 +37883,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed)"
+                        "description": "Etkinlik bittikten sonraki açık kalma süresi doldu (ticket_page_closed)"
                     },
                     "429": {
                         "content": {
@@ -37923,7 +37967,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed)"
+                        "description": "Etkinlik bittikten sonraki açık kalma süresi doldu (ticket_page_closed)"
                     },
                     "429": {
                         "content": {
@@ -37997,7 +38041,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed)"
+                        "description": "Etkinlik bittikten sonraki açık kalma süresi doldu (ticket_page_closed)"
                     },
                     "429": {
                         "content": {
@@ -38070,7 +38114,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed) ya da bilette PDF yok"
+                        "description": "Etkinlik bittikten sonraki açık kalma süresi doldu (ticket_page_closed) ya da bilette PDF yok"
                     },
                     "429": {
                         "content": {
@@ -38145,7 +38189,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed) ya da bilette QR yok"
+                        "description": "Etkinlik bittikten sonraki açık kalma süresi doldu (ticket_page_closed) ya da bilette QR yok"
                     },
                     "429": {
                         "content": {
@@ -38355,7 +38399,7 @@
                                 }
                             }
                         },
-                        "description": "season:manage yok"
+                        "description": "season:manage rolü yok"
                     }
                 },
                 "security": [
@@ -38417,7 +38461,7 @@
                                 }
                             }
                         },
-                        "description": "season:manage yok"
+                        "description": "season:manage rolü yok"
                     },
                     "404": {
                         "content": {
@@ -38574,7 +38618,7 @@
                                 }
                             }
                         },
-                        "description": "season:manage yok"
+                        "description": "season:manage rolü yok"
                     },
                     "404": {
                         "content": {
@@ -38663,7 +38707,7 @@
                                 }
                             }
                         },
-                        "description": "season:manage yok"
+                        "description": "season:manage rolü yok"
                     },
                     "404": {
                         "content": {
@@ -38904,7 +38948,7 @@
                                 }
                             }
                         },
-                        "description": "season:manage yok"
+                        "description": "season:manage rolü yok"
                     },
                     "404": {
                         "content": {
@@ -39825,7 +39869,7 @@
         },
         "/sessions/{sessionId}/check-in/resolve": {
             "post": {
-                "description": "Bileti bulur ve oturum yoklamasını alır: query bilet kodu, ad soyad ya da e-postadır (önce bilet kodu denenir), personId kişinin kimliğidir; biri gereklidir. Birden çok bilet eşleşirse yoklama alınmaz.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.",
+                "description": "Bileti bulur ve oturum yoklamasını alır: query bilet kodu, ad soyad ya da e-postadır (önce bilet kodu denenir), personId kişinin kimliğidir; biri gereklidir. Birden çok bilet eşleşirse yoklama alınmaz.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.",
                 "operationId": "resolveDoorCheckIn",
                 "parameters": [
                     {
@@ -39926,7 +39970,7 @@
         },
         "/sessions/{sessionId}/check-in/scan": {
             "post": {
-                "description": "Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) kendi biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (okutulunca harcanır) ya da öğrenci kartı UID'i kişinin biletine yazılır. Önce kapı yetkisi denetlenir, sonra değer okunur. Etkinlik mekân girişi kipindeyse (venue) günün mekân girişi yazılır (kind entry); checkIn true oturumun yoklamasını da ister.\n\nscannedAt, çevrimdışı taranan değerin tarama anıdır (RFC 3339, en çok 72 saat önce); zaten kayıtlı bir taramayı yeniden gönderen istek 200 ile duplicate true ve var olan kaydı alır. Yanlış Wallet kodları tarayıcı ve pas başına sınırlıdır.\n\nYetki: etkinliğin kapısında yoklama alabilen kişi: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlileri; etkinliğin düzenleyen ekiplerinden birinin lideri ya da ortak düzenleyen; ekip kapı taraması (team_door_scan) açıksa o ekibin üyeleri.",
+                "description": "Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) kendi biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (okutulunca harcanır) ya da öğrenci kartı UID'i kişinin biletine yazılır. Önce kapı yetkisi denetlenir, sonra değer okunur. Etkinlik mekân girişi kipindeyse (venue) günün mekân girişi yazılır (kind entry); checkIn true oturumun yoklamasını da ister.\n\nscannedAt, çevrimdışı taranan değerin tarama anıdır (RFC 3339, en çok 72 saat önce); zaten kayıtlı bir taramayı yeniden gönderen istek 200 ile duplicate true ve var olan kaydı alır. Yanlış Wallet kodları tarayıcı ve pas başına sınırlıdır.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.",
                 "operationId": "scanCheckIn",
                 "parameters": [
                     {
@@ -40068,7 +40112,7 @@
         "/sessions/{sessionId}/check-in/skypass": {
             "post": {
                 "deprecated": true,
-                "description": "Kullanımdan kalktı; POST /sessions/{sessionId}/check-in/scan ile aynı davranır ve yeni istemciler onu kullanır. Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) kendi biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (okutulunca harcanır) ya da öğrenci kartı UID'i kişinin biletine yazılır. Önce kapı yetkisi denetlenir, sonra değer okunur. Etkinlik mekân girişi kipindeyse (venue) günün mekân girişi yazılır (kind entry); checkIn true oturumun yoklamasını da ister.\n\nscannedAt, çevrimdışı taranan değerin tarama anıdır (RFC 3339, en çok 72 saat önce); zaten kayıtlı bir taramayı yeniden gönderen istek 200 ile duplicate true ve var olan kaydı alır. Yanlış Wallet kodları tarayıcı ve pas başına sınırlıdır.\n\nYetki: etkinliğin kapısında yoklama alabilen kişi: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlileri; etkinliğin düzenleyen ekiplerinden birinin lideri ya da ortak düzenleyen; ekip kapı taraması (team_door_scan) açıksa o ekibin üyeleri.",
+                "description": "Kullanımdan kalktı; POST /sessions/{sessionId}/check-in/scan ile aynı davranır ve yeni istemciler onu kullanır. Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) kendi biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (okutulunca harcanır) ya da öğrenci kartı UID'i kişinin biletine yazılır. Önce kapı yetkisi denetlenir, sonra değer okunur. Etkinlik mekân girişi kipindeyse (venue) günün mekân girişi yazılır (kind entry); checkIn true oturumun yoklamasını da ister.\n\nscannedAt, çevrimdışı taranan değerin tarama anıdır (RFC 3339, en çok 72 saat önce); zaten kayıtlı bir taramayı yeniden gönderen istek 200 ile duplicate true ve var olan kaydı alır. Yanlış Wallet kodları tarayıcı ve pas başına sınırlıdır.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.",
                 "operationId": "checkInBySkyPass",
                 "parameters": [
                     {
@@ -40209,7 +40253,7 @@
         },
         "/sessions/{sessionId}/check-ins": {
             "get": {
-                "description": "Oturumun son 20 yoklamasını (en yenisi önce) ve toplam sayısını döner. Etkinlik mekân girişi kipindeyse günün mekân girişleri de kind: entry ile gelir; kind=check_in yalnız oturum yoklamalarını verir.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.",
+                "description": "Oturumun son 20 yoklamasını (en yenisi önce) ve toplam sayısını döner. Etkinlik mekân girişi kipindeyse günün mekân girişleri de kind: entry ile gelir; kind=check_in yalnız oturum yoklamalarını verir.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.",
                 "operationId": "listSessionCheckIns",
                 "parameters": [
                     {
@@ -40299,7 +40343,7 @@
         },
         "/sessions/{sessionId}/check-ins/{checkInId}": {
             "delete": {
-                "description": "Bir yoklamayı kendi kimliğiyle geri alır: oturumun yoklama listesindeki, kapıda bulma ve tarama yanıtlarındaki id. Etkinlik mekân girişi kipindeyse kind: entry satırının id'si günün mekân girişini geri alır. Başka oturumun yoklaması 404 döner.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.",
+                "description": "Bir yoklamayı kendi kimliğiyle geri alır: oturumun yoklama listesindeki, kapıda bulma ve tarama yanıtlarındaki id. Etkinlik mekân girişi kipindeyse kind: entry satırının id'si günün mekân girişini geri alır. Başka oturumun yoklaması 404 döner.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.",
                 "operationId": "deleteSessionCheckIn",
                 "parameters": [
                     {
@@ -40381,7 +40425,7 @@
         },
         "/sessions/{sessionId}/door-qr": {
             "post": {
-                "description": "Kapı ekranı için imzalı, kısa ömürlü kapı QR'ı (use=door, varsayılan), projeksiyon için kendi kullanım sınırı olan yoklama QR'ı (use=display) ya da basılabilir sabit QR (use=static) üretir. Sabit QR, bu ortamda açıksa ve oturumun başlangıç ve bitiş saati varsa üretilir ve validFrom ile validUntil arasında geçerlidir; ekran refreshAfterSeconds sonra yenisini ister. svg=1 ile QR'ın SVG çizimi svg alanında gelir; kişi başına dakikada 30 QR üretilebilir.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.",
+                "description": "Kapı ekranı için imzalı, kısa ömürlü kapı QR'ı (use=door, varsayılan), projeksiyon için kendi kullanım sınırı olan yoklama QR'ı (use=display) ya da basılabilir sabit QR (use=static) üretir. Sabit QR, bu ortamda açıksa ve oturumun başlangıç ve bitiş saati varsa üretilir ve validFrom ile validUntil arasında geçerlidir; ekran refreshAfterSeconds sonra yenisini ister. svg=1 ile QR'ın SVG çizimi svg alanında gelir; kişi başına dakikada 30 QR üretilebilir.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.",
                 "operationId": "mintDoorQR",
                 "parameters": [
                     {
@@ -40570,7 +40614,7 @@
         },
         "/skypass/card-bind": {
             "delete": {
-                "description": "Çağıran kişinin SkyPass'ına bağlı öğrenci kartını kaldırır; bağlı kart yoksa da 204 döner.\n\nYetki: kişi token'ı, yalnız kendi kartı için.",
+                "description": "Çağıran kişinin SkyPass'ına bağlı öğrenci kartını kaldırır; bağlı kart yoksa da 204 döner.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi kartı için.",
                 "operationId": "unbindSkyPassCard",
                 "responses": {
                     "204": {
@@ -40618,7 +40662,7 @@
                 ]
             },
             "post": {
-                "description": "Çağıran kişi öğrenci kartının UID'ini SkyPass'ına bağlar (onaltılık 8–20 hane, çift sayıda; \":\", \"-\" ve boşluk yok sayılır); boş uid kendi kartını kaldırır. userId başka bir kişiyi gösterirse yalnız o kişinin kartını kaldırmak için kullanılır (uid boş); başkasına kart bağlanamaz. Yanıt kişinin güncel kaydıdır.\n\nYetki: kendi kartı için her kişi; başkasının kartını kaldırmak için users:manage rolü, ADMIN ya da YK grubu.",
+                "description": "Çağıran kişi öğrenci kartının UID'ini SkyPass'ına bağlar (onaltılık 8–20 hane, çift sayıda; \":\", \"-\" ve boşluk yok sayılır); boş uid kendi kartını kaldırır. userId başka bir kişiyi gösterirse yalnız o kişinin kartını kaldırmak için kullanılır (uid boş); başkasına kart bağlanamaz. Yanıt kişinin güncel kaydıdır.\n\nYetki: kendi kartı için kişi token'ı, ek rol gerekmez; başkasının kartını kaldırmak için users:manage rolü, ADMIN ya da YK grubu.",
                 "operationId": "bindSkyPassCard",
                 "requestBody": {
                     "content": {
@@ -40730,7 +40774,7 @@
         },
         "/skypass/qr": {
             "post": {
-                "description": "Çağıran kişinin uygulamada gösterdiği SkyPass QR'ının değerini döner: 60 saniye geçerli, ES256 imzalı token (kid sp-e1); exp bitiş anıdır.\n\nYetki: core'da etkin kaydı olan her kişi.",
+                "description": "Çağıran kişinin uygulamada gösterdiği SkyPass QR'ının değerini döner: 60 saniye geçerli, ES256 imzalı token (kid sp-e1); exp bitiş anıdır. Çağıranın core'da etkin kaydı olmalıdır.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi pası için.",
                 "operationId": "mintSkyPassQR",
                 "responses": {
                     "200": {
@@ -40886,7 +40930,7 @@
         },
         "/skypass/wallet": {
             "get": {
-                "description": "Uygulamanın Google Wallet'a ekleme seçeneğini gösterip göstermeyeceğini söyler: google.available, Google Wallet bu ortamda kurulu değilse false olur; google.issued, kişinin kapıda geçen bir pası varsa true olur ve pasın telefona kaydedildiğini göstermez.\n\nYetki: core'da etkin kaydı olan her kişi.",
+                "description": "Uygulamanın Google Wallet'a ekleme seçeneğini gösterip göstermeyeceğini söyler: google.available, Google Wallet bu ortamda kurulu değilse false olur; google.issued, kişinin kapıda geçen bir pası varsa true olur ve pasın telefona kaydedildiğini göstermez. Çağıranın core'da etkin kaydı olmalıdır.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi pası için.",
                 "operationId": "getSkyPassWallet",
                 "responses": {
                     "200": {
@@ -40943,7 +40987,7 @@
         },
         "/skypass/wallet/google": {
             "delete": {
-                "description": "Çağıran kişinin Wallet pasını bitirir: kodları hemen geçersiz olur, Google'daki kopyası etkisizleşir ve sonraki bağlantı yeni bir pas oluşturur; telefon kaybolduğunda kullanılır. Kişi başına dakikada 10 istek yapılabilir; ekleme bağlantısıyla aynı bütçeyi paylaşır.\n\nYetki: core'da etkin kaydı olan her kişi.",
+                "description": "Çağıran kişinin Wallet pasını bitirir: kodları hemen geçersiz olur, Google'daki kopyası etkisizleşir ve sonraki bağlantı yeni bir pas oluşturur; telefon kaybolduğunda kullanılır. Çağıranın core'da etkin kaydı olmalıdır. Kişi başına dakikada 10 istek yapılabilir; ekleme bağlantısıyla (POST /skypass/wallet/google) aynı sınırı paylaşır.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi pası için.",
                 "operationId": "revokeGoogleWallet",
                 "responses": {
                     "204": {
@@ -40987,7 +41031,7 @@
                                 }
                             }
                         },
-                        "description": "Kişi başına bütçe aşıldı (skypass_wallet_link_rate_limited; retryAfterSeconds)"
+                        "description": "Kişi başına sınır aşıldı (skypass_wallet_link_rate_limited; retryAfterSeconds)"
                     },
                     "502": {
                         "content": {
@@ -41021,7 +41065,7 @@
                 ]
             },
             "post": {
-                "description": "Çağıran kişinin pasını güncel adı ve SKY numarasıyla Google'a yazar (yoksa yeni pas oluşturur) ve Google Wallet'a ekleme bağlantısını döner. Kişi başına dakikada 10 istek yapılabilir; pas iptaliyle aynı bütçeyi paylaşır.\n\nYetki: core'da etkin kaydı olan her kişi.",
+                "description": "Çağıran kişinin pasını güncel adı ve SKY numarasıyla Google'a yazar (yoksa yeni pas oluşturur) ve Google Wallet'a ekleme bağlantısını döner; çağıranın core'da etkin kaydı olmalıdır. Kişi başına dakikada 10 istek yapılabilir; pas iptaliyle (DELETE /skypass/wallet/google) aynı sınırı paylaşır.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi pası için.",
                 "operationId": "createGoogleWalletLink",
                 "responses": {
                     "200": {
@@ -41072,7 +41116,7 @@
                                 }
                             }
                         },
-                        "description": "Kişi başına bütçe aşıldı (skypass_wallet_link_rate_limited; retryAfterSeconds)"
+                        "description": "Kişi başına sınır aşıldı (skypass_wallet_link_rate_limited; retryAfterSeconds)"
                     },
                     "502": {
                         "content": {
@@ -41473,7 +41517,7 @@
                         }
                     },
                     {
-                        "description": "Sayfa boyu",
+                        "description": "Sayfa boyutu",
                         "in": "query",
                         "name": "limit",
                         "schema": {
@@ -41484,7 +41528,7 @@
                         }
                     },
                     {
-                        "description": "Önceki sayfanın next değeri",
+                        "description": "Önceki yanıtın next değeri",
                         "in": "query",
                         "name": "cursor",
                         "schema": {
@@ -41547,7 +41591,7 @@
         },
         "/teams": {
             "get": {
-                "description": "Sitelerde listelenen ekipleri (public_listing açık gruplar) kimlik, kod, yol ve görünen adıyla döner; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek yapılabilir; herkese açık üç ekip ucu (liste, üyeler, liderler) bu bütçeyi paylaşır.\n\nYetki: gerekmez; token gönderilirse geçerli olmalıdır.",
+                "description": "Sitelerde listelenen ekipleri (public_listing açık gruplar) kimlik, kod, yol ve görünen adıyla döner; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek yapılabilir; GET /teams, GET /teams/{team}/members ve GET /teams/{team}/leaders bu sınırı paylaşır.\n\nYetki: gerekmez; token gönderilirse geçerli olmalıdır.",
                 "operationId": "listPublicTeams",
                 "responses": {
                     "200": {
@@ -41581,7 +41625,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip ucu bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; GET /teams, GET /teams/{team}/members ve GET /teams/{team}/leaders bu sınırı paylaşır (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [
@@ -41598,7 +41642,7 @@
         },
         "/teams/{team}/leaders": {
             "get": {
-                "description": "Ekibin liderlerini üye listesindeki kurallarla döner: itiraz etmeyen kişi tam görünür (ad, soyad, fotoğraf, LinkedIn, okul bilgileri), itiraz eden görünmez, YK listesinde ise yalnız adıyla görünür. Listelenmeyen (public_listing kapalı) ekibin liderleri yalnız ayrıca açılmışsa (public_leaders) döner. İtiraz bir sonraki yanıtta geçerli olur ve yanıt önbelleğe alınmaz. İstemci adresi başına dakikada 120 istek yapılabilir; herkese açık üç ekip ucu bu bütçeyi paylaşır.\n\nYetki: gerekmez; token gönderilirse geçerli olmalıdır.",
+                "description": "Ekibin liderlerini üye listesindeki kurallarla döner: itiraz etmeyen kişi tam görünür (ad, soyad, fotoğraf, LinkedIn, okul bilgileri), itiraz eden görünmez, YK listesinde ise yalnız adıyla görünür. Listelenmeyen (public_listing kapalı) ekibin liderleri yalnız ayrıca açılmışsa (public_leaders) döner. İtiraz bir sonraki yanıtta geçerli olur ve yanıt önbelleğe alınmaz. İstemci adresi başına dakikada 120 istek yapılabilir; GET /teams, GET /teams/{team}/members ve GET /teams/{team}/leaders bu sınırı paylaşır.\n\nYetki: gerekmez; token gönderilirse geçerli olmalıdır.",
                 "operationId": "listPublicTeamLeaders",
                 "parameters": [
                     {
@@ -41650,7 +41694,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip ucu bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; GET /teams, GET /teams/{team}/members ve GET /teams/{team}/leaders bu sınırı paylaşır (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [
@@ -41667,7 +41711,7 @@
         },
         "/teams/{team}/members": {
             "get": {
-                "description": "Listelenen (public_listing) ekibin ve altındaki grupların üyelerini döner; yanıt herkese aynıdır. Ekip sayfalarında görünmeye itiraz etmeyen kişi ad, soyad, fotoğraf, LinkedIn, üniversite, fakülte, bölüm ve leader (ekibin lideri mi) alanlarıyla görünür; itiraz eden görünmez ve count onu saymaz, YK listesinde ise yalnız adıyla görünür. Silinmiş ya da silinmekte olan kişi listelenmez; itiraz bir sonraki yanıtta geçerli olur ve yanıt önbelleğe alınmaz. İstemci adresi başına dakikada 120 istek yapılabilir; herkese açık üç ekip ucu bu bütçeyi paylaşır.\n\nYetki: gerekmez; token gönderilirse geçerli olmalıdır.",
+                "description": "Listelenen (public_listing) ekibin ve altındaki grupların üyelerini döner; yanıt herkese aynıdır. Ekip sayfalarında görünmeye itiraz etmeyen kişi ad, soyad, fotoğraf, LinkedIn, üniversite, fakülte, bölüm ve leader (ekibin lideri mi) alanlarıyla görünür; itiraz eden görünmez ve count onu saymaz, YK listesinde ise yalnız adıyla görünür. Silinmiş ya da silinmekte olan kişi listelenmez; itiraz bir sonraki yanıtta geçerli olur ve yanıt önbelleğe alınmaz. İstemci adresi başına dakikada 120 istek yapılabilir; GET /teams, GET /teams/{team}/members ve GET /teams/{team}/leaders bu sınırı paylaşır.\n\nYetki: gerekmez; token gönderilirse geçerli olmalıdır.",
                 "operationId": "listPublicTeamMembers",
                 "parameters": [
                     {
@@ -41719,7 +41763,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; üç ekip ucu bir bütçeyi paylaşır (rate_limited; retryAfterSeconds)"
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı; GET /teams, GET /teams/{team}/members ve GET /teams/{team}/leaders bu sınırı paylaşır (rate_limited; retryAfterSeconds)"
                     }
                 },
                 "security": [
@@ -41736,7 +41780,7 @@
         },
         "/tickets": {
             "get": {
-                "description": "userId verilirse kişinin etkin biletlerini, email verilirse o adresin biletlerini (hesabın biletleri ve misafir biletleri), ikisi birlikteyse kesişimini döner; biri gereklidir. email ile sorgu kullanımdan kalktı: yanıtta Deprecation ve Link başlıkları gelir, yerine POST /tickets/search kullanılır. Başkasının biletlerinden yalnız çağıranın okuyabildikleri gelir; görülebilen bilet yoksa ve çağıran ne bilet okuyabilir ne de bir ekibin lideriyse 403 döner.\n\nYetki: kendi biletleri için giriş yapmış her kişi. Başkasının biletlerini ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü hepsinde; düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi ve ortak düzenleyen kişi kendi etkinliklerinde okur.",
+                "description": "userId verilirse kişinin etkin biletlerini, email verilirse o adresin biletlerini (hesabın biletleri ve misafir biletleri), ikisi birlikteyse kesişimini döner; biri gereklidir. email ile sorgu kullanımdan kalktı: yanıtta Deprecation ve Link başlıkları gelir, yerine POST /tickets/search kullanılır. Başkasının biletlerinden yalnız çağıranın okuyabildikleri gelir; görülebilen bilet yoksa ve çağıran ne bilet okuyabilir ne de bir ekibin lideriyse 403 döner.\n\nYetki: kendi biletleri için kişi token'ı; ek rol gerekmez. Başkasının biletlerini ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü hepsinde; düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi ve ortak düzenleyen kişi kendi etkinliklerinde okur.",
                 "operationId": "listTickets",
                 "parameters": [
                     {
@@ -41749,7 +41793,7 @@
                         }
                     },
                     {
-                        "description": "Bilet sahibinin e-postası; kullanımdan kalktı, POST /tickets/search gövdesinde gönderin",
+                        "description": "Bilet sahibinin e-postası; kullanımdan kalktı, POST /tickets/search gövdesinde gönderilir",
                         "in": "query",
                         "name": "email",
                         "schema": {
@@ -41829,7 +41873,7 @@
         },
         "/tickets/me": {
             "get": {
-                "description": "Çağıran kişinin biletlerini etkinlikleriyle döner; varsayılan olarak yalnız etkin biletler gelir, include=waitlisted,cancelled bekleme listesindeki ve iptal edilmiş biletleri de ekler. Her bilette bilet sayfası bağlantısı (ticketUrl), bilet QR'ı (qrToken), kişinin bileti şimdi iptal edip edemeyeceği (cancellable) ve varsa geri bildirim bağlantıları gelir.\n\nYetki: giriş yapmış her kişi; yalnız kendi biletleri.",
+                "description": "Çağıran kişinin biletlerini etkinlikleriyle döner; varsayılan olarak yalnız etkin biletler gelir, include=waitlisted,cancelled bekleme listesindeki ve iptal edilmiş biletleri de ekler. Her bilette bilet sayfası bağlantısı (ticketUrl), bilet QR'ı (qrToken), kişinin bileti şimdi iptal edip edemeyeceği (cancellable) ve varsa geri bildirim bağlantıları gelir.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi biletleri için.",
                 "operationId": "listMyTickets",
                 "parameters": [
                     {
@@ -41889,7 +41933,7 @@
         },
         "/tickets/search": {
             "post": {
-                "description": "GET /tickets ile aynı sorguyu gövdeyle yapar: userId verilirse kişinin etkin biletlerini, email verilirse o adresin biletlerini (hesabın biletleri ve misafir biletleri), ikisi birlikteyse kesişimini döner; biri gereklidir. Başkasının biletlerinden yalnız çağıranın okuyabildikleri gelir; görülebilen bilet yoksa ve çağıran ne bilet okuyabilir ne de bir ekibin lideriyse 403 döner.\n\nYetki: kendi biletleri için giriş yapmış her kişi. Başkasının biletlerini ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü hepsinde; düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi ve ortak düzenleyen kişi kendi etkinliklerinde okur.",
+                "description": "GET /tickets ile aynı sorguyu gövdeyle yapar: userId verilirse kişinin etkin biletlerini, email verilirse o adresin biletlerini (hesabın biletleri ve misafir biletleri), ikisi birlikteyse kesişimini döner; biri gereklidir. Başkasının biletlerinden yalnız çağıranın okuyabildikleri gelir; görülebilen bilet yoksa ve çağıran ne bilet okuyabilir ne de bir ekibin lideriyse 403 döner.\n\nYetki: kendi biletleri için kişi token'ı; ek rol gerekmez. Başkasının biletlerini ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü hepsinde; düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi ve ortak düzenleyen kişi kendi etkinliklerinde okur.",
                 "operationId": "searchTickets",
                 "requestBody": {
                     "content": {
@@ -42472,7 +42516,7 @@
                                 }
                             }
                         },
-                        "description": "Denetim kaydı açılamadı (audit_unavailable)"
+                        "description": "Denetim kaydı açılamadı (audit_unavailable); bilet yeniden gönderilmedi"
                     }
                 },
                 "security": [
@@ -42686,7 +42730,7 @@
         },
         "/tickets/{ticketId}/sessions/{sessionId}/check-in": {
             "delete": {
-                "description": "Biletin oturumdaki yoklamasını geri alır; biletin o oturumda yoklaması yoksa 404 döner.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.",
+                "description": "Biletin oturumdaki yoklamasını geri alır; biletin o oturumda yoklaması yoksa 404 döner.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.",
                 "operationId": "undoTicketCheckIn",
                 "parameters": [
                     {
@@ -42766,7 +42810,7 @@
                 ]
             },
             "post": {
-                "description": "Seçilen biletin oturumdaki yoklamasını alır; biletin o gün mekân girişi yoksa o da yazılır. Yalnız etkin bilet yoklamaya alınır.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.",
+                "description": "Seçilen biletin oturumdaki yoklamasını alır; biletin o gün mekân girişi yoksa o da yazılır. Yalnız etkin bilet yoklamaya alınır.\n\nYetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.",
                 "operationId": "checkInTicket",
                 "parameters": [
                     {
@@ -43257,7 +43301,7 @@
                                 }
                             }
                         },
-                        "description": "lifecycle geçersiz ya da kişinin kimliği uuid değil"
+                        "description": "lifecycle ya da kişinin kimliği geçersiz"
                     },
                     "401": {
                         "content": {
@@ -44294,7 +44338,7 @@
         },
         "/users": {
             "get": {
-                "description": "Keycloak'taki kişileri döner; silinmiş ya da silinmekte olanlar listede yoktur, ötekiler status active ile gelir. q ad, soyad ve e-postada arar; role verilirse yalnız o Forms rolünü taşıyanlar döner. users:manage ya da global:read rolü, ADMIN, YK ya da DK grubu kaydın tamamını, yalnız users:read taşıyan sınırlı kaydı (id, e-posta, ad, soyad, fotoğraf, status, displayName) görür.\n\nYetki: users:read, users:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. users:read taşıyan servis hesabı da okur. Okuma yetkisi olmayan kişi, bu arama bu ortamda açıksa yalnız role=skyforms:access ile Forms koltuğu olanları arayabilir: q en az 3 harf (daha kısası boş liste), en çok 10 kişi, e-posta q'nun kendisi değilse maskeli, kişi başına dakikada 30 arama.",
+                "description": "Keycloak'taki kişileri döner; silinmiş ya da silinmekte olanlar listede yoktur, ötekiler status active ile gelir. q ad, soyad ve e-postada arar; role verilirse yalnız o Forms rolünü taşıyanlar döner. users:manage ya da global:read rolü, ADMIN, YK ya da DK grubu kaydın tamamını, yalnız users:read taşıyan sınırlı kaydı (id, e-posta, ad, soyad, fotoğraf, status, displayName) görür. Okuma yetkisi olmayan kişinin araması (bu ortamda açıksa) yalnız role=skyforms:access ile çalışır: q en az 3 harf olmalıdır (daha kısası boş liste döner), en çok 10 kişi döner, e-posta q'nun kendisi değilse maskelenir; kişi başına dakikada 30 arama yapılabilir.\n\nYetki: users:read, users:manage ya da global:read rolü; ADMIN, YK ya da DK grubu; users:read rolü taşıyan servis hesabı. Okuma yetkisi olmayan kişi, bu arama bu ortamda açıksa yalnız Forms koltuğu olanları (role=skyforms:access) arayabilir.",
                 "operationId": "listUsers",
                 "parameters": [
                     {
@@ -44433,7 +44477,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok"
+                        "description": "users:manage rolü yok"
                     },
                     "409": {
                         "content": {
@@ -44588,7 +44632,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Kendi kaydımı getir",
+                "summary": "Kendi kaydını getir",
                 "tags": [
                     "Hesabım"
                 ]
@@ -44665,7 +44709,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Kendi profilimi güncelle",
+                "summary": "Kendi profilini güncelle",
                 "tags": [
                     "Hesabım"
                 ]
@@ -44742,7 +44786,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Kendi profilimi yaz",
+                "summary": "Kendi profilini yaz",
                 "tags": [
                     "Hesabım"
                 ]
@@ -44750,7 +44794,7 @@
         },
         "/users/me/app-preferences": {
             "get": {
-                "description": "Çağıran kişinin tercih tuttuğu her uygulama için anahtar sayısını ve son değişiklik zamanını döner; değerler dönmez. Yalnız account ad alanına eşlenmiş istemcinin (Hesap Merkezi) token'ıyla çalışır; başka her istemci, bu belge sayfasınınki dahil, 403 alır.\n\nYetki: yalnız kişi token'ı; servis hesabı 403 alır.",
+                "description": "Çağıran kişinin tercih tuttuğu her uygulama için anahtar sayısını ve son değişiklik zamanını döner; değerler dönmez. Yalnız account ad alanına eşlenmiş istemcinin token'ıyla çalışır; başka her istemci, bu belge sayfasınınki dahil, 403 alır.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı 403 alır.",
                 "operationId": "listAppPreferenceSummaries",
                 "responses": {
                     "200": {
@@ -44789,7 +44833,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Uygulama tercihlerimin özetini getir",
+                "summary": "Kendi uygulama tercihlerinin özetini getir",
                 "tags": [
                     "Hesabım"
                 ]
@@ -44797,7 +44841,7 @@
         },
         "/users/me/app-preferences/{app}": {
             "delete": {
-                "description": "Kişinin uygulamadaki bütün anahtarlarını siler; istek kişi başına dakikada 60 yazma sınırına sayılır. Token'ın azp'si bu uygulamaya ya da Hesap Merkezi'nin account ad alanına eşlenmiş olmalıdır; Hesap Merkezi her uygulamayı sıfırlayabilir. Bu belge sayfasından alınan token eşlenmedikçe 403 alır.\n\nYetki: yalnız kişi token'ı; servis hesabı 403 alır.",
+                "description": "Kişinin uygulamadaki bütün anahtarlarını siler; istek kişi başına dakikada 60 yazma sınırına sayılır. Token'ın azp'si bu uygulamaya ya da account ad alanına eşlenmiş olmalıdır; account ad alanına eşli istemci her uygulamayı sıfırlayabilir. Bu belge sayfasından alınan token eşlenmedikçe 403 alır.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı 403 alır.",
                 "operationId": "resetAppPreferences",
                 "parameters": [
                     {
@@ -44860,13 +44904,13 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Uygulama tercihlerimi sıfırla",
+                "summary": "Kendi uygulama tercihlerini sıfırla",
                 "tags": [
                     "Hesabım"
                 ]
             },
             "get": {
-                "description": "Çağıran kişinin uygulamadaki bütün anahtarlarını döner; hiç anahtar yoksa items boş nesnedir (404 değil). Ad alanını token'ın azp'si (token'ın kesildiği istemci) seçer; istemci bu uygulamaya eşlenmiş olmalıdır, bu belge sayfasından alınan token eşlenmedikçe 403 alır. Yanıt hiçbir önbellekte saklanmaz (private, no-store).\n\nYetki: yalnız kişi token'ı; servis hesabı 403 alır.",
+                "description": "Çağıran kişinin uygulamadaki bütün anahtarlarını döner; hiç anahtar yoksa items boş nesnedir (404 değil). Ad alanını token'ın azp'si (token'ın kesildiği istemci) seçer; istemci bu uygulamaya eşlenmiş olmalıdır, bu belge sayfasından alınan token eşlenmedikçe 403 alır. Yanıt hiçbir önbellekte saklanmaz (private, no-store).\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı 403 alır.",
                 "operationId": "getAppPreferences",
                 "parameters": [
                     {
@@ -44926,7 +44970,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Uygulama tercihlerimi getir",
+                "summary": "Kendi uygulama tercihlerini getir",
                 "tags": [
                     "Hesabım"
                 ]
@@ -44934,7 +44978,7 @@
         },
         "/users/me/app-preferences/{app}/{key}": {
             "delete": {
-                "description": "Anahtarı siler; uygulama varsayılan değerine döner. Olmayan anahtar için de 204 döner; istek kişi başına dakikada 60 yazma sınırına sayılır. Ad alanını token'ın azp'si (token'ın kesildiği istemci) seçer; istemci bu uygulamaya eşlenmiş olmalıdır, bu belge sayfasından alınan token eşlenmedikçe 403 alır.\n\nYetki: yalnız kişi token'ı; servis hesabı 403 alır.",
+                "description": "Anahtarı siler; uygulama varsayılan değerine döner. Olmayan anahtar için de 204 döner; istek kişi başına dakikada 60 yazma sınırına sayılır. Ad alanını token'ın azp'si (token'ın kesildiği istemci) seçer; istemci bu uygulamaya eşlenmiş olmalıdır, bu belge sayfasından alınan token eşlenmedikçe 403 alır.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı 403 alır.",
                 "operationId": "deleteAppPreference",
                 "parameters": [
                     {
@@ -45016,13 +45060,13 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Uygulama tercihini sil",
+                "summary": "Kendi uygulama tercihini sil",
                 "tags": [
                     "Hesabım"
                 ]
             },
             "put": {
-                "description": "Anahtarı yazar ya da değiştirir ve saklanan değeri döner; sürüm ETag başlığındadır. If-Match verilirse saklı sürümle aynı olmalıdır (\"*\" için anahtar var olmalıdır). Sınırlar: gövde 8 KiB, değer 4096 bayt, uygulamada kişi başına 32 anahtar ve toplam 32 KiB; yazma, silme ve sıfırlama birlikte kişi başına dakikada 60 istek. Ad alanını token'ın azp'si (token'ın kesildiği istemci) seçer; istemci bu uygulamaya eşlenmiş olmalıdır, bu belge sayfasından alınan token eşlenmedikçe 403 alır.\n\nYetki: yalnız etkin hesabın kişi token'ı; servis hesabı 403 alır.",
+                "description": "Anahtarı yazar ya da değiştirir ve saklanan değeri döner; sürüm ETag başlığındadır. If-Match verilirse saklı sürümle aynı olmalıdır (\"*\" için anahtar var olmalıdır). Sınırlar: gövde 8 KiB, değer 4096 bayt, uygulamada kişi başına 32 anahtar ve toplam 32 KiB; yazma, silme ve sıfırlama birlikte kişi başına dakikada 60 istek. Ad alanını token'ın azp'si (token'ın kesildiği istemci) seçer; istemci bu uygulamaya eşlenmiş olmalıdır, bu belge sayfasından alınan token eşlenmedikçe 403 alır.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı ve silinmekte olan ya da silinmiş hesap 403 alır.",
                 "operationId": "putAppPreference",
                 "parameters": [
                     {
@@ -45169,7 +45213,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Uygulama tercihini yaz",
+                "summary": "Kendi uygulama tercihini yaz",
                 "tags": [
                     "Hesabım"
                 ]
@@ -45206,7 +45250,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Yeteneklerimi getir",
+                "summary": "Kendi yeteneklerini getir",
                 "tags": [
                     "Hesabım"
                 ]
@@ -45214,7 +45258,7 @@
         },
         "/users/me/communication-preferences": {
             "get": {
-                "description": "Çağıran kişinin duyuru tercihlerini döner: her kanalın ana anahtarı, kulüp geneli ve kişinin ekipleri (alt ekipler dahil) için duyuru ve haber anahtarları, takip ettiği öteki ekipler ve takip edilebilecek herkese açık ekipler. Her anahtar kanal başına verilir; şu an tek kanal email.\n\nYetki: kişi token'ı, yalnız kendisi için; servis hesabı 403 alır.",
+                "description": "Çağıran kişinin duyuru tercihlerini döner: her kanalın ana anahtarı, kulüp geneli ve kişinin ekipleri (alt ekipler dahil) için duyuru ve haber anahtarları, takip ettiği öteki ekipler ve takip edilebilecek herkese açık ekipler. Her anahtar kanal başına verilir; şu an tek kanal email.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı 403 alır.",
                 "operationId": "getOwnCommunicationPreferences",
                 "responses": {
                     "200": {
@@ -45269,7 +45313,7 @@
                 ]
             },
             "put": {
-                "description": "Çağıran kişinin anahtarlarını değiştirir ve güncel tercihleri döner. items'taki her değişiklik kategori (all, club:<tür> ya da team:<grupId>:<tür>; tür duyuru ya da haber), kanal (email) ve enabled taşır: true, false ya da null; null seçimi siler ve anahtar değerini üst ekipten ya da varsayılandan alır. En çok 200 değişiklik gönderilir, bilinmeyen alan reddedilir; items ya da tracking'den en az biri gerekir. tracking kullanımdan kalktı: true ya da false olmalıdır ve yok sayılır. Kişinin içinde olmadığı bir ekibi takip etmek yalnız üyelere açıktır.\n\nYetki: kişi token'ı, yalnız kendisi için; servis hesabı ve silinmekte olan ya da silinmiş hesap 403 alır.",
+                "description": "Çağıran kişinin anahtarlarını değiştirir ve güncel tercihleri döner. items'taki her değişiklik kategori (all, club:<tür> ya da team:<grupId>:<tür>; tür duyuru ya da haber), kanal (email) ve enabled taşır: true, false ya da null; null seçimi siler ve anahtar değerini üst ekipten ya da varsayılandan alır. En çok 200 değişiklik gönderilir, bilinmeyen alan reddedilir; items ya da tracking'den en az biri gerekir. tracking kullanımdan kalktı: true ya da false olmalıdır ve yok sayılır. Kişinin içinde olmadığı bir ekibi takip etmek yalnız üyelere açıktır.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi tercihleri için. Servis hesabı ve silinmekte olan ya da silinmiş hesap 403 alır.",
                 "operationId": "updateOwnCommunicationPreferences",
                 "requestBody": {
                     "content": {
@@ -45348,7 +45392,7 @@
         },
         "/users/me/consents": {
             "get": {
-                "description": "Çağıran kişinin bitenler dahil bütün izinlerini en yenisi önce döner: hesabına verilmiş izinler ve adreslerinden birine (Keycloak'taki kişisel e-posta dahil) verilmiş izinler.\n\nYetki: kişi token'ı, yalnız kendisi için; servis hesabı 403 alır.",
+                "description": "Çağıran kişinin bitenler dahil bütün izinlerini en yenisi önce döner: hesabına verilmiş izinler ve adreslerinden birine (Keycloak'taki kişisel e-posta dahil) verilmiş izinler.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi izinleri için. Servis hesabı 403 alır.",
                 "operationId": "listOwnConsents",
                 "responses": {
                     "200": {
@@ -45403,7 +45447,7 @@
                 ]
             },
             "post": {
-                "description": "Çağıran kişi kendi hesabı için izin verir; hesabın izni doğrulanmış sayılır ve hemen active olur. Amaçlar: event_invitations, promotional ve team_page_objection (ekip sayfalarında görünmeme itirazı). source boş ya da self olur; signup, iznin hesap açıldıktan hemen sonra verildiğini belirtir. Açık izin varsa yenisi yazılmaz ve 200 döner, yeni kayıt 201 döner.\n\nYetki: kişi token'ı, yalnız kendisi için; servis hesabı 403 alır.",
+                "description": "Çağıran kişi kendi hesabı için izin verir; hesabın izni doğrulanmış sayılır ve hemen active olur. Amaçlar: event_invitations, promotional ve team_page_objection (ekip sayfalarında görünmeme itirazı). source boş ya da self olur; signup, iznin hesap açıldıktan hemen sonra verildiğini belirtir. Açık izin varsa yenisi yazılmaz ve 200 döner, yeni kayıt 201 döner.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi izinleri için. Servis hesabı 403 alır.",
                 "operationId": "grantOwnConsent",
                 "requestBody": {
                     "content": {
@@ -45492,7 +45536,7 @@
         },
         "/users/me/consents/{purpose}": {
             "delete": {
-                "description": "Çağıran kişinin amaçtaki bütün açık izinlerini bitirir: hesabına verilmiş izni ve adreslerinden birine (Keycloak'taki kişisel e-posta dahil) e-posta gönderen her izni; withdrawn kaç iznin bittiğini verir. Adresler okunamazsa ulaşılabilen izinler yine biter, yanıt 503 olur ve istek yeniden gönderilmelidir. İstek tekrarlanabilir.\n\nYetki: kişi token'ı, yalnız kendisi için; servis hesabı 403 alır.",
+                "description": "Çağıran kişinin amaçtaki bütün açık izinlerini bitirir: hesabına verilmiş izni ve adreslerinden birine (Keycloak'taki kişisel e-posta dahil) e-posta gönderen her izni; withdrawn kaç iznin bittiğini verir. Adresler okunamazsa ulaşılabilen izinler yine biter, yanıt 503 olur ve istek yeniden gönderilmelidir. İstek tekrarlanabilir.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi izinleri için. Servis hesabı 403 alır.",
                 "operationId": "withdrawOwnConsent",
                 "parameters": [
                     {
@@ -45602,7 +45646,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Yönettiğim ekipleri getir",
+                "summary": "Kendi yönettiği ekipleri getir",
                 "tags": [
                     "Hesabım"
                 ]
@@ -45632,7 +45676,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Profil fotoğrafımı kaldır",
+                "summary": "Kendi profil fotoğrafını kaldır",
                 "tags": [
                     "Hesabım"
                 ]
@@ -45721,7 +45765,7 @@
                                 }
                             }
                         },
-                        "description": "Sunucu şu an başka resimleri işliyor; yeniden deneyin (media_busy)"
+                        "description": "Sunucu şu an başka resimleri işliyor; istek yeniden denenebilir (media_busy)"
                     }
                 },
                 "security": [
@@ -45729,7 +45773,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Profil fotoğrafımı yükle",
+                "summary": "Kendi profil fotoğrafını yükle",
                 "tags": [
                     "Hesabım"
                 ]
@@ -45737,7 +45781,7 @@
         },
         "/users/me/shell": {
             "get": {
-                "description": "Ürünlerin üst çubuğu için kişinin açabildiği uygulamaları (katalog sırasıyla, bu ortamın adresleriyle) ve profil fotoğrafının adresini döner. Uygulama kuralları token'dan değil Keycloak'tan okunur; aud içinde core olan her ürünün kişi token'ı aynı yanıtı alır, kuralı şu an okunamayan uygulama yanıtta yer almaz. Fotoğraf kart boyutundadır, yoksa resmin kendisidir; core kaydı ya da fotoğraf yoksa null döner ve bu uç kayıt açmaz. Yanıt yalnız ipucudur, kişi başına bir dakika önbelleğe alınabilir.\n\nYetki: yalnız kişi token'ı; ek rol gerekmez.",
+                "description": "Ürünlerin üst çubuğu için kişinin açabildiği uygulamaları (katalog sırasıyla, bu ortamın adresleriyle) ve profil fotoğrafının adresini döner. Uygulama kuralları token'dan değil Keycloak'tan okunur; aud içinde core olan her ürünün kişi token'ı aynı yanıtı alır, kuralı şu an okunamayan uygulama yanıtta yer almaz. Fotoğraf kart boyutundadır, yoksa resmin kendisidir; core kaydı ya da fotoğraf yoksa null döner ve bu uç kayıt açmaz. Yanıt yalnız ipucudur, kişi başına bir dakika önbelleğe alınabilir.\n\nYetki: kişi token'ı; ek rol gerekmez. Servis hesabı 403 alır.",
                 "operationId": "getMyShell",
                 "responses": {
                     "200": {
@@ -45778,7 +45822,7 @@
                                 }
                             }
                         },
-                        "description": "Hesabın erişim durumu şu an okunamadı; yeniden deneyin (Retry-After)"
+                        "description": "Hesabın erişim durumu şu an okunamadı; Retry-After süresinden sonra yeniden denenebilir"
                     }
                 },
                 "security": [
@@ -45786,7 +45830,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Uygulama başlatıcımı ve fotoğrafımı getir",
+                "summary": "Kendi uygulama başlatıcısını ve fotoğrafını getir",
                 "tags": [
                     "Hesabım"
                 ]
@@ -45794,7 +45838,7 @@
         },
         "/users/me/work": {
             "get": {
-                "description": "Çağıran kişinin çalışma alanı açık ekiplerdeki işlerini tek yanıtta verir: üyesi ya da lideri olduğu üst ekipler ve oradaki rolü (teams), bu ekiplerin bugünden (İstanbul saati) 14 gün sonrasına kadarki planlı ve yoklaması açık toplantıları (meetings, başlangıca göre; her birinde kendi yoklaması mine), ekip ve döneme göre yoklama oranları (attendanceRates) ve yayımlanmış görevlerdeki açık atamaları (tasks). Yoklama oranı (Var + Geç) / (Var + Geç + Yok) olarak yalnız kapanmış ve arşivlenmemiş toplantılardan hesaplanır; payda sıfırsa null'dur. tasks, kişiye özel teslim tarihi 30 günden daha önce geçmemiş assigned, submitted ve returned atamaları içerir; ekibi olmayan kişide listeler boştur.\n\nYetki: her kişi; yanıt yalnız çağıranın kendi verisini içerir.",
+                "description": "Çağıran kişinin çalışma alanı açık ekiplerdeki işlerini tek yanıtta verir: üyesi ya da lideri olduğu üst ekipler ve oradaki rolü (teams), bu ekiplerin bugünden (İstanbul saati) 14 gün sonrasına kadarki planlı ve yoklaması açık toplantıları (meetings, başlangıca göre; her birinde kendi yoklaması mine), ekip ve döneme göre yoklama oranları (attendanceRates) ve yayımlanmış görevlerdeki açık atamaları (tasks). Yoklama oranı (Var + Geç) / (Var + Geç + Yok) olarak yalnız kapanmış ve arşivlenmemiş toplantılardan hesaplanır; payda sıfırsa null'dur. tasks, kişiye özel teslim tarihi 30 günden daha önce geçmemiş assigned, submitted ve returned atamaları içerir; ekibi olmayan kişide listeler boştur.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi verisi için. Servis hesabı 403 alır.",
                 "operationId": "getMyWork",
                 "responses": {
                     "200": {
@@ -45887,7 +45931,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "Kimlik geçersiz"
                     },
                     "401": {
                         "content": {
@@ -45907,7 +45951,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok"
+                        "description": "users:manage rolü yok"
                     },
                     "404": {
                         "content": {
@@ -45984,7 +46028,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "Kimlik geçersiz"
                     },
                     "401": {
                         "content": {
@@ -46093,7 +46137,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+                        "description": "users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
                     },
                     "404": {
                         "content": {
@@ -46182,7 +46226,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "Kimlik geçersiz"
                     },
                     "401": {
                         "content": {
@@ -46272,7 +46316,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil, clientId ya da role boş"
+                        "description": "Kimlik geçersiz, clientId ya da role boş"
                     },
                     "401": {
                         "content": {
@@ -46292,7 +46336,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok"
+                        "description": "users:manage rolü yok"
                     },
                     "404": {
                         "content": {
@@ -46374,7 +46418,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok, kişiye doğrudan rol bu ortamda kapalı (direct_role_not_allowed) ya da Keycloak yönetim rolü (keycloak_admin_role)"
+                        "description": "users:manage rolü yok, kişiye doğrudan rol bu ortamda kapalı (direct_role_not_allowed) ya da Keycloak yönetim rolü (keycloak_admin_role)"
                     },
                     "404": {
                         "content": {
@@ -46436,7 +46480,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "Kimlik geçersiz"
                     },
                     "401": {
                         "content": {
@@ -46456,7 +46500,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+                        "description": "users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
                     },
                     "404": {
                         "content": {
@@ -46560,7 +46604,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+                        "description": "users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
                     },
                     "404": {
                         "content": {
@@ -46674,7 +46718,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+                        "description": "users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
                     },
                     "404": {
                         "content": {
@@ -46756,7 +46800,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "Kimlik geçersiz"
                     },
                     "401": {
                         "content": {
@@ -46776,7 +46820,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+                        "description": "users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
                     },
                     "404": {
                         "content": {
@@ -46899,7 +46943,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+                        "description": "users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
                     },
                     "404": {
                         "content": {
@@ -47013,7 +47057,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+                        "description": "users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
                     },
                     "404": {
                         "content": {
@@ -47094,7 +47138,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "Kimlik geçersiz"
                     },
                     "401": {
                         "content": {
@@ -47114,7 +47158,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+                        "description": "users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
                     },
                     "404": {
                         "content": {
@@ -47186,7 +47230,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "Kimlik geçersiz"
                     },
                     "401": {
                         "content": {
@@ -47206,7 +47250,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+                        "description": "users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
                     },
                     "404": {
                         "content": {
@@ -47278,7 +47322,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "Kimlik geçersiz"
                     },
                     "401": {
                         "content": {
@@ -47298,7 +47342,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok"
+                        "description": "users:manage rolü yok"
                     },
                     "404": {
                         "content": {
@@ -47388,7 +47432,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+                        "description": "users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
                     },
                     "404": {
                         "content": {
@@ -47470,7 +47514,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "Kimlik geçersiz"
                     },
                     "401": {
                         "content": {
@@ -47490,7 +47534,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+                        "description": "users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
                     },
                     "404": {
                         "content": {
@@ -47614,7 +47658,7 @@
                                 }
                             }
                         },
-                        "description": "users:manage yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
+                        "description": "users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
                     },
                     "404": {
                         "content": {
@@ -47733,7 +47777,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci başına bütçe aşıldı (person_teams_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+                        "description": "İstemci başına sınır aşıldı (person_teams_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -47771,7 +47815,7 @@
         },
         "/workspaces/check-in": {
             "post": {
-                "description": "Toplantıda gösterilen altı haneli yoklama koduyla çağıranın kendi yoklamasını yazar: başlangıçtan lateAfterMinutes dakika sonrasına kadar present, daha sonra late. Kişinin kaydı zaten varsa değişmez ve yanıtta already true döner. Kod, kişinin ekiplerindeki açık toplantılarda aranır; birden çok toplantıda açıksa yanıtın options alanı bu toplantıları verir ve istek birinin kimliği meetingId'de gönderilerek yinelenir. via code (varsayılan) ya da qr olur.\n\nSon on dakikada beş yanlış koddan sonra yeni deneme bir süre kabul edilmez. Süresi geçmiş gerçek kod (10 dakikaya kadar), son 10 dakikada kapanmış toplantının kodu, kapsam dışı istek ve silinmesi istenmiş ya da anonimleştirilmiş hesap yanlış deneme sayılmaz; bu son durumda kayıt yazılmaz.\n\nYetki: her kişi; kod yalnız kişinin kapsamında olduğu toplantıda geçerlidir.",
+                "description": "Toplantıda gösterilen altı haneli yoklama koduyla çağıranın kendi yoklamasını yazar: başlangıçtan lateAfterMinutes dakika sonrasına kadar present, daha sonra late. Kişinin kaydı zaten varsa değişmez ve yanıtta already true döner. Kod, kişinin ekiplerindeki açık toplantılarda aranır ve yalnız kişinin kapsamında olduğu toplantıda geçerlidir; birden çok toplantıda açıksa yanıtın options alanı bu toplantıları verir ve istek birinin kimliği meetingId'de gönderilerek yinelenir. via code (varsayılan) ya da qr olur.\n\nSon on dakikada beş yanlış koddan sonra yeni deneme bir süre kabul edilmez. Süresi geçmiş gerçek kod (10 dakikaya kadar), son 10 dakikada kapanmış toplantının kodu, kapsam dışı istek ve silinmesi istenmiş ya da anonimleştirilmiş hesap yanlış deneme sayılmaz; bu son durumda kayıt yazılmaz.\n\nYetki: kişi token'ı; ek rol gerekmez, yalnız kendi yoklaması için. Servis hesabı 403 alır.",
                 "operationId": "checkInToMeeting",
                 "requestBody": {
                     "content": {
@@ -51697,7 +51741,7 @@
             "name": "Çekilişler"
         },
         {
-            "description": "Etkinliğe bağlı Forms formu: soru listesi, alan eşleme, geri doldurma ve biletsiz yanıtlayanlara bilet. Özellik bu ortamda kapalıysa bu uçlar 404 döner.",
+            "description": "Etkinliğe bağlı Forms formu: soru listesi, alan eşleme, geri doldurma ve biletsiz yanıtlayanlara bilet. Forms bağlantısı bu ortamda kapalıysa bu uçlar 404 ya da 503 (forms_pull_off) döner.",
             "name": "Etkinlik formları"
         },
         {

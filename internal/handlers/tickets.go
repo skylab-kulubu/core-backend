@@ -145,7 +145,7 @@ func ticketError(c fiber.Ctx, err error) error {
 //	@Summary		Etkinliğe başvur
 //	@Description	Çağıran kişi kendi adına etkinliğe kaydolur; bilet yayımlanmış ve başvuruya açık etkinlikte yazılır. Gövde isteğe bağlıdır: etkinlik doluysa joinWaitlist true kişiyi bekleme listesine yazar, gönderilmezse başvuru reddedilir (problemdeki waitlistEnabled bekleme listesinin açık olup olmadığını söyler). Kişinin iptal edilmiş bileti varsa yeniden açılır: yeni bağlantı, yeni QR ve bilet e-postası.
 //	@Description
-//	@Description	Yetki: giriş yapmış her kişi.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez.
 //	@ID				applyToEvent
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -260,9 +260,9 @@ func (h *TicketHandler) ListAssignableUsers(c fiber.Ctx) error {
 // ListDoorEvents lists the Events whose door the caller may work.
 //
 //	@Summary		Kapıda çalışılabilen etkinlikleri listele
-//	@Description	Çağıran kişinin kapısında yoklama alabildiği yayımlanmış etkinlikleri listeler; taslak ve iptal edilmiş etkinlikler gelmez. ticket:validate rolü, ADMIN ya da YK grubu bütün etkinlikleri görür; kapı görevlisi, düzenleyen ekiplerden birinin lideri ve ortak düzenleyen kişi kendi etkinliklerini; kapı taraması açık olan ekibin üyeleri o ekibin etkinliklerini.
+//	@Description	Çağıran kişinin kapısında yoklama alabildiği yayımlanmış etkinlikleri listeler; taslak ve iptal edilmiş etkinlikler gelmez. ticket:validate rolü, ADMIN ya da YK grubu bütün etkinlikleri görür; kapı görevlisi, düzenleyen ekiplerden birinin lideri ve ortak düzenleyen kişi kendi etkinliklerini; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyeleri o ekibin etkinliklerini.
 //	@Description
-//	@Description	Yetki: giriş yapmış her kişi.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez.
 //	@ID				listDoorEvents
 //	@Tags			Kapı
 //	@Security		keycloak
@@ -287,7 +287,7 @@ func (h *TicketHandler) ListDoorEvents(c fiber.Ctx) error {
 //	@Summary		Kapıda katılımcı ara
 //	@Description	Etkinliğin etkin biletlerinin sahiplerini arar: q bilet koduysa (XXXX-XXXX) yalnız o bilet, değilse adında ya da e-postasında q geçenler; sonuç yoksa kulüp dizininde eşleşen üyelerin biletleri gelir. Ada göre sıralı, en çok 20 sonuç; q iki karakterden kısaysa boş liste döner.
 //	@Description
-//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				searchDoorAttendees
 //	@Tags			Kapı
 //	@Security		keycloak
@@ -330,7 +330,7 @@ type guestApplied struct {
 // the old token-less internal hop's answer, off since 2026-12-03.
 //
 //	@Summary		Misafir ekle
-//	@Description	Etkinliğe misafir (hesabı olmayan kişi) bileti yazar; firstName, lastName ve email zorunludur. O e-postanın bileti zaten varsa onu döndürür (ad ya da telefon güncellenebilir), iptal edilmişse yeniden açar; taslak ya da başvuruya kapalı etkinlikte de çalışır ve kapasite aşılabilir (overCapacity). consents misafirin işaretlediği iletişim izinleridir (amaç adı ya da {purpose, textVersion}); bilet yazıldıktan sonra izin kaydedilemezse aynı istek yeniden gönderilebilir, var olan bilet bulunur. Token'sız istek gövdesiz 404 alır; kişi başına 10 dakikada 60 istek ve günde 300 yanıtlanan başvuru yapılabilir.
+//	@Description	Etkinliğe misafir (hesabı olmayan kişi) bileti yazar; firstName, lastName ve email zorunludur. O e-postanın bileti zaten varsa onu döndürür (ad ya da telefon güncellenebilir), iptal edilmişse yeniden açar; taslak ya da başvuruya kapalı etkinlikte de çalışır ve kapasite aşılabilir (overCapacity). consents misafirin işaretlediği iletişim izinleridir (amaç adı ya da {purpose, textVersion}); izin alanı geçersizse istek 400 alır ve bilet yazılmaz, bilet yazıldıktan sonra izin kaydedilemezse aynı istek yeniden gönderilebilir, var olan bilet bulunur. Token'sız istek gövdesiz 404 alır; kişi başına 10 dakikada 60 istek ve günde 300 yanıtlanan başvuru yapılabilir.
 //	@Description
 //	@Description	Yetki: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; düzenleyen ekiplerden birinin lideri, etkinliği düzenleyebilen üye ya da ortak düzenleyen kişi. Servis hesabı çağıramaz.
 //	@ID				applyGuest
@@ -384,7 +384,7 @@ func (h *TicketHandler) ApplyGuest(c fiber.Ctx) error {
 // caller is checked as before (401, 403); the request is never read, kept
 // or logged, and the answer is 204.
 //
-//	@Summary		Form yanıtını bildir
+//	@Summary		Form yanıtını bildir (kullanımdan kalktı)
 //	@Description	Kullanımdan kalktı: biletler artık bu uçla yazılmaz. İstek okunmaz ve saklanmaz; yetkili çağrı her zaman 204 alır.
 //	@Description
 //	@Description	Yetki: ticket:forms rolü olan Forms servis hesabı; başka ürünün servis hesabı 403 alır. Kişinin token'ı rolü taşısa da 403 alır.
@@ -415,7 +415,7 @@ func (h *TicketHandler) RecordFormResponse(c fiber.Ctx) error {
 //	@Summary		Kendi biletlerini listele
 //	@Description	Çağıran kişinin biletlerini etkinlikleriyle döner; varsayılan olarak yalnız etkin biletler gelir, include=waitlisted,cancelled bekleme listesindeki ve iptal edilmiş biletleri de ekler. Her bilette bilet sayfası bağlantısı (ticketUrl), bilet QR'ı (qrToken), kişinin bileti şimdi iptal edip edemeyeceği (cancellable) ve varsa geri bildirim bağlantıları gelir.
 //	@Description
-//	@Description	Yetki: giriş yapmış her kişi; yalnız kendi biletleri.
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi biletleri için.
 //	@ID				listMyTickets
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -495,7 +495,7 @@ func (h *TicketHandler) ListByEvent(c fiber.Ctx) error {
 //	@Summary		Bileti oturumda yoklamaya al
 //	@Description	Seçilen biletin oturumdaki yoklamasını alır; biletin o gün mekân girişi yoksa o da yazılır. Yalnız etkin bilet yoklamaya alınır.
 //	@Description
-//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				checkInTicket
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -536,7 +536,7 @@ func (h *TicketHandler) CheckIn(c fiber.Ctx) error {
 //	@Summary		Biletin yoklamasını geri al
 //	@Description	Biletin oturumdaki yoklamasını geri alır; biletin o oturumda yoklaması yoksa 404 döner.
 //	@Description
-//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				undoTicketCheckIn
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -574,7 +574,7 @@ func (h *TicketHandler) UndoCheckIn(c fiber.Ctx) error {
 //	@Summary		Yoklamayı geri al
 //	@Description	Bir yoklamayı kendi kimliğiyle geri alır: oturumun yoklama listesindeki, kapıda bulma ve tarama yanıtlarındaki id. Etkinlik mekân girişi kipindeyse kind: entry satırının id'si günün mekân girişini geri alır. Başka oturumun yoklaması 404 döner.
 //	@Description
-//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				deleteSessionCheckIn
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -721,7 +721,7 @@ func (h *TicketHandler) CheckInGuest(c fiber.Ctx) error {
 //	@Summary		Kapı QR'ı üret
 //	@Description	Kapı ekranı için imzalı, kısa ömürlü kapı QR'ı (use=door, varsayılan), projeksiyon için kendi kullanım sınırı olan yoklama QR'ı (use=display) ya da basılabilir sabit QR (use=static) üretir. Sabit QR, bu ortamda açıksa ve oturumun başlangıç ve bitiş saati varsa üretilir ve validFrom ile validUntil arasında geçerlidir; ekran refreshAfterSeconds sonra yenisini ister. svg=1 ile QR'ın SVG çizimi svg alanında gelir; kişi başına dakikada 30 QR üretilebilir.
 //	@Description
-//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				mintDoorQR
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -789,7 +789,7 @@ type doorQRWithSVG struct {
 //	@Summary		Kapıda bul ve yoklama al
 //	@Description	Bileti bulur ve oturum yoklamasını alır: query bilet kodu, ad soyad ya da e-postadır (önce bilet kodu denenir), personId kişinin kimliğidir; biri gereklidir. Birden çok bilet eşleşirse yoklama alınmaz.
 //	@Description
-//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				resolveDoorCheckIn
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -838,7 +838,7 @@ func (h *TicketHandler) ResolveAndCheckIn(c fiber.Ctx) error {
 //	@Summary		Oturumun son yoklamalarını listele
 //	@Description	Oturumun son 20 yoklamasını (en yenisi önce) ve toplam sayısını döner. Etkinlik mekân girişi kipindeyse günün mekân girişleri de kind: entry ile gelir; kind=check_in yalnız oturum yoklamalarını verir.
 //	@Description
-//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan düzenleyen ekibin üyesi.
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				listSessionCheckIns
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -965,13 +965,13 @@ const ticketSearchDeprecation = "@1795478400"
 //	@Summary		Bilet sahibine göre biletleri listele
 //	@Description	userId verilirse kişinin etkin biletlerini, email verilirse o adresin biletlerini (hesabın biletleri ve misafir biletleri), ikisi birlikteyse kesişimini döner; biri gereklidir. email ile sorgu kullanımdan kalktı: yanıtta Deprecation ve Link başlıkları gelir, yerine POST /tickets/search kullanılır. Başkasının biletlerinden yalnız çağıranın okuyabildikleri gelir; görülebilen bilet yoksa ve çağıran ne bilet okuyabilir ne de bir ekibin lideriyse 403 döner.
 //	@Description
-//	@Description	Yetki: kendi biletleri için giriş yapmış her kişi. Başkasının biletlerini ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü hepsinde; düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi ve ortak düzenleyen kişi kendi etkinliklerinde okur.
+//	@Description	Yetki: kendi biletleri için kişi token'ı; ek rol gerekmez. Başkasının biletlerini ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü hepsinde; düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi ve ortak düzenleyen kişi kendi etkinliklerinde okur.
 //	@ID				listTickets
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			userId	query		string	false	"Bilet sahibinin kimliği"	format(uuid)
-//	@Param			email	query		string	false	"Bilet sahibinin e-postası; kullanımdan kalktı, POST /tickets/search gövdesinde gönderin"
+//	@Param			email	query		string	false	"Bilet sahibinin e-postası; kullanımdan kalktı, POST /tickets/search gövdesinde gönderilir"
 //	@Success		200		{array}		ticket.Ticket
 //	@Header			200		{string}	Deprecation	"email ile: @1795478400 (RFC 9745)"
 //	@Header			200		{string}	Link		"email ile: POST /v1/tickets/search, rel successor-version"
@@ -999,7 +999,7 @@ type ticketSearchBody struct {
 //	@Summary		Bilet sahibine göre biletleri ara
 //	@Description	GET /tickets ile aynı sorguyu gövdeyle yapar: userId verilirse kişinin etkin biletlerini, email verilirse o adresin biletlerini (hesabın biletleri ve misafir biletleri), ikisi birlikteyse kesişimini döner; biri gereklidir. Başkasının biletlerinden yalnız çağıranın okuyabildikleri gelir; görülebilen bilet yoksa ve çağıran ne bilet okuyabilir ne de bir ekibin lideriyse 403 döner.
 //	@Description
-//	@Description	Yetki: kendi biletleri için giriş yapmış her kişi. Başkasının biletlerini ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü hepsinde; düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi ve ortak düzenleyen kişi kendi etkinliklerinde okur.
+//	@Description	Yetki: kendi biletleri için kişi token'ı; ek rol gerekmez. Başkasının biletlerini ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü hepsinde; düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi ve ortak düzenleyen kişi kendi etkinliklerinde okur.
 //	@ID				searchTickets
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak

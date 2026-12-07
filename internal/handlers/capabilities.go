@@ -120,8 +120,8 @@ type capabilitiesAnswer struct {
 	// when delegation to Leaders is off or Keycloak cannot be read.
 	ManagedTeams []identity.ManagedTeam `json:"managedTeams"`
 	// The sites on which the caller holds cms:access, in a fixed order. A
-	// hint for which edit links to show: the CMS decides every edit. Empty
-	// when Keycloak cannot be read.
+	// hint for which edit links to show; the site's content service checks
+	// every edit itself. Empty when Keycloak cannot be read.
 	EditableSites []editablesites.Site `json:"editableSites"`
 	// The caller's YK, DK and Team Leader memberships whose term has
 	// expired while they are still in the Group. A hint: the term decides
@@ -143,7 +143,7 @@ type capabilitiesAnswer struct {
 // Get answers GET /v1/users/me/capabilities. It is the caller's own answer,
 // so no cache keeps it.
 //
-//	@Summary		Yeteneklerimi getir
+//	@Summary		Kendi yeteneklerini getir
 //	@Description	Çağıran kişinin yapabileceklerini core'un yetki kararlarından döner: izinler (permissions, can), ekip başına yetenekler, lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve haber yetenekleri. Okunamayan kısım boş döner, yanıt yine 200'dür. Yanıt arayüz için ipucudur; her istek ayrıca yetki denetiminden geçer.
 //	@Description
 //	@Description	Yetki: ek rol gerekmez.

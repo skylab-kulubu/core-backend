@@ -143,7 +143,7 @@ func (h *TicketPageHandler) ticketPageError(c fiber.Ctx, route string, err error
 //	@Param			key	path		string	true	"Biletin erişim anahtarı (bilet e-postasındaki bağlantıda)"
 //	@Success		200	{object}	ticketpage.View
 //	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor, biletin sahibi yok ya da sahibinin hesabı etkin değil, etkinlik taslak ya da arşivlenmiş"
-//	@Failure		410	{object}	openapi.Problem	"Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed)"
+//	@Failure		410	{object}	openapi.Problem	"Etkinlik bittikten sonraki açık kalma süresi doldu (ticket_page_closed)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503	{object}	openapi.Problem	"QR imzalanamıyor (ticket_qr_unavailable; Retry-After 30)"
 //	@Router			/public/tickets/{key} [get]
@@ -176,7 +176,7 @@ const TicketCancelsPerClientMinute = 10
 //	@Success		200	{object}	ticketpage.CancelView
 //	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor, biletin sahibi yok ya da sahibinin hesabı etkin değil, etkinlik taslak ya da arşivlenmiş"
 //	@Failure		409	{object}	openapi.Problem	"İptal süresi geçti (ticket_cancel_closed), yoklaması alınmış (ticket_checked_in) ya da yarışma katılımcısının bileti (ticket_in_competition)"
-//	@Failure		410	{object}	openapi.Problem	"Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed)"
+//	@Failure		410	{object}	openapi.Problem	"Etkinlik bittikten sonraki açık kalma süresi doldu (ticket_page_closed)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 10 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503	{object}	openapi.Problem	"Sunucu bilet durumunu tutmuyor (ticket_status_unavailable)"
 //	@Router			/public/tickets/{key}/cancel [post]
@@ -203,7 +203,7 @@ func (h *TicketPageHandler) Cancel(c fiber.Ctx) error {
 //	@Param			key	path		string	true	"Biletin erişim anahtarı (bilet e-postasındaki bağlantıda)"
 //	@Success		200	{object}	ticketpage.CheckInsView
 //	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor, biletin sahibi yok ya da sahibinin hesabı etkin değil, etkinlik taslak ya da arşivlenmiş"
-//	@Failure		410	{object}	openapi.Problem	"Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed)"
+//	@Failure		410	{object}	openapi.Problem	"Etkinlik bittikten sonraki açık kalma süresi doldu (ticket_page_closed)"
 //	@Failure		429	{object}	openapi.Problem	"Anahtar başına sınır (ticket_check_ins_rate_limited; Retry-After 60) ya da istemci adresi başına sınır aşıldı (rate_limited)"
 //	@Router			/public/tickets/{key}/check-ins [get]
 func (h *TicketPageHandler) CheckIns(c fiber.Ctx) error {
@@ -228,7 +228,7 @@ func (h *TicketPageHandler) CheckIns(c fiber.Ctx) error {
 //	@Param			key	path		string	true	"Biletin erişim anahtarı (bilet e-postasındaki bağlantıda)"
 //	@Success		200	{file}		binary			"PNG görsel"
 //	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor, biletin sahibi yok ya da sahibinin hesabı etkin değil, etkinlik taslak ya da arşivlenmiş"
-//	@Failure		410	{object}	openapi.Problem	"Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed) ya da bilette QR yok"
+//	@Failure		410	{object}	openapi.Problem	"Etkinlik bittikten sonraki açık kalma süresi doldu (ticket_page_closed) ya da bilette QR yok"
 //	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 1200 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503	{object}	openapi.Problem	"QR imzalanamıyor (ticket_qr_unavailable; Retry-After 30)"
 //	@Router			/public/tickets/{key}/qr.png [get]
@@ -256,7 +256,7 @@ func (h *TicketPageHandler) QR(c fiber.Ctx) error {
 //	@Success		200	{file}		binary			"PDF bilet"
 //	@Header			200	{string}	Content-Disposition	"attachment; filename=…"
 //	@Failure		404	{object}	openapi.Problem	"Anahtar bilinmiyor, biletin sahibi yok ya da sahibinin hesabı etkin değil, etkinlik taslak ya da arşivlenmiş"
-//	@Failure		410	{object}	openapi.Problem	"Etkinlik biteli sayfanın açık kalma süresi geçti (ticket_page_closed) ya da bilette PDF yok"
+//	@Failure		410	{object}	openapi.Problem	"Etkinlik bittikten sonraki açık kalma süresi doldu (ticket_page_closed) ya da bilette PDF yok"
 //	@Failure		429	{object}	openapi.Problem	"Anahtar başına PDF sınırı (ticket_pdf_rate_limited) ya da istemci adresi başına sınır aşıldı (rate_limited)"
 //	@Failure		503	{object}	openapi.Problem	"PDF şu an üretilemiyor (ticket_pdf_unavailable; Retry-After 30)"
 //	@Router			/public/tickets/{key}/pdf [get]
