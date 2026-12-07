@@ -44,7 +44,7 @@ type Home struct {
 	// may not read people.
 	Compare *Compare `json:"compare"`
 	// Daily, Monthly, Teams, Sessions and Certificates are the covered
-	// Events' charts (home_charts.go); empty or nil when none is covered.
+	// Events' charts; empty or nil when none is covered.
 	Daily        []DailyActivity    `json:"daily"`
 	Monthly      []MonthlyActivity  `json:"monthly"`
 	Teams        []TeamActivity     `json:"teams"`
@@ -85,8 +85,8 @@ type TodoEvent struct {
 type IncompleteEvent struct {
 	TodoEvent
 	Live bool `json:"live"`
-	// Missing are MissingLocation, MissingForm and MissingSessions, in
-	// that order.
+	// Missing lists what the Event lacks: "location", "form" and
+	// "sessions", in that order.
 	Missing []string `json:"missing"`
 }
 
@@ -110,7 +110,7 @@ type Week struct {
 	To   time.Time `json:"to"`
 	// Events run at some time in [From, To), by start.
 	Events []WeekEvent `json:"events"`
-	// Sessions start in [From, To), by start; at most WeekSessionLimit.
+	// Sessions start in [From, To), by start; at most 60.
 	Sessions []WeekSession `json:"sessions"`
 }
 

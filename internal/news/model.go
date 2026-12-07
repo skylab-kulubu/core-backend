@@ -295,32 +295,55 @@ const (
 // Content is what a version says: every field of spec §4.1 a person
 // writes.
 type Content struct {
-	Title   string `json:"title"`
+	// 1–120 characters.
+	Title string `json:"title"`
+	// At most 280 characters.
 	Summary string `json:"summary"`
-	Body    string `json:"body"`
-	// BodyImages are the news_image Media the body shows (ticket 11): an
-	// img stays in the body only when its address is one of the version's
-	// own images, and these link those the cover and the gallery do not.
-	// A write keeps only those the cleaned body still shows.
-	BodyImages     []uuid.UUID    `json:"bodyImages"`
-	Cover          *Cover         `json:"cover"`
-	Gallery        []GalleryImage `json:"gallery"`
-	Attachments    []Attachment   `json:"attachments"`
-	Links          []Link         `json:"links"`
-	CTA            *CTA           `json:"cta"`
-	EventID        *uuid.UUID     `json:"eventId"`
-	SeasonID       *uuid.UUID     `json:"seasonId"`
-	FormURL        *string        `json:"formUrl"`
-	RelatedTeamIDs []uuid.UUID    `json:"relatedTeamIds"`
-	Tags           []string       `json:"tags"`
-	Surfaces       []string       `json:"surfaces"`
-	PublishAt      *time.Time     `json:"publishAt"`
-	ExpiresAt      *time.Time     `json:"expiresAt"`
-	FeaturedUntil  *time.Time     `json:"featuredUntil"`
-	SEO            *SEO           `json:"seo"`
-	Credits        string         `json:"credits"`
-	Email          *Email         `json:"email"`
-	ChangeNote     string         `json:"changeNote"`
+	// HTML kept to this subset: p, br, strong, em, s, code, pre,
+	// h2, h3, ul, ol, li, blockquote, hr, figure, figcaption, a with an
+	// href (https, http, mailto) and img with src and alt. An img stays
+	// only when its src is the https address of one of the version's own
+	// news_image Media and it has alt text; otherwise it is removed and the
+	// answer's warnings carry news_body_images_removed. Everything else is
+	// removed: script, style and iframe with their content, on* attributes,
+	// style, class, relative addresses, javascript: and data: addresses. At
+	// most 200 000 bytes may be sent and at most 100 000 characters remain
+	// once cleaned.
+	Body string `json:"body"`
+	// BodyImages are the news_image Media the body shows: an img stays in
+	// the body only when its address is one of the version's own images,
+	// and these link those the cover and the gallery do not. A write keeps
+	// only those the cleaned body still shows.
+	BodyImages []uuid.UUID `json:"bodyImages"`
+	Cover      *Cover      `json:"cover"`
+	// At most 40 photos. The cover, the gallery, the attachments and the
+	// body's images must be news_image or news_file Media the caller may
+	// use.
+	Gallery []GalleryImage `json:"gallery"`
+	// At most 10 files.
+	Attachments []Attachment `json:"attachments"`
+	// At most 10 links (https, http, mailto).
+	Links    []Link     `json:"links"`
+	CTA      *CTA       `json:"cta"`
+	EventID  *uuid.UUID `json:"eventId"`
+	SeasonID *uuid.UUID `json:"seasonId"`
+	FormURL  *string    `json:"formUrl"`
+	// At most 10 teams.
+	RelatedTeamIDs []uuid.UUID `json:"relatedTeamIds"`
+	// At most 8 tags, each at most 40 characters.
+	Tags     []string `json:"tags"`
+	Surfaces []string `json:"surfaces"`
+	// At most 90 days ahead; a past time needs the news:manage role.
+	PublishAt *time.Time `json:"publishAt"`
+	// An announcement's (kind duyuru) end, after publication; left out when
+	// the announcement is created, it is 30 days after publication.
+	ExpiresAt *time.Time `json:"expiresAt"`
+	// Needs the news:approve role; at most 30 days after publication.
+	FeaturedUntil *time.Time `json:"featuredUntil"`
+	SEO           *SEO       `json:"seo"`
+	Credits       string     `json:"credits"`
+	Email         *Email     `json:"email"`
+	ChangeNote    string     `json:"changeNote"`
 }
 
 // Workflow are a version's workflow columns (ticket 09): who submitted,
@@ -336,9 +359,9 @@ type Workflow struct {
 	SelfApproved     bool       `json:"selfApproved"`
 	ApprovedSurfaces []string   `json:"approvedSurfaces,omitempty"`
 	ApprovedEmail    *Email     `json:"approvedEmail,omitempty"`
-	// Approval is how the version may go out: ApprovalApproved (YK) or
-	// ApprovalRestricted (a narrowing of the live version
-	// RestrictedFrom); empty, it may not.
+	// Approval is how the version may go out: "approved" (by YK) or
+	// "restricted" (a narrowing of the live version
+	// restrictedFromVersionId); empty, it may not.
 	Approval       string     `json:"approval,omitempty"`
 	RestrictedFrom *uuid.UUID `json:"restrictedFromVersionId,omitempty"`
 	// ApprovedPublishAt and ApprovedFeaturedUntil are YK's terms with

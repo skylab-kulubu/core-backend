@@ -46,15 +46,16 @@ type exportBody struct {
 	Report    string     `json:"report"`
 	Format    string     `json:"format"`
 	SessionID *uuid.UUID `json:"sessionId"`
-	// TicketIDs, when present, are the rows the panel shows: the file has
-	// those alone, in that order.
+	// When present, the file has these tickets alone, in this order.
 	TicketIDs *[]uuid.UUID `json:"ticketIds"`
 } //	@name	EventExportRequest
 
 // Export is POST /v1/events/:eventId/exports.
 //
 //	@Summary		Katılımcıları dışa aktar
-//	@Description	Etkinliğin katılımcı raporunu XLSX ya da CSV dosyası olarak döner; dosya bellekte yapılır, saklanmaz. report: attendees, session (sessionId ile), matrix, entries, certificates ya da door_staff (kapı görevlisi istatistikleri; ticketIds almaz). format xlsx (varsayılan) ya da csv. ticketIds gönderilirse dosyada yalnız o biletler, o sırayla (en çok 20000). Her indirme Ekip denetim kaydına ticket.export satırı olarak yazılır; kayıt açılamazsa dosya verilmez (503 audit_unavailable). Taslağı göremeyen 404 alır. Yetki: etkinliğin biletlerini okuyabilen kişi: ticket:manage (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read), düzenleyici ekiplerden birinin Lideri, etkinliği düzenleyebilen ekip üyesi, certificate:issue taşıyan ekip üyesi ya da Ortak düzenleyici kişi; kapı görevlileri ve servis hesapları okuyamaz. certificates raporu ve sertifika sütunları için sertifikaları okuma yetkisi de gerekir.
+//	@Description	Etkinliğin katılımcı raporunu XLSX ya da CSV dosyası olarak döner; dosya saklanmaz. report attendees, session (sessionId ile), matrix, entries, certificates ya da door_staff (kapı görevlisi istatistikleri; ticketIds almaz) olabilir; format xlsx (varsayılan) ya da csv. ticketIds gönderilirse dosyada yalnız o biletler o sırayla yer alır (en çok 20000); her indirme ekip denetim kaydına yazılır.
+//	@Description
+//	@Description	Yetki: etkinliğin biletlerini okuyabilen kişi: ticket:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur); sahip ekibin ya da ortak düzenleyen bir ekibin lideri; etkinliği düzenleyebilen ya da certificate:issue rolünü taşıyan ekip üyesi; ortak düzenleyen kişi. Kapı görevlileri ve servis hesapları okuyamaz; certificates raporu ve sertifika sütunları için sertifikaları okuma yetkisi de gerekir.
 //	@ID				exportEventAttendees
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -68,7 +69,7 @@ type exportBody struct {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Biletleri ya da (certificates raporu için) sertifikaları okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik ya da oturum yok, ya da görülemeyen taslak"
-//	@Failure		503	{object}	openapi.Problem	"Ekip denetim kaydı açılamadı, dosya verilmedi (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Ekip denetim kaydı açılamadı, dosya verilmedi (audit_unavailable); bilet durumları bu ortamda okunamıyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/exports [post]
 func (h *ExportHandler) Export(c fiber.Ctx) error {
 	p, err := caller(c)

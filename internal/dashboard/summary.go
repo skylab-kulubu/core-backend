@@ -52,15 +52,15 @@ type Summary struct {
 	Events       EventCounts  `json:"events"`
 	Applications Applications `json:"applications"`
 	// EventStats are the covered Events that are running, still to come,
-	// or ended within RecentEventDays, by start date.
+	// or ended within the last 30 days, by start date.
 	EventStats []EventStat `json:"eventStats"`
 	// Members is nil for a caller who may not read people.
 	Members *Members `json:"members"`
 	// MembersUnavailable is true when the caller may read people but the
 	// directory could not be read; the rest of the summary still stands.
 	MembersUnavailable bool `json:"membersUnavailable,omitempty"`
-	// Home is the panel's home page: left out when core has no HomeStore
-	// (development) and for a product's service account.
+	// Home holds the to-do list, the week and the charts; left out where
+	// the server does not keep them, and for a product's service account.
 	Home *Home `json:"home,omitempty"`
 	// HomeUnavailable is true when Home could not be read; it is left out
 	// and the rest of the summary stands.
@@ -74,8 +74,8 @@ type EventCounts struct {
 	Upcoming int `json:"upcoming"`
 	// Live are running now.
 	Live int `json:"live"`
-	// ByMonth counts them by the month they start in, EventMonths months
-	// up to this one, oldest first.
+	// ByMonth counts them by the month they start in, 6 months up to this
+	// one, oldest first.
 	ByMonth []MonthCount `json:"byMonth"`
 }
 
@@ -85,8 +85,8 @@ type Applications struct {
 	Members   int `json:"members"`
 	Guests    int `json:"guests"`
 	CheckedIn int `json:"checkedIn"`
-	// Daily counts them by the day they came in, DailyDays days up to
-	// today, oldest first.
+	// Daily counts them by the day they came in, 30 days up to today,
+	// oldest first.
 	Daily []DayCount `json:"daily"`
 }
 
@@ -110,8 +110,8 @@ type EventStat struct {
 	Location  string     `json:"location"`
 	StartDate *time.Time `json:"startDate,omitempty"`
 	EndDate   *time.Time `json:"endDate,omitempty"`
-	// Active is derived (ADR 0066): published and not ended at the
-	// summary's time. Status is the Event's stored status.
+	// Active is derived: published and not ended at the summary's time.
+	// Status is the Event's stored status.
 	Active        bool         `json:"active"`
 	Status        event.Status `json:"status"`
 	Live          bool         `json:"live"`
@@ -125,8 +125,8 @@ type EventStat struct {
 	Members            int  `json:"members"`
 	Guests             int  `json:"guests"`
 	CheckedIn          int  `json:"checkedIn"`
-	// DailyApplications are the Event's applications per day,
-	// EventDailyDays days up to today, oldest first.
+	// DailyApplications are the Event's applications per day, 14 days up
+	// to today, oldest first.
 	DailyApplications []int `json:"dailyApplications"`
 }
 

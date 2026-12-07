@@ -28,8 +28,8 @@ type guestBody struct {
 	LastName    string `json:"lastName"`
 	Email       string `json:"email"`
 	PhoneNumber string `json:"phoneNumber"`
-	// JoinWaitlist asks for the waiting list of a full Event
-	// (docs/event-capacity.md); without it a full Event is 409 event_full.
+	// JoinWaitlist puts the guest on the waiting list when the Event is
+	// full; without it a full Event answers 409 event_full.
 	JoinWaitlist bool `json:"joinWaitlist"`
 }
 
@@ -143,7 +143,9 @@ func ticketError(c fiber.Ctx, err error) error {
 // Apply is Member apply: the caller registers on the Event themselves.
 //
 //	@Summary		Etkinliğe başvur
-//	@Description	Girişli kişi kendi adına etkinliğe kaydolur; bilet yayımlanmış ve başvurusu açık etkinlikte yazılır. Gövde isteğe bağlı: joinWaitlist true dolu etkinlikte bekleme listesine yazar; gönderilmezse dolu etkinlik 409 event_full (waitlistEnabled istemciye bekleme listesini önerip öneremeyeceğini söyler). Kişinin iptal edilmiş bileti yeniden açılır (yeni bağlantı ve QR, posta yeniden). Bilet zaten varsa kodsuz 409 (yayımlanmış sky-app bunu "zaten kayıtlı" okur), bekleme listesindeyse 409 ticket_waitlisted. Yetki: girişli her kişi.
+//	@Description	Çağıran kişi kendi adına etkinliğe kaydolur; bilet yayımlanmış ve başvuruya açık etkinlikte yazılır. Gövde isteğe bağlıdır: etkinlik doluysa joinWaitlist true kişiyi bekleme listesine yazar, gönderilmezse başvuru reddedilir (problemdeki waitlistEnabled bekleme listesinin açık olup olmadığını söyler). Kişinin iptal edilmiş bileti varsa yeniden açılır: yeni bağlantı, yeni QR ve bilet e-postası.
+//	@Description
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez.
 //	@ID				applyToEvent
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -154,9 +156,9 @@ func ticketError(c fiber.Ctx, err error) error {
 //	@Success		201		{object}	ticket.Ticket
 //	@Failure		400		{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, token'ın öznesi kimlik değil (token_subject_invalid)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
-//	@Failure		409		{object}	openapi.Problem	"Bilet zaten var (kodsuz), bekleme listesinde (ticket_waitlisted), etkinlik dolu (event_full; waitlistEnabled), taslak (event_not_published), iptal edilmiş (event_cancelled) ya da başvuru kapalı (registration_closed)"
-//	@Failure		503		{object}	openapi.Problem	"Bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da çağıran kişinin göremediği bir taslak"
+//	@Failure		409		{object}	openapi.Problem	"Bilet zaten var (code alanı yok), bilet bekleme listesinde (ticket_waitlisted), etkinlik dolu (event_full; waitlistEnabled), taslak (event_not_published), iptal edilmiş (event_cancelled) ya da başvuruya kapalı (registration_closed)"
+//	@Failure		503		{object}	openapi.Problem	"Sunucu bilet durumunu tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/applications/me [post]
 func (h *TicketHandler) Apply(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -184,7 +186,9 @@ func (h *TicketHandler) Apply(c fiber.Ctx) error {
 // person on the Event.
 //
 //	@Summary		Kişiyi etkinliğe ekle
-//	@Description	Yönetim panelinin "Katılımcı ekle"si: kişiye etkinlikte bilet yazar; taslak etkinlikte de çalışır (görebilene), iptal edilmiş etkinlikte 409 event_cancelled. Kapasite aşılabilir: yanıttaki overCapacity paneli uyarır. Kişinin bekleme listesindeki bileti öne alınır, iptal edilmişi yeniden açılır; etkin bileti varsa kodsuz 409. Kişi core'da yoksa dizinden okunup kaydı açılır; dizinde de yoksa 404. Yetki: ticket:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Kişiye etkinlikte bilet yazar; taslak etkinlikte de çalışır. Kapasite aşılabilir; aşıldığında yanıttaki overCapacity true olur. Kişinin bekleme listesindeki bileti öne alınır, iptal edilmiş bileti yeniden açılır; kişinin core kaydı yoksa kulüp dizininden okunup açılır.
+//	@Description
+//	@Description	Yetki: ticket:manage rolü, ADMIN ya da YK grubu; etkinliğin düzenleyen ekiplerinden birinin lideri ya da ortak düzenleyen kişi.
 //	@ID				applyForUser
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -195,9 +199,9 @@ func (h *TicketHandler) Apply(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz (invalid_id) ya da sıfır kişi kimliği (user_id_invalid)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğe kişi ekleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da kişi yok, ya da görülemeyen taslak"
-//	@Failure		409		{object}	openapi.Problem	"Kişinin etkin bileti zaten var (kodsuz) ya da etkinlik iptal edilmiş (event_cancelled)"
-//	@Failure		503		{object}	openapi.Problem	"Bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da kişi yok, ya da etkinlik çağıran kişinin göremediği bir taslak"
+//	@Failure		409		{object}	openapi.Problem	"Kişinin etkin bileti zaten var (code alanı yok) ya da etkinlik iptal edilmiş (event_cancelled)"
+//	@Failure		503		{object}	openapi.Problem	"Sunucu bilet durumunu tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/applications/users/{userId} [post]
 func (h *TicketHandler) ApplyForOther(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -222,7 +226,9 @@ func (h *TicketHandler) ApplyForOther(c fiber.Ctx) error {
 // ListAssignableUsers finds the people "Katılımcı ekle" may add.
 //
 //	@Summary		Eklenebilecek kişileri ara
-//	@Description	"Katılımcı ekle" için kişi arar: adında, soyadında ya da e-postasında q geçen kişiler (kulüp dizini ve core'un kayıtları), soyada göre sıralı, en çok 20. q iki karakterden kısaysa boş liste. Yetki: ticket:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi.
+//	@Description	Etkinliğe eklenebilecek kişileri arar: adında, soyadında ya da e-postasında q geçen kişiler (kulüp dizini ve core kayıtları), soyada göre sıralı, en çok 20 sonuç. q iki karakterden kısaysa boş liste döner.
+//	@Description
+//	@Description	Yetki: ticket:manage rolü, ADMIN ya da YK grubu; etkinliğin düzenleyen ekiplerinden birinin lideri ya da ortak düzenleyen kişi.
 //	@ID				listAssignableUsers
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -233,7 +239,7 @@ func (h *TicketHandler) ApplyForOther(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz (invalid_id)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğe kişi ekleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da çağıran kişinin göremediği bir taslak"
 //	@Router			/events/{eventId}/assignable-users [get]
 func (h *TicketHandler) ListAssignableUsers(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -253,8 +259,10 @@ func (h *TicketHandler) ListAssignableUsers(c fiber.Ctx) error {
 
 // ListDoorEvents lists the Events whose door the caller may work.
 //
-//	@Summary		Kapısında çalışılabilen etkinlikleri listele
-//	@Description	Kişinin kapısında yoklama alabildiği yayımlanmış etkinlikler (taslak ve iptal edilmiş olanlar gelmez); kapı uygulamaları buradan etkinlik seçer. Yetki: girişli her kişi; liste, etkinliğin kapısında yoklama alabilenin etkinlikleridir: ticket:validate (ya da ADMIN, YK grubu) hepsini görür, kapı görevlisi, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi kendi etkinliklerini; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri ekibin etkinliklerini.
+//	@Summary		Kapıda çalışılabilen etkinlikleri listele
+//	@Description	Çağıran kişinin kapısında yoklama alabildiği yayımlanmış etkinlikleri listeler; taslak ve iptal edilmiş etkinlikler gelmez. ticket:validate rolü, ADMIN ya da YK grubu bütün etkinlikleri görür; kapı görevlisi, düzenleyen ekiplerden birinin lideri ve ortak düzenleyen kişi kendi etkinliklerini; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyeleri o ekibin etkinliklerini.
+//	@Description
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez.
 //	@ID				listDoorEvents
 //	@Tags			Kapı
 //	@Security		keycloak
@@ -277,7 +285,9 @@ func (h *TicketHandler) ListDoorEvents(c fiber.Ctx) error {
 // SearchDoorAttendees finds the Event's attendees at the door desk.
 //
 //	@Summary		Kapıda katılımcı ara
-//	@Description	Kapı masası etkinliğin etkin biletlerinin sahiplerini arar: q bilet kodu (XXXX-XXXX) ise yalnız o bilet, değilse adında ya da e-postasında q geçenler; bulunamazsa kulüp dizininde eşleşen üyelerin biletleri. Ada göre sıralı, en çok 20; q iki karakterden kısaysa boş liste. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Etkinliğin etkin biletlerinin sahiplerini arar: q bilet koduysa (XXXX-XXXX) yalnız o bilet, değilse adında ya da e-postasında q geçenler; sonuç yoksa kulüp dizininde eşleşen üyelerin biletleri gelir. Ada göre sıralı, en çok 20 sonuç; q iki karakterden kısaysa boş liste döner.
+//	@Description
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				searchDoorAttendees
 //	@Tags			Kapı
 //	@Security		keycloak
@@ -288,7 +298,7 @@ func (h *TicketHandler) ListDoorEvents(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz (invalid_id)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Kapıda yoklama yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da çağıran kişinin göremediği bir taslak"
 //	@Router			/events/{eventId}/door-attendees [get]
 func (h *TicketHandler) SearchDoorAttendees(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -320,7 +330,9 @@ type guestApplied struct {
 // the old token-less internal hop's answer, off since 2026-12-03.
 //
 //	@Summary		Misafir ekle
-//	@Description	Etkinliğe misafir (hesabı olmayan kişi) bileti yazar; o e-postanın bileti zaten varsa onu bulur (ad ya da telefon güncellenebilir), iptal edilmişse yeniden açar. firstName, lastName ve email zorunlu. Rota Bearer'dan önce kayıtlıdır ve token'ı isteğe bağlı okur, ama yanıt yalnız token'lı çağırana gider: token'sız istek gövdesiz 404 alır (rota yokmuş gibi), doğrulanamayan token 401. Geçerli token'la kişi etkinliğin işletmecisi olmalıdır: event:manage ya da ticket:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, etkinliği düzenleyebilen üye ya da Ortak düzenleyici kişi; başka kişi ve her servis hesabı 403 alır. İşletmeci taslağa da ekler, başvurusu kapanmış etkinliğe de; kapasite aşılabilir (overCapacity). İptal edilmiş etkinlik 409 event_cancelled. consents alanı misafirin işaretlediği iletişim izinleridir: her biri amaç adı ya da {purpose, textVersion}; kaydedilemeyen alan 400 ve bilet yazılmaz, bilet yazıldıktan sonra izin geçici bir nedenle kaydedilemezse 503 consent_not_recorded (istek yeniden gönderilir, bileti bulur). Token öznesi başına bütçe: 10 dakikada 60 istek ve günde 300 yanıtlanmış başvuru; aşılınca 429 (guest_apply_rate_limited, retryAfterSeconds).
+//	@Description	Etkinliğe misafir (hesabı olmayan kişi) bileti yazar; firstName, lastName ve email zorunludur. O e-postanın bileti zaten varsa onu döndürür (ad ya da telefon güncellenebilir), iptal edilmişse yeniden açar; taslak ya da başvuruya kapalı etkinlikte de çalışır ve kapasite aşılabilir (overCapacity). consents misafirin işaretlediği iletişim izinleridir (amaç adı ya da {purpose, textVersion}); izin alanı geçersizse istek 400 alır ve bilet yazılmaz, bilet yazıldıktan sonra izin kaydedilemezse aynı istek yeniden gönderilebilir, var olan bilet bulunur. Token'sız istek gövdesiz 404 alır; kişi başına 10 dakikada 60 istek ve günde 300 yanıtlanan başvuru yapılabilir.
+//	@Description
+//	@Description	Yetki: event:manage ya da ticket:manage rolü, ADMIN ya da YK grubu; düzenleyen ekiplerden birinin lideri, etkinliği düzenleyebilen üye ya da ortak düzenleyen kişi. Servis hesabı çağıramaz.
 //	@ID				applyGuest
 //	@Tags			Başvurular ve biletler
 //	@Security
@@ -331,11 +343,11 @@ type guestApplied struct {
 //	@Success		201		{object}	ticket.Ticket
 //	@Failure		400		{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, eksik alan (guest_fields_required; fields), izin alanı geçersiz (consent_invalid), metin sürümü bilinmiyor (consent_text_unknown) ya da amaç alınmıyor (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Gönderilen token doğrulanamadı"
-//	@Failure		403		{object}	openapi.Problem	"Etkinliğin işletmecisi değil ya da servis hesabı"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak; token'sız istek gövdesiz 404 alır"
+//	@Failure		403		{object}	openapi.Problem	"Etkinliği yürütme yetkisi yok ya da servis hesabı"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da çağıran kişinin göremediği bir taslak; token'sız istek gövdesiz 404 alır"
 //	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled)"
-//	@Failure		429		{object}	openapi.Problem	"Token öznesinin bütçesi aşıldı (guest_apply_rate_limited)"
-//	@Failure		503		{object}	openapi.Problem	"Bilet yazıldı ama iletişim izni kaydedilemedi (consent_not_recorded); bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Failure		429		{object}	openapi.Problem	"Kişi başına sınır aşıldı (guest_apply_rate_limited; retryAfterSeconds)"
+//	@Failure		503		{object}	openapi.Problem	"Bilet yazıldı ama iletişim izni kaydedilemedi (consent_not_recorded) ya da sunucu bilet durumunu tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/applications/guest [post]
 func (h *TicketHandler) ApplyGuest(c fiber.Ctx) error {
 	eventID, err := uuid.Parse(c.Params("eventId"))
@@ -372,18 +384,20 @@ func (h *TicketHandler) ApplyGuest(c fiber.Ctx) error {
 // caller is checked as before (401, 403); the request is never read, kept
 // or logged, and the answer is 204.
 //
-//	@Summary		Form yanıtını bildir (eski)
-//	@Description	Forms servisinin eski HTTP yanıt bildirimi. Biletleri artık Forms'un core.forms olayları yazar; bu rota yalnız Forms'un eski göndericisini susturmak için kalır ve Forms onu bırakınca ticket:forms ile birlikte kalkar. Çağıran eskisi gibi denetlenir (401, 403); istek okunmaz, saklanmaz, günlüğe yazılmaz ve yanıt her zaman 204. Yalnız Forms'un servis hesabı (ticket:forms) çağırır; başka ürünün servis hesabı da 403. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Summary		Form yanıtını bildir (kullanımdan kalktı)
+//	@Description	Kullanımdan kalktı: biletler artık bu uçla yazılmaz. İstek okunmaz ve saklanmaz; yetkili çağrı her zaman 204 alır.
+//	@Description
+//	@Description	Yetki: ticket:forms rolü olan Forms servis hesabı; başka ürünün servis hesabı 403 alır. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				recordFormResponse
 //	@Tags			Etkinlik formları
 //	@Security		keycloakApp[ticket:forms]
 //	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
 //	@Deprecated
 //	@Produce		json
-//	@Param			formId	path	string	true	"Formun kimliği; okunmaz"
+//	@Param			formId	path	string	true	"Form kimliği; okunmaz"
 //	@Success		204	"Bildirim alındı (okunmadan)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Forms'un servis hesabı değil ya da ticket:forms yok"
+//	@Failure		403	{object}	openapi.Problem	"Forms servis hesabı değil ya da ticket:forms rolü yok"
 //	@Router			/forms/{formId}/responses [post]
 func (h *TicketHandler) RecordFormResponse(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -399,12 +413,14 @@ func (h *TicketHandler) RecordFormResponse(c fiber.Ctx) error {
 // Mine is GET /v1/tickets/me: the caller's own Tickets.
 //
 //	@Summary		Kendi biletlerini listele
-//	@Description	Girişli kişinin biletleri, etkinlikleriyle: varsayılan yalnız etkinler; include=waitlisted,cancelled bekleme listesindekileri ve iptal edilmişleri de ekler (eski istemci iptal edilmiş bilet görmez). Her bilette ticketUrl (bilet sayfası), qrToken (bilet QR'ı), cancellable (kişi şimdi iptal edebilir mi) ve varsa geri bildirim bağlantıları gelir. Yetki: girişli her kişi, yalnız kendi biletleri.
+//	@Description	Çağıran kişinin biletlerini etkinlikleriyle döner; varsayılan olarak yalnız etkin biletler gelir, include=waitlisted,cancelled bekleme listesindeki ve iptal edilmiş biletleri de ekler. Her bilette bilet sayfası bağlantısı (ticketUrl), bilet QR'ı (qrToken), kişinin bileti şimdi iptal edip edemeyeceği (cancellable) ve varsa geri bildirim bağlantıları gelir.
+//	@Description
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi biletleri için.
 //	@ID				listMyTickets
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			include	query		string	false	"Virgülle ayrılmış ek durumlar: waitlisted, cancelled (active hep gelir)"
+//	@Param			include	query		string	false	"Virgülle ayrılmış ek durumlar: waitlisted, cancelled; etkin biletler her zaman gelir"
 //	@Success		200		{array}		ticket.Ticket
 //	@Failure		400		{object}	openapi.Problem	"include geçersiz (invalid_query) ya da token'ın öznesi kimlik değil (token_subject_invalid)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
@@ -429,7 +445,9 @@ func (h *TicketHandler) Mine(c fiber.Ctx) error {
 // a status.
 //
 //	@Summary		Etkinliğin biletlerini listele
-//	@Description	Etkinliğin biletleri, sahipleriyle (üyenin adı ve e-postası; misafirin kendi alanları). status varsayılan active; waitlisted, cancelled ya da hepsi için all. Yetki: etkinliğin biletlerini okuyabilen: ticket:manage (ya da ADMIN, YK grubu; Privileged okuyucu DK, global:read de), düzenleyici ekiplerden birinin Lideri, certificate:issue taşıyan üyesi ya da etkinliği düzenleyebilen üyesi, Ortak düzenleyici kişi.
+//	@Description	Etkinliğin biletlerini sahipleriyle döner: üyenin adı ve e-postası, misafirin girdiği bilgiler. status varsayılan olarak active; waitlisted, cancelled ya da hepsi için all.
+//	@Description
+//	@Description	Yetki: ticket:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur); düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi; ortak düzenleyen kişi.
 //	@ID				listEventTickets
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -440,8 +458,8 @@ func (h *TicketHandler) Mine(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Kimlik (invalid_id) ya da status (invalid_query) geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğin biletlerini okuma yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
-//	@Failure		503	{object}	openapi.Problem	"Bilet deposu durum tutmuyor (ticket_status_unavailable)"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da çağıran kişinin göremediği bir taslak"
+//	@Failure		503	{object}	openapi.Problem	"Sunucu bilet durumunu tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/tickets [get]
 func (h *TicketHandler) ListByEvent(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -475,7 +493,9 @@ func (h *TicketHandler) ListByEvent(c fiber.Ctx) error {
 // the door desk checks in a Ticket it picked.
 //
 //	@Summary		Bileti oturumda yoklamaya al
-//	@Description	Kapı masası seçtiği biletin oturumdaki yoklamasını alır; biletin o gün mekân girişi yoksa o da yazılır. Yalnız etkin bilet girer. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Seçilen biletin oturumdaki yoklamasını alır; biletin o gün mekân girişi yoksa o da yazılır. Yalnız etkin bilet yoklamaya alınır.
+//	@Description
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				checkInTicket
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -486,8 +506,8 @@ func (h *TicketHandler) ListByEvent(c fiber.Ctx) error {
 //	@Failure		400			{object}	openapi.Problem	"Kimlik geçersiz (invalid_id) ya da oturum biletin etkinliğinde değil (session_not_in_event)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed; reason: event_not_published, event_cancelled)"
-//	@Failure		404			{object}	openapi.Problem	"Bilet ya da oturum yok, ya da görülemeyen taslak"
-//	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+//	@Failure		404			{object}	openapi.Problem	"Bilet ya da oturum yok, ya da etkinlik çağıran kişinin göremediği bir taslak"
+//	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), bilet iptal edilmiş (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
 //	@Router			/tickets/{ticketId}/sessions/{sessionId}/check-in [post]
 func (h *TicketHandler) CheckIn(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -514,7 +534,9 @@ func (h *TicketHandler) CheckIn(c fiber.Ctx) error {
 // the Ticket had none at the Session; the rest as CheckIn.
 //
 //	@Summary		Biletin yoklamasını geri al
-//	@Description	Kapı masası biletin oturumdaki yanlış yoklamasını geri alır; biletin o oturumda yoklaması yoksa 404. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Biletin oturumdaki yoklamasını geri alır; biletin o oturumda yoklaması yoksa 404 döner.
+//	@Description
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				undoTicketCheckIn
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -523,8 +545,8 @@ func (h *TicketHandler) CheckIn(c fiber.Ctx) error {
 //	@Success		204			"Geri alındı"
 //	@Failure		400			{object}	openapi.Problem	"Kimlik geçersiz (invalid_id) ya da oturum biletin etkinliğinde değil (session_not_in_event)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı: taslak, iptal edilmiş etkinlik (session_closed)"
-//	@Failure		404			{object}	openapi.Problem	"Bilet, oturum ya da yoklama yok, ya da görülemeyen taslak"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da etkinlik taslak veya iptal edilmiş (session_closed)"
+//	@Failure		404			{object}	openapi.Problem	"Bilet, oturum ya da yoklama yok, ya da etkinlik çağıran kişinin göremediği bir taslak"
 //	@Router			/tickets/{ticketId}/sessions/{sessionId}/check-in [delete]
 func (h *TicketHandler) UndoCheckIn(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -550,16 +572,18 @@ func (h *TicketHandler) UndoCheckIn(c fiber.Ctx) error {
 // resolve and scan answers carry. 404 for a check-in of another Session.
 //
 //	@Summary		Yoklamayı geri al
-//	@Description	Kapıda alınmış bir yoklamayı kendi kimliğiyle geri alır (kapı etkinliği, resolve ve scan yanıtlarındaki id). Mekân girişi kipinde (venue) aynı id günün mekân girişini (kind entry) geri alır. Başka oturumun yoklaması 404. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Bir yoklamayı kendi kimliğiyle geri alır: oturumun yoklama listesindeki, kapıda bulma ve tarama yanıtlarındaki id. Etkinlik mekân girişi kipindeyse kind: entry satırının id'si günün mekân girişini geri alır. Başka oturumun yoklaması 404 döner.
+//	@Description
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				deleteSessionCheckIn
 //	@Tags			Oturumlar
 //	@Security		keycloak
 //	@Param			sessionId	path	string	true	"Oturum kimliği"	format(uuid)
-//	@Param			checkInId	path	string	true	"Yoklama (ya da mekân girişi) kimliği"	format(uuid)
+//	@Param			checkInId	path	string	true	"Yoklama ya da mekân girişi kimliği"	format(uuid)
 //	@Success		204			"Geri alındı"
 //	@Failure		400			{object}	openapi.Problem	"Kimlik geçersiz (invalid_id) ya da oturum biletin etkinliğinde değil (session_not_in_event)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı: taslak, iptal edilmiş etkinlik (session_closed)"
+//	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da etkinlik taslak veya iptal edilmiş (session_closed)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum, yoklama ya da bilet yok"
 //	@Router			/sessions/{sessionId}/check-ins/{checkInId} [delete]
 func (h *TicketHandler) UndoCheckInByID(c fiber.Ctx) error {
@@ -601,8 +625,10 @@ type resolveCheckInBody struct {
 // CheckInMe is POST /v1/sessions/{sessionId}/check-in/me: the caller's own
 // check-in by the Session QR.
 //
-//	@Summary		Kendi yoklamanı al
-//	@Description	Girişli kişi oturumda kendi biletiyle yoklama alır (oturum QR'ı). Gövde isteğe bağlı: doorToken okutulan kapı ya da yoklama QR'ının dq değeridir; SESSION_QR_MODE=qr iken zorunlu. Token gönderilince (ya da qr kipinde) oturumun zaman penceresi de denetlenir. Yetki: etkinlikte etkin bileti olan herkes.
+//	@Summary		Kendi biletiyle yoklama al
+//	@Description	Çağıran kişi oturumda kendi biletiyle yoklama alır. Gövde isteğe bağlıdır: doorToken okutulan kapı ya da yoklama QR'ının dq değeridir ve sunucu QR zorunlu kipteyse gereklidir. doorToken gönderildiğinde oturumun zaman penceresi de denetlenir.
+//	@Description
+//	@Description	Yetki: etkinlikte etkin bileti olan kişi.
 //	@ID				checkInSelf
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -614,8 +640,8 @@ type resolveCheckInBody struct {
 //	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, token'ın öznesi kimlik değil (token_subject_invalid)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Oturum açık değil (session_closed; reason: event_not_published, event_cancelled) ya da QR gerekli, geçersiz, süresi dolmuş, kullanım hakkı bitmiş (door_qr_required, door_qr_invalid, door_qr_expired, door_qr_used_up)"
-//	@Failure		404			{object}	openapi.Problem	"Oturum ya da bilet yok, ya da görülemeyen taslağın"
-//	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+//	@Failure		404			{object}	openapi.Problem	"Oturum ya da bilet yok, ya da etkinlik çağıran kişinin göremediği bir taslak"
+//	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), bilet iptal edilmiş (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
 //	@Router			/sessions/{sessionId}/check-in/me [post]
 func (h *TicketHandler) CheckInMe(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -643,7 +669,9 @@ func (h *TicketHandler) CheckInMe(c fiber.Ctx) error {
 // check-in on the page the door or attendance QR opens.
 //
 //	@Summary		Misafir yoklaması al
-//	@Description	Kapı ya da yoklama QR'ının açtığı sayfada kişi kendi yoklamasını alır: biletinin yazıldığı e-postayla (misafir ya da üyenin hesap e-postası: birincil, okul) ya da biletinin erişim anahtarıyla (ticketKey). Giriş gerekmez; token gönderilmesi gerekmez, gönderilirse geçerli olmalı. GUEST_SELF_CHECKIN_MODE=qr iken doorToken zorunlu; ticketKey ve üyenin e-postası her kipte doorToken ister. Bilet bulunamazsa 404 guest_ticket_not_found, etkinlik kayıt alıyorsa registrationUrl ile. Başarısız istekler bütçelidir: istemci adresi ve e-posta (ya da anahtar) başına, sonra istemci adresi başına; aşılınca 429 (guest_check_in_rate_limited, retryAfterSeconds).
+//	@Description	Kapı ya da yoklama QR'ının açtığı sayfada kişi kendi yoklamasını alır: biletin yazıldığı e-postayla (misafirin e-postası ya da üyenin birincil veya okul e-postası) ya da biletin erişim anahtarıyla (ticketKey). Sunucu QR zorunlu kipteyse doorToken gerekir; ticketKey ve üye e-postası her durumda doorToken ister. Bilet bulunamazsa, etkinlik kayıt alıyorsa problem registrationUrl taşır; başarısız denemeler istemci adresi ve e-posta (ya da anahtar) başına, sonra istemci adresi başına sınırlıdır.
+//	@Description
+//	@Description	Yetki: gerekmez. Token gönderilirse geçerli olmalıdır.
 //	@ID				checkInGuest
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -656,9 +684,9 @@ func (h *TicketHandler) CheckInMe(c fiber.Ctx) error {
 //	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, e-posta ya da anahtar yok (email_or_ticket_key_required)"
 //	@Failure		401			{object}	openapi.Problem	"Gönderilen token geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Oturum açık değil (session_closed) ya da QR gerekli, geçersiz, süresi dolmuş, kullanım hakkı bitmiş (door_qr_required, door_qr_invalid, door_qr_expired, door_qr_used_up)"
-//	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da bilet bulunamadı (guest_ticket_not_found)"
-//	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
-//	@Failure		429			{object}	openapi.Problem	"Başarısız deneme bütçesi aşıldı (guest_check_in_rate_limited)"
+//	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da bilet bulunamadı (guest_ticket_not_found; registrationUrl)"
+//	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), bilet iptal edilmiş (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+//	@Failure		429			{object}	openapi.Problem	"Başarısız deneme sınırı aşıldı (guest_check_in_rate_limited; retryAfterSeconds)"
 //	@Router			/sessions/{sessionId}/check-in/guest [post]
 func (h *TicketHandler) CheckInGuest(c fiber.Ctx) error {
 	sessionID, err := uuid.Parse(c.Params("sessionId"))
@@ -691,7 +719,9 @@ func (h *TicketHandler) CheckInGuest(c fiber.Ctx) error {
 // projection screen instead, with its own use cap.
 //
 //	@Summary		Kapı QR'ı üret
-//	@Description	Kapıdaki ekran için imzalı, kısa ömürlü kapı QR'ı (use=door, varsayılan), projeksiyon için yoklama QR'ı (use=display, kendi kullanım sınırıyla) ya da basılabilir sabit QR (use=static; DOOR_QR_STATIC=off değilse ve oturumun başlangıç ve bitişi varsa, validFrom ile validUntil arasında geçerli). Ekran refreshAfterSeconds sonra yenisini ister. svg=1 ile QR'ın SVG çizimi de svg alanında gelir. Kişi başına dakikada 30 üretim; aşılınca 429 (door_qr_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Kapı ekranı için imzalı, kısa ömürlü kapı QR'ı (use=door, varsayılan), projeksiyon için kendi kullanım sınırı olan yoklama QR'ı (use=display) ya da basılabilir sabit QR (use=static) üretir. Sabit QR, bu ortamda açıksa ve oturumun başlangıç ve bitiş saati varsa üretilir ve validFrom ile validUntil arasında geçerlidir; ekran refreshAfterSeconds sonra yenisini ister. svg=1 ile QR'ın SVG çizimi svg alanında gelir; kişi başına dakikada 30 QR üretilebilir.
+//	@Description
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				mintDoorQR
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -700,11 +730,11 @@ func (h *TicketHandler) CheckInGuest(c fiber.Ctx) error {
 //	@Param			use			query		string	false	"QR türü"	Enums(door,display,static)	default(door)
 //	@Param			svg			query		string	false	"1, true ya da yes: svg alanı da gelir"
 //	@Success		201			{object}	DoorQRWithSVG	"svg alanı yalnız svg=1 ile"
-//	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da use (invalid_query) geçersiz, sabit QR kapalı (door_qr_static_off) ya da oturumun saatleri yok (session_times_required)"
+//	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da use (invalid_query) geçersiz, sabit QR bu ortamda kapalı (door_qr_static_off) ya da oturumun saatleri yok (session_times_required)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
-//	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da görülemeyen taslağın"
-//	@Failure		429			{object}	openapi.Problem	"Üretim bütçesi aşıldı (door_qr_rate_limited)"
+//	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da etkinlik çağıran kişinin göremediği bir taslak"
+//	@Failure		429			{object}	openapi.Problem	"Üretim sınırı aşıldı (door_qr_rate_limited)"
 //	@Router			/sessions/{sessionId}/door-qr [post]
 func (h *TicketHandler) MintDoorQR(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -756,8 +786,10 @@ type doorQRWithSVG struct {
 // door desk finds a Ticket by its code, its holder or a name or e-mail and
 // checks it in.
 //
-//	@Summary		Kapı masasında bul ve yoklama al
-//	@Description	Kapı masası bileti bulur ve yoklamasını alır: query bilet kodu, ad soyad ya da e-posta (önce bilet kodu denenir); personId kişinin kimliği. Biri gerekli. Birden çok bilet eşleşirse 409 ambiguous_match. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Summary		Kapıda bul ve yoklama al
+//	@Description	Bileti bulur ve oturum yoklamasını alır: query bilet kodu, ad soyad ya da e-postadır (önce bilet kodu denenir), personId kişinin kimliğidir; biri gereklidir. Birden çok bilet eşleşirse yoklama alınmaz.
+//	@Description
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				resolveDoorCheckIn
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -769,8 +801,8 @@ type doorQRWithSVG struct {
 //	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, personId kimlik değil (door_target_invalid), arama boş (door_query_required)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
-//	@Failure		404			{object}	openapi.Problem	"Oturum ya da bilet yok, ya da görülemeyen taslağın"
-//	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), birden çok eşleşme (ambiguous_match), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+//	@Failure		404			{object}	openapi.Problem	"Oturum ya da bilet yok, ya da etkinlik çağıran kişinin göremediği bir taslak"
+//	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), birden çok eşleşme (ambiguous_match), bilet iptal edilmiş (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
 //	@Router			/sessions/{sessionId}/check-in/resolve [post]
 func (h *TicketHandler) ResolveAndCheckIn(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -803,8 +835,10 @@ func (h *TicketHandler) ResolveAndCheckIn(c fiber.Ctx) error {
 // DoorActivity is GET /v1/sessions/{sessionId}/check-ins: the door's latest
 // check-ins at the Session and how many it has.
 //
-//	@Summary		Kapı etkinliğini listele
-//	@Description	Oturumun son 20 yoklaması (en yenisi önce) ve toplamı. Mekân girişi kipinde (venue) günün mekân girişleri de kind entry ile gelir; kind=check_in yalnız oturumun yoklamalarını verir. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Summary		Oturumun son yoklamalarını listele
+//	@Description	Oturumun son 20 yoklamasını (en yenisi önce) ve toplam sayısını döner. Etkinlik mekân girişi kipindeyse günün mekân girişleri de kind: entry ile gelir; kind=check_in yalnız oturum yoklamalarını verir.
+//	@Description
+//	@Description	Yetki: ticket:validate rolü, ADMIN ya da YK grubu; etkinliğin kapı görevlisi; düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; kapı taraması açık olan sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi.
 //	@ID				listSessionCheckIns
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -815,7 +849,7 @@ func (h *TicketHandler) ResolveAndCheckIn(c fiber.Ctx) error {
 //	@Failure		400			{object}	openapi.Problem	"Kimlik (invalid_id) ya da kind (invalid_query) geçersiz"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok"
-//	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da görülemeyen taslağın"
+//	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da etkinlik çağıran kişinin göremediği bir taslak"
 //	@Router			/sessions/{sessionId}/check-ins [get]
 func (h *TicketHandler) DoorActivity(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -846,7 +880,9 @@ func (h *TicketHandler) DoorActivity(c fiber.Ctx) error {
 // Get is GET /v1/tickets/{id}.
 //
 //	@Summary		Bileti al
-//	@Description	Bileti etkinliğiyle döner. Yetki: biletin sahibi (taslak etkinlikteki kendi bileti de), ya da etkinliğin biletlerini okuyabilen: ticket:manage (ya da ADMIN, YK grubu; Privileged okuyucu DK, global:read de), düzenleyici ekiplerden birinin Lideri, certificate:issue taşıyan üyesi ya da etkinliği düzenleyebilen üyesi, Ortak düzenleyici kişi.
+//	@Description	Bileti etkinliğiyle döner.
+//	@Description
+//	@Description	Yetki: biletin sahibi (taslak etkinlikte de); ya da ticket:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur); düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi; ortak düzenleyen kişi.
 //	@ID				getTicket
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -856,7 +892,7 @@ func (h *TicketHandler) DoorActivity(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Bileti okuma yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Bilet yok ya da görülemeyen taslağın"
+//	@Failure		404	{object}	openapi.Problem	"Bilet yok ya da etkinlik çağıran kişinin göremediği bir taslak"
 //	@Router			/tickets/{id} [get]
 func (h *TicketHandler) Get(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -878,7 +914,9 @@ func (h *TicketHandler) Get(c fiber.Ctx) error {
 // person registered?".
 //
 //	@Summary		Kişinin etkinlikteki biletini al
-//	@Description	Kişinin etkinlikteki etkin biletini döner; iptal edilmiş ya da bekleme listesindeki bilet 404 (sky-app 200'ü "Kayıtlısın" okur, kişi yeniden kaydolabilsin). Yetki: kişinin kendisi, ya da etkinliğin biletlerini okuyabilen: ticket:manage (ya da ADMIN, YK grubu; Privileged okuyucu DK, global:read de), düzenleyici ekiplerden birinin Lideri, certificate:issue taşıyan üyesi ya da etkinliği düzenleyebilen üyesi, Ortak düzenleyici kişi.
+//	@Description	Kişinin etkinlikteki etkin biletini döner; bilet iptal edilmişse ya da bekleme listesindeyse 404 döner.
+//	@Description
+//	@Description	Yetki: kişinin kendisi; ya da ticket:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur); düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi; ortak düzenleyen kişi.
 //	@ID				getUserEventTicket
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -889,7 +927,7 @@ func (h *TicketHandler) Get(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz (invalid_id)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Bileti okuma yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Etkin bilet yok ya da görülemeyen taslak"
+//	@Failure		404		{object}	openapi.Problem	"Etkin bilet yok ya da etkinlik çağıran kişinin göremediği bir taslak"
 //	@Router			/tickets/user/{userId}/event/{eventId} [get]
 func (h *TicketHandler) ByUserEvent(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -925,13 +963,15 @@ const ticketSearchDeprecation = "@1795478400"
 // TicketSearchPath, still answered.
 //
 //	@Summary		Bilet sahibine göre biletleri listele
-//	@Description	userId'nin (kişi kimliği) etkin biletleri; email ile o adresin biletleri (hesabının ve misafir olarak yazılanlar), ikisi birlikteyse kesişimleri. email bu yolda eskidir (adres erişim kayıtlarına düşer): yanıtı Deprecation ve Link (successor-version: POST /tickets/search) başlıklarıyla gelir; yeni istemci POST /tickets/search kullanır. Biri gerekli (ticket_query_required). Kendi biletlerini herkes görür; başkasınınkilerden yalnız okuyabildikleri gelir (ticket:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read hepsini; düzenleyici ekip Lideri, certificate:issue taşıyan ya da etkinliği düzenleyebilen üye, Ortak düzenleyici kişi kendi etkinliklerininkini). Görülebilen bilet yoksa ve kişi ne bilet okuyucu ne bir ekibin Lideri ise 403. Panel kişinin biletlerini POST /tickets/search ile okur.
+//	@Description	userId verilirse kişinin etkin biletlerini, email verilirse o adresin biletlerini (hesabın biletleri ve misafir biletleri), ikisi birlikteyse kesişimini döner; biri gereklidir. email ile sorgu kullanımdan kalktı: yanıtta Deprecation ve Link başlıkları gelir, yerine POST /tickets/search kullanılır. Başkasının biletlerinden yalnız çağıranın okuyabildikleri gelir; görülebilen bilet yoksa ve çağıran ne bilet okuyabilir ne de bir ekibin lideriyse 403 döner.
+//	@Description
+//	@Description	Yetki: kendi biletleri için kişi token'ı; ek rol gerekmez. Başkasının biletlerini ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü hepsinde; düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi ve ortak düzenleyen kişi kendi etkinliklerinde okur.
 //	@ID				listTickets
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			userId	query		string	false	"Bilet sahibinin kimliği"	format(uuid)
-//	@Param			email	query		string	false	"Eski: bilet sahibinin e-postası; POST /tickets/search gövdesinde gönderin"
+//	@Param			email	query		string	false	"Bilet sahibinin e-postası; kullanımdan kalktı, POST /tickets/search gövdesinde gönderilir"
 //	@Success		200		{array}		ticket.Ticket
 //	@Header			200		{string}	Deprecation	"email ile: @1795478400 (RFC 9745)"
 //	@Header			200		{string}	Link		"email ile: POST /v1/tickets/search, rel successor-version"
@@ -957,7 +997,9 @@ type ticketSearchBody struct {
 // body.
 //
 //	@Summary		Bilet sahibine göre biletleri ara
-//	@Description	GET /tickets'ın gövdeli biçimi (e-posta adres çubuğuna ve erişim kayıtlarına düşmesin): userId'nin etkin biletleri; email ile o adresin biletleri (hesabının ve misafir olarak yazılanlar), ikisi birlikteyse kesişimleri. Biri gerekli (ticket_query_required). Kendi biletlerini herkes görür; başkasınınkilerden yalnız okuyabildikleri gelir (ticket:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read hepsini; düzenleyici ekip Lideri, certificate:issue taşıyan ya da etkinliği düzenleyebilen üye, Ortak düzenleyici kişi kendi etkinliklerininkini). Görülebilen bilet yoksa ve kişi ne bilet okuyucu ne bir ekibin Lideri ise 403.
+//	@Description	GET /tickets ile aynı sorguyu gövdeyle yapar: userId verilirse kişinin etkin biletlerini, email verilirse o adresin biletlerini (hesabın biletleri ve misafir biletleri), ikisi birlikteyse kesişimini döner; biri gereklidir. Başkasının biletlerinden yalnız çağıranın okuyabildikleri gelir; görülebilen bilet yoksa ve çağıran ne bilet okuyabilir ne de bir ekibin lideriyse 403 döner.
+//	@Description
+//	@Description	Yetki: kendi biletleri için kişi token'ı; ek rol gerekmez. Başkasının biletlerini ticket:manage rolü, ADMIN ya da YK grubu, DK grubu ya da global:read rolü hepsinde; düzenleyen ekiplerden birinin lideri, certificate:issue rolü olan ya da etkinliği düzenleyebilen üyesi ve ortak düzenleyen kişi kendi etkinliklerinde okur.
 //	@ID				searchTickets
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak

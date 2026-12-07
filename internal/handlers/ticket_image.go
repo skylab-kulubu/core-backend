@@ -34,8 +34,10 @@ func ticketImageError(c fiber.Ctx, err error) error {
 
 // Get is GET /v1/events/{id}/ticket-image.
 //
-//	@Summary		Bilet görselini getir
-//	@Description	PDF biletin üst bandındaki görselin seçimi: source auto (kapağın ortası), cover (kapaktan bir bölge) ya da upload (biletin kendi görselinden bir bölge); crop bölge (0–1 arası x, y, w, h), band bandın ölçüsü (182 × 24 mm). coverChanged true: kaydedilen kapak bölgesi artık geçmiyor (kapak değişti, bant yeni kapağın ortasını gösterir). Etkinlik yoksa 404 event_not_found (kodsuz 404 bu ucu bilmeyen eski core'dur). Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi.
+//	@Summary		Bilet görselini al
+//	@Description	PDF biletin üst bandındaki görselin seçimini döner: source auto (kapağın ortası), cover (kapaktan bir bölge) ya da upload (yüklenen görselden bir bölge); crop seçilen bölgedir (0–1 arası x, y, w, h), band bandın ölçüsüdür (182 × 24 mm). coverChanged true ise kapak değişmiştir, kaydedilen bölge kullanılmaz ve bant yeni kapağın ortasını gösterir.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; düzenleyen ekiplerden birinin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi; ortak düzenleyen kişi.
 //	@ID				getEventTicketImage
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -45,7 +47,7 @@ func ticketImageError(c fiber.Ctx, err error) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi taslağı göremiyor (event_not_found)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da çağıran kişinin göremediği bir taslak (event_not_found)"
 //	@Router			/events/{id}/ticket-image [get]
 func (h *TicketImageHandler) Get(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -67,7 +69,9 @@ func (h *TicketImageHandler) Get(c fiber.Ctx) error {
 // coverMediaId, crop: {x, y, w, h}}.
 //
 //	@Summary		Bilet görselini seç
-//	@Description	Bilet bandının görselini seçer ve GET gibi döner. auto seçimi unutur; cover kayıtlı kapaktan bir bölge alır (coverMediaId gönderilirse kayıtlı kapak olmalı); upload, etkinlik amacıyla yüklenmiş ve ekibin kitaplığına uyan bir görselden (mediaId) bölge alır; yalnız yeni görsel denetlenir. Bölge görselin içinde olmalı. Etkinlik yoksa 404 event_not_found. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Bilet bandının görselini seçer ve GET ile aynı yanıtı döner. auto kayıtlı seçimi siler; cover etkinliğin kapağından bir bölge alır (coverMediaId gönderilirse etkinliğin kapağı olmalıdır); upload, etkinlik amacıyla yüklenmiş ve başka bir sahip ekibin etkinliğinde kullanılmayan bir görselden (mediaId) bölge alır. Bölge görselin içinde olmalıdır; yalnız yeni seçilen görsel denetlenir.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; düzenleyen ekiplerden birinin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekibin ya da yönetimi üyelere açık ortak düzenleyen ekibin üyesi; ortak düzenleyen kişi.
 //	@ID				setEventTicketImage
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -76,11 +80,11 @@ func (h *TicketImageHandler) Get(c fiber.Ctx) error {
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Param			body	body		ticketimage.Input	true	"Kaynak, görsel ve bölge"
 //	@Success		200	{object}	ticketimage.View
-//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz; gövde, kaynak ya da bölge geçersiz, kapaksız kapak bölgesi, görselsiz upload (ticket_image_invalid)"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik, gövde, kaynak ya da bölge geçersiz, kapak yokken cover ya da görsel yokken upload (ticket_image_invalid)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; görsel başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi taslağı göremiyor (event_not_found)"
-//	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok ya da görsel başka bir sahip ekibin etkinliğinde kullanılıyor (media_team_mismatch)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da çağıran kişinin göremediği bir taslak (event_not_found)"
+//	@Failure		422	{object}	openapi.Problem	"Medya bu amaçla yüklenmemiş (media_purpose_mismatch) ya da bağlanamıyor: yok, arşivde, süresi dolmuş ya da çağıranın değil (media_not_linkable); problemde mediaId ve role"
 //	@Router			/events/{id}/ticket-image [put]
 func (h *TicketImageHandler) Put(c fiber.Ctx) error {
 	p, err := caller(c)

@@ -111,19 +111,21 @@ func (r recipientsResolveResult) MarshalJSON() ([]byte, error) {
 // "unsubscribeUrl"}]}, in the order asked.
 //
 //	@Summary		Seçilen alıcıları çöz
-//	@Description	SkyNotify, göndericinin seçtiği alıcılardan hangilerinin core'un tanıdığı bir kişi olduğunu ve e-postanın her birine gidip gidemeyeceğini sorar (ADR 0072 karar 3). recipients 1–1000 öğe, her biri ya email ya sub (küçük harfli UUID); category club:duyuru, team:<groupId>:haber gibi. Yanıt sorulan sırayla: tanınmayan alıcı yalnız {"matched": false}; tanınan kişide allowed, izinliyse reason null ve unsubscribeUrl (abonelikten çıkış bağlantısı), değilse reason inactive (hesap kapalı ya da siliniyor), opted_out (kanal ya da kategori kapalı) ya da ambiguous (adres birden çok hesabın doğrulanmış adresi; sub yok). Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 recipients_resolve_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	Göndericinin seçtiği alıcılardan hangilerinin core'un tanıdığı bir kişi olduğunu ve e-postanın her birine gidip gidemeyeceğini sorulan sırayla döner. recipients 1–1000 öğedir, her biri ya email ya da sub (küçük harfli UUID) taşır; category club:duyuru ya da team:<groupId>:haber gibi bir kategoridir. Tanınmayan alıcı için yalnız matched false gelir. Tanınan kişide allowed true ise reason null olur ve unsubscribeUrl (abonelikten çıkış bağlantısı) gelir; false ise reason inactive (hesap kapalı ya da siliniyor), opted_out (kanal ya da kategori kapalı) ya da ambiguous (adres birden çok hesabın doğrulanmış adresi; sub gelmez) olur. İstemci başına dakikada 600 istek yapılabilir.
+//	@Description
+//	@Description	Yetki: audience:read rolü taşıyan servis hesabı. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				resolveRecipients
 //	@Tags			Duyuru alıcıları
 //	@Security		keycloakApp[audience:read]
 //	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
 //	@Accept			json
 //	@Produce		json
-//	@Param			body	body		recipientsResolveBody	true	"Kanal, kategori ve alıcılar"
+//	@Param			body	body		recipientsResolveBody	true	"Kanal, kategori ve 1–1000 alıcı"
 //	@Success		200		{object}	recipientsResolveAnswer
 //	@Failure		400		{object}	openapi.Problem			"Gövde, kanal, kategori ya da alıcı geçersiz (recipients_resolve_invalid) ya da kategorinin ekibi bilinmiyor (recipients_resolve_category_unknown)"
 //	@Failure		401		{object}	openapi.Problem			"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem			"Servis hesabı değil (recipients_resolve_service_only) ya da audience:read yok (recipients_resolve_role_missing)"
-//	@Failure		429		{object}	openapi.Problem			"İstemci başına bütçe aşıldı (recipients_resolve_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+//	@Failure		403		{object}	openapi.Problem			"Servis hesabı değil (recipients_resolve_service_only) ya da audience:read rolü yok (recipients_resolve_role_missing)"
+//	@Failure		429		{object}	openapi.Problem			"İstemci başına sınır aşıldı (recipients_resolve_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem			"Duyuru tercihleri kapalı (communication_preferences_unavailable) ya da kişi ya da adres dizini cevap vermiyor (recipients_resolve_directory_unavailable)"
 //	@Router			/audiences/recipients/resolve [post]
 func (h *RecipientsResolveHandler) Resolve(c fiber.Ctx) error {

@@ -64,8 +64,10 @@ func certError(c fiber.Ctx, err error) error {
 // Verify is GET /v1/certificates/verify/{serial}: a certificate's public
 // verification.
 //
-//	@Summary		Sertifikayı doğrula
-//	@Description	Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After). Site ve panel GET /public/certificates/{serial} kullanır; bu adres eski bağlantılar için tutulur.
+//	@Summary		Sertifikayı doğrula (kullanımdan kalktı)
+//	@Description	Kullanımdan kalktı; GET /public/certificates/{serial} ile aynı yanıtı döndürür.
+//	@Description
+//	@Description	Yetki: gerekmez; seri numarasını bilen okur. İstemci adresi başına dakikada 120 istek, sertifikanın herkese açık uçlarıyla ortak sayılır.
 //	@ID				verifyCertificate
 //	@Tags			Sertifikalar
 //	@Security
@@ -87,7 +89,9 @@ func (h *CertificateHandler) Verify(c fiber.Ctx) error {
 // /v1/public/certificates/{serial}, the address verifyUrl's page reads.
 //
 //	@Summary		Sertifikanın herkese açık doğrulamasını al
-//	@Description	Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
+//	@Description	Sertifikayı doğrular: seri numarası, alanın adı, etkinlik, düzenleyen ekip (organizerName), verildiği andaki ortak düzenleyen ekipler (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı. Varsa yoklama özeti de gelir (attendance: attended, total, programMinutes). İptal edilmiş sertifikada pdfUrl gelmez; alanın e-postası hiç gelmez.
+//	@Description
+//	@Description	Yetki: gerekmez; seri numarasını bilen okur. İstemci adresi başına dakikada 120 istek, sertifikanın herkese açık uçlarıyla ortak sayılır.
 //	@ID				getPublicCertificate
 //	@Tags			Sertifikalar
 //	@Security
@@ -103,7 +107,9 @@ func (h *CertificateHandler) PublicVerify(c fiber.Ctx) error { return h.Verify(c
 // PDF.
 //
 //	@Summary		Sertifikanın PDF'ini al
-//	@Description	Sertifikanın PDF'i; verildiğinde çizilip saklanan dosya, her istekte yeniden çizilmez. Kulüp sitesinin /sertifika/{serial}.pdf adresi bunu okuyup aktarır; pdfUrl sitenin adresini gösterse de bu rota daha önce gönderilmiş bağlantılar için cevap vermeyi sürdürür. İptal edilmiş sertifika 404. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
+//	@Description	Sertifika verildiğinde çizilip saklanan PDF dosyasını döndürür; dosya her istekte yeniden çizilmez. İptal edilmiş sertifikanın PDF'i gelmez.
+//	@Description
+//	@Description	Yetki: gerekmez; seri numarasını bilen okur. İstemci adresi başına dakikada 120 istek, sertifikanın herkese açık uçlarıyla ortak sayılır.
 //	@ID				getCertificatePDF
 //	@Tags			Sertifikalar
 //	@Security
@@ -112,7 +118,7 @@ func (h *CertificateHandler) PublicVerify(c fiber.Ctx) error { return h.Verify(c
 //	@Success		200	{file}		binary			"PDF sertifika"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor ya da sertifika iptal edilmiş"
 //	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
-//	@Failure		503	{object}	openapi.Problem	"Sertifika dosyalarının deposu kurulu değil (certificate_storage_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Sertifika dosyaları bu ortamda kullanılamıyor (certificate_storage_unavailable)"
 //	@Router			/certificates/verify/{serial}/pdf [get]
 func (h *CertificateHandler) Download(c fiber.Ctx) error {
 	pdf, err := h.svc.PDF(c.Context(), c.Params("serial"))
@@ -127,7 +133,9 @@ func (h *CertificateHandler) Download(c fiber.Ctx) error {
 // verification address as a QR image.
 //
 //	@Summary		Sertifikanın doğrulama QR'ını al
-//	@Description	Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR, PNG. size piksel cinsinden kenar uzunluğudur: 64–1024 dışı ya da sayı olmayan değer varsayılan 256'ya döner. İptal edilmiş sertifikanın QR'ı da gelir (doğrulama sayfası iptali gösterir). Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After). Bugün çağıran istemci yok (site doğrulama sayfası kendi QR'ını üretmez); doğrulama adresinin QR'ını isteyen dış kullanım için açık.
+//	@Description	Sertifikanın doğrulama adresini (verifyUrl) taşıyan QR görselini PNG olarak döndürür. size kenar uzunluğudur; 64–1024 dışındaki ya da sayı olmayan değer yerine 256 kullanılır. İptal edilmiş sertifikanın QR'ı da gelir; doğrulama iptali gösterir.
+//	@Description
+//	@Description	Yetki: gerekmez; seri numarasını bilen okur. İstemci adresi başına dakikada 120 istek, sertifikanın herkese açık uçlarıyla ortak sayılır.
 //	@ID				getCertificateQR
 //	@Tags			Sertifikalar
 //	@Security
@@ -153,8 +161,10 @@ func (h *CertificateHandler) QR(c fiber.Ctx) error {
 
 // Mine is GET /v1/certificates/me: the caller's own certificates.
 //
-//	@Summary		Kendi sertifikalarımı listele
-//	@Description	Girişli kişinin kendi sertifikaları, iptal edilmişler dahil: seri numarası, etkinlik (kimlik, ad, düzenleyen ekip ve adı), durum (status: valid ya da revoked), veriliş ve varsa iptal anı, PDF ve doğrulama adresleri ile paylaşım metni (share). İptal edilmiş sertifikada pdfUrl gelmez. Sayfalama yok. Yetki: girişli her kişi, yalnız kendi sertifikaları.
+//	@Summary		Kendi sertifikalarını listele
+//	@Description	Çağıran kişinin iptal edilmişler dahil bütün sertifikalarını döndürür: seri numarası, etkinlik (kimlik, ad, düzenleyen ekip), durum (status: valid ya da revoked), veriliş ve varsa iptal anı, PDF ve doğrulama adresleri, paylaşım metni (share). İptal edilmiş sertifikada pdfUrl gelmez. Sayfalama yoktur.
+//	@Description
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez, yalnız kendi sertifikaları için.
 //	@ID				listMyCertificates
 //	@Tags			Sertifikalar
 //	@Security		keycloak
@@ -178,7 +188,9 @@ func (h *CertificateHandler) Mine(c fiber.Ctx) error {
 // certificates.
 //
 //	@Summary		Etkinliğin sertifikalarını listele
-//	@Description	Etkinliğin bütün sertifikaları, iptal edilmişler dahil: alanın adı ve e-postası, bilet, şablon sürümü ve kaynağı, toplu iş, veriliş ve varsa iptal anı; varsa son postasının durumu (mail). Sayfalama yok. Yetki: certificate:manage (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue ya da certificate:revoke taşıyan üyesi. Taslağı göremeyen kişiye taslak etkinlik 404.
+//	@Description	Etkinliğin iptal edilmişler dahil bütün sertifikalarını döndürür: alanın adı ve e-postası, bilet, şablon sürümü ve kaynağı, parti, veriliş ve varsa iptal anı; varsa son e-postasının durumu (mail). Sayfalama yoktur.
+//	@Description
+//	@Description	Yetki: certificate:manage rolü, ADMIN ya da YK grubu; DK grubu ya da global:read rolü (yalnız okur); etkinliğin düzenleyen ekiplerinden birinin lideri ya da ortak düzenleyen kişi; sahip ekibin ya da ortak düzenleyen ekibin certificate:issue ya da certificate:revoke rolü olan üyesi.
 //	@ID				listEventCertificates
 //	@Tags			Sertifikalar
 //	@Security		keycloak
@@ -187,7 +199,7 @@ func (h *CertificateHandler) Mine(c fiber.Ctx) error {
 //	@Success		200	{array}		certificate.Certificate
 //	@Failure		400	{object}	openapi.Problem	"eventId geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikalarını okuyamaz"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikalarını okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi göremiyor (taslak)"
 //	@Router			/events/{eventId}/certificates [get]
 func (h *CertificateHandler) ListByEvent(c fiber.Ctx) error {
@@ -207,17 +219,23 @@ func (h *CertificateHandler) ListByEvent(c fiber.Ctx) error {
 }
 
 // issueBody is a manual issue: the Ticket and, below the rule's threshold,
-// why (required there, optional otherwise; docs/certificate-rule.md).
+// why (required there, optional otherwise).
 type issueBody struct {
-	TicketID      uuid.UUID `json:"ticketId" validate:"required" example:"5f7c2a8e-0000-4000-8000-000000000001"`
-	Justification string    `json:"justification" example:"Son oturuma görevli olarak katıldı"`
+	// The Ticket the certificate is issued for.
+	TicketID uuid.UUID `json:"ticketId" validate:"required" example:"5f7c2a8e-0000-4000-8000-000000000001"`
+	// Why the certificate is issued: required when the Ticket is below the
+	// rule's attendance threshold, optional otherwise; at most 500
+	// characters.
+	Justification string `json:"justification" example:"Son oturuma görevli olarak katıldı"`
 } //	@name	CertificateIssueRequest
 
 // Issue is POST /v1/events/{eventId}/certificates/issue: a manual issue,
 // queued.
 //
 //	@Summary		Sertifikayı elle ver
-//	@Description	Bir biletin sertifikasını elle kuyruğa yazar: 202 ile toplu iş (reason manual); sertifikayı verme işçisi çizer, posta sonra gider. Kuralın eşiğinin altındaki bilet gerekçe (justification) ister (yoksa 400 justification_required), eşiği geçen bilet isteğe bağlı taşır; gerekçe en çok 500 karakter (justification_too_long). Gerekçe, isteyen ve anı elle verilişin denetim kaydıdır. Bilet başka etkinliğin ise 400; iptal edilmiş ya da bekleme listesindeki bilet 404; etkin sertifikası olan bilet kodsuz 409. Taslak etkinlik 409 event_not_published, iptal edilmiş etkinlik 409 event_cancelled. Etkinliğe, ekibine ya da kulübe bağlı yayımlanmış şablon yoksa 404. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Bir biletin sertifikasını elle verir: sertifika kuyruğa yazılır ve 202 ile parti döner (reason: manual); sertifika arka planda çizilir, e-postası sonra gider. Yoklama eşiğinin altındaki bilet için gerekçe (justification) zorunludur, eşiği geçen bilette isteğe bağlıdır; en çok 500 karakter. Bilet etkin olmalı ve etkin sertifikası bulunmamalı; etkinliğin, ekibinin ya da kulübün yayımlanmış bir sertifika şablonu olmalı.
+//	@Description
+//	@Description	Yetki: certificate:manage rolü, ADMIN ya da YK grubu; etkinliğin düzenleyen ekiplerinden birinin lideri ya da ortak düzenleyen kişi; sahip ekibin ya da ortak düzenleyen ekibin certificate:issue rolü olan üyesi.
 //	@ID				issueCertificate
 //	@Tags			Sertifikalar
 //	@Security		keycloak
@@ -228,8 +246,8 @@ type issueBody struct {
 //	@Success		202	{object}	certificate.Batch
 //	@Failure		400	{object}	openapi.Problem	"eventId, gövde ya da ticketId geçersiz, bilet başka etkinliğin, gerekçe eksik (justification_required) ya da uzun (justification_too_long)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik ya da etkin bilet yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını verme yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik ya da etkin bilet yok, kişi taslağı göremiyor ya da etkinliğin kullanabileceği yayımlanmış şablon yok"
 //	@Failure		409	{object}	openapi.Problem	"Biletin etkin sertifikası var (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
 //	@Router			/events/{eventId}/certificates/issue [post]
 func (h *CertificateHandler) Issue(c fiber.Ctx) error {
@@ -255,8 +273,10 @@ func (h *CertificateHandler) Issue(c fiber.Ctx) error {
 // Recompute is POST /v1/events/{eventId}/certificates/recompute: the
 // attendance finalization under its older name.
 //
-//	@Summary		Yoklamayı kapat (eski ad)
-//	@Description	POST /events/{eventId}/certificates/finalize ile aynı iş, eski adıyla: etkinliğin yoklamasını kapatır ve kurala uyan biletlerin sertifikalarını tek toplu işte (reason finalization) kuyruğa yazar; 202 ile toplu iş. Etkinlik bittiğinde, tarihsizse ya da son canlı oturumu bittiyse açılır; daha erken kodsuz 409. Yoklama bir kez kapanır: ikincisi kodsuz 409. Kural none ise 400. Taslak etkinlik 409 event_not_published, iptal edilmiş etkinlik 409 event_cancelled. Bağlı yayımlanmış şablon yoksa 404. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.
+//	@Summary		Yoklamayı kapat (kullanımdan kalktı)
+//	@Description	Kullanımdan kalktı; POST /events/{eventId}/certificates/finalize ile aynı işi yapar ve aynı yanıtı döndürür.
+//	@Description
+//	@Description	Yetki: certificate:manage rolü, ADMIN ya da YK grubu; etkinliğin düzenleyen ekiplerinden birinin lideri ya da ortak düzenleyen kişi; sahip ekibin ya da ortak düzenleyen ekibin certificate:issue rolü olan üyesi.
 //	@ID				recomputeEventCertificates
 //	@Tags			Sertifikalar
 //	@Security		keycloak
@@ -265,10 +285,10 @@ func (h *CertificateHandler) Issue(c fiber.Ctx) error {
 //	@Success		202	{object}	certificate.Batch
 //	@Failure		400	{object}	openapi.Problem	"eventId geçersiz ya da etkinliğin sertifika kuralı none"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını verme yetkisi yok"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da etkinliğin kullanabileceği yayımlanmış şablon yok"
 //	@Failure		409	{object}	openapi.Problem	"Yoklama henüz kapanamaz ya da kapandı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
-//	@Failure		503	{object}	openapi.Problem	"Sertifika kuyruğu kurulu değil (certificate_queue_unavailable); şablon deposu kurulu değil (certificate_templates_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Sertifika kuyruğu (certificate_queue_unavailable) ya da şablon deposu (certificate_templates_unavailable) bu ortamda kullanılamıyor"
 //	@Router			/events/{eventId}/certificates/recompute [post]
 func (h *CertificateHandler) Recompute(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -290,14 +310,16 @@ func (h *CertificateHandler) Recompute(c fiber.Ctx) error {
 // revoked.
 //
 //	@Summary		Sertifikayı iptal et
-//	@Description	Sertifikayı iptal eder; gövde yok. Doğrulama iptali gösterir (status revoked), PDF 404 olur. Zaten iptal edilmiş sertifika da 204 alır. Yetki: certificate:manage (ya da ADMIN, YK grubu), sertifikanın etkinliğinin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:revoke taşıyan üyesi; etkinlik okunamıyorsa sertifikanın verildiği Owner team'e göre. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Sertifikayı iptal eder; istek gövdesi yoktur. İptalden sonra doğrulama status: revoked gösterir, PDF artık gelmez. Zaten iptal edilmiş sertifika için de 204 döner.
+//	@Description
+//	@Description	Yetki: certificate:manage rolü, ADMIN ya da YK grubu; sertifikanın etkinliğini düzenleyen ekiplerden birinin lideri ya da ortak düzenleyen kişi; sahip ekibin ya da ortak düzenleyen ekibin certificate:revoke rolü olan üyesi. Etkinlik artık okunamıyorsa sertifikanın verildiği sahip ekibe bakılır.
 //	@ID				revokeCertificate
 //	@Tags			Sertifikalar
 //	@Security		keycloak
 //	@Param			serial	path		string	true	"Sertifikanın seri numarası"
 //	@Success		204	"İptal edildi"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Sertifikayı iptal edemez"
+//	@Failure		403	{object}	openapi.Problem	"Sertifikayı iptal etme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor"
 //	@Router			/certificates/{serial}/revoke [post]
 func (h *CertificateHandler) Revoke(c fiber.Ctx) error {

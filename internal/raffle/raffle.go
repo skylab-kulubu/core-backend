@@ -39,20 +39,19 @@ const (
 // takes part (docs/ticket-cancellation.md).
 type Criteria struct {
 	// MinCounted: at least this many check-ins on the Event's live counted
-	// Sessions, the certificate rule's count (docs/certificate-rule.md);
-	// nil sets none.
+	// Sessions, the certificate rule's count; nil sets none.
 	MinCounted *int `json:"minCounted"`
 	// SessionIDs are Sessions to have checked in on: all of them
-	// (SessionMatch "all") or one of them ("any"). Empty sets none.
+	// (sessionMatch "all") or one of them ("any"). Empty sets none.
 	SessionIDs   []uuid.UUID `json:"sessionIds"`
 	SessionMatch string      `json:"sessionMatch"`
 	// EnteredOn: a Venue entry on that date (YYYY-MM-DD, the door's day),
-	// "any" for one on any day, "" for none needed (docs/venue-entry.md).
+	// "any" for one on any day, "" for none needed.
 	EnteredOn string `json:"enteredOn"`
 	// TicketType: "REGISTERED", "GUEST", or "" for both.
 	TicketType string `json:"ticketType"`
 	// CertificateEligible: the Event's certificate rule makes the Ticket
-	// eligible (certificate.Eligible).
+	// eligible.
 	CertificateEligible bool `json:"certificateEligible"`
 	// ExcludePastWinners leaves out who won one of the Event's earlier
 	// raffles (and still holds the place).

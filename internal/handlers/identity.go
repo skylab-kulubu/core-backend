@@ -38,8 +38,8 @@ func (h *IdentityHandler) WithAccounts(accounts *identity.UserAccounts) *Identit
 
 type addMemberBody struct {
 	UserID uuid.UUID `json:"userId" validate:"required"`
-	// UnverifiedAck: the caller confirmed the warning that the person is not
-	// YTÜ-linked (grup-yonetimi 07). Optional; it never decides the add.
+	// Whether the caller confirmed the warning that the person has no linked
+	// YTÜ account. Optional; it does not decide whether the person is added.
 	UnverifiedAck bool `json:"unverifiedAck"`
 } //	@name	GroupMemberAdd
 
@@ -273,7 +273,9 @@ func groupNameError(c fiber.Ctx, err *teamcode.Error) error {
 // ListGroups answers GET /v1/groups: every Group of the realm.
 //
 //	@Summary		Grupları listele
-//	@Description	Keycloak'taki bütün gruplar, yollarıyla ve öznitelikleriyle. Yetki: groups:manage ya da Privileged okuyucu (global:read); Lider de liste okumaz. Yalnız kişiler çağırır; servis hesabı 403.
+//	@Description	Keycloak'taki bütün grupları yollarıyla ve öznitelikleriyle döner.
+//	@Description
+//	@Description	Yetki: groups:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. Liderler ve servis hesabı çağıramaz.
 //	@ID				listGroups
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -297,17 +299,19 @@ func (h *IdentityHandler) ListGroups(c fiber.Ctx) error {
 // GetGroup answers GET /v1/groups/{groupId}: the Group and its attributes.
 //
 //	@Summary		Grubu getir
-//	@Description	Grup, yolu ve öznitelikleriyle (ekip ayarları da öznitelikte). Yetki: groups:manage ya da Privileged okuyucu (global:read). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de okur (ekibi ya da üstündeki bir ekibin Lideri); Lidere bilinmeyen grup da 403. Grubun kimlik zinciri yollarla uyuşmazsa 409 group_tree_mismatch.
+//	@Description	Grubu yoluyla ve öznitelikleriyle döner; ekip ayarları da özniteliklerdedir.
+//	@Description
+//	@Description	Yetki: groups:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. Liderlere yetki devri açıksa grubu yöneten lider de okur.
 //	@ID				getGroup
 //	@Tags			Gruplar
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
+//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği; liderler dışındaki yetkililer grubun adını da verebilir"
 //	@Success		200	{object}	identity.Group
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Grubu okuma yetkisi yok ya da korunan grup (protected_group)"
+//	@Failure		403	{object}	openapi.Problem	"Grubu okuma yetkisi yok (lider için grup yoksa da 403) ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Grubun üst zinciri yollarla uyuşmuyor (group_tree_mismatch)"
+//	@Failure		409	{object}	openapi.Problem	"Grup ağacı uyuşmuyor (group_tree_mismatch)"
 //	@Router			/groups/{groupId} [get]
 func (h *IdentityHandler) GetGroup(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -324,7 +328,9 @@ func (h *IdentityHandler) GetGroup(c fiber.Ctx) error {
 // CreateGroup answers POST /v1/groups {name, parentId}.
 //
 //	@Summary		Grup oluştur
-//	@Description	parentId'nin altında (yoksa realm'in en üstünde) name adlı bir grup açar. Ad Ekip kodu kuralından geçer (geçersiz 422 invalid_name, ayrılmış 422 reserved_name; kullanımda 409 name_taken, Privileged kökü taşıyacaksa 409 privileged_root). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı (LIDERLER, KOORDINATORLER) 422 reserved_name (Lider grubu Lider atanarak açılır) ve Lider grubunun altına grup açılmaz (400). Rol grubunun (/ROLLER/<X>) altına grup 409 role_placement (reason roles_group_not_leaf). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.
+//	@Description	parentId'nin altında, parentId verilmezse en üst düzeyde name adlı bir grup açar. Ad bir ekip kodudur: büyük harfle başlar, 2–24 karakterdir ve yalnız büyük ASCII harf, rakam ya da tire içerir; ayrılmış adlar, kullanımdaki ve daha önce bırakılmış kodlar alınamaz. /ROLLER altındaki rol gruplarının ve liderlere yetki devri açıksa lider gruplarının (LIDERLER, KOORDINATORLER) altına grup açılmaz.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Liderler bu ucu kullanamaz.
 //	@ID				createGroup
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -332,13 +338,13 @@ func (h *IdentityHandler) GetGroup(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			body	body	groupCreateBody	true	"Yeni grup"
 //	@Success		201	{object}	identity.Group
-//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, name boş, üst grup Lider grubu ya da Keycloak grubu reddetti"
+//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, name boş, üst grup bir lider grubu ya da Keycloak grubu reddetti"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"groups:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Üst grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Ad kullanımda (name_taken), Privileged kök (privileged_root) ya da rol grubunun altı (role_placement; reason alanında neden)"
-//	@Failure		422	{object}	openapi.Problem	"Ad Ekip kodu değil (invalid_name) ya da ayrılmış (reserved_name)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı; değişiklik yapılmadı (audit_unavailable)"
+//	@Failure		409	{object}	openapi.Problem	"Ad kullanımda (name_taken), ADMIN, YK ya da DK grubuna dokunuyor (privileged_root) ya da üst grup bir rol grubu (role_placement; reason alanı nedeni verir)"
+//	@Failure		422	{object}	openapi.Problem	"Ad ekip kodu biçiminde değil (invalid_name) ya da ayrılmış (reserved_name)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı ya da ekip kodu denetlenemedi; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/groups [post]
 func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -362,22 +368,24 @@ func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 // UpdateGroup answers PATCH /v1/groups/{groupId} {name, attributes}.
 //
 //	@Summary		Grubu değiştir
-//	@Description	Grubun adını ve özniteliklerini yazar. attributes verilirse grubun özniteliklerinin tamamının yerine geçer; verilmezse öznitelikler kalır. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.
+//	@Description	Grubun adını ve özniteliklerini yazar. attributes verilirse grubun bütün özniteliklerinin yerine geçer, verilmezse öznitelikler kalır. Yeni ad ekip kodu kurallarına uyar ve bırakılan kod bir daha kullanılmaz; yalnız boşluk ya da harf büyüklüğü değişen ad yeniden adlandırma sayılmaz.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Liderler bu ucu kullanamaz.
 //	@ID				updateGroup
 //	@Tags			Gruplar
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
+//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği; liderler dışındaki yetkililer grubun adını da verebilir"
 //	@Param			body	body	groupUpdateBody	true	"Yeni ad ve öznitelikler"
 //	@Success		200	{object}	identity.Group
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı ya da Keycloak değişikliği reddetti"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"groups:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Ad kullanımda (name_taken), Privileged kök (privileged_root) ya da rol yerleşimi (role_placement; reason)"
-//	@Failure		422	{object}	openapi.Problem	"Ad Ekip kodu değil (invalid_name) ya da ayrılmış (reserved_name)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı; değişiklik yapılmadı (audit_unavailable)"
+//	@Failure		409	{object}	openapi.Problem	"Ad kullanımda (name_taken), ADMIN, YK ya da DK grubuna dokunuyor (privileged_root) ya da grubun istemci rolleri yeni yerde verilemez (role_placement; reason alanı nedeni verir)"
+//	@Failure		422	{object}	openapi.Problem	"Ad ekip kodu biçiminde değil (invalid_name) ya da ayrılmış (reserved_name)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı ya da ekip kodu denetlenemedi; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/groups/{groupId} [patch]
 func (h *IdentityHandler) UpdateGroup(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -401,7 +409,9 @@ func (h *IdentityHandler) UpdateGroup(c fiber.Ctx) error {
 // DeleteGroup answers DELETE /v1/groups/{groupId}.
 //
 //	@Summary		Grubu sil
-//	@Description	Boş grubu siler. Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken bir ekip altındaki bütün gruplarla birlikte silinir: hepsi alt ekip ya da Lider grubu olmalı, hiçbirinde üye olmamalı (409 not_empty; members ve children alanlarında sayılar), hiçbiri rol taşımamalı (403 group_delete_protected) ya da korunan olmamalı (403 protected_group), core kayıtları kodlarından birini anmamalı (409 code_in_use; records alanında kayıt türleri: event, certificate, certificate_template, certificate_template_binding, event_co_organizer). Kapalıyken altında grup olan ekip 409 not_empty. Yapı, rol ya da Lider grupları ve bunların altı 403 group_delete_protected; Privileged kök, üstü ya da altı 409 privileged_root; ağaç doğrulanamazsa 409 group_tree_mismatch; rol eşlemeleri okunamazsa 503 protection_unverified (Retry-After). Bırakılan kodlar emekli edilir. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de siler (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Boş grubu siler; bırakılan kod bir daha kullanılmaz. Liderlere yetki devri açıksa ekip, altındaki alt ekip ve lider gruplarıyla birlikte silinir: hiçbirinde üye ya da rol olmamalı, core'daki kayıtlar (etkinlik, sertifika, sertifika şablonu, ortak düzenleyen ekip) kodlarından birini kullanmamalıdır. ADMIN, YK, DK grupları ve bunların üstü ya da altı, yapı, rol ve lider grupları silinmez; lider yazmaları kişi başına dakikada 60 ve aynı anda bir istekle sınırlıdır.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Liderlere yetki devri açıksa alt ekibin üstündeki bir ekibin lideri de siler; lider kendi ekibini silemez.
 //	@ID				deleteGroup
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -409,11 +419,11 @@ func (h *IdentityHandler) UpdateGroup(c fiber.Ctx) error {
 //	@Param			groupId	path	string	true	"Grubun Keycloak kimliği"
 //	@Success		204	"Grup silindi"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Silme yetkisi yok, korunan grup (protected_group) ya da silinemeyen grup (group_delete_protected)"
+//	@Failure		403	{object}	openapi.Problem	"Silme yetkisi yok, korunan grup (protected_group) ya da yapı, rol ya da lider grubu (group_delete_protected)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Grup boş değil (not_empty; members, children), kod kullanımda (code_in_use; records), Privileged kök (privileged_root) ya da ağaç uyuşmuyor (group_tree_mismatch)"
-//	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+//	@Failure		409	{object}	openapi.Problem	"Grup boş değil (not_empty; members ve children alanları sayıları verir), kod core kayıtlarında kullanılıyor (code_in_use; records alanı kayıt türlerini verir), ADMIN, YK ya da DK grubuna dokunuyor (privileged_root) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+//	@Failure		429	{object}	openapi.Problem	"Lider yazma sınırı aşıldı (rate_limited; Retry-After)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable) ya da grubun koruması doğrulanamadı (protection_unverified; Retry-After); değişiklik yapılmadı"
 //	@Router			/groups/{groupId} [delete]
 func (h *IdentityHandler) DeleteGroup(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -431,7 +441,9 @@ func (h *IdentityHandler) DeleteGroup(c fiber.Ctx) error {
 // structure").
 //
 //	@Summary		Alt ekip aç
-//	@Description	Ekibin altında code kodlu bir alt ekip açar, görünen adlarıyla (displayNameTr zorunlu, her biri en çok 80 karakter). Üst grup ekip olmalı (alan, kök, Lider grubu ya da /UYELER dışı 400). Kod Ekip kodu kuralından geçer ve her yerde boş olmalı (422 invalid_name; LIDERLER, KOORDINATORLER ve onlar gibi başlayan adlar 422 reserved_name; kullanımda 409 name_taken). Yapı sınırları herkes için: üst ekibin altında en çok 2 alt ekip katmanı ve 128 karakter yol (409 depth_limit), ekip başına en çok 20 alt ekip (409 children_limit). Yanıt açılan gruptur. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu açamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibi yöneten Lider de açar. Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Ekibin altında code kodlu bir alt ekip açar ve açılan grubu döner. displayNameTr zorunludur, görünen adlar en çok 80 karakterdir; kod ekip kodu kurallarına uyar ve hiçbir yerde kullanılmamış olmalıdır. Bir ekibin altında en çok 2 alt ekip katmanı, 128 karakterlik yol ve ekip başına en çok 20 alt ekip olabilir. Lider yazmaları kişi başına dakikada 60 ve aynı anda bir istekle sınırlıdır.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Liderlere yetki devri açıksa ekibi yöneten lider de açar.
 //	@ID				createSubTeam
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -444,10 +456,10 @@ func (h *IdentityHandler) DeleteGroup(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Alt ekip açma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Üst grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Kod kullanımda (name_taken), Privileged kök (privileged_root), yapı sınırı (depth_limit, children_limit) ya da ağaç uyuşmuyor (group_tree_mismatch)"
-//	@Failure		422	{object}	openapi.Problem	"Kod geçersiz (invalid_name) ya da ayrılmış (reserved_name)"
-//	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+//	@Failure		409	{object}	openapi.Problem	"Kod kullanımda (name_taken), ADMIN, YK ya da DK grubuna dokunuyor (privileged_root), yapı sınırı aşılıyor (depth_limit, children_limit) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+//	@Failure		422	{object}	openapi.Problem	"Kod ekip kodu biçiminde değil (invalid_name) ya da ayrılmış (reserved_name)"
+//	@Failure		429	{object}	openapi.Problem	"Lider yazma sınırı aşıldı (rate_limited; Retry-After)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı ya da ekip kodu denetlenemedi (audit_unavailable) ya da grubun koruması doğrulanamadı (protection_unverified; Retry-After); değişiklik yapılmadı"
 //	@Router			/groups/{groupId}/children [post]
 func (h *IdentityHandler) CreateSubTeam(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -475,7 +487,9 @@ func (h *IdentityHandler) CreateSubTeam(c fiber.Ctx) error {
 // (docs/team-delegation.md "Team structure").
 //
 //	@Summary		Ekibin kodunu değiştir
-//	@Description	Ekibin kodunu (Keycloak'taki adını) değiştirir; altındaki bütün gruplar onunla taşınır ve eski kod emekli edilir (renamed). Yalnız ekip (öteki gruplar 400). Aynı kod değişiklik yapmadan 200. Kod Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root); daha uzun yollar yapı sınırını aşarsa 409 depth_limit. core kayıtları eski kodu anıyorsa 409 code_in_use (records alanında kayıt türleri). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu değiştiremez). Lider varsayılan olarak 403 team_code_privileged_only alır; TEAM_DELEGATION_LEADER_CODES açıkken alt ekibi kesin yöneten Lider değiştirir (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Ekibin kodunu, yani Keycloak'taki adını değiştirir; altındaki gruplar onunla taşınır ve bırakılan kod bir daha kullanılmaz. Aynı kod verilirse değişiklik yapmadan 200 döner. Yeni kod ekip kodu kurallarına uyar; core'daki kayıtlar ekibin şimdiki kodunu kullanıyorsa ya da yeni yollar yapı sınırını aşıyorsa kod değişmez. Lider yazmaları kişi başına dakikada 60 ve aynı anda bir istekle sınırlıdır.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Liderlerin kod değiştirmesi bu ortamda açıksa alt ekibin üstündeki bir ekibin lideri de değiştirir; lider kendi ekibinin kodunu değiştiremez.
 //	@ID				changeTeamCode
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -486,12 +500,12 @@ func (h *IdentityHandler) CreateSubTeam(c fiber.Ctx) error {
 //	@Success		200	{object}	identity.Group
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, code boş ya da grup ekip değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Kod değiştirme yetkisi yok (team_code_privileged_only) ya da korunan grup (protected_group)"
+//	@Failure		403	{object}	openapi.Problem	"Kod değiştirme yetkisi yok, liderin kod değiştirmesi kapalı (team_code_privileged_only) ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Kod kullanımda (name_taken), Privileged kök (privileged_root), eski kod kayıtlarda (code_in_use; records), yapı sınırı (depth_limit) ya da ağaç uyuşmuyor (group_tree_mismatch)"
-//	@Failure		422	{object}	openapi.Problem	"Kod geçersiz (invalid_name) ya da ayrılmış (reserved_name)"
-//	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+//	@Failure		409	{object}	openapi.Problem	"Kod kullanımda (name_taken), ADMIN, YK ya da DK grubuna dokunuyor (privileged_root), ekibin şimdiki kodu core kayıtlarında kullanılıyor (code_in_use; records alanı kayıt türlerini verir), yapı sınırı aşılıyor (depth_limit) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+//	@Failure		422	{object}	openapi.Problem	"Kod ekip kodu biçiminde değil (invalid_name) ya da ayrılmış (reserved_name)"
+//	@Failure		429	{object}	openapi.Problem	"Lider yazma sınırı aşıldı (rate_limited; Retry-After)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı ya da ekip kodu denetlenemedi (audit_unavailable) ya da grubun koruması doğrulanamadı (protection_unverified; Retry-After); değişiklik yapılmadı"
 //	@Router			/groups/{groupId}/code [put]
 func (h *IdentityHandler) ChangeTeamCode(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -514,8 +528,10 @@ func (h *IdentityHandler) ChangeTeamCode(c fiber.Ctx) error {
 // TeamLeaders answers GET /v1/groups/{id}/leaders (docs/team-delegation.md
 // "Leaders").
 //
-//	@Summary		Ekibin Liderlerini listele
-//	@Description	Ekibin Liderleri ve koordinatörleri: önce LIDERLER, sonra KOORDINATORLER, her biri kullanıcı adına göre; kind kişinin Lider grubunu, groupId o grubu verir. Yalnız ekip (öteki gruplar 400). Yetki: groups:manage ya da Privileged okuyucu (global:read) kişinin bütün kaydını görür; Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibi yöneten Lider de okur ve kişinin yalnız kimliğini, adını, e-postasını ve fotoğrafını görür. Yanıt önbelleğe alınmaz.
+//	@Summary		Ekibin liderlerini listele
+//	@Description	Ekibin liderlerini ve koordinatörlerini döner: önce LIDERLER, sonra KOORDINATORLER, her biri kullanıcı adına göre sıralı. kind kişinin lider grubunu, groupId o grubun kimliğini verir.
+//	@Description
+//	@Description	Yetki: groups:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. Bunlar kişinin bütün kaydını görür. Liderlere yetki devri açıksa ekibi yöneten lider de okur; lider kişinin yalnız kimliğini, adını, e-postasını ve fotoğrafını görür.
 //	@ID				listTeamLeaders
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -526,7 +542,7 @@ func (h *IdentityHandler) ChangeTeamCode(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Ekibi okuma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Grubun üst zinciri yollarla uyuşmuyor (group_tree_mismatch)"
+//	@Failure		409	{object}	openapi.Problem	"Grup ağacı uyuşmuyor (group_tree_mismatch)"
 //	@Router			/groups/{groupId}/leaders [get]
 func (h *IdentityHandler) TeamLeaders(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -543,23 +559,25 @@ func (h *IdentityHandler) TeamLeaders(c fiber.Ctx) error {
 
 // AddTeamLeader answers POST /v1/groups/{id}/leaders {userId, kind?}.
 //
-//	@Summary		Ekibe Lider ata
-//	@Description	Kişiyi ekibin Lider grubuna ekler: kind LIDERLER (varsayılan) ya da KOORDINATORLER. Ekibin o Lider grubu yoksa ekibin hemen altında açılır (ekip yetkilendirmesi açıkken Lider grubunun açıldığı tek yol). Yalnız ekip (öteki gruplar 400). Kişi core'da etkin bir hesap olmalı (404). Tekrar atama değişiklik yapmaz. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu atayamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de atar (kendi ekibine, kendini ya da eş Lider atayamaz; üst ekibin Liderleri yalnız Privileged'ın). Lider ataması kişiyi en çok TEAM_DELEGATION_GROUP_LIMIT (25) gruba doğrudan koyar (409 group_limit); yoldaki bir grup adı başka bir grupla çakışıyorsa 409 team_code_not_unique; korunan Lider grubu 403 protected_group. Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Summary		Ekibe lider ata
+//	@Description	Kişiyi ekibin lider grubuna ekler: kind LIDERLER (varsayılan) ya da KOORDINATORLER. Ekibin o lider grubu yoksa ekibin hemen altında açılır; kişi core'da etkin bir hesap olmalıdır, zaten liderse değişiklik olmaz. Lider eklediğinde kişi doğrudan en çok 25 grupta olabilir; lider yazmaları kişi başına dakikada 60 ve aynı anda bir istekle sınırlıdır.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Liderlere yetki devri açıksa alt ekibin üstündeki bir ekibin lideri de atar; lider kendi ekibine, kendini ya da eş liderini atayamaz. En üst ekiplerin liderlerini yalnız groups:manage rolü, ADMIN ya da YK grubu atar.
 //	@ID				addTeamLeader
 //	@Tags			Gruplar
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			groupId	path	string	true	"Grubun Keycloak kimliği"
-//	@Param			body	body	teamLeaderAddBody	true	"Atanacak kişi ve Lider grubu"
+//	@Param			body	body	teamLeaderAddBody	true	"Atanacak kişi ve lider grubu"
 //	@Success		204	"Lider atandı"
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, userId yok, kind geçersiz ya da grup ekip değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Lider atama yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok ya da kişi core'da etkin hesap değil"
-//	@Failure		409	{object}	openapi.Problem	"Grup sınırı (group_limit), ad çakışması (team_code_not_unique) ya da ağaç uyuşmuyor (group_tree_mismatch)"
-//	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+//	@Failure		409	{object}	openapi.Problem	"Kişi grup sınırına ulaştı (group_limit), yoldaki bir grup adı başka bir grupla çakışıyor (team_code_not_unique) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+//	@Failure		429	{object}	openapi.Problem	"Lider yazma sınırı aşıldı (rate_limited; Retry-After)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı ya da ekip kodu denetlenemedi (audit_unavailable) ya da grubun koruması doğrulanamadı (protection_unverified; Retry-After); değişiklik yapılmadı"
 //	@Router			/groups/{groupId}/leaders [post]
 func (h *IdentityHandler) AddTeamLeader(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -582,8 +600,10 @@ func (h *IdentityHandler) AddTeamLeader(c fiber.Ctx) error {
 // RemoveTeamLeader answers DELETE /v1/groups/{id}/leaders/{userId} with
 // whether the Team has no Leader left.
 //
-//	@Summary		Ekipten Lideri çıkar
-//	@Description	Kişiyi ekibin doğrudan içinde olduğu bütün Lider gruplarından çıkarır (hiçbirinde değilse 404). lastLeader true: ekipte Lider ya da koordinatör kalmadı (ekibi üstteki ekip yönetmeye devam eder). Yalnız ekip (öteki gruplar 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu çıkaramaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de çıkarır (kendi ekibinden değil); korunan Lider grubu 403 protected_group. Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Summary		Ekipten lideri çıkar
+//	@Description	Kişiyi ekibin doğrudan içinde olduğu bütün lider gruplarından çıkarır. lastLeader true ise ekipte lider ya da koordinatör kalmamıştır; ekibi üstteki ekip yönetmeye devam eder. Lider yazmaları kişi başına dakikada 60 ve aynı anda bir istekle sınırlıdır.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Liderlere yetki devri açıksa alt ekibin üstündeki bir ekibin lideri de çıkarır; lider kendi ekibinden çıkaramaz.
 //	@ID				removeTeamLeader
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -591,13 +611,13 @@ func (h *IdentityHandler) AddTeamLeader(c fiber.Ctx) error {
 //	@Param			groupId	path	string	true	"Grubun Keycloak kimliği"
 //	@Param			userId	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		200	{object}	identity.LeaderRemoval
-//	@Failure		400	{object}	openapi.Problem	"userId uuid değil ya da grup ekip değil"
+//	@Failure		400	{object}	openapi.Problem	"userId geçersiz ya da grup ekip değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Lider çıkarma yetkisi yok ya da korunan grup (protected_group)"
-//	@Failure		404	{object}	openapi.Problem	"Grup yok ya da kişi ekibin Lider gruplarında değil"
-//	@Failure		409	{object}	openapi.Problem	"Ağaç uyuşmuyor (group_tree_mismatch)"
-//	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+//	@Failure		404	{object}	openapi.Problem	"Grup yok ya da kişi ekibin lider gruplarında değil"
+//	@Failure		409	{object}	openapi.Problem	"Grup ağacı uyuşmuyor (group_tree_mismatch)"
+//	@Failure		429	{object}	openapi.Problem	"Lider yazma sınırı aşıldı (rate_limited; Retry-After)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı ya da ekip kodu denetlenemedi (audit_unavailable) ya da grubun koruması doğrulanamadı (protection_unverified; Retry-After); değişiklik yapılmadı"
 //	@Router			/groups/{groupId}/leaders/{userId} [delete]
 func (h *IdentityHandler) RemoveTeamLeader(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -619,7 +639,9 @@ func (h *IdentityHandler) RemoveTeamLeader(c fiber.Ctx) error {
 // "Moving a Team").
 //
 //	@Summary		Ekibi taşı
-//	@Description	Ekibi altındaki her şeyle parentId'nin altına taşır (Keycloak'ın kendi taşıması: kimliği, üyeleri ve rol eşlemeleri kalır). parentId yalnız Keycloak kimliği (ad ya da yol 400). Kurallar: 403 protected_group (iki tarafı yönetmeyen Lider, korunan yeni üst grup); 409 privileged_root (Privileged kök, üstü ya da altı taşınır, yeni üst grup odur ya da altındadır; herkes için), invalid_move_source (grup ekip değil; Lider yalnız alt ekip taşır), cycle (yeni üst grup kendisi ya da altında), leader_group_target (yeni üst grup Lider grubu), invalid_move_target (yeni üst grup ekip değil; Privileged için alan da olur), same_parent (zaten onun altında), depth_limit, children_limit (yapı sınırları), role_placement (taşınan grupların client rolleri yeni yerde izin verilmiyor; reason). Yanıt taşınan gruptur. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu taşıyamaz) her ekibi, üst ekibi başka alana da taşır; Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider, kesin yönettiği bir alt ekibi yönettiği bir ekibin altına taşır. Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Ekibi altındaki her şeyle parentId'nin altına taşır; grubun kimliği, üyeleri ve rol eşlemeleri değişmez, yanıt taşınan gruptur. parentId bir Keycloak kimliği olmalıdır (ad ya da yol değil); yeni üst grup bir ekip olmalı (groups:manage yetkilisi için alan da olabilir), ekibin kendisi, altı ya da bir lider grubu olamaz, yapı sınırları ve istemci rollerinin yerleşim kuralı geçerlidir. Lider yazmaları kişi başına dakikada 60 ve aynı anda bir istekle sınırlıdır.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Bunlar her ekibi, en üst ekibi başka bir alana da taşır. Liderlere yetki devri açıksa lider, üstündeki bir ekibin lideri olduğu alt ekibi yönettiği başka bir ekibin altına taşır.
 //	@ID				moveTeam
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -632,9 +654,9 @@ func (h *IdentityHandler) RemoveTeamLeader(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Taşıma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup ya da yeni üst grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Taşıma kuralı (privileged_root, invalid_move_source, cycle, leader_group_target, invalid_move_target, same_parent, depth_limit, children_limit, role_placement) ya da ağaç uyuşmuyor (group_tree_mismatch)"
-//	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+//	@Failure		409	{object}	openapi.Problem	"Taşıma kuralına uymuyor: ADMIN, YK ya da DK grubuna dokunuyor (privileged_root), grup taşınabilecek bir ekip değil (invalid_move_source), yeni üst grup ekibin kendisi ya da altında (cycle), bir lider grubu (leader_group_target) ya da ekip değil (invalid_move_target), ekip zaten orada (same_parent), yapı sınırı aşılıyor (depth_limit, children_limit), istemci rolleri yeni yerde verilemez (role_placement; reason alanı nedeni verir); ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+//	@Failure		429	{object}	openapi.Problem	"Lider yazma sınırı aşıldı (rate_limited; Retry-After)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı ya da ekip kodu denetlenemedi (audit_unavailable) ya da grubun koruması doğrulanamadı (protection_unverified; Retry-After); değişiklik yapılmadı"
 //	@Router			/groups/{groupId}/move [post]
 func (h *IdentityHandler) MoveTeam(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -657,7 +679,9 @@ func (h *IdentityHandler) MoveTeam(c fiber.Ctx) error {
 // MoveTeamPreview answers GET /v1/groups/{id}/move-preview?parentId=.
 //
 //	@Summary		Ekip taşımasını önizle
-//	@Description	Taşımanın kararını değişiklik yapmadan verir: allowed ve taşımanın bozduğu kuralın kodu (refusal; kodlar POST /groups/{groupId}/move'daki gibi), eski ve yeni yol, ekipteki ve altındaki kişi sayısı (members, her kişi bir kez), üst grupların taşımadan sonra verdiği (rolesGained) ve artık vermediği (rolesLost) client rolleri (client:role) ve yeni üst grubun Lider sayısı. Yetki taşımanınki: groups:manage; Privileged okuyucu (DK) Lider gibi önizler ya da 403 alır; Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider, kesin yönettiği alt ekibi yönettiği bir ekibin altına önizler. Yanıt önbelleğe alınmaz.
+//	@Description	Taşımanın sonucunu değişiklik yapmadan döner: allowed, bozulan kuralın kodu (refusal; kodlar taşıma ucundakilerle aynı), taşımadan önceki ve sonraki yol, ekipte ve altındaki gruplarda bulunan kişi sayısı (members, her kişi bir kez), taşımadan sonra üst gruplardan kazanılan (rolesGained) ve kaybedilen (rolesLost) istemci rolleri (istemci:rol) ve yeni üst grubun lider sayısı.
+//	@Description
+//	@Description	Yetki: taşıma ucuyla aynı: groups:manage rolü, ADMIN ya da YK grubu; liderlere yetki devri açıksa lider, yönettiği alt ekibi yönettiği bir ekibin altına önizler. DK grubu ve global:read rolü burada yetki vermez.
 //	@ID				previewTeamMove
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -669,7 +693,7 @@ func (h *IdentityHandler) MoveTeam(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Taşıma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup ya da yeni üst grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Ağaç uyuşmuyor (group_tree_mismatch)"
+//	@Failure		409	{object}	openapi.Problem	"Grup ağacı uyuşmuyor (group_tree_mismatch)"
 //	@Router			/groups/{groupId}/move-preview [get]
 func (h *IdentityHandler) MoveTeamPreview(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -687,17 +711,19 @@ func (h *IdentityHandler) MoveTeamPreview(c fiber.Ctx) error {
 // Members answers GET /v1/groups/{groupId}/members: the Group's roster.
 //
 //	@Summary		Grubun üyelerini listele
-//	@Description	Grubun ve altındaki grupların üyeleri; her kişi bir kez, oturduğu grupla (sourceGroupId, sourceGroupPath). Yetki: groups:manage ya da Privileged okuyucu (global:read) kişinin bütün kaydını görür; Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de okur ve kişinin yalnız kimliğini, adını, e-postasını ve fotoğrafını görür.
+//	@Description	Grubun ve altındaki grupların üyelerini döner; her kişi bir kez, bulunduğu grupla (sourceGroupId, sourceGroupPath) gelir.
+//	@Description
+//	@Description	Yetki: groups:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. Bunlar kişinin bütün kaydını görür. Liderlere yetki devri açıksa grubu yöneten lider de okur; lider kişinin yalnız kimliğini, adını, e-postasını ve fotoğrafını görür.
 //	@ID				listGroupMembers
 //	@Tags			Gruplar
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
+//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği; liderler dışındaki yetkililer grubun adını da verebilir"
 //	@Success		200	{array}	identity.GroupMember
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Grubu okuma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Grubun üst zinciri yollarla uyuşmuyor (group_tree_mismatch)"
+//	@Failure		409	{object}	openapi.Problem	"Grup ağacı uyuşmuyor (group_tree_mismatch)"
 //	@Router			/groups/{groupId}/members [get]
 func (h *IdentityHandler) Members(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -717,8 +743,10 @@ func (h *IdentityHandler) Members(c fiber.Ctx) error {
 // ManagedGroups answers GET /v1/users/me/managed-groups: the Teams the
 // caller manages, as a tree (docs/team-delegation.md).
 //
-//	@Summary		Yönettiğim ekipleri getir
-//	@Description	Girişli kişinin yönettiği ekipler, ağaç olarak: Privileged kişiye bütün ekipler (Privileged okuyucuya yalnız okuma kararıyla), ekip yetkilendirmesi açıksa Lidere kendi ekipleri, başkasına ve servis hesabına boş liste. Her düğümde kişinin o ekipteki kararları (can: group.read, members.write, leaders.write). Yalnız arayüz ipucudur; her istek yeniden karar verilir.
+//	@Summary		Kendi yönettiği ekipleri getir
+//	@Description	Çağıran kişinin yönettiği ekipleri ağaç olarak döner; her düğümde kişinin o ekipte yapabilecekleri yer alır (can: group.read, members.write, leaders.write). groups:manage rolü, ADMIN ya da YK grubu bütün ekipleri, DK grubu ya da global:read rolü bütün ekipleri yalnız okuma hakkıyla, liderlere yetki devri açıksa lider kendi ekiplerini görür; başkası ve servis hesabı boş liste alır. Yanıt arayüz için ipucudur; her istek ayrıca yetki denetiminden geçer.
+//	@Description
+//	@Description	Yetki: ek rol gerekmez.
 //	@ID				listMyManagedGroups
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -747,22 +775,24 @@ func (h *IdentityHandler) ManagedGroups(c fiber.Ctx) error {
 // the retired membersManageCompetitors (2026-11-23).
 //
 //	@Summary		Ekibin ayarlarını yaz
-//	@Description	Ekibin kendi ayarlarını grubun özniteliklerine yazar ve hepsini döner. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. meetingLateMinutes (0–240) ve absenceNoticeExcused ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Ekibin kendi ayarlarını yazar ve bütün ayarları döner; verilmeyen alan kalır, en az bir alan verilmelidir, bilinmeyen alan ya da değer reddedilir. competitionManagers ekibin yarışmalarını, newsMemberAuthoring ekibin haberlerini kimin yönettiğini söyler (leaders ya da members); haber özelliği kapalıysa newsMemberAuthoring yanıtta yoktur. meetingLateMinutes (0–240) ve absenceNoticeExcused yalnız çalışma alanı açık en üst ekipte yazılır ve döner, başka ekipte yok sayılır ve yalnız bunları içeren istek reddedilir. Lider yazmaları kişi başına dakikada 60 ve aynı anda bir istekle sınırlıdır.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Liderlere yetki devri açıksa ekibin ya da üstündeki ekibin lideri de yazar. Korunan grubu yalnız groups:manage rolü, ADMIN ya da YK grubu değiştirir.
 //	@ID				setTeamSettings
 //	@Tags			Gruplar
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
+//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği; liderler dışındaki yetkililer grubun adını da verebilir"
 //	@Param			body	body	teamSettingsBody	true	"Değişecek ayarlar"
 //	@Success		200	{object}	identity.TeamSettings
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, alan bilinmiyor, değer geçersiz, hiçbir ayar verilmedi ya da grup ekip değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Ayar yazma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Ağaç uyuşmuyor (group_tree_mismatch)"
-//	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+//	@Failure		409	{object}	openapi.Problem	"Grup ağacı uyuşmuyor (group_tree_mismatch)"
+//	@Failure		429	{object}	openapi.Problem	"Lider yazma sınırı aşıldı (rate_limited; Retry-After)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable) ya da grubun koruması doğrulanamadı (protection_unverified; Retry-After); değişiklik yapılmadı"
 //	@Router			/groups/{groupId}/settings [put]
 func (h *IdentityHandler) SetTeamSettings(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -795,20 +825,22 @@ func (h *IdentityHandler) SetTeamSettings(c fiber.Ctx) error {
 // MemberCandidates answers GET /v1/groups/{id}/member-candidates?q=.
 //
 //	@Summary		Gruba eklenebilecek kişileri ara
-//	@Description	core'un etkin hesaplarından adı, soyadı ya da tam adı q'yu içerenler; en çok 10, ada göre sıralı, e-posta maskeli (a***@example.com). q bütün bir e-posta adresiyse yalnız o adresin sahipleri maskesiz döner; adresin bir parçası kimseyi bulmaz. q en az 3 karakter (daha kısası 400, yetki denetiminden sonra). alreadyMember kişinin grupta doğrudan olduğunu, warnings Privileged gruba YTÜ bağlı olmayan kişiyi (not_ytu_verified) söyler. Yetki: groups:manage ya da Privileged okuyucu (global:read); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de arar, dakikada 30 arama (429 rate_limited, Retry-After). Yanıt önbelleğe alınmaz.
+//	@Description	Adı, soyadı ya da tam adı q'yu içeren etkin core hesaplarını döner: en çok 10, ada göre sıralı, e-posta maskeli (a***@example.com). q bütün bir e-posta adresiyse yalnız o adresin sahibi maskesiz döner; adresin bir parçası kimseyi bulmaz. alreadyMember kişinin grupta doğrudan bulunduğunu, warnings YTÜ hesabı bağlı olmayan kişinin ADMIN, YK ya da DK altındaki bir gruba eklenmek üzere olduğunu (not_ytu_verified) söyler; liderin araması kişi başına dakikada 30 ile sınırlıdır.
+//	@Description
+//	@Description	Yetki: groups:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. Liderlere yetki devri açıksa grubu yöneten lider de arar.
 //	@ID				searchGroupMemberCandidates
 //	@Tags			Gruplar
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
+//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği; liderler dışındaki yetkililer grubun adını da verebilir"
 //	@Param			q	query	string	true	"Aranan ad ya da bütün e-posta adresi; en az 3 karakter"	minLength(3)
 //	@Success		200	{array}	identity.MemberCandidate
 //	@Failure		400	{object}	openapi.Problem	"q 3 karakterden kısa"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Grubu yönetme yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Grubun üst zinciri yollarla uyuşmuyor (group_tree_mismatch)"
-//	@Failure		429	{object}	openapi.Problem	"Lider arama bütçesi aşıldı (rate_limited)"
+//	@Failure		409	{object}	openapi.Problem	"Grup ağacı uyuşmuyor (group_tree_mismatch)"
+//	@Failure		429	{object}	openapi.Problem	"Lider arama sınırı aşıldı (rate_limited; Retry-After)"
 //	@Router			/groups/{groupId}/member-candidates [get]
 func (h *IdentityHandler) MemberCandidates(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -827,19 +859,21 @@ func (h *IdentityHandler) MemberCandidates(c fiber.Ctx) error {
 // the person to the Group would warn of (grup-yonetimi 07).
 //
 //	@Summary		Üye eklemeyi denetle
-//	@Description	Kişiyi gruba eklemenin uyaracağı şeyler, değişiklik yapmadan: privileged grubun Privileged olup olmadığını, ytuLinked kişinin YTÜ bağlı olup olmadığını, warnings Privileged gruba YTÜ bağlı olmayan kişiyi (not_ytu_verified) söyler. Yetki: groups:manage ya da Privileged okuyucu (global:read); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de denetler. Yanıt önbelleğe alınmaz.
+//	@Description	Kişiyi gruba eklemenin doğuracağı uyarıları değişiklik yapmadan döner: privileged grubun ADMIN, YK ya da DK altında olup olmadığını, ytuLinked kişinin YTÜ hesabının bağlı olup olmadığını, warnings uyarıları (not_ytu_verified) verir.
+//	@Description
+//	@Description	Yetki: groups:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. Liderlere yetki devri açıksa grubu yöneten lider de denetler.
 //	@ID				checkGroupMember
 //	@Tags			Gruplar
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
+//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği; liderler dışındaki yetkililer grubun adını da verebilir"
 //	@Param			userId	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		200	{object}	identity.MemberCheck
-//	@Failure		400	{object}	openapi.Problem	"userId uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"userId geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Grubu okuma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Grubun üst zinciri yollarla uyuşmuyor (group_tree_mismatch)"
+//	@Failure		409	{object}	openapi.Problem	"Grup ağacı uyuşmuyor (group_tree_mismatch)"
 //	@Router			/groups/{groupId}/member-check/{userId} [get]
 func (h *IdentityHandler) MemberCheck(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -862,22 +896,24 @@ func (h *IdentityHandler) MemberCheck(c fiber.Ctx) error {
 // unverifiedAck}.
 //
 //	@Summary		Gruba üye ekle
-//	@Description	Kişiyi gruba doğrudan ekler; zaten üyeyse değişiklik yok. unverifiedAck panelin YTÜ bağlı olmayan kişi uyarısının onaylandığını kayda geçirir, eklemeyi belirlemez. Keycloak yönetim rolü taşıyan grup ya da altı 403 keycloak_admin_group. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider de ekler: yönettiği ekibe, kesin yönettiği ekibin Lider grubuna (ekibi yönetip kesin yönetmiyorsa 403 leader_group_needs_parent); korunan grup 403 protected_group; kişi core'da etkin hesap olmalı (404); kişiyi en çok TEAM_DELEGATION_GROUP_LIMIT (25) gruba doğrudan koyar (409 group_limit); yoldaki bir grup adı başka bir grupla çakışıyorsa 409 team_code_not_unique. Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Kişiyi gruba doğrudan ekler; zaten üyeyse değişiklik olmaz. unverifiedAck, YTÜ hesabı bağlı olmayan kişi için gösterilen uyarının görüldüğünü kayda geçirir, eklemeyi etkilemez. Keycloak yönetim rolü taşıyan gruba ve altına üye eklenmez; lider eklediğinde kişi core'da etkin bir hesap olmalı ve doğrudan en çok 25 grupta olabilir, lider yazmaları kişi başına dakikada 60 ve aynı anda bir istekle sınırlıdır.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Liderlere yetki devri açıksa lider de yönettiği ekibe ve üstündeki bir ekibin lideri olduğu ekibin lider grubuna ekler. Korunan grubu yalnız groups:manage rolü, ADMIN ya da YK grubu değiştirir.
 //	@ID				addGroupMember
 //	@Tags			Gruplar
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
+//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği; liderler dışındaki yetkililer grubun adını da verebilir"
 //	@Param			body	body	addMemberBody	true	"Eklenecek kişi"
 //	@Success		204	"Kişi gruba eklendi"
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı ya da userId yok"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Üye ekleme yetkisi yok, korunan grup (protected_group), Lider grubu üst ekibi kesin yönetmeyi ister (leader_group_needs_parent) ya da Keycloak yönetim grubu (keycloak_admin_group)"
+//	@Failure		403	{object}	openapi.Problem	"Üye ekleme yetkisi yok, korunan grup (protected_group), lider grubuna yalnız üstteki ekibin lideri ekler (leader_group_needs_parent) ya da grup Keycloak yönetim rolü taşıyor (keycloak_admin_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup ya da kişi yok"
-//	@Failure		409	{object}	openapi.Problem	"Grup sınırı (group_limit), ad çakışması (team_code_not_unique) ya da ağaç uyuşmuyor (group_tree_mismatch)"
-//	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+//	@Failure		409	{object}	openapi.Problem	"Kişi grup sınırına ulaştı (group_limit), yoldaki bir grup adı başka bir grupla çakışıyor (team_code_not_unique) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+//	@Failure		429	{object}	openapi.Problem	"Lider yazma sınırı aşıldı (rate_limited; Retry-After)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı ya da ekip kodu denetlenemedi (audit_unavailable) ya da grubun koruması doğrulanamadı (protection_unverified; Retry-After); değişiklik yapılmadı"
 //	@Router			/groups/{groupId}/members [post]
 func (h *IdentityHandler) AddMember(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -902,21 +938,23 @@ func (h *IdentityHandler) AddMember(c fiber.Ctx) error {
 // person leaves the Group they sit in.
 //
 //	@Summary		Gruptan üyeyi çıkar
-//	@Description	Kişiyi grubun listesinde oturduğu gruptan (kaynak grup; grubun kendisi ya da altındaki bir grup) çıkarır; listede değilse gruptan doğrudan çıkarmayı dener. Keycloak yönetim rolü taşıyan grup ya da altı 403 keycloak_admin_group. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de çıkarır; kaynak grubu da yönetmeli (Lider grubuysa kesin: 403 leader_group_needs_parent); korunan grup 403 protected_group. Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Kişiyi grubun üye listesinde bulunduğu gruptan (grubun kendisi ya da altındaki bir grup) çıkarır; listede değilse gruptan doğrudan çıkarmayı dener. Keycloak yönetim rolü taşıyan gruptan ve altından üye çıkarılmaz. Lider yazmaları kişi başına dakikada 60 ve aynı anda bir istekle sınırlıdır.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Liderlere yetki devri açıksa hem grubu hem kişinin bulunduğu grubu yöneten lider de çıkarır; kişi bir lider grubundaysa yalnız üstteki ekibin lideri çıkarabilir. Korunan grubu yalnız groups:manage rolü, ADMIN ya da YK grubu değiştirir.
 //	@ID				removeGroupMember
 //	@Tags			Gruplar
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
+//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği; liderler dışındaki yetkililer grubun adını da verebilir"
 //	@Param			userId	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		204	"Kişi gruptan çıkarıldı"
-//	@Failure		400	{object}	openapi.Problem	"userId uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"userId geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Üye çıkarma yetkisi yok, korunan grup (protected_group), Lider grubu üst ekibi kesin yönetmeyi ister (leader_group_needs_parent) ya da Keycloak yönetim grubu (keycloak_admin_group)"
+//	@Failure		403	{object}	openapi.Problem	"Üye çıkarma yetkisi yok, korunan grup (protected_group), lider grubundan yalnız üstteki ekibin lideri çıkarır (leader_group_needs_parent) ya da grup Keycloak yönetim rolü taşıyor (keycloak_admin_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup ya da kişi yok"
-//	@Failure		409	{object}	openapi.Problem	"Ağaç uyuşmuyor (group_tree_mismatch)"
-//	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+//	@Failure		409	{object}	openapi.Problem	"Grup ağacı uyuşmuyor (group_tree_mismatch)"
+//	@Failure		429	{object}	openapi.Problem	"Lider yazma sınırı aşıldı (rate_limited; Retry-After)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı ya da ekip kodu denetlenemedi (audit_unavailable) ya da grubun koruması doğrulanamadı (protection_unverified; Retry-After); değişiklik yapılmadı"
 //	@Router			/groups/{groupId}/members/{userId} [delete]
 func (h *IdentityHandler) RemoveMember(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -935,8 +973,10 @@ func (h *IdentityHandler) RemoveMember(c fiber.Ctx) error {
 
 // ListClientRoles answers GET /v1/client-roles.
 //
-//	@Summary		Client rollerini listele
-//	@Description	Keycloak'taki client'ların rolleri (Keycloak'ın kendi client'ları hariç), client ve rol adına göre sıralı. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur.
+//	@Summary		İstemci rollerini listele
+//	@Description	Keycloak istemcilerinin rollerini istemci ve rol adına göre sıralı döner; Keycloak'ın kendi istemcileri listede yoktur.
+//	@Description
+//	@Description	Yetki: users:read, users:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. users:read taşıyan servis hesabı da okur.
 //	@ID				listClientRoles
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -960,18 +1000,20 @@ func (h *IdentityHandler) ListClientRoles(c fiber.Ctx) error {
 // ListUsers answers GET /v1/users?q=&role=.
 //
 //	@Summary		Kişileri listele
-//	@Description	Keycloak'taki kişiler; silinmiş ya da silinmekte olanlar listede yok, ötekiler status active ile döner. q ad, soyad ve e-postada arar. role=skyforms:… verilirse yalnız o Forms rolünü taşıyanlar. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur. users:manage ve Privileged okuyucu kaydın tamamını, yalnız users:read taşıyan sınırlı kaydı (id, e-posta, ad, soyad, fotoğraf, status, displayName) görür. Okuma yetkisi olmayan üye ya da Forms koltuğu sahibi yalnız role=skyforms:access ile koltuk sahiplerini arar (açıksa): q en az 3 harf (daha kısası boş liste), en çok 10 kişi, e-posta q'nun kendisi değilse maskeli, kişi başına dakikada 30 arama (aşılınca 429 rate_limited).
+//	@Description	Keycloak'taki kişileri döner; silinmiş ya da silinmekte olanlar listede yoktur, ötekiler status active ile gelir. q ad, soyad ve e-postada arar; role verilirse yalnız o Forms rolünü taşıyanlar döner. users:manage ya da global:read rolü, ADMIN, YK ya da DK grubu kaydın tamamını, yalnız users:read taşıyan sınırlı kaydı (id, e-posta, ad, soyad, fotoğraf, status, displayName) görür. Okuma yetkisi olmayan kişinin araması (bu ortamda açıksa) yalnız role=skyforms:access ile çalışır: q en az 3 harf olmalıdır (daha kısası boş liste döner), en çok 10 kişi döner, e-posta q'nun kendisi değilse maskelenir; kişi başına dakikada 30 arama yapılabilir.
+//	@Description
+//	@Description	Yetki: users:read, users:manage ya da global:read rolü; ADMIN, YK ya da DK grubu; users:read rolü taşıyan servis hesabı. Okuma yetkisi olmayan kişi, bu arama bu ortamda açıksa yalnız Forms koltuğu olanları (role=skyforms:access) arayabilir.
 //	@ID				listUsers
 //	@Tags			Kişiler
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			q	query	string	false	"Aranan metin: ad, soyad ya da e-posta"
-//	@Param			role	query	string	false	"Yalnız bu Forms rolünü taşıyanlar; skyforms: ile başlar"
+//	@Param			role	query	string	false	"Yalnız bu Forms rolünü taşıyanlar; skyforms: ile başlar, ör. skyforms:access"
 //	@Success		200	{array}	identity.Person
 //	@Failure		400	{object}	openapi.Problem	"role skyforms: ile başlamıyor"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Kişileri okuma yetkisi yok ve koltuk araması da yapamaz"
-//	@Failure		429	{object}	openapi.Problem	"Koltuk araması bütçesi aşıldı (rate_limited)"
+//	@Failure		403	{object}	openapi.Problem	"Kişileri okuma yetkisi yok ve Forms koltuğu araması da yapamaz"
+//	@Failure		429	{object}	openapi.Problem	"Forms koltuğu arama sınırı aşıldı (rate_limited)"
 //	@Router			/users [get]
 func (h *IdentityHandler) ListUsers(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -998,19 +1040,21 @@ func (h *IdentityHandler) ListUsers(c fiber.Ctx) error {
 // read is 400 once the caller may read users.
 //
 //	@Summary		Kişi dizinini sayfala
-//	@Description	core'un kendi kayıtlarındaki etkin kişiler, en yeni önce; Keycloak okunmaz. page 1'den sayar; size varsayılan 50, en çok 100 (daha büyüğü 100 sayılır). filter no_school_email okul e-postası olmayanları, new bu ay (İstanbul saatiyle) kaydı açılanları verir. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read). Yalnız users:read taşıyan sınırlı kaydı görür, createdAt görmez, q yalnız e-posta ve adlarda arar ve filter kullanamaz (403).
+//	@Description	core'daki etkin kişileri en yeniden eskiye sayfa sayfa döner; Keycloak'a bakılmaz. page 1'den başlar; size varsayılan 50, en çok 100'dür (daha büyüğü 100 sayılır). filter no_school_email okul e-postası olmayanları, new bu ay (İstanbul saatiyle) kaydı açılanları verir.
+//	@Description
+//	@Description	Yetki: users:read, users:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. Yalnız users:read taşıyan sınırlı kaydı görür, createdAt görmez, q ile yalnız e-posta ve adlarda arar ve filter kullanamaz.
 //	@ID				listUserDirectory
 //	@Tags			Kişiler
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			q	query	string	false	"Aranan metin"
-//	@Param			filter	query	string	false	"Süzgeç"	Enums(no_school_email,new)
-//	@Param			page	query	int	false	"Sayfa, 1'den"	default(1)	minimum(1)	maximum(1000000)
-//	@Param			size	query	int	false	"Sayfa boyu; 100'den büyüğü 100 sayılır"	default(50)	minimum(1)
+//	@Param			filter	query	string	false	"Süzgeç: no_school_email ya da new"	Enums(no_school_email,new)
+//	@Param			page	query	int	false	"Sayfa numarası, 1'den başlar"	default(1)	minimum(1)	maximum(1000000)
+//	@Param			size	query	int	false	"Sayfa boyutu; 100'den büyüğü 100 sayılır"	default(50)	minimum(1)
 //	@Success		200	{object}	identity.UserDirectoryPage
-//	@Failure		400	{object}	openapi.Problem	"page, size ya da filter geçersiz; page 1000000'u aşıyor (page_invalid)"
+//	@Failure		400	{object}	openapi.Problem	"page, size ya da filter geçersiz, ya da page 1000000'u aşıyor (page_invalid)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Kişileri okuma yetkisi yok ya da sınırlı okuyucu filter kullandı"
+//	@Failure		403	{object}	openapi.Problem	"Kişileri okuma yetkisi yok ya da yalnız users:read taşıyan filter kullandı"
 //	@Router			/users/directory [get]
 func (h *IdentityHandler) UserDirectory(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -1047,14 +1091,16 @@ func (h *IdentityHandler) UserDirectory(c fiber.Ctx) error {
 // GetUser answers GET /v1/users/{id}: the person card.
 //
 //	@Summary		Kişi kartını getir
-//	@Description	Kişinin kartı. users:manage ya da Privileged okuyucu (global:read) kartın tamamını görür: profil alanları, telefon, öğrenci kartı, gruplar, gruplardan gelen ve doğrudan verilen client rolleri. Yalnız users:read taşıyan sınırlı kartı (id, e-posta, ad, soyad, fotoğraf) görür. Silinmiş ya da silinmekte olan kişi 200 ile yalnız id, status ve Silinmiş kullanıcı adıyla döner. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur.
+//	@Description	Kişinin kartını döner. users:manage ya da global:read rolü, ADMIN, YK ya da DK grubu kartın tamamını görür: profil alanları, telefon, öğrenci kartı, gruplar, gruplardan gelen ve doğrudan verilen istemci rolleri; yalnız users:read taşıyan sınırlı kartı (id, e-posta, ad, soyad, fotoğraf) görür. Silinmiş ya da silinmekte olan kişi 200 ile yalnız id, status ve “Silinmiş kullanıcı” adıyla döner.
+//	@Description
+//	@Description	Yetki: users:read, users:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. users:read taşıyan servis hesabı da okur.
 //	@ID				getUser
 //	@Tags			Kişiler
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		200	{object}	identity.UserCard
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kişileri okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
@@ -1079,7 +1125,9 @@ func (h *IdentityHandler) GetUser(c fiber.Ctx) error {
 // names in Keycloak too.
 //
 //	@Summary		Kişinin profilini değiştir
-//	@Description	Verilen alanları yazar; verilmeyen alan kalır. Ad ve soyad önce kişinin Keycloak hesabına yazılır (token, e-posta ve Hesap merkezi oradan okur): değişen ad kişinin kendi hesabında yazılamaz (409 own_account; Hesap merkezi kullanılır), servis hesabında da (409 service_account); Privileged kişinin adını yalnız ADMIN grubundan biri değiştirir (403 privileged_target). YTÜ bağlı kişinin üniversite, fakülte ve bölümü değişmez (409 ytu_managed_field). Ad değişikliği Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yanıt GET /users/{id} kartıdır. Yetki: users:manage (Privileged okuyucu yazamaz).
+//	@Description	Verilen alanları yazar, verilmeyen alan kalır; yanıt kişi kartıdır. Ad ve soyad önce kişinin Keycloak hesabına yazılır; çağıranın kendi hesabında ve servis hesabında ad değiştirilemez. YTÜ hesabı bağlı kişinin üniversite, fakülte ve bölümü değiştirilemez.
+//	@Description
+//	@Description	Yetki: users:manage rolü, ADMIN ya da YK grubu. ADMIN, YK ya da DK grubundaki ya da yönetim rolü taşıyan kişinin adını yalnız ADMIN grubu değiştirir.
 //	@ID				updateUser
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1090,9 +1138,9 @@ func (h *IdentityHandler) GetUser(c fiber.Ctx) error {
 //	@Success		200	{object}	identity.UserCard
 //	@Failure		400	{object}	openapi.Problem	"id ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok ya da kişi yönetim yetkisi taşıyor ve çağıran ADMIN grubunda değil (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
-//	@Failure		409	{object}	openapi.Problem	"Kendi hesabının adı (own_account), servis hesabı (service_account), YTÜ alanı (ytu_managed_field) ya da hesap durumu çakışıyor"
+//	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), servis hesabı (service_account), YTÜ'den gelen alan (ytu_managed_field) ya da hesap durumu çakışıyor"
 //	@Failure		422	{object}	openapi.Problem	"Keycloak adı reddetti (name_invalid, account_invalid)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id} [patch]
@@ -1144,13 +1192,15 @@ func (h *IdentityHandler) PatchUser(c fiber.Ctx) error {
 // GroupClientRoles answers GET /v1/groups/{groupId}/client-roles: the
 // client roles mapped to the Group itself.
 //
-//	@Summary		Grubun client rollerini listele
-//	@Description	Gruba doğrudan eşlenmiş client rolleri. Yetki: groups:manage ya da Privileged okuyucu (global:read); Lider okumaz. Yalnız kişiler çağırır; servis hesabı 403.
+//	@Summary		Grubun istemci rollerini listele
+//	@Description	Gruba doğrudan eşlenmiş istemci rollerini döner.
+//	@Description
+//	@Description	Yetki: groups:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. Liderler ve servis hesabı çağıramaz.
 //	@ID				listGroupClientRoles
 //	@Tags			Gruplar
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
+//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği; liderler dışındaki yetkililer grubun adını da verebilir"
 //	@Success		200	{array}	identity.ClientRole
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Grupları okuma yetkisi yok"
@@ -1174,22 +1224,24 @@ func (h *IdentityHandler) GroupClientRoles(c fiber.Ctx) error {
 // SetGroupClientRoles answers PUT /v1/groups/{groupId}/client-roles: the
 // Group's client roles become the list given.
 //
-//	@Summary		Grubun client rollerini yaz
-//	@Description	Grubun client rolleri verilen liste olur (eklenen eklenir, olmayan kaldırılır). Keycloak yönetim rolü (realm-management) ya da onu taşıyan rol eklenmez (403 keycloak_admin_role). Rol yerleşimi kuralı: rol yalnız Privileged köke, üst ekibin Lider grubuna, üst ekibe (yalnız uygulama rolü) ya da /ROLLER altındaki yaprak rol grubuna eklenir; başka yer 409 role_placement (reason alanında neden: members_root, area, team, top_team_admin_role, sub_team_leader_group, privileged_subgroup, roles_root, roles_group_not_leaf, roles_nested, outside_role_places; APP_ASSIGNMENTS açıkken ekip, alt ekip ya da Lider grubunun uygulama rolü use_app_assignments). Yalnız ekleme reddedilir; önceden eşlenmiş rolü tutan ya da kaldıran yazma geçer. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider yazamaz.
+//	@Summary		Grubun istemci rollerini yaz
+//	@Description	Grubun istemci rollerini verilen liste yapar: listede olan eklenir, olmayan kaldırılır. Keycloak yönetim rolü (realm-management) ya da onu taşıyan rol eklenmez. Rol yalnız ADMIN, YK, DK gruplarına, en üst ekibe (yalnız uygulama rolü) ve onun lider grubuna ya da /ROLLER altındaki yaprak rol grubuna eklenir; uygulama atamaları açıksa ekiplere uygulama rolü uygulama atama uçlarıyla verilir. Yalnız ekleme denetlenir: önceden eşlenmiş rolü tutan ya da kaldıran yazma geçer.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Liderler yazamaz.
 //	@ID				setGroupClientRoles
 //	@Tags			Gruplar
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
-//	@Param			body	body	[]identity.ClientRole	true	"Grubun bütün client rolleri"
+//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği; liderler dışındaki yetkililer grubun adını da verebilir"
+//	@Param			body	body	[]identity.ClientRole	true	"Grubun bütün istemci rolleri"
 //	@Success		204	"Roller yazıldı"
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı ya da Keycloak yazmayı reddetti"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"groups:manage yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
-//	@Failure		404	{object}	openapi.Problem	"Grup, client ya da rol yok"
-//	@Failure		409	{object}	openapi.Problem	"Rol bu gruba eşlenemez (role_placement; reason)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı; değişiklik yapılmadı (audit_unavailable)"
+//	@Failure		403	{object}	openapi.Problem	"groups:manage rolü yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
+//	@Failure		404	{object}	openapi.Problem	"Grup, istemci ya da rol yok"
+//	@Failure		409	{object}	openapi.Problem	"Rol bu gruba eşlenemez (role_placement; reason: members_root, area, team, top_team_admin_role, sub_team_leader_group, privileged_subgroup, roles_root, roles_group_not_leaf, roles_nested, outside_role_places, use_app_assignments)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı ya da ekip kodu denetlenemedi; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/groups/{groupId}/client-roles [put]
 func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -1208,8 +1260,10 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 
 // AddUserExtraRole answers POST /v1/users/{id}/client-roles {clientId, role}.
 //
-//	@Summary		Kişiye client rolü ver
-//	@Description	Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Yetki: users:manage.
+//	@Summary		Kişiye istemci rolü ver
+//	@Description	Kişiye bir istemci rolünü doğrudan verir. Kişiye doğrudan rol bu ortamda kapalıysa (varsayılan) doğrudan rol yalnız servis hesabına verilir; kişi rolü, onu taşıyan bir gruba üye olarak alır. Keycloak yönetim rolü ya da onu taşıyan rol verilmez.
+//	@Description
+//	@Description	Yetki: users:manage rolü, ADMIN ya da YK grubu.
 //	@ID				addUserClientRole
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1220,8 +1274,8 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 //	@Success		204	"Rol verildi"
 //	@Failure		400	{object}	openapi.Problem	"id ya da gövde geçersiz, clientId ya da role boş"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok, kişiye doğrudan rol kapalı (direct_role_not_allowed) ya da Keycloak yönetim rolü (keycloak_admin_role)"
-//	@Failure		404	{object}	openapi.Problem	"Kişi, client ya da rol yok"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok, kişiye doğrudan rol bu ortamda kapalı (direct_role_not_allowed) ya da Keycloak yönetim rolü (keycloak_admin_role)"
+//	@Failure		404	{object}	openapi.Problem	"Kişi, istemci ya da rol yok"
 //	@Router			/users/{id}/client-roles [post]
 func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -1244,20 +1298,22 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 
 // RemoveUserExtraRole answers DELETE /v1/users/{id}/client-roles?clientId=&role=.
 //
-//	@Summary		Kişiden client rolünü al
-//	@Description	Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Yetki: users:manage.
+//	@Summary		Kişiden istemci rolünü al
+//	@Description	Kişinin doğrudan taşıdığı istemci rolünü kaldırır; gruplarından gelen rol kalır.
+//	@Description
+//	@Description	Yetki: users:manage rolü, ADMIN ya da YK grubu.
 //	@ID				removeUserClientRole
 //	@Tags			Kişiler
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
-//	@Param			clientId	query	string	true	"Rolün client'ı"
+//	@Param			clientId	query	string	true	"Rolün istemcisi"
 //	@Param			role	query	string	true	"Rolün adı"
 //	@Success		204	"Rol kaldırıldı"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil, clientId ya da role boş"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz, clientId ya da role boş"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
-//	@Failure		404	{object}	openapi.Problem	"Kişi, client ya da rol yok"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok"
+//	@Failure		404	{object}	openapi.Problem	"Kişi, istemci ya da rol yok"
 //	@Router			/users/{id}/client-roles [delete]
 func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -1278,7 +1334,9 @@ func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 // CreateUser answers POST /v1/users {email, firstName, lastName}.
 //
 //	@Summary		Kişi oluştur
-//	@Description	Keycloak'ta etkin bir hesap açar (kullanıcı adı e-posta), core kaydını ve Sky numarasını verir; hoş geldin e-postasını kullanıcı eşitlemesi gönderir. email zorunlu. Yetki: users:manage (Privileged okuyucu yazamaz).
+//	@Description	Keycloak'ta kullanıcı adı e-posta adresi olan etkin bir hesap açar, core kaydını ve Sky numarasını verir; hoş geldin e-postası ardından ayrıca gönderilir. email zorunludur.
+//	@Description
+//	@Description	Yetki: users:manage rolü, ADMIN ya da YK grubu.
 //	@ID				createUser
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1288,7 +1346,7 @@ func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 //	@Success		201	{object}	identity.Person
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, email yok ya da Keycloak hesabı reddetti (adres kullanımda)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok"
 //	@Failure		409	{object}	openapi.Problem	"core kaydı başka bir hesapla çakışıyor"
 //	@Router			/users [post]
 func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
@@ -1314,19 +1372,21 @@ func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 // DeleteUser answers DELETE /v1/users/{id}: the account erasure request.
 //
 //	@Summary		Kişiyi sil
-//	@Description	Kişinin hesabı için silme isteği açar: hesabın erişimi kapanır ve hesap silme akışıyla silinir. Tekrar çağrı aynı isteği döner (204). Çağıranın kendi hesabı 409 own_account (kendi hesabını Hesap Merkezi'nden siler). Hesap silme kapalıyken ya da erişim kapısına yazılamazsa 503. Yetki: users:manage (Privileged okuyucu silemez).
+//	@Description	Kişinin hesabı için silme isteği açar: hesabın erişimi hemen kapanır ve hesap ardından silinir. Tekrar çağrı aynı isteği döner (204). Çağıran kendi hesabını bu uçla silemez.
+//	@Description
+//	@Description	Yetki: users:manage rolü, ADMIN ya da YK grubu.
 //	@ID				deleteUser
 //	@Tags			Kişiler
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		204	"Silme isteği açıldı"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
-//	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), kişi zaten silinmiş ya da kaydı çakışıyor"
-//	@Failure		503	{object}	openapi.Problem	"Hesap silme kapalı ya da erişim kapısı yazılamadı"
+//	@Failure		409	{object}	openapi.Problem	"Çağıranın kendi hesabı (own_account), kişi zaten silinmiş ya da kaydı çakışıyor"
+//	@Failure		503	{object}	openapi.Problem	"Hesap silme bu ortamda kapalı ya da hesabın erişimi kapatılamadı (Retry-After)"
 //	@Router			/users/{id} [delete]
 func (h *IdentityHandler) DeleteUser(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -1346,16 +1406,18 @@ func (h *IdentityHandler) DeleteUser(c fiber.Ctx) error {
 // LogoutAllSessions answers POST /v1/users/{id}/logout.
 //
 //	@Summary		Kişinin oturumlarını kapat
-//	@Description	Kişinin bütün Keycloak oturumlarını sonlandırır. Yetki: users:manage.
+//	@Description	Kişinin bütün Keycloak oturumlarını sonlandırır.
+//	@Description
+//	@Description	Yetki: users:manage rolü, ADMIN ya da YK grubu.
 //	@ID				logoutUser
 //	@Tags			Kişiler
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			id	path	string	true	"Kişinin kimliği (Keycloak sub)"	format(uuid)
 //	@Success		204	"Oturumlar kapandı"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"users:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"users:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Router			/users/{id}/logout [post]
 func (h *IdentityHandler) LogoutAllSessions(c fiber.Ctx) error {

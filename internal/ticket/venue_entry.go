@@ -88,8 +88,8 @@ type VenueEntry struct {
 	// ByUserID is the door staff who wrote it, when an active account.
 	ByUserID  *uuid.UUID `json:"-"`
 	CreatedAt time.Time  `json:"createdAt"`
-	// ScannedAt is when the door took the scan, when it sent it later
-	// (docs/offline-door.md); nil for a scan core took as it came.
+	// ScannedAt is when the door took the scan, when it sent it later;
+	// nil for a scan core took as it came.
 	ScannedAt *time.Time `json:"scannedAt,omitempty"`
 	// NoMail queues no door mail with it: a scan sent too late for one.
 	NoMail bool `json:"-"`

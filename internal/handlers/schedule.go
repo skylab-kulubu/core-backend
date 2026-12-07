@@ -51,7 +51,7 @@ type sessionBody struct {
 // SessionRequest is POST /v1/sessions's and PUT /v1/sessions/{id}'s body,
 // for the document: sessionBody's fields as the client sends them.
 type sessionRequest struct {
-	// EventDayID is the day the Session is on; an update ignores it.
+	// The day the Session is on; an update ignores it.
 	EventDayID      uuid.UUID  `json:"eventDayId" example:"5f7c2a8e-0000-4000-8000-000000000001"`
 	Title           string     `json:"title" example:"Açılış"`
 	SpeakerName     string     `json:"speakerName" example:"Ayşe Yılmaz"`
@@ -62,12 +62,14 @@ type sessionRequest struct {
 	OrderIndex      int        `json:"orderIndex"`
 	SessionType     string     `json:"sessionType" example:"PRESENTATION"`
 	Cancelled       *bool      `json:"cancelled"`
-	// The Session's own feedback form (per_session mode) and its short
-	// link alias; feedbackAutoSend mails it when the Session ends.
+	// The Session's own feedback form (when the Event's feedbackMode is
+	// per_session) and its short link alias; feedbackAutoSend e-mails it
+	// when the Session ends.
 	FeedbackFormURL   *string `json:"feedbackFormUrl"`
 	FeedbackFormAlias *string `json:"feedbackFormAlias"`
 	FeedbackAutoSend  *bool   `json:"feedbackAutoSend"`
-	// The certificate rule's marks (docs/certificate-rule.md).
+	// The Session's marks for the certificate rule: counted toward it,
+	// required by it.
 	CertificateCounted  *bool `json:"certificateCounted"`
 	CertificateRequired *bool `json:"certificateRequired"`
 } //	@name	SessionRequest
@@ -76,7 +78,9 @@ type sessionRequest struct {
 // archive with ?lifecycle=.
 //
 //	@Summary		Etkinliğin günlerini listele
-//	@Description	Etkinliğin arşivde olmayan günleri, başlangıç tarihine göre (tarihsizler sonda). Token göndermeden de çağrılabilir; taslak etkinliğinkiler yalnız taslağı görebilene (düzenleyebilenler, Privileged okuyucu) döner, başkasına 404. Arşivdeki etkinlik 404. lifecycle=inactive (yalnız arşivdekiler) ya da all (hepsi) girişli ve silme yetkisi ister: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri ya da Ortak düzenleyici kişi; arşivdeki etkinliğinki de okunur.
+//	@Description	Etkinliğin arşivde olmayan günlerini başlangıç tarihine göre döner (tarihsizler sonda). Taslak etkinliğin günleri yalnız taslağı görebilene döner, başkasına 404; arşivdeki etkinlik 404 döner. lifecycle=inactive yalnız arşivdeki günleri, all hepsini verir; bu kipte arşivdeki etkinliğin günleri de okunur.
+//	@Description
+//	@Description	Yetki: gerekmez. Arşiv için token ve silme yetkisi gerekir: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; ortak düzenleyen kişi.
 //	@ID				listEventDays
 //	@Tags			Etkinlik günleri
 //	@Security		keycloak
@@ -119,7 +123,9 @@ func (h *ScheduleHandler) ListDays(c fiber.Ctx) error {
 // day.
 //
 //	@Summary		Günü arşivden geri al
-//	@Description	Arşivlenmiş günü geri alır; arşivde değilse olduğu gibi döner. Etkinlik arşivdeyse 409. Günün geri bildirim formlu oturumlarından birinin formu gün arşivlendikten sonra başka bir yere bağlandıysa 409 form_in_use (formId, görebilene etkinliği). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri ya da Ortak düzenleyici kişi; ekip üyeleri silemez. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Arşivlenmiş günü geri alır; arşivde değilse olduğu gibi döner. Etkinlik arşivdeyse ya da günün oturumlarından birinin geri bildirim formu bu arada başka bir yere bağlandıysa gün geri alınmaz.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; ortak düzenleyen kişi. Ekip üyeleri geri alamaz.
 //	@ID				restoreEventDay
 //	@Tags			Etkinlik günleri
 //	@Security		keycloak
@@ -129,8 +135,8 @@ func (h *ScheduleHandler) ListDays(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Günü geri alma yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Gün ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
-//	@Failure		409	{object}	openapi.Problem	"Etkinlik arşivde ya da bir oturumun formu başka yerde (form_in_use)"
+//	@Failure		404	{object}	openapi.Problem	"Gün ya da etkinliği yok ya da görülemeyen taslak"
+//	@Failure		409	{object}	openapi.Problem	"Etkinlik arşivde ya da bir oturumun formu başka yerde kullanılıyor (form_in_use: formId; görebilene event)"
 //	@Router			/event-days/{id}/restore [post]
 func (h *ScheduleHandler) RestoreDay(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -151,7 +157,9 @@ func (h *ScheduleHandler) RestoreDay(c fiber.Ctx) error {
 // GetDay is GET /v1/event-days/{id}.
 //
 //	@Summary		Günü getir
-//	@Description	Arşivde olmayan günü döner. Token göndermeden de çağrılabilir; taslak etkinliğin günü yalnız taslağı görebilene (düzenleyebilenler, Privileged okuyucu) döner, başkasına 404. Panel günleri etkinliğin gün listesinden (GET /events/{id}/days) okur; bu tekli okumayı bugün çağıran istemci yok, API kullanıcıları için açık.
+//	@Description	Arşivde olmayan günü döner. Taslak etkinliğin günü yalnız taslağı görebilene döner, başkasına 404.
+//	@Description
+//	@Description	Yetki: gerekmez.
 //	@ID				getEventDay
 //	@Tags			Etkinlik günleri
 //	@Security		keycloak
@@ -161,7 +169,7 @@ func (h *ScheduleHandler) RestoreDay(c fiber.Ctx) error {
 //	@Success		200	{object}	event.Day
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Gönderilen token geçersiz"
-//	@Failure		404	{object}	openapi.Problem	"Gün yok ya da görülemeyen taslağın"
+//	@Failure		404	{object}	openapi.Problem	"Gün yok ya da görülemeyen taslak etkinliğin"
 //	@Router			/event-days/{id} [get]
 func (h *ScheduleHandler) GetDay(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
@@ -178,7 +186,9 @@ func (h *ScheduleHandler) GetDay(c fiber.Ctx) error {
 // CreateDay is POST /v1/event-days.
 //
 //	@Summary		Etkinlik günü oluştur
-//	@Description	Etkinliğe gün ekler; eventId zorunlu, etkinlik arşivde olmamalı. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Etkinliğe gün ekler; eventId zorunludur ve etkinlik arşivde olmamalıdır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				createEventDay
 //	@Tags			Etkinlik günleri
 //	@Security		keycloak
@@ -189,7 +199,7 @@ func (h *ScheduleHandler) GetDay(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Gövde okunamadı ya da eventId yok"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğe gün ekleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak"
 //	@Router			/event-days [post]
 func (h *ScheduleHandler) CreateDay(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -212,7 +222,9 @@ func (h *ScheduleHandler) CreateDay(c fiber.Ctx) error {
 // UpdateDay is PUT /v1/event-days/{id}.
 //
 //	@Summary		Günü güncelle
-//	@Description	Günün adını ve tarihlerini gövdedekilerle değiştirir; gönderilmeyen alan boşalır. eventId yok sayılır, gün etkinliğinde kalır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Günün adını ve tarihlerini gövdedekilerle değiştirir; gönderilmeyen alan boşalır. eventId okunmaz, gün etkinliğinde kalır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				updateEventDay
 //	@Tags			Etkinlik günleri
 //	@Security		keycloak
@@ -224,7 +236,7 @@ func (h *ScheduleHandler) CreateDay(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Günü düzenleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Gün ya da etkinliği yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		404		{object}	openapi.Problem	"Gün ya da etkinliği yok, arşivde ya da görülemeyen taslak"
 //	@Router			/event-days/{id} [put]
 func (h *ScheduleHandler) UpdateDay(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -251,7 +263,9 @@ func (h *ScheduleHandler) UpdateDay(c fiber.Ctx) error {
 // DeleteDay is DELETE /v1/event-days/{id}: it archives the day.
 //
 //	@Summary		Günü arşivle
-//	@Description	Günü arşivler (geri alınabilir: POST /event-days/{id}/restore); arşivdeyse bir şey değişmez. Oturumlarının geri bildirim formlarının kısa bağlantıları serbest kalır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri ya da Ortak düzenleyici kişi; ekip üyeleri silemez. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Günü arşivler; POST /event-days/{id}/restore geri alır, arşivdeyse bir şey değişmez. Oturumlarının geri bildirim formlarının kısa bağlantıları serbest kalır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; ortak düzenleyen kişi. Ekip üyeleri silemez.
 //	@ID				deleteEventDay
 //	@Tags			Etkinlik günleri
 //	@Security		keycloak
@@ -260,7 +274,7 @@ func (h *ScheduleHandler) UpdateDay(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Günü silme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Gün ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		404	{object}	openapi.Problem	"Gün ya da etkinliği yok ya da görülemeyen taslak"
 //	@Router			/event-days/{id} [delete]
 func (h *ScheduleHandler) DeleteDay(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -281,7 +295,9 @@ func (h *ScheduleHandler) DeleteDay(c fiber.Ctx) error {
 // their archive with ?lifecycle=.
 //
 //	@Summary		Günün oturumlarını listele
-//	@Description	Günün arşivde olmayan oturumları. Token göndermeden de çağrılabilir; taslak etkinliğinkiler yalnız taslağı görebilene (düzenleyebilenler, Privileged okuyucu) döner, başkasına 404. Arşivdeki gün 404. lifecycle=inactive (yalnız arşivdekiler) ya da all (hepsi) girişli ve silme yetkisi ister: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri ya da Ortak düzenleyici kişi; arşivdeki etkinliğinki de okunur.
+//	@Description	Günün arşivde olmayan oturumlarını döner. Taslak etkinliğinkiler yalnız taslağı görebilene döner, başkasına 404; arşivdeki gün 404 döner. lifecycle=inactive yalnız arşivdeki oturumları, all hepsini verir; bu kipte arşivdeki etkinliğin oturumları da okunur.
+//	@Description
+//	@Description	Yetki: gerekmez. Arşiv için token ve silme yetkisi gerekir: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; ortak düzenleyen kişi.
 //	@ID				listEventDaySessions
 //	@Tags			Etkinlik günleri
 //	@Security		keycloak
@@ -293,7 +309,7 @@ func (h *ScheduleHandler) DeleteDay(c fiber.Ctx) error {
 //	@Failure		400			{object}	openapi.Problem	"Kimlik ya da lifecycle geçersiz"
 //	@Failure		401			{object}	openapi.Problem	"Gönderilen token geçersiz ya da arşiv token'sız istendi"
 //	@Failure		403			{object}	openapi.Problem	"Arşivi görme yetkisi yok"
-//	@Failure		404			{object}	openapi.Problem	"Gün yok ya da görülemeyen taslağın"
+//	@Failure		404			{object}	openapi.Problem	"Gün yok ya da görülemeyen taslak etkinliğin"
 //	@Router			/event-days/{id}/sessions [get]
 func (h *ScheduleHandler) ListSessions(c fiber.Ctx) error {
 	dayID, err := uuid.Parse(c.Params("id"))
@@ -324,7 +340,9 @@ func (h *ScheduleHandler) ListSessions(c fiber.Ctx) error {
 // archived Session.
 //
 //	@Summary		Oturumu arşivden geri al
-//	@Description	Arşivlenmiş oturumu geri alır; arşivde değilse olduğu gibi döner. Etkinliği ya da günü arşivdeyse, saatleri bugünkü kurallara uymuyorsa ya da geri bildirim formu arşivlendikten sonra başka bir yere bağlandıysa 409. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri ya da Ortak düzenleyici kişi; ekip üyeleri silemez. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Arşivlenmiş oturumu geri alır; arşivde değilse olduğu gibi döner. Etkinliği ya da günü arşivdeyse, saatleri bugünkü kurallara uymuyorsa ya da geri bildirim formu bu arada başka bir yere bağlandıysa oturum geri alınmaz.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; ortak düzenleyen kişi. Ekip üyeleri geri alamaz.
 //	@ID				restoreSession
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -334,8 +352,8 @@ func (h *ScheduleHandler) ListSessions(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Oturumu geri alma yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
-//	@Failure		409	{object}	openapi.Problem	"Etkinlik ya da gün arşivde, saatler geçersiz ya da form başka yerde (form_in_use)"
+//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok ya da görülemeyen taslak"
+//	@Failure		409	{object}	openapi.Problem	"Etkinlik ya da gün arşivde, saatler geçersiz ya da form başka yerde kullanılıyor (form_in_use: formId; görebilene event)"
 //	@Router			/sessions/{id}/restore [post]
 func (h *ScheduleHandler) RestoreSession(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -357,7 +375,9 @@ func (h *ScheduleHandler) RestoreSession(c fiber.Ctx) error {
 // Session at a time.
 //
 //	@Summary		Günün şu anki oturumunu bul
-//	@Description	at anında (verilmezse şimdi) süren oturum. Tek oturum sürüyorsa session o, candidates yalnız o ve clockMatch true. Hiçbiri sürmüyorsa session yok, candidates günün bütün oturumları (saatsizler dahil), clockMatch false; birden çoğu sürüyorsa session yok, candidates sürenler, clockMatch false. Arşivdeki oturumlar sayılmaz. Token göndermeden de çağrılabilir; taslak etkinliğin günü yalnız taslağı görebilene döner, başkasına 404.
+//	@Description	at anında (verilmezse şimdi) süren oturumu bulur; arşivdeki oturumlar sayılmaz. Tek oturum sürüyorsa session odur, candidates yalnız onu içerir ve clockMatch true olur; hiçbiri sürmüyorsa candidates günün bütün oturumlarıdır (saatsizler dahil), birden çoğu sürüyorsa sürenlerdir; bu iki durumda session yoktur ve clockMatch false olur. Taslak etkinliğin günü yalnız taslağı görebilene döner, başkasına 404.
+//	@Description
+//	@Description	Yetki: gerekmez.
 //	@ID				getCurrentSession
 //	@Tags			Etkinlik günleri
 //	@Security		keycloak
@@ -368,7 +388,7 @@ func (h *ScheduleHandler) RestoreSession(c fiber.Ctx) error {
 //	@Success		200	{object}	event.Current
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da at geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Gönderilen token geçersiz"
-//	@Failure		404	{object}	openapi.Problem	"Gün yok ya da görülemeyen taslağın"
+//	@Failure		404	{object}	openapi.Problem	"Gün yok ya da görülemeyen taslak etkinliğin"
 //	@Router			/event-days/{id}/current-session [get]
 func (h *ScheduleHandler) CurrentSession(c fiber.Ctx) error {
 	dayID, err := uuid.Parse(c.Params("id"))
@@ -393,7 +413,9 @@ func (h *ScheduleHandler) CurrentSession(c fiber.Ctx) error {
 // GetSession is GET /v1/sessions/{id}.
 //
 //	@Summary		Oturumu getir
-//	@Description	Arşivde olmayan oturumu döner. Token göndermeden de çağrılabilir; taslak etkinliğin oturumu yalnız taslağı görebilene (düzenleyebilenler, Privileged okuyucu) döner, başkasına 404.
+//	@Description	Arşivde olmayan oturumu döner. Taslak etkinliğin oturumu yalnız taslağı görebilene döner, başkasına 404.
+//	@Description
+//	@Description	Yetki: gerekmez.
 //	@ID				getSession
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -403,7 +425,7 @@ func (h *ScheduleHandler) CurrentSession(c fiber.Ctx) error {
 //	@Success		200	{object}	event.Session
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Gönderilen token geçersiz"
-//	@Failure		404	{object}	openapi.Problem	"Oturum yok ya da görülemeyen taslağın"
+//	@Failure		404	{object}	openapi.Problem	"Oturum yok ya da görülemeyen taslak etkinliğin"
 //	@Router			/sessions/{id} [get]
 func (h *ScheduleHandler) GetSession(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
@@ -420,7 +442,9 @@ func (h *ScheduleHandler) GetSession(c fiber.Ctx) error {
 // SessionQR is GET /v1/sessions/{id}/qr: the Session QR as a PNG.
 //
 //	@Summary		Oturum QR'ını PNG olarak al
-//	@Description	Oturumun adresini (PUBLIC_API_ORIGIN/v1/sessions/{id}) taşıyan QR görseli. Oturumu görebilen herkes alabilir; token göndermeden de çağrılabilir (taslak etkinliğinki yalnız taslağı görebilene).
+//	@Description	Oturumun adresini (API kökü ve /v1/sessions/{id}) taşıyan QR görselini PNG olarak döner. Taslak etkinliğin oturumu yalnız taslağı görebilene döner, başkasına 404.
+//	@Description
+//	@Description	Yetki: gerekmez.
 //	@ID				getSessionQR
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -432,7 +456,7 @@ func (h *ScheduleHandler) GetSession(c fiber.Ctx) error {
 //	@Success		200		{file}		binary	"PNG görsel"
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Gönderilen token geçersiz"
-//	@Failure		404		{object}	openapi.Problem	"Oturum yok ya da görülemeyen taslağın"
+//	@Failure		404		{object}	openapi.Problem	"Oturum yok ya da görülemeyen taslak etkinliğin"
 //	@Router			/sessions/{id}/qr [get]
 func (h *ScheduleHandler) SessionQR(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
@@ -460,7 +484,9 @@ func (h *ScheduleHandler) SessionQR(c fiber.Ctx) error {
 // CreateSession is POST /v1/sessions.
 //
 //	@Summary		Oturum oluştur
-//	@Description	Etkinlik gününe oturum ekler. eventDayId, title, speakerName ve sessionType zorunlu; endTime startTime'dan sonra olmalı. Gönderilmezse feedbackAutoSend true, certificateCounted sessionType NETWORKING değilse true, certificateRequired false; bu alanlara null 400. Geri bildirim formu başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Etkinlik gününe oturum ekler. eventDayId, title, speakerName ve sessionType zorunlu; endTime startTime'dan sonra olmalıdır. Gönderilmezse feedbackAutoSend true, certificateCounted sessionType NETWORKING değilse true, certificateRequired false olur; bu alanlara null gönderilemez.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				createSession
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -468,11 +494,11 @@ func (h *ScheduleHandler) SessionQR(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			body	body		SessionRequest	true	"Oturum"
 //	@Success		201		{object}	event.Session
-//	@Failure		400		{object}	openapi.Problem	"Gövde okunamadı ya da alan eksik, geçersiz"
+//	@Failure		400		{object}	openapi.Problem	"Gövde okunamadı, alan eksik ya da geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğe oturum ekleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Gün ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
-//	@Failure		409		{object}	openapi.Problem	"Geri bildirim formu başka yerde kullanılıyor (form_in_use)"
+//	@Failure		404		{object}	openapi.Problem	"Gün ya da etkinliği yok ya da görülemeyen taslak"
+//	@Failure		409		{object}	openapi.Problem	"Geri bildirim formu başka yerde kullanılıyor (form_in_use: formId; görebilene event)"
 //	@Router			/sessions [post]
 func (h *ScheduleHandler) CreateSession(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -503,7 +529,9 @@ func (h *ScheduleHandler) CreateSession(c fiber.Ctx) error {
 // UpdateSession is PUT /v1/sessions/{id}.
 //
 //	@Summary		Oturumu güncelle
-//	@Description	Oturumun alanlarını gövdedekilerle değiştirir (eventDayId yok sayılır; oturum gününde kalır). Gönderilmeyen cancelled, feedbackFormUrl, feedbackFormAlias, feedbackAutoSend, certificateCounted ve certificateRequired saklı değerini korur; title, speakerName, sessionType ve saatler her istekte yazılır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Oturumun alanlarını gövdedekilerle değiştirir; eventDayId okunmaz, oturum gününde kalır. title, speakerName, sessionType ve saatler her istekte yazılır; cancelled, feedbackFormUrl, feedbackFormAlias, feedbackAutoSend, certificateCounted ve certificateRequired gönderilmezse korunur.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				updateSession
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -512,11 +540,11 @@ func (h *ScheduleHandler) CreateSession(c fiber.Ctx) error {
 //	@Param			id		path		string			true	"Oturum kimliği"	format(uuid)
 //	@Param			body	body		SessionRequest	true	"Oturum"
 //	@Success		200		{object}	event.Session
-//	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, alan eksik"
+//	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz ya da alan eksik"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Oturumu düzenleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
-//	@Failure		409		{object}	openapi.Problem	"Geri bildirim formu başka yerde kullanılıyor (form_in_use)"
+//	@Failure		404		{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok ya da görülemeyen taslak"
+//	@Failure		409		{object}	openapi.Problem	"Geri bildirim formu başka yerde kullanılıyor (form_in_use: formId; görebilene event)"
 //	@Router			/sessions/{id} [put]
 func (h *ScheduleHandler) UpdateSession(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -545,7 +573,9 @@ func (h *ScheduleHandler) UpdateSession(c fiber.Ctx) error {
 // DeleteSession is DELETE /v1/sessions/{id}: it archives the Session.
 //
 //	@Summary		Oturumu arşivle
-//	@Description	Oturumu arşivler (geri alınabilir: POST /sessions/{id}/restore); geri bildirim formunun kısa bağlantısı serbest kalır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri ya da Ortak düzenleyici kişi; ekip üyeleri silemez. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Oturumu arşivler; POST /sessions/{id}/restore geri alır. Geri bildirim formunun kısa bağlantısı serbest kalır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; ortak düzenleyen kişi. Ekip üyeleri silemez.
 //	@ID				deleteSession
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -554,7 +584,7 @@ func (h *ScheduleHandler) UpdateSession(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Oturumu silme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok ya da görülemeyen taslak"
 //	@Router			/sessions/{id} [delete]
 func (h *ScheduleHandler) DeleteSession(c fiber.Ctx) error {
 	p, err := caller(c)

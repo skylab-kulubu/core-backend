@@ -26,7 +26,7 @@ type Font struct {
 	OwnerTeam string    `json:"ownerTeam"`
 	Family    string    `json:"family"`
 	Weight    int       `json:"weight"`
-	Style     string    `json:"style"` // FontStyleNormal or FontStyleItalic
+	Style     string    `json:"style"` // "normal" or "italic"
 	MediaID   uuid.UUID `json:"mediaId"`
 	// MissingTurkish is the letters (of ğĞıİşŞçÇöÖüÜ, A–Z, a–z, 0–9) the
 	// font lacks; "" when it has them all. A letter it lacks prints in the
@@ -35,9 +35,10 @@ type Font struct {
 	UploadedBy     *uuid.UUID `json:"uploadedBy,omitempty"`
 	CreatedAt      time.Time  `json:"createdAt"`
 	ArchivedAt     *time.Time `json:"archivedAt,omitempty"`
-	// DraftOnly marks, in a template's list (ListFonts with a template), a
-	// font its draft uses that no new element may take: an archived one,
-	// or another team's (a copy's). The editor shows and keeps it.
+	// DraftOnly marks, in a template's list (GET
+	// /v1/certificate-fonts?template=…), a font its draft uses that no new
+	// element may take: an archived one, or another team's (a copy's). The
+	// editor shows and keeps it.
 	DraftOnly bool `json:"draftOnly,omitempty"`
 }
 

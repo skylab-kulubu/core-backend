@@ -50,35 +50,36 @@ func NewShellHandler(apps ShellAppsSource, profiles ShellProfileSource, addresse
 
 // shellPicture is the person's profile picture.
 type shellPicture struct {
-	// URL is the picture's card size (400 px), or the picture itself when
-	// core has no card size of it, on the public CDN.
+	// The picture's card size (400 px) on the public CDN, or the picture
+	// itself when it has no card size.
 	URL string `json:"url" example:"https://cdn.yildizskylab.com/profile-picture/0f3c/card.webp"`
 } //	@name	ShellProfilePicture
 
 // shellAnswer is the header every product shows.
 type shellAnswer struct {
-	// Apps are the apps of the catalogue (config/shell-apps.json) the
-	// person may open on this deployment, in the catalogue's order. An app
-	// whose rule cannot be read now is left out. Only a hint for the
-	// launcher: each app decides every request itself.
+	// The apps the person may open on this deployment, in the catalogue's
+	// order. An app whose rule cannot be read now is left out. Only a hint
+	// for the launcher: each app decides every request itself.
 	Apps []shell.App `json:"apps" validate:"required"`
-	// ProfilePicture is the person's picture in core, null when they have
-	// none or have no core record (openapi.nullableProperties).
+	// The person's profile picture in core; null when they have none or
+	// have no core record.
 	ProfilePicture *shellPicture `json:"profilePicture" validate:"required"`
 } //	@name	MyShell
 
 // Get answers GET /v1/users/me/shell.
 //
-//	@Summary		Uygulama başlatıcımı ve fotoğrafımı getir
-//	@Description	Her ürünün üst çubuğu için: kişinin açabildiği uygulamalar (katalog sırasıyla, bu ortamın adresleriyle) ve profil fotoğrafının adresi. Kurallar core'un servis hesabıyla Keycloak'tan okunur, token'ın içeriğinden değil; bu yüzden aud içinde core olan her ürünün kişi token'ı aynı yanıtı alır. Kuralı okunamayan uygulama yanıtta yer almaz, yanıt yine 200. Fotoğraf core'daki kayıttan gelir (kart boyutu, yoksa resmin kendisi); kayıt ya da fotoğraf yoksa null. Bu uç core kaydı açmaz, token'dan kayıt eşitlemez. Yalnız ipucudur: her uygulama kendi isteğine yeniden karar verir. Kişi başına bir dakika önbelleklenebilir.
+//	@Summary		Kendi uygulama başlatıcısını ve fotoğrafını getir
+//	@Description	Ürünlerin üst çubuğu için kişinin açabildiği uygulamaları (katalog sırasıyla, bu ortamın adresleriyle) ve profil fotoğrafının adresini döner. Uygulama kuralları token'dan değil Keycloak'tan okunur; aud içinde core olan her ürünün kişi token'ı aynı yanıtı alır, kuralı şu an okunamayan uygulama yanıtta yer almaz. Fotoğraf kart boyutundadır, yoksa resmin kendisidir; core kaydı ya da fotoğraf yoksa null döner ve bu uç kayıt açmaz. Yanıt yalnız ipucudur, kişi başına bir dakika önbelleğe alınabilir.
+//	@Description
+//	@Description	Yetki: kişi token'ı; ek rol gerekmez. Servis hesabı 403 alır.
 //	@ID				getMyShell
 //	@Tags			Hesabım
 //	@Security		keycloak
 //	@Produce		json
 //	@Success		200	{object}	shellAnswer
-//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz, ya da hesap kapalı (silinmekte; hesap erişim kapısı)"
-//	@Failure		403	{object}	openapi.Problem	"Servis hesabı: yalnız kişi token'ı"
-//	@Failure		503	{object}	openapi.Problem	"Hesap erişim kapısı şu an okunamadı; yeniden deneyin (Retry-After)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz, ya da hesap kapalı ya da silinmekte"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabının token'ı"
+//	@Failure		503	{object}	openapi.Problem	"Hesabın erişim durumu şu an okunamadı; Retry-After süresinden sonra yeniden denenebilir"
 //	@Router			/users/me/shell [get]
 func (h *ShellHandler) Get(c fiber.Ctx) error {
 	ident, ok := c.Locals(authn.LocalsIdentity).(authn.Identity)

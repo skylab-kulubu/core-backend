@@ -11,61 +11,65 @@ package openapi
 
 //	@title			SKY LAB core
 //	@version		1.0
-//	@description	SKY LAB'ın üyelik, etkinlik, bilet, sertifika, içerik ve ekip API'si. Kişi uçları kişinin kendi token'ıyla (keycloak), servisler arası uçlar servis hesabının token'ıyla (keycloakApp, Uygulama izni; ADR-0101) çağrılır. Hatalar RFC 9457 problem+json gövdesiyle döner. Girişli her uç, hesap erişim kapısı ya da kişinin grupları (Group overage, ADR-0059) okunamazsa 503 dönebilir; bu, işlemlerde ayrıca yazılmaz. Yetki kararı kişinin kendi core client rolleri ve gruplarıyla verilir (ADR-0059); core, uygulama tercihleri dışında token'ın hangi istemciye kesildiğine bakmaz. Yönetim paneli aynı uçları kendi yönetici token'ıyla (ADR-0058) çağırır; belge sayfasından deneyen kişi yalnız kendi haklarıyla dener, sayfa yeni hak açmaz.
+//	@description	SKY LAB üyelik, etkinlik, bilet, sertifika, haber, ekip ve medya API'si.
+//	@description
+//	@description	Yetki satırlarında roller core istemcisinin rolleridir (ör. ticket:manage). Gruplar Keycloak gruplarıdır: ADMIN, YK (Yönetim Kurulu) ve DK (Denetim Kurulu). DK grubu ve global:read rolü okur, değiştiremez. Lider, ekibin lider grubundaki kişidir; üst ekibin lideri alt ekiplerde de lider sayılır.
+//	@description
+//	@description	Hatalar RFC 9457 problem+json gövdesiyle döner; code alanı hatanın adıdır. Token isteyen her uç, kişinin hesap durumu ya da grupları okunamazsa 503 dönebilir; bu işlemlerde ayrıca yazılmaz.
 
 //	@securityDefinitions.oauth2.accessCode	keycloak
 //	@authorizationUrl						https://e.yildizskylab.com/realms/e-skylab/protocol/openid-connect/auth
 //	@tokenUrl								https://e.yildizskylab.com/realms/e-skylab/protocol/openid-connect/token
 //	@in
 //	@name
-//	@description							Kişi girişi: Keycloak authorization code (PKCE). A route still checks the person's own core client roles and groups; the API reference's api-docs client adds no right.
+//	@description							Kişi girişi: Keycloak authorization code + PKCE. Uç, kişinin kendi core rollerine ve gruplarına bakar; belge sayfasındaki giriş yeni yetki vermez.
 
 //	@securityDefinitions.oauth2.application	keycloakApp
 //	@tokenUrl								https://e.yildizskylab.com/realms/e-skylab/protocol/openid-connect/token
 //	@in
 //	@name
 //	@scope.communication-preferences:read	Takip uygunluğu
-//	@scope.audience:read					Seçilen alıcıların çözümü, kişinin ekipleri
-//	@scope.members:read						Üye çözümü, YK listesi
-//	@scope.users:read						Kişinin ekipleri (Forms)
-//	@scope.consent:record					İletişim izni kaydı, geri çekme ve sorgu (ürünler)
-//	@scope.consent:audience:read			İzinli alıcı listesi ve yenileme isteği (SkyNotify)
+//	@scope.audience:read					Duyuru ve haber alıcılarının çözümü, kişinin ekipleri
+//	@scope.members:read						Üye arama, üye çözümü, YK listesi
+//	@scope.users:read						Kişinin ekipleri
+//	@scope.consent:record					İletişim izni kaydı, geri çekme ve sorgu
+//	@scope.consent:audience:read			İzinli alıcı listesi ve yenileme isteği
 //	@scope.media:attach						Medyayı ürünün kaydına bağlama, adres sorgusu, okuma bağlantısı
-//	@scope.ticket:forms						Forms yanıtı bildirimi (eski)
-//	@description							Uygulama izni (yalnız servis hesabı): Keycloak client credentials. The scopes are core client roles (resource_access.core.roles), not OAuth scopes. Only a service account's token (client_id = azp) is accepted; a person's token is refused whatever roles it holds (ADR-0101).
+//	@scope.ticket:forms						Forms yanıtı bildirimi (kullanımdan kalktı)
+//	@description							Uygulama izni (yalnız servis hesabı): Keycloak client credentials. Kapsam adları core istemcisinin rolleridir (resource_access.core.roles), OAuth kapsamı değildir. Yalnız servis hesabının token'ı kabul edilir; kişinin token'ı rolü taşısa da 403 alır.
 
 //	@tag.name			Durum
-//	@tag.description	Servisin canlılığı, hazırlığı ve bu belge; kimliksiz.
+//	@tag.description	Servisin canlılığı, hazırlığı ve bu belge. Kimlik gerekmez.
 
 //	@tag.name			Üyeler
-//	@tag.description	Kulüp üyeliği: üye arama, üye çözümü, YK listesi (servisler arası, Uygulama izni).
+//	@tag.description	Üye arama, üye bilgisini çözme ve YK listesi. Uygulama izni gerekir.
 
 //	@tag.name			Hesabım
-//	@tag.description	Girişli kişinin kendi kaydı ve profil fotoğrafı, panelde ne yapabileceği (yetenekler), yönettiği gruplar, kendi iletişim izinleri, duyuru tercihi ve uygulama tercihleri.
+//	@tag.description	Çağıran kişinin kendi kaydı, profil fotoğrafı, yapabileceği işlemler, yönettiği gruplar, iletişim izinleri, duyuru ve uygulama tercihleri.
 
 //	@tag.name			Kişiler
-//	@tag.description	Kişilerin core kaydı ve Keycloak hesabı: liste, kişi kartı, hesap işlemleri, ek client rolleri (yönetim paneli).
+//	@tag.description	Kişilerin core kaydı ve Keycloak hesabı: liste, kişi kartı, hesap işlemleri ve ek istemci rolleri.
 
 //	@tag.name			İletişim izinleri
-//	@tag.description	İletişim izinleri (açık rıza): e-postadaki onay ve geri çekme bağlantıları, ürünlerin servis hesabıyla kayıt ve sorgu, yenileme isteği.
+//	@tag.description	İletişim izinleri (açık rıza): e-postadaki onay ve geri çekme bağlantıları, servis hesabıyla kayıt ve sorgu, yenileme isteği.
 
 //	@tag.name			Duyuru tercihleri
 //	@tag.description	Her duyuru e-postasındaki abonelikten çıkış bağlantısı.
 
 //	@tag.name			Veri sahibi başvuruları
-//	@tag.description	KVKK md. 11 veri sahibi başvurularının defteri.
+//	@tag.description	KVKK md. 11 kapsamındaki veri sahibi başvurularının kaydı.
 
 //	@tag.name			Hesap silme
 //	@tag.description	Kişinin kendi hesabını silmesi ve silmenin durumu.
 
 //	@tag.name			Uygulamalar
-//	@tag.description	Uygulama atamaları: bir uygulamanın rolünü kişilere ya da ekiplere vermek, geri almak ve geçmişi.
+//	@tag.description	Uygulama atamaları: bir uygulamanın rolünü kişiye ya da ekibe verme, geri alma ve geçmiş. Özellik bu ortamda kapalıysa bu uçlar 404 döner.
 
 //	@tag.name			Yönetim üyelikleri
-//	@tag.description	Yönetim gruplarındaki üyeliklerin dönemleri: uzatma, devir, kaldırma.
+//	@tag.description	Yönetim gruplarındaki üyeliklerin görev süreleri: uzatma, devir, kaldırma.
 
 //	@tag.name			Genel bakış
-//	@tag.description	Yönetim panelinin özet sayıları ve kulübün GitHub etkinliği.
+//	@tag.description	Yönetim özet sayıları ve kulübün GitHub etkinliği.
 
 //	@tag.name			SkyPass
 //	@tag.description	Kişinin dijital üye kartı: QR, öğrenci kartı bağlama, Google Wallet ve kapının doğruladığı anahtarlar.
@@ -92,34 +96,34 @@ package openapi
 //	@tag.description	Dönemler ve etkinliklerin döneme bağlanması.
 
 //	@tag.name			Yarışmalar
-//	@tag.description	Yarışma modülü (ADR-0068): yarışma, katılımcılar, puanlar, sıralama.
+//	@tag.description	Yarışmalar, katılımcılar, puanlar ve sıralama.
 
 //	@tag.name			Yarışmacılar
-//	@tag.description	Eski yarışmacı kayıtları ve ekip/dönem sıralamaları.
+//	@tag.description	Etkinliğe bağlı yarışmacı kayıtları ve ekip/dönem sıralamaları.
 
 //	@tag.name			Çekilişler
 //	@tag.description	Etkinlik çekilişleri ve doğrulaması.
 
 //	@tag.name			Etkinlik formları
-//	@tag.description	Etkinliğe bağlı Forms formu: soru listesi, alan eşleme, geri doldurma ve biletsiz yanıtlayanlara bilet.
+//	@tag.description	Etkinliğe bağlı Forms formu: soru listesi, alan eşleme, geri doldurma ve biletsiz yanıtlayanlara bilet. Forms bağlantısı bu ortamda kapalıysa bu uçlar 404 ya da 503 (forms_pull_off) döner.
 
 //	@tag.name			Harita bölgeleri
 //	@tag.description	Kulübün etkinlik haritasındaki bölgeler.
 
 //	@tag.name			Haberler
-//	@tag.description	Haber ve duyuruların yazımı, inceleme ve onay akışı, sürümleri, yayımı ve arşivi (ADR-0099).
+//	@tag.description	Haber ve duyuruların yazımı, inceleme ve onayı, sürümleri, yayımı ve arşivi. Özellik bu ortamda kapalıysa bu uçlar 404 döner.
 
 //	@tag.name			Gruplar
-//	@tag.description	Keycloak grupları ve ekipler: oluşturma, ayarlar, alt ekip, ekip kodu, liderler, üyeler, taşıma, client rolleri ve ekip denetim kaydı (yönetim paneli).
+//	@tag.description	Keycloak grupları ve ekipler: oluşturma, ayarlar, alt ekip, ekip kodu, liderler, üyeler, taşıma, istemci rolleri ve ekip denetim kaydı.
 
 //	@tag.name			Ekipler
 //	@tag.description	Ekiplerin herkese açık listesi, üyeleri ve liderleri.
 
 //	@tag.name			Çalışma alanı
-//	@tag.description	Ekip çalışma alanı: toplantı serileri, toplantılar, yoklama ve mazeret, görevler, teslim ve inceleme.
+//	@tag.description	Ekip çalışma alanı: toplantı serileri, toplantılar, yoklama ve mazeret, görevler, teslim ve inceleme. Özellik bu ortamda ya da ekipte kapalıysa bu uçlar 404 döner.
 
 //	@tag.name			Medya
-//	@tag.description	Medya yükleme ve kütüphane, büyük dosyalar için doğrudan (parçalı) yükleme, okuma bağlantısı; ürünlerin servis hesabıyla adres sorgusu ve ek.
+//	@tag.description	Medya yükleme ve kütüphane, büyük dosyalar için parçalı yükleme, okuma bağlantısı; servis hesabıyla adres sorgusu ve kayda bağlama.
 
 //	@tag.name			Sertifikalar
 //	@tag.description	Etkinlik sertifikaları: uygunluk, düzenleme, yeniden düzenleme, iptal, e-posta; kişinin kendi sertifikaları ve herkese açık doğrulama.
@@ -131,7 +135,7 @@ package openapi
 //	@tag.description	Kısa bağlantılar (skyl.app): oluşturma, form bağlantıları, istatistik, yönlendirme ve QR.
 
 //	@tag.name			Duyuru alıcıları
-//	@tag.description	SkyNotify'ın duyuru alıcılarını çözdüğü servisler arası uçlar (Uygulama izni).
+//	@tag.description	Duyuru alıcılarını çözen uçlar. Uygulama izni gerekir.
 
 import (
 	"bytes"
@@ -164,9 +168,8 @@ func Document(issuer string) []byte {
 	return bytes.ReplaceAll(document, []byte(`"`+AnnotatedRealm+`/`), []byte(`"`+issuer+`/`))
 }
 
-// Problem is the error body of every route (RFC 9457; internal/handlers
-// problem.go). Extension members such as code tell the caller how to fix
-// the request; Build lets the document's Problem take any other one.
+// Problem is the error body of every route (RFC 9457). Extension members
+// such as code name the error; a route may add others.
 type Problem struct {
 	Type     string `json:"type" example:"about:blank"`
 	Title    string `json:"title" example:"Not Found"`

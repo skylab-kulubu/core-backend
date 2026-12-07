@@ -32,8 +32,8 @@ func (h *MediaHandler) TrustProxies(ranges clientip.Ranges) *MediaHandler {
 // readLinkBody is POST /v1/media/{id}/links's body, for the document
 // (readLinkRequest reads it).
 type readLinkBody struct {
-	// OnBehalfOf is the person the link is for: a product names them, an
-	// admin sends no body or no key.
+	// The person the link is for. A product's service account names them;
+	// a person asking for themselves sends no body or leaves the key out.
 	OnBehalfOf string `json:"onBehalfOf" format:"uuid" example:"5f7c2a8e-0000-4000-8000-000000000001"`
 } //	@name	MediaReadLinkRequest
 
@@ -64,8 +64,10 @@ func readLinkRequest(raw []byte) media.ReadLinkRequest {
 // IssueReadLink gives the owning product a five-minute read link to one of
 // its private Media, for the person it acts for: 201 {url, expiresAt}.
 //
-//	@Summary		Özel Medyaya okuma bağlantısı al
-//	@Description	Özel Medyanın içeriğini beş dakika açan bağlantı (url, GET /media/{id}/content?token=…) ve bitiş anı. Yetki: amacın sahibi ürünün media:attach taşıyan servis hesabı, kendi özel amacındaki Medya için, bağlantıyı açacak kişinin adına (onBehalfOf zorunlu; core'da kaydı olmayan kişi Keycloak'tan alınır, etkin olmayan hesap 422); ya da media:private:read (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read) olan kişi, core'un özel Medyası (sertifika dosyaları) için kendi adına (onBehalfOf gönderilmez, "" ya da null da gönderilmez). Taranan amaçta Medya ancak temiz bulununca açılır. Her bağlantı verilmeden önce erişim kaydına yazılır. Gövde yalnız yetki denetiminden sonra okunur; özel Medya kapalıysa her çağrıya 422 private_media_disabled.
+//	@Summary		Özel medyaya okuma bağlantısı al
+//	@Description	Özel medyanın içeriğini beş dakika açan bağlantıyı (url: GET /media/{id}/content?token=…) ve bitiş anını döner. Virüs taramalı amaçta medya ancak temiz bulununca açılır. Gövde yalnız yetki denetiminden sonra okunur; özel medya bu ortamda kapalıysa her çağrı reddedilir. Servis hesabı bağlantıyı açacak kişiyi onBehalfOf'ta verir (zorunlu); core'da kaydı olmayan kişi Keycloak'tan okunur, hesabı etkin olmayan kişiye bağlantı verilmez. Kişi bağlantıyı kendi adına alır; onBehalfOf gönderilmez (boş ya da null da olamaz).
+//	@Description
+//	@Description	Yetki: amacın sahibi ürünün media:attach rolü taşıyan servis hesabı, kendi özel amacındaki medya için ve bağlantıyı açacak kişinin adına; ya da media:private:read rolü, ADMIN, YK ya da DK grubu ya da global:read rolü olan kişi, core'un kendi özel medyası (sertifika dosyaları) için kendi adına.
 //	@ID				createMediaReadLink
 //	@Tags			Medya
 //	@Security		keycloak
@@ -74,14 +76,14 @@ func readLinkRequest(raw []byte) media.ReadLinkRequest {
 //	@Param			id		path		string			true	"Medya kimliği"	format(uuid)
 //	@Param			body	body		readLinkBody	false	"Kimin adına (yalnız servis hesabı)"
 //	@Success		201		{object}	media.ReadLink
-//	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, onBehalfOf eksik ya da (yönetici için) fazla"
+//	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, onBehalfOf eksik ya da kendi adına isteyen kişi için fazla"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Ürünün media:attach taşıyan servis hesabı ya da özel Medya okuma yetkisi olan kişi değil (media_link_forbidden)"
+//	@Failure		403		{object}	openapi.Problem	"media:attach rolü taşıyan ürün servis hesabı ya da özel medya okuma yetkisi olan kişi değil (media_link_forbidden)"
 //	@Failure		404		{object}	openapi.Problem	"Medya yok, özel değil ya da çağıranın amacından değil"
-//	@Failure		409		{object}	openapi.Problem	"Virüs taraması sürüyor; bekleyip yeniden deneyin (media_scanning, retryAfterSeconds)"
+//	@Failure		409		{object}	openapi.Problem	"Virüs taraması sürüyor; bir süre sonra yeniden denenebilir (media_scanning, retryAfterSeconds)"
 //	@Failure		410		{object}	openapi.Problem	"Tarama dosyayı reddetti, dosya silindi (media_rejected, scanResult)"
-//	@Failure		422		{object}	openapi.Problem	"Özel Medya kapalı (private_media_disabled) ya da onBehalfOf etkin bir hesap değil (media_link_subject_inactive)"
-//	@Failure		503		{object}	openapi.Problem	"onBehalfOf'un hesabı şu an kurulamıyor, sonra yeniden deneyin (media_link_subject_unavailable)"
+//	@Failure		422		{object}	openapi.Problem	"Özel medya bu ortamda kapalı (private_media_disabled) ya da onBehalfOf etkin bir hesap değil (media_link_subject_inactive)"
+//	@Failure		503		{object}	openapi.Problem	"onBehalfOf kişisinin kaydı şu an oluşturulamıyor, sonra yeniden denenebilir (media_link_subject_unavailable)"
 //	@Router			/media/{id}/links [post]
 func (h *MediaHandler) IssueReadLink(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -100,8 +102,10 @@ func (h *MediaHandler) IssueReadLink(c fiber.Ctx) error {
 // sign-in; the token is the permission. The file is decrypted as it streams
 // and always downloads, never renders.
 //
-//	@Summary		Okuma bağlantısıyla özel Medyayı indir
-//	@Description	POST /media/{id}/links'in verdiği bağlantıyı açar: giriş gerekmez, token yetkinin kendisidir ve beş dakika geçerlidir. Dosya çözülerek akıtılır ve her zaman indirilir (Content-Disposition attachment, Content-Type Medyanın türü); her açılış istemci adresiyle erişim kaydına yazılır. İstemci adresi başına dakikada 120 istek.
+//	@Summary		Okuma bağlantısıyla özel medyayı indir
+//	@Description	POST /media/{id}/links ile alınan bağlantıyı açar; token beş dakika geçerlidir. Dosya çözülerek akıtılır ve her zaman indirme olarak döner (Content-Disposition attachment, Content-Type medyanın türü). Her açılış istemci adresiyle erişim kaydına yazılır. İstemci adresi başına dakikada 120 istek yapılabilir.
+//	@Description
+//	@Description	Yetki: gerekmez; bağlantıdaki token yetkidir.
 //	@ID				downloadMediaContent
 //	@Tags			Medya
 //	@Security
@@ -110,13 +114,13 @@ func (h *MediaHandler) IssueReadLink(c fiber.Ctx) error {
 //	@Param			token	query		string	true	"Okuma bağlantısının token'ı"
 //	@Success		200		{file}		binary	"Dosya"
 //	@Header			200		{string}	Content-Disposition	"attachment; filename*=UTF-8''…"
-//	@Failure		403		{object}	openapi.Problem	"Token bu Medya için geçerli değil (media_link_invalid) ya da süresi geçti (media_link_expired)"
+//	@Failure		403		{object}	openapi.Problem	"Token bu medya için geçerli değil (media_link_invalid) ya da süresi geçti (media_link_expired)"
 //	@Failure		404		{object}	openapi.Problem	"Medya yok ya da arşivde"
 //	@Failure		409		{object}	openapi.Problem	"Virüs taraması sürüyor (media_scanning, retryAfterSeconds)"
 //	@Failure		410		{object}	openapi.Problem	"Tarama dosyayı reddetti, dosya silindi (media_rejected, scanResult)"
-//	@Failure		422		{object}	openapi.Problem	"Özel Medya kapalı (private_media_disabled)"
+//	@Failure		422		{object}	openapi.Problem	"Özel medya bu ortamda kapalı (private_media_disabled)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
-//	@Failure		503		{object}	openapi.Problem	"Özel Medya deposuna ulaşılamıyor, sonra yeniden deneyin (private_media_unavailable)"
+//	@Failure		503		{object}	openapi.Problem	"Özel medya deposuna ulaşılamıyor, sonra yeniden denenebilir (private_media_unavailable)"
 //	@Router			/media/{id}/content [get]
 func (h *MediaHandler) Content(c fiber.Ctx) error {
 	token := c.Query("token")

@@ -707,14 +707,14 @@ type AudienceEntry struct {
 	// WithdrawURL goes in the mail's footer and in its List-Unsubscribe
 	// header, with List-Unsubscribe-Post: List-Unsubscribe=One-Click.
 	WithdrawURL string `json:"withdrawUrl"`
-	// RenewalDue: nothing showed for RenewalAfter that the person still
-	// wants these mails. SkyNotify sends the renewal question with RenewURL
-	// instead of an invitation, then reports it (RequestRenewal). Always
+	// RenewalDue: nothing in the last 3 years showed that the person still
+	// wants these e-mails. SkyNotify then sends the renewal question with
+	// RenewURL instead of an invitation, and reports that it did. Always
 	// false for a purpose that does not renew (promotional).
 	RenewalDue bool `json:"renewalDue"`
-	// RenewalRequestedAt is when the standing renewal question was asked
-	// (RenewalQuestionSQL); absent when none stands, a question the person
-	// answered by attending included.
+	// RenewalRequestedAt is when the standing renewal question was asked;
+	// absent when none stands, a question the person answered by
+	// attending included.
 	RenewalRequestedAt *time.Time `json:"renewalRequestedAt,omitempty"`
 	RenewURL           string     `json:"renewUrl,omitempty"`
 }

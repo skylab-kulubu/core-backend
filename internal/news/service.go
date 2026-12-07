@@ -145,8 +145,8 @@ func refOf(g identity.WorkspaceGroup) *TeamRef {
 type View struct {
 	News
 	OwnerTeam *TeamRef `json:"ownerTeam"`
-	// State is the trash's, else the latest version's (Latest): what
-	// ?state= filters by. PendingState is the waiting version's, when one
+	// State is the trash's, else the latest version's (the draft, else the
+	// waiting one, else the live one): what ?state= filters by. PendingState is the waiting version's, when one
 	// waits (the review and approval queues list by it).
 	State        string `json:"state"`
 	PendingState string `json:"pendingState,omitempty"`
@@ -164,9 +164,9 @@ type View struct {
 	Warnings []Warning `json:"warnings,omitempty"`
 	People   People    `json:"people"`
 	// Media are the Media any version of the News links, with their roles
-	// (cover, gallery, body, og, attachment): what "Görseli kaldır" may
-	// take off, an older version's included. Only for whoever removes
-	// (can.removeMedia).
+	// (cover, gallery, body, og, attachment): what POST
+	// /v1/news/{id}/media/{mediaId}/remove may take off, an older
+	// version's included. Only for whoever may remove (can.removeMedia).
 	Media []LinkedMediaRef `json:"media,omitempty"`
 }
 
@@ -563,8 +563,8 @@ type Summary struct {
 	// Publication is where the News stands with its readers, as GET
 	// /v1/news/{id} answers it.
 	Publication string `json:"publication"`
-	// FailingSince is since when its publication to inscribed fails (the
-	// panel's "Yayın bekliyor").
+	// FailingSince is since when its publication to the website has been
+	// failing.
 	FailingSince *time.Time      `json:"failingSince,omitempty"`
 	Pending      *PendingSummary `json:"pending,omitempty"`
 }

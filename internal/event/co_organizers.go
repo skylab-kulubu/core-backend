@@ -104,8 +104,8 @@ type OrganizerTeam struct {
 type OrganizerPerson struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
-	// Email only to who may change the list (canManage); the Event's other
-	// editors see the name alone.
+	// Email only to who may change the list; the Event's other editors
+	// see the name alone.
 	Email     string     `json:"email,omitempty"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 }

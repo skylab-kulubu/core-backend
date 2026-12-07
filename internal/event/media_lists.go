@@ -101,17 +101,17 @@ type MediaItem struct {
 	// Status is the Media's: attached once it can be served, scanning while
 	// its malware scan runs, rejected once the scan rejected it.
 	Status media.Status `json:"status"`
-	// URL is its public address. The store answers one only for a Media
-	// that can be served (media.ServableSQL, media.Media.Servable): never
-	// while it waits for its malware scan or once the scan rejected it,
-	// never for a private one, never once its object is being purged.
+	// URL is its public address, given only for a Media that can be
+	// served: never while it waits for its malware scan or once the scan
+	// rejected it, never for a private one, never once its object is being
+	// purged.
 	URL string `json:"url,omitempty"`
 	// ScanResult is why the malware scan rejected it: only on a rejected
 	// item, which only the Event's organizers see.
 	ScanResult media.ScanResult `json:"scanResult,omitempty"`
 	// Poster is a video's poster image: the one its organizers uploaded
-	// (media redesign ticket 24) while it can be served, else the frame core
-	// took of the video (ticket 25) while that can be served. A file has
+	// while it can be served, else the frame core took of the video while
+	// that can be served. A file has
 	// none, and neither has a video without either.
 	Poster *Poster `json:"poster,omitempty"`
 

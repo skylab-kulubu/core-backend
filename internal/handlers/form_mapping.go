@@ -106,7 +106,9 @@ func (h *FormMappingHandler) ids(c fiber.Ctx) (authz.Principal, uuid.UUID, uuid.
 // never suggested: null).
 //
 //	@Summary		Formun sorularını al
-//	@Description	Formun başlığı ve soruları (Forms'tan okunur; inputType ve identity Forms vermezse yok) ve formun kimlik alanlarının önerdiği eşleme (suggestion; ayrıntılar phone, university, department, grade hiç önerilmez, null). Her istek bir form_mapping günlük satırı yazar (kim olduğu yazılmaz). Yetki: etkinliği düzenleyebilen kişi (event:manage ya da ADMIN, YK grubu, etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi) ve formun Forms'taki ekibinde (sahip, editör ya da izleyici; her istekte Forms'tan okunur, değilse 403 forms_access_denied). Servis hesabı 403. Taslağı düzenleyemeyene 404. Form etkinliğin başvuru ya da ek formu olmalı (değilse 404 form_not_listed). EVENTS_FORMS_ENABLED kapalıyken etkinlik denetimleri geçince 503 forms_pull_off.
+//	@Description	Formun başlığını ve sorularını Forms'tan okuyup döner; Forms inputType ya da identity vermezse bu alanlar yer almaz. suggestion, formun kimlik alanlarından önerilen eşlemedir; phone, university, department ve grade hiç önerilmez (null). Form, etkinliğin başvuru ya da ek formu olmalıdır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
 //	@ID				listFormQuestions
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
@@ -116,9 +118,9 @@ func (h *FormMappingHandler) ids(c fiber.Ctx) (authz.Principal, uuid.UUID, uuid.
 //	@Success		200		{object}	formQuestionsAnswer
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok, servis hesabı, ya da formun Forms ekibinde değil (forms_access_denied)"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da düzenlenemeyen taslak; form etkinlikte yok (form_not_listed), ya da Forms'ta böyle form yok (form_not_found)"
-//	@Failure		503		{object}	openapi.Problem	"EVENTS_FORMS_ENABLED kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
+//	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok, servis hesabı ya da formun Forms'taki ekibinde değil (forms_access_denied)"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da düzenlenemeyen taslak; form etkinlikte yok (form_not_listed) ya da Forms'ta böyle form yok (form_not_found)"
+//	@Failure		503		{object}	openapi.Problem	"Forms bağlantısı bu ortamda kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
 //	@Router			/events/{id}/forms/{formId}/questions [get]
 func (h *FormMappingHandler) Questions(c fiber.Ctx) error {
 	p, eventID, formID, err := h.ids(c)
@@ -139,7 +141,9 @@ func (h *FormMappingHandler) Questions(c fiber.Ctx) error {
 // mapping_not_found without one.
 //
 //	@Summary		Form eşlemesini al
-//	@Description	Kayıtlı eşleme: her alan formun bir soru kimliği ya da null; updatedAt son kayıt. Eşleme yoksa 404 mapping_not_found. Yetki: etkinliği düzenleyebilen kişi (event:manage ya da ADMIN, YK grubu, etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi) ve formun Forms'taki ekibinde (sahip, editör ya da izleyici; her istekte Forms'tan okunur, değilse 403 forms_access_denied). Servis hesabı 403. Taslağı düzenleyemeyene 404. Form etkinliğin başvuru ya da ek formu olmalı (değilse 404 form_not_listed). EVENTS_FORMS_ENABLED kapalıyken etkinlik denetimleri geçince 503 forms_pull_off.
+//	@Description	Formun kayıtlı eşlemesini döner: her alan formun bir soru kimliği ya da null, updatedAt son kayıt zamanı. Form, etkinliğin başvuru ya da ek formu olmalıdır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
 //	@ID				getFormMapping
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
@@ -149,9 +153,9 @@ func (h *FormMappingHandler) Questions(c fiber.Ctx) error {
 //	@Success		200		{object}	mappingJSON
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok, servis hesabı, ya da formun Forms ekibinde değil (forms_access_denied)"
+//	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok, servis hesabı ya da formun Forms'taki ekibinde değil (forms_access_denied)"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da düzenlenemeyen taslak; form etkinlikte yok (form_not_listed), Forms'ta böyle form yok (form_not_found) ya da eşleme yok (mapping_not_found)"
-//	@Failure		503		{object}	openapi.Problem	"EVENTS_FORMS_ENABLED kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
+//	@Failure		503		{object}	openapi.Problem	"Forms bağlantısı bu ortamda kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
 //	@Router			/events/{id}/forms/{formId}/mapping [get]
 func (h *FormMappingHandler) Get(c fiber.Ctx) error {
 	p, eventID, formID, err := h.ids(c)
@@ -171,7 +175,9 @@ func (h *FormMappingHandler) Get(c fiber.Ctx) error {
 // it is the first, 200 when it replaced one, with the mapping.
 //
 //	@Summary		Form eşlemesini kaydet
-//	@Description	Formun hangi sorusunun misafirin adını, soyadını (ya da ad soyadını tek soruda), e-postasını ve isteğe bağlı telefonunu, üniversitesini, bölümünü, sınıfını tuttuğunu kaydeder; öncekinin yerine geçer. Kural: email, ve ya firstName ile lastName ya da fullName; bir soru iki kez geçmez (değilse 400 mapping_invalid). Soru kimliği en çok 100 karakter, virgülsüz; null ya da boş yok demek, gönderilmeyen ayrıntı yok sayılır. Kimlikler Forms'tan okunan formda olmalı (değilse 422 mapping_question_missing, missing: olmayanlar). Aynı formun öbür etkinliklerdeki eşlemeleriyle 20'den çok soru 400 mapping_too_many_questions (max). İlk kayıt 201 ve formun yanıtlarının toplanmasını kuyruğa koyar; sonrakiler 200. Gövdedeki updatedAt okunmaz. Her istek bir form_mapping günlük satırı yazar. Yetki: etkinliği düzenleyebilen kişi (event:manage ya da ADMIN, YK grubu, etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi) ve formun Forms'taki ekibinde (sahip, editör ya da izleyici; her istekte Forms'tan okunur, değilse 403 forms_access_denied). Servis hesabı 403. Taslağı düzenleyemeyene 404. Form etkinliğin başvuru ya da ek formu olmalı (değilse 404 form_not_listed). EVENTS_FORMS_ENABLED kapalıyken etkinlik denetimleri geçince 503 forms_pull_off.
+//	@Description	Formun hangi sorusunun misafirin adını, soyadını (ya da tek soruda ad soyadını), e-postasını ve isteğe bağlı olarak telefonunu, üniversitesini, bölümünü ve sınıfını tuttuğunu kaydeder; önceki eşlemenin yerine geçer. email zorunludur, ayrıca ya firstName ile lastName ya da fullName verilir; bir soru iki kez geçemez, soru kimliği en çok 100 karakterdir ve virgül içermez, null, boş ya da gönderilmeyen alan o bilginin olmadığını söyler, gövdedeki updatedAt okunmaz. Kimlikler formda olmalı ve aynı formun öbür etkinliklerdeki eşlemeleriyle birlikte en çok 20 soru kullanılabilir; ilk kayıt 201 döner ve formun yanıtlarının toplanmasını kuyruğa koyar, sonrakiler 200 döner. Form, etkinliğin başvuru ya da ek formu olmalıdır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
 //	@ID				putFormMapping
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
@@ -182,12 +188,12 @@ func (h *FormMappingHandler) Get(c fiber.Ctx) error {
 //	@Param			body	body		mappingJSON	true	"Eşleme: soru kimlikleri"
 //	@Success		200		{object}	mappingJSON	"Var olan eşlemenin yerine geçti"
 //	@Success		201		{object}	mappingJSON	"İlk eşleme"
-//	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, eşleme kurala uymuyor (mapping_invalid) ya da çok soru (mapping_too_many_questions, max)"
+//	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, eşleme kurala uymuyor (mapping_invalid) ya da formun eşlemelerinde 20'den çok soru (mapping_too_many_questions; max)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok, servis hesabı, ya da formun Forms ekibinde değil (forms_access_denied)"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da düzenlenemeyen taslak; form etkinlikte yok (form_not_listed), ya da Forms'ta böyle form yok (form_not_found)"
-//	@Failure		422		{object}	openapi.Problem	"Formda olmayan soru kimliği (mapping_question_missing, missing)"
-//	@Failure		503		{object}	openapi.Problem	"EVENTS_FORMS_ENABLED kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
+//	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok, servis hesabı ya da formun Forms'taki ekibinde değil (forms_access_denied)"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da düzenlenemeyen taslak; form etkinlikte yok (form_not_listed) ya da Forms'ta böyle form yok (form_not_found)"
+//	@Failure		422		{object}	openapi.Problem	"Formda olmayan soru kimliği (mapping_question_missing; missing: olmayanlar)"
+//	@Failure		503		{object}	openapi.Problem	"Forms bağlantısı bu ortamda kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
 //	@Router			/events/{id}/forms/{formId}/mapping [put]
 func (h *FormMappingHandler) Put(c fiber.Ctx) error {
 	p, eventID, formID, err := h.ids(c)
@@ -218,7 +224,9 @@ func (h *FormMappingHandler) Put(c fiber.Ctx) error {
 // mapping_not_found without one.
 //
 //	@Summary		Form eşlemesini sil
-//	@Description	Kayıtlı eşlemeyi siler; yoksa 404 mapping_not_found. Forms'ta artık olmayan formun eşlemesi de silinir. Her istek bir form_mapping günlük satırı yazar. Yetki: etkinliği düzenleyebilen kişi (event:manage ya da ADMIN, YK grubu, etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi) ve formun Forms'taki ekibinde (sahip, editör ya da izleyici; her istekte Forms'tan okunur, değilse 403 forms_access_denied). Servis hesabı 403. Taslağı düzenleyemeyene 404. Form etkinliğin başvuru ya da ek formu olmalı (değilse 404 form_not_listed). EVENTS_FORMS_ENABLED kapalıyken etkinlik denetimleri geçince 503 forms_pull_off.
+//	@Description	Formun kayıtlı eşlemesini siler; Forms'ta artık olmayan formun eşlemesi de silinebilir. Form, etkinliğin başvuru ya da ek formu olmalıdır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
 //	@ID				deleteFormMapping
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
@@ -227,9 +235,9 @@ func (h *FormMappingHandler) Put(c fiber.Ctx) error {
 //	@Success		204		"Silindi"
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok, servis hesabı, ya da formun Forms ekibinde değil (forms_access_denied)"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da düzenlenemeyen taslak; form etkinlikte yok (form_not_listed), ya da eşleme yok (mapping_not_found)"
-//	@Failure		503		{object}	openapi.Problem	"EVENTS_FORMS_ENABLED kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
+//	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok, servis hesabı ya da formun Forms'taki ekibinde değil (forms_access_denied)"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da düzenlenemeyen taslak; form etkinlikte yok (form_not_listed) ya da eşleme yok (mapping_not_found)"
+//	@Failure		503		{object}	openapi.Problem	"Forms bağlantısı bu ortamda kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
 //	@Router			/events/{id}/forms/{formId}/mapping [delete]
 func (h *FormMappingHandler) Delete(c fiber.Ctx) error {
 	p, eventID, formID, err := h.ids(c)

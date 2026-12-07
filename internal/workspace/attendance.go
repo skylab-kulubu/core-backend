@@ -410,9 +410,9 @@ type AttendanceView struct {
 	MeetingID uuid.UUID      `json:"meetingId"`
 	Status    Status         `json:"status"`
 	Counts    map[string]int `json:"counts"`
-	// Rows are everyone's, for the meeting's managers and Privileged
-	// readers; nil for a member, who sees only the counts and their own
-	// (ADR 0096 karar 11).
+	// Rows are everyone's, for the meeting's managers and for callers who
+	// may read every team workspace; nil for a member, who sees only the
+	// counts and their own row.
 	Rows []AttendanceLine `json:"rows"`
 	Mine *MyAttendance    `json:"mine"`
 }

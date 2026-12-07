@@ -24,7 +24,7 @@ type AssetUploader interface {
 // line), in reading order, with the font each would be set in.
 type AssetText struct {
 	Spans []AssetTextSpan `json:"spans"`
-	// Truncated: the PDF has more text than pdf-tools reads (5000 spans);
+	// Truncated: the PDF has more text than core reads (5000 spans);
 	// none of it can be converted.
 	Truncated bool `json:"truncated"`
 	// TextMissing says why a PDF lists no text at all: "outlines" (it
@@ -36,7 +36,7 @@ type AssetText struct {
 
 // AssetTextSpan is one piece of a PDF's text.
 type AssetTextSpan struct {
-	// ID names the piece in a conversion (TextConversionRequest.SpanIDs).
+	// ID names the piece in a conversion request's spanIds.
 	ID   string `json:"id"`
 	Text string `json:"text"`
 	// SourceFont is the PDF's font name (without a subset prefix); Font,
@@ -47,16 +47,16 @@ type AssetTextSpan struct {
 	FontWeight      int    `json:"fontWeight"`
 	FontStyle       string `json:"fontStyle,omitempty"`
 	FontSubstituted bool   `json:"fontSubstituted"`
-	// FontMediaID is the certificate font Font names, when it is one the
-	// template's team or the club uploaded (docs/certificate-fonts.md).
+	// FontMediaID is the uploaded certificate font that Font names, when
+	// the template's team or the club uploaded one.
 	FontMediaID *uuid.UUID `json:"fontMediaId,omitempty"`
 	// FontSizePt is the size the PDF draws it at, pt; the element's px
 	// size follows the background's placement.
 	FontSizePt  float64 `json:"fontSizePt"`
 	Convertible bool    `json:"convertible"`
-	// Reason is why it cannot be converted (pdf-tools' reasons, below the
-	// README's table, and "limit": past the first 100 convertible pieces,
-	// "truncated": the PDF has more text than is read).
+	// Reason is why it cannot be converted: a reason the PDF reader gives,
+	// "limit" (past the first 100 convertible pieces) or "truncated" (the
+	// PDF has more text than is read).
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -78,8 +78,8 @@ type TextConversionRequest struct {
 	// ones; together they stay within 100.
 	ExistingElements int `json:"existingElements"`
 	// TemplateID is the template the draft is of (optional): its team's
-	// certificate fonts, and the club's, are matched first
-	// (docs/certificate-fonts.md). Without it, the club's alone.
+	// certificate fonts, and the club's, are matched first. Without it,
+	// the club's alone.
 	TemplateID *uuid.UUID `json:"templateId,omitempty"`
 }
 

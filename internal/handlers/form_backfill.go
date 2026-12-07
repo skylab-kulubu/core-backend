@@ -36,8 +36,8 @@ func NewFormBackfillHandler(backfills FormBackfills, logger *log.Logger) *FormBa
 // formBackfillAnswer is POST /v1/events/{id}/forms/{formId}/backfill's
 // answer, for the document.
 type formBackfillAnswer struct {
-	// Queued is true when a gathering was queued now, false when one of
-	// the form waits already.
+	// True when a collection was queued now, false when one for the form
+	// is already waiting.
 	Queued bool `json:"queued" example:"true"`
 } //	@name	FormBackfillResult
 
@@ -51,7 +51,9 @@ type formBackfillAnswer struct {
 // 503 forms_unavailable when Forms could not tell.
 //
 //	@Summary		Formun yanıtlarını yeniden topla
-//	@Description	Panelin form eşlemesindeki "Yanıtları yeniden topla" düğmesi: formun bütün yanıtlarının toplanmasını kuyruğa koyar (biletsiz yanıtlayanlar listesine yazılır, bilet yazılmaz). Gövde yok. Kuyruğa girdiyse 202 queued true; formun bekleyen bir toplaması varsa 200 queued false. Sırayla: etkinlik yok, arşivde ya da düzenlenemeyen taslak 404; düzenleme yetkisi yok 403; iptal edilmiş 409 event_cancelled; bitmiş 409 event_ended; form etkinliğin başvuru ya da ek formu değil 409 form_not_listed; başka güncel etkinlik formu kullanıyor 409 form_in_use; EVENTS_FORMS_ENABLED kapalı 503 forms_pull_off; formun Forms ekibinde değil 403 forms_access_denied; Forms okunamadı 503 forms_unavailable. Formun son isteğinden 15 dakika geçmeden 429 backfill_cooldown (Retry-After: kalan saniye). Her istek bir form_backfill_request günlük satırı yazar (kim olduğu yazılmaz). Yetki: etkinliği düzenleyebilen kişi (event:manage ya da ADMIN, YK grubu, etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi) ve formun Forms'taki ekibinde (sahip, editör ya da izleyici). Servis hesabı 403.
+//	@Description	Formun bütün yanıtlarının yeniden toplanmasını kuyruğa koyar; toplanan yanıtlar biletsiz yanıtlayanlar listesine yazılır, bilet yazılmaz. Gövde yoktur; kuyruğa girerse 202 ile queued true, formun bekleyen bir toplaması varsa 200 ile queued false döner. Aynı form için iki istek arasında en az 15 dakika olmalıdır; daha erken istek 429 alır ve Retry-After kalan saniyeyi verir. Form, etkinliğin başvuru ya da ek formu olmalıdır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. Çağıran kişi ayrıca formun Forms'taki ekibinde olmalı; bu her istekte denetlenir. Servis hesabı kabul edilmez.
 //	@ID				backfillEventForm
 //	@Tags			Etkinlik formları
 //	@Security		keycloak
@@ -62,12 +64,12 @@ type formBackfillAnswer struct {
 //	@Success		202		{object}	formBackfillAnswer	"Kuyruğa girdi (queued true)"
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok, servis hesabı, ya da formun Forms ekibinde değil (forms_access_denied)"
+//	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok, servis hesabı ya da formun Forms'taki ekibinde değil (forms_access_denied)"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da düzenlenemeyen taslak"
-//	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal (event_cancelled) ya da bitti (event_ended), form etkinlikte yok (form_not_listed) ya da başka etkinlikte (form_in_use)"
-//	@Failure		429		{object}	openapi.Problem	"15 dakika dolmadı (backfill_cooldown)"
+//	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled) ya da bitmiş (event_ended), form etkinlikte yok (form_not_listed) ya da başka bir güncel etkinlikte kullanılıyor (form_in_use)"
+//	@Failure		429		{object}	openapi.Problem	"Formun son isteğinden bu yana 15 dakika geçmedi (backfill_cooldown)"
 //	@Header			429		{string}	Retry-After	"Kalan saniye"
-//	@Failure		503		{object}	openapi.Problem	"EVENTS_FORMS_ENABLED kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
+//	@Failure		503		{object}	openapi.Problem	"Forms bağlantısı bu ortamda kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
 //	@Router			/events/{id}/forms/{formId}/backfill [post]
 func (h *FormBackfillHandler) Request(c fiber.Ctx) error {
 	p, err := caller(c)

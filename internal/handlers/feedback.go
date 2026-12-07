@@ -52,8 +52,10 @@ func (h *FeedbackHandler) RemindWith(reminders FeedbackReminders) *FeedbackHandl
 // cancelled for good: opening the form again does not bring them back.
 // Whoever may edit the Event may; 200 {"cancelled": n}.
 //
-//	@Summary		Etkinliğin geri bildirim formunu kapat
-//	@Description	Panel etkinliğin kendi geri bildirim formunu Forms'ta kapattığında core'a bildirir: formun davetlerinin gitmemiş hatırlatmaları kalıcı olarak iptal edilir; form yeniden açılsa da geri gelmez. cancelled iptal edilen hatırlatma sayısıdır. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.
+//	@Summary		Etkinlik geri bildirim hatırlatmalarını iptal et
+//	@Description	Etkinliğin kendi geri bildirim formu Forms'ta kapatıldığında çağrılır: formun davetlerinden henüz gitmemiş hatırlatmaları kalıcı olarak iptal eder. Form yeniden açılsa da hatırlatmalar geri gelmez; cancelled iptal edilen hatırlatma sayısıdır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				closeEventFeedback
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -84,8 +86,10 @@ func (h *FeedbackHandler) CloseEvent(c fiber.Ctx) error {
 // CloseSession is POST /v1/sessions/{id}/feedback/close: the same for the
 // Session's form.
 //
-//	@Summary		Oturumun geri bildirim formunu kapat
-//	@Description	Panel oturumun geri bildirim formunu Forms'ta kapattığında core'a bildirir: formun davetlerinin gitmemiş hatırlatmaları kalıcı olarak iptal edilir; form yeniden açılsa da geri gelmez. cancelled iptal edilen hatırlatma sayısıdır. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.
+//	@Summary		Oturum geri bildirim hatırlatmalarını iptal et
+//	@Description	Oturumun geri bildirim formu Forms'ta kapatıldığında çağrılır: formun davetlerinden henüz gitmemiş hatırlatmaları kalıcı olarak iptal eder. Form yeniden açılsa da hatırlatmalar geri gelmez; cancelled iptal edilen hatırlatma sayısıdır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				closeSessionFeedback
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -95,7 +99,7 @@ func (h *FeedbackHandler) CloseEvent(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok, ya da görülemeyen taslağın"
+//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok ya da görülemeyen taslak etkinliğin"
 //	@Router			/sessions/{id}/feedback/close [post]
 func (h *FeedbackHandler) CloseSession(c fiber.Ctx) error {
 	p, ev, t, done, err := h.sessionTarget(c)
@@ -138,7 +142,9 @@ func (h *FeedbackHandler) SendWith(sender FeedbackSender) *FeedbackHandler {
 // SendEventNow is POST /v1/events/{id}/feedback/send: the Event's own form.
 //
 //	@Summary		Etkinliğin geri bildirim formunu şimdi gönder
-//	@Description	Etkinliğin kendi geri bildirim formunu biletlilere hemen postalar ("Şimdi gönder"). 202: gönderim kuyruğa alındı, recipients kuyruğa giren bilet sayısı. 200 sent false: form zamanlanmış gönderimle ya da elle zaten gönderilmişti. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.
+//	@Description	Etkinliğin kendi geri bildirim formunu bilet sahiplerine hemen e-postayla gönderir. Gönderim kuyruğa alınırsa 202 döner ve recipients kuyruğa giren bilet sayısıdır; form zamanlanmış gönderimle ya da elle zaten gönderildiyse 200 ve sent false döner.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				sendEventFeedback
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -172,7 +178,9 @@ func (h *FeedbackHandler) SendEventNow(c fiber.Ctx) error {
 // form.
 //
 //	@Summary		Oturumun geri bildirim formunu şimdi gönder
-//	@Description	Oturumun geri bildirim formunu biletlilere hemen postalar ("Şimdi gönder"). 202: gönderim kuyruğa alındı, recipients kuyruğa giren bilet sayısı. 200 sent false: form zamanlanmış gönderimle ya da elle zaten gönderilmişti. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, izin tablosu üyelere açık ekipte üye ya da Ortak düzenleyici kişi.
+//	@Description	Oturumun geri bildirim formunu bilet sahiplerine hemen e-postayla gönderir. Gönderim kuyruğa alınırsa 202 döner ve recipients kuyruğa giren bilet sayısıdır; form zamanlanmış gönderimle ya da elle zaten gönderildiyse 200 ve sent false döner.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				sendSessionFeedback
 //	@Tags			Oturumlar
 //	@Security		keycloak
@@ -183,7 +191,7 @@ func (h *FeedbackHandler) SendEventNow(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok, ya da görülemeyen taslağın"
+//	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok ya da görülemeyen taslak etkinliğin"
 //	@Failure		409	{object}	openapi.Problem	"Oturumun formu yok (feedback_form_missing) ya da gönderilemez: taslak, iptal edilmiş etkinlik ya da oturum (feedback_not_sendable)"
 //	@Router			/sessions/{id}/feedback/send [post]
 func (h *FeedbackHandler) SendSessionNow(c fiber.Ctx) error {
@@ -254,7 +262,9 @@ func NewFeedbackHandler(events event.Service, az authz.Authorizer, counts Feedba
 // they are the organizers' figures.
 //
 //	@Summary		Geri bildirim sayılarını getir
-//	@Description	Etkinliğin kendi formunun ve her oturum formunun kaç davetle gittiği ve kaçının yanıtlandığı (event: hiç gönderilmediyse boş). Kimseyi adlandırmaz. Yetki: etkinliği tam okuyabilen: düzenleyebilenler (event:manage ya da ADMIN, YK grubu; düzenleyici ekiplerden birinin Lideri; izin tablosu üyelere açık ekipte üye; Ortak düzenleyici kişi) ve Privileged okuyucu (DK, global:read).
+//	@Description	Etkinliğin kendi formunun ve her oturum formunun kaç davetle gittiğini ve kaçının yanıtlandığını döner; etkinlik formu hiç gönderilmediyse event boştur. Yanıt kimseyi adlandırmaz.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi; DK grubu ya da global:read rolü (yalnız okur).
 //	@ID				getEventFeedbackCounts
 //	@Tags			Etkinlikler
 //	@Security		keycloak

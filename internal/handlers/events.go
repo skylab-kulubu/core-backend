@@ -29,8 +29,8 @@ type eventBody struct {
 	Name        string     `json:"name"`
 	Description string     `json:"description"`
 	Location    string     `json:"location"`
-	// The place's point and address (docs/event-location.md): the point
-	// both or neither.
+	// The place's point and address: locationLat and locationLng together
+	// or neither.
 	LocationLat     *float64               `json:"locationLat"`
 	LocationLng     *float64               `json:"locationLng"`
 	LocationAddress string                 `json:"locationAddress"`
@@ -38,59 +38,54 @@ type eventBody struct {
 	FormURL         string                 `json:"formUrl"`
 	FormAlias       *string                `json:"formAlias"`
 	ExtraFormURLs   *[]event.EventFormLink `json:"extraFormUrls"`
-	// ExternalRegistrationURL on create: an https address, none for none
-	// (docs/attendee-import.md).
+	// An outside registration page where people sign up: an https address,
+	// left out for none.
 	ExternalRegistrationURL string `json:"externalRegistrationUrl"`
 	Capacity                int    `json:"capacity"`
-	// WaitlistEnabled on create; none is on (docs/event-capacity.md).
+	// Whether a full Event takes people onto its waiting list; left out, on.
 	WaitlistEnabled *bool `json:"waitlistEnabled"`
-	// AttendanceWelcomeMail and AttendanceRecordedMail on create; none is
-	// on (docs/attendance-mail.md).
+	// attendanceWelcomeMail (on the day's first entry) and
+	// attendanceRecordedMail (on each session check-in) turn the door's
+	// e-mails on or off; left out, each is on.
 	AttendanceWelcomeMail  *bool `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail *bool `json:"attendanceRecordedMail"`
-	// FormResponsesAutoTicket on create; none is on
-	// (docs/form-respondents.md).
+	// On, an accepted answer to the Event's form gets its ticket at once;
+	// off, the respondent waits in the unticketed list. Left out, on.
 	FormResponsesAutoTicket *bool `json:"formResponsesAutoTicket"`
-	// AttendeeNote: the organizer's note for whoever enters; none keeps it
-	// (docs/attendance-mail.md).
+	// The organizer's note for whoever enters; left out, it is kept.
 	AttendeeNote *string `json:"attendeeNote"`
-	// TicketNote: the announcement the ticket mails carry; none keeps it
-	// (docs/ticket-note.md).
+	// The announcement the ticket e-mails carry; left out, it is kept.
 	TicketNote *string `json:"ticketNote"`
-	// Theme and TicketAccentColor on create: a key of the catalogue (none,
-	// "" or "kurumsal" for Kurumsal) and #RRGGBB, none for none
-	// (docs/event-theme.md).
+	// A theme key from GET /event-themes (left out, "" or "kurumsal" is
+	// Kurumsal); ticketAccentColor is #RRGGBB, left out for none.
 	Theme             *string `json:"theme"`
 	TicketAccentColor *string `json:"ticketAccentColor"`
-	// EntryMode on create: per_session, venue, or none for automatic
-	// (docs/venue-entry.md).
+	// What a door scan records: per_session or venue; left out, it is
+	// chosen automatically.
 	EntryMode *event.EntryMode `json:"entryMode"`
 	StartDate *time.Time       `json:"startDate"`
 	EndDate   *time.Time       `json:"endDate"`
 	Linkedin  string           `json:"linkedin"`
-	// Status is read on create alone (draft or published; none is
-	// published). An update (event.Patch) reads neither it nor active,
-	// which is derived (ADR 0066): a client that sends the whole Event
-	// back cannot change the status with it.
+	// draft or published, read on create alone; left out, published. An
+	// update reads neither status nor active: sending the whole Event back
+	// does not change its status.
 	Status          string     `json:"status"`
 	Ranked          bool       `json:"ranked"`
 	PrizeInfo       string     `json:"prizeInfo"`
 	CoverImageID    *uuid.UUID `json:"coverImageId"`
 	AttendanceRule  string     `json:"attendanceRule"`
 	AttendanceRatio *float64   `json:"attendanceRatio"`
-	// AttendanceMinCount is the count rule's threshold, none for the
-	// default (docs/certificate-rule.md).
+	// The count rule's threshold; left out, the default.
 	AttendanceMinCount *int `json:"attendanceMinCount"`
-	// AttendanceAutoFinalize on create; none is off: certificates are
-	// sent by hand unless the organizer turns it on
-	// (docs/certificate-rule.md).
+	// Whether attendance is finalized automatically; left out, off, and
+	// certificates are sent by hand.
 	AttendanceAutoFinalize *bool        `json:"attendanceAutoFinalize"`
 	DoorStaffIDs           *[]uuid.UUID `json:"doorStaffIds"`
-	// Registration closure on create (ticket 12); none is open.
+	// Whether registration is closed; left out, it is open.
 	RegistrationClosed   bool       `json:"registrationClosed"`
 	RegistrationClosesAt *time.Time `json:"registrationClosesAt"`
-	// The Event's feedback on create (etkinlik geri bildirim formu, ticket
-	// 02): no mode is event, no feedbackAutoSend is true.
+	// The Event's feedback form: feedbackMode left out is event,
+	// feedbackAutoSend left out is true.
 	FeedbackMode      string `json:"feedbackMode"`
 	FeedbackFormURL   string `json:"feedbackFormUrl"`
 	FeedbackFormAlias string `json:"feedbackFormAlias"`
@@ -334,28 +329,34 @@ func withoutCurrentDrafts(events []event.Event) []event.Event {
 // ended Events (?period=past).
 //
 //	@Summary		Etkinlikleri listele
-//	@Description	Etkinlik listesi. Token'sız istek yalnız etkin (yayımlanmış, bitmemiş) etkinlikleri alır; girişli kişi bütün güncel etkinlikleri alır (active=true ile yalnız etkinleri), drafts=include ile görebildiği taslakları da. ownerTeam Owner team'e göre süzer. team bir ekibin etkinlikleri: Owner team'i ya da görünür Ortak düzenleyici ekibi olduğu; ownerTeam ile birlikte gönderilmez. managed=true kişinin düzenleyebildiği etkinlikler (giriş gerekir). lifecycle=inactive ya da all arşivi de verir (giriş gerekir): yalnız kişinin silip geri alabildiği etkinlikler; ownerTeam verilirse o ekipte silme yetkisi gerekir. team ve managed arşivle gönderilmez. period=past sitelerin herkese açık okuması: bitmiş etkinlikler, en yenisi önce, {items, next} sayfası; yalnız team, season, before ve limit ile gönderilir, herkese aynı yanıtı verir. İstemci adresi başına dakikada 120 istek bütçesi, ETag ve Cache-Control (public, max-age=300) yalnız period=past'ta. Yanıt kişiye göre süzülür: bilet sayılarını, kapı görevlilerini, Ortak düzenleyici listesini ve katılımcı notunu yalnız düzenleyebilen görür; viewer kişinin etkinlikte yapabildiklerini söyler.
+//	@Description	Güncel etkinlikleri döner. Token'sız istek yalnız yayımlanmış ve bitmemiş etkinlikleri alır; token gönderen kişi bütün güncel etkinlikleri, drafts=include ile görebildiği taslakları da alır. Yanıt kişiye göre süzülür: bilet sayılarını, kapı görevlilerini, ortak düzenleyenleri ve katılımcı notunu yalnız etkinliği düzenleyebilen görür; viewer kişinin etkinlikte yapabildiklerini söyler.
+//	@Description
+//	@Description	lifecycle=inactive ya da all arşivi de verir: yalnız kişinin silip geri alabildiği etkinlikler gelir, ownerTeam verilirse o ekipte silme yetkisi gerekir. team ve managed arşivle, team ownerTeam ile birlikte gönderilmez.
+//	@Description
+//	@Description	period=past bitmiş etkinliklerin herkese açık sayfasıdır: en yenisi önce, {items, next}; yalnız team, season, before ve limit ile gönderilir ve herkese aynı yanıtı verir. Bu kipte istemci adresi başına dakikada 120 istek sınırı vardır; yanıt ETag ve Cache-Control (public, max-age=300) taşır.
+//	@Description
+//	@Description	Yetki: gerekmez. managed=true ve arşiv token ister.
 //	@ID				listEvents
 //	@Tags			Etkinlikler
 //	@Security		keycloak
 //	@Security
 //	@Produce		json
-//	@Param			lifecycle		query		string	false	"current: güncel; inactive: arşiv; all: ikisi (giriş gerekir)"	Enums(current,inactive,all)	default(current)
-//	@Param			drafts			query		string	false	"include: görülebilen taslaklar da"								Enums(include,exclude)		default(exclude)
-//	@Param			ownerTeam		query		string	false	"Owner team kodu"
-//	@Param			active			query		bool	false	"true: yalnız etkin etkinlikler (girişli kişi için)"
-//	@Param			team			query		string	false	"Ekip kodu: Owner team'i ya da görünür Ortak düzenleyici ekibi olduğu etkinlikler"
-//	@Param			managed			query		bool	false	"true: kişinin düzenleyebildiği etkinlikler (giriş gerekir)"
+//	@Param			lifecycle		query		string	false	"current: güncel; inactive: arşiv; all: ikisi (token gerekir)"	Enums(current,inactive,all)	default(current)
+//	@Param			drafts			query		string	false	"include: kişinin görebildiği taslaklar da"								Enums(include,exclude)		default(exclude)
+//	@Param			ownerTeam		query		string	false	"Sahip ekip kodu"
+//	@Param			active			query		bool	false	"true: yalnız yayımlanmış ve bitmemiş etkinlikler (token gönderen kişi için)"
+//	@Param			team			query		string	false	"Ekip kodu: sahip ekibi ya da görünür ortak düzenleyen ekibi bu olan etkinlikler"
+//	@Param			managed			query		bool	false	"true: kişinin düzenleyebildiği etkinlikler (token gerekir)"
 //	@Param			period			query		string	false	"past: bitmiş etkinliklerin herkese açık sayfası"	Enums(past)
-//	@Param			season			query		string	false	"period=past: sezon kimliği"						format(uuid)
-//	@Param			before			query		string	false	"period=past: önceki sayfanın next değeri"
-//	@Param			limit			query		int		false	"period=past: sayfa boyu; 50'den büyüğü 50 sayılır"	minimum(1)	default(20)
+//	@Param			season			query		string	false	"period=past: dönem kimliği"						format(uuid)
+//	@Param			before			query		string	false	"period=past: önceki yanıtın next değeri"
+//	@Param			limit			query		int		false	"period=past: sayfa boyutu, en az 1; 50'den büyüğü 50 sayılır"	minimum(1)	default(20)
 //	@Param			If-None-Match	header		string	false	"period=past: önceki yanıtın ETag'i"
 //	@Success		200				{array}		event.Event		"Etkinlikler; period=past ise bitmiş etkinliklerin sayfası"
 //	@Success		200				{object}	pastEventsPage	"Etkinlikler; period=past ise bitmiş etkinliklerin sayfası"
 //	@Header			200				{string}	ETag			"period=past: yanıtın sürümü"
 //	@Success		304				"period=past: If-None-Match'teki sürüm değişmedi"
-//	@Failure		400				{object}	openapi.Problem	"lifecycle ya da drafts geçersiz; team, managed, period, season, before ya da limit geçersiz ya da birbiriyle gönderilemez (event_list_filter_invalid)"
+//	@Failure		400				{object}	openapi.Problem	"lifecycle ya da drafts geçersiz; team, managed, period, season, before ya da limit geçersiz ya da birlikte gönderilemez (event_list_filter_invalid)"
 //	@Failure		401				{object}	openapi.Problem	"Gönderilen token geçersiz; managed=true ya da arşiv token'sız istendi"
 //	@Failure		403				{object}	openapi.Problem	"Arşivde ownerTeam'in etkinliklerini silme yetkisi yok"
 //	@Failure		429	{object}	openapi.Problem	"period=past: istemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
@@ -442,7 +443,9 @@ func (h *EventHandler) List(c fiber.Ctx) error {
 // Restore brings back an archived Event: POST /v1/events/{id}/restore.
 //
 //	@Summary		Silinmiş etkinliği geri al
-//	@Description	Arşivlenmiş (silinmiş) etkinliği geri getirir; arşivde değilse olduğu gibi döner. Formlarından biri arşivdeyken başka bir yere bağlandıysa etkinlik arşivde kalır: 409 form_in_use (formId, görebilene etkinliği). Yetki: event:manage (ya da ADMIN, YK grubu) ya da Owner team'in Lideri (üstündeki ekibin Lideri de); Ortak düzenleyiciler ve ekip üyeleri geri alamaz. Arşivlenmiş taslağı bunlar, yayımlanmış ya da iptal edilmiş etkinliği yalnız event:manage geri alır (409 event_not_draft). Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Arşivlenmiş (silinmiş) etkinliği geri getirir; arşivde değilse olduğu gibi döner. Formlarından biri bu arada başka bir etkinliğe ya da oturuma bağlandıysa etkinlik arşivde kalır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; taslakta ayrıca sahip ekibin ya da üst ekibinin lideri. Ortak düzenleyenler ve ekip üyeleri geri alamaz.
 //	@ID				restoreEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -452,8 +455,8 @@ func (h *EventHandler) List(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği silme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
-//	@Failure		409	{object}	openapi.Problem	"Yayımlanmış ya da iptal edilmiş etkinliği yalnız event:manage geri alır (event_not_draft); formu başka yerde kullanılıyor (form_in_use: formId, görebilene event)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		409	{object}	openapi.Problem	"Yayımlanmış ya da iptal edilmiş etkinliği yalnız event:manage rolü, ADMIN ya da YK grubu geri alır (event_not_draft); formu başka yerde kullanılıyor (form_in_use: formId; görebilene event)"
 //	@Router			/events/{id}/restore [post]
 func (h *EventHandler) Restore(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -476,17 +479,19 @@ func (h *EventHandler) Restore(c fiber.Ctx) error {
 // none is the club's, for event:manage. limit is 1–50, 20 by default.
 //
 //	@Summary		Etkinlik yerlerini listele
-//	@Description	Etkinliklerin yapıldığı yerler (ad, adres, harita noktası), panelin yer alanı için; en son kullanılan önce. ownerTeam verilirse o ekibin etkinliklerinin (taslaklar dahil) yerleri: o ekipte etkinlik oluşturabilen okur (event:manage ya da ADMIN, YK grubu; ekibin Lideri; Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye). ownerTeam yoksa kulübün bütün yerleri: yalnız event:manage (ya da ADMIN, YK grubu).
+//	@Description	Etkinliklerin yapıldığı yerleri (ad, adres, harita noktası) en son kullanılan önce döner. ownerTeam verilirse o ekibin etkinliklerinin (taslaklar dahil) yerleri, verilmezse kulübün bütün yerleri gelir.
+//	@Description
+//	@Description	Yetki: ownerTeam ile o ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte üye. ownerTeam olmadan yalnız event:manage rolü, ADMIN ya da YK grubu.
 //	@ID				listEventPlaces
 //	@Tags			Etkinlikler
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			ownerTeam	query	string	false	"Owner team kodu"
+//	@Param			ownerTeam	query	string	false	"Sahip ekip kodu"
 //	@Param			limit		query	int		false	"Sonuç sayısı, 1–50"	minimum(1)	maximum(50)	default(20)
 //	@Success		200			{array}		event.Place
 //	@Failure		400			{object}	openapi.Problem	"limit geçersiz"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403			{object}	openapi.Problem	"ownerTeam'de etkinlik oluşturma yetkisi yok ya da ownerTeam'siz istekte event:manage yok"
+//	@Failure		403			{object}	openapi.Problem	"ownerTeam'de etkinlik oluşturma yetkisi yok ya da ownerTeam'siz istekte event:manage rolü yok"
 //	@Router			/events/places [get]
 func (h *EventHandler) Places(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -510,7 +515,9 @@ func (h *EventHandler) Places(c fiber.Ctx) error {
 // ended, the same for everyone.
 //
 //	@Summary		Etkin etkinlikleri listele
-//	@Description	Yayımlanmış ve bitmemiş etkinlikler. Token göndermeden de çağrılabilir; yanıt herkese aynıdır (token gönderilse de herkese açık görünüm: bilet sayıları, kapı görevlileri ve notlar yok, viewer yok).
+//	@Description	Yayımlanmış ve bitmemiş etkinlikleri döner. Yanıt herkese aynıdır: token gönderilse de bilet sayıları, kapı görevlileri, notlar ve viewer yer almaz.
+//	@Description
+//	@Description	Yetki: gerekmez.
 //	@ID				listActiveEvents
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -531,7 +538,9 @@ func (h *EventHandler) ListActive(c fiber.Ctx) error {
 // included.
 //
 //	@Summary		Etkinliği getir
-//	@Description	Arşivde olmayan etkinliğin ayrıntısı, dosyaları ve videolarıyla. Token göndermeden de çağrılabilir; taslak yalnız taslağı görebilene (düzenleyebilenler, Privileged okuyucu DK, global:read) döner, başkasına 404. Yanıt kişiye göre süzülür: bilet sayılarını, kapı görevlilerini, Ortak düzenleyici listesini, katılımcı ve bilet notunu ve sunulamayan dosyaları yalnız düzenleyebilen görür; viewer kişinin etkinlikte yapabildiklerini söyler.
+//	@Description	Arşivde olmayan etkinliği dosyaları ve videolarıyla döner; taslak yalnız onu görebilene döner, başkasına 404. Yanıt kişiye göre süzülür: bilet sayılarını, kapı görevlilerini, ortak düzenleyenleri, katılımcı ve bilet notunu ve sunulamayan dosyaları yalnız etkinliği düzenleyebilen görür; viewer kişinin etkinlikte yapabildiklerini söyler.
+//	@Description
+//	@Description	Yetki: gerekmez. Taslağı etkinliği düzenleyebilenler ile DK grubu ya da global:read rolü (yalnız okur) görür.
 //	@ID				getEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -558,17 +567,18 @@ func (h *EventHandler) Get(c fiber.Ctx) error {
 
 // publishBody is the body of POST /v1/events/{id}/publish, optional.
 type publishBody struct {
-	// NotifyTicketHolders queues the "your ticket is ready" Notification
-	// (event.ticket-created) of the Tickets written while the Event was a
-	// draft (Yusuf, 2026-11-22, K3). A body without it mails nobody: an
-	// older client (sky-app) does not start a mail.
+	// True queues the "your ticket is ready" e-mail to the holders of the
+	// tickets written while the Event was a draft. Left out, nobody is
+	// e-mailed.
 	NotifyTicketHolders bool `json:"notifyTicketHolders"`
 } //	@name	EventPublishRequest
 
 // Publish publishes a draft: POST /v1/events/{id}/publish (ADR 0066).
 //
 //	@Summary		Taslağı yayımla
-//	@Description	Taslağı yayımlar; yayımlanmış etkinlik olduğu gibi döner. Adı, yeri ya da başlangıç tarihi eksik taslak 400 event_incomplete (missing: eksik alanların adları). İptal edilmiş etkinlik 409 event_cancelled. Gövde isteğe bağlı: notifyTicketHolders true ise taslakken yazılan biletlerin sahiplerine "biletin hazır" bildirimi kuyruğa alınır (yalnız taslak yayımlanınca); gövdesiz istek kimseye e-posta göndermez. Taslağı göremeyen 404 alır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Taslağı yayımlar; yayımlanmış etkinlik olduğu gibi döner. Taslakta ad, yer ve başlangıç tarihi dolu olmalıdır. Gövde isteğe bağlıdır: notifyTicketHolders true ise taslakken yazılan biletlerin sahiplerine biletin hazır olduğunu bildiren e-posta kuyruğa alınır; gövdesiz istek e-posta göndermez.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				publishEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -599,7 +609,9 @@ func (h *EventHandler) Publish(c fiber.Ctx) error {
 // /v1/events/{id}/unpublish.
 //
 //	@Summary		Etkinliği taslağa çevir
-//	@Description	Bileti ve güncel yarışmacısı olmayan yayımlanmış etkinliği yeniden taslak yapar; taslak olduğu gibi döner. Bileti olan 409 event_has_tickets, yarışmacısı olan 409 event_has_competitors, iptal edilmiş 409 event_cancelled. Taslağı göremeyen 404 alır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Bileti ve güncel yarışmacısı olmayan yayımlanmış etkinliği yeniden taslak yapar; taslak olduğu gibi döner.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				unpublishEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -620,9 +632,8 @@ func (h *EventHandler) Unpublish(c fiber.Ctx) error {
 // optional; no body is none of them.
 type cancelBody struct {
 	Reason string `json:"reason"`
-	// NotifyTicketHolders queues the cancellation mail to the Ticket
-	// holders (ADR 0066 addendum 2026-10-19; ticket 14). A body without it
-	// mails nobody: an older client does not start a mail.
+	// True queues the cancellation e-mail to the ticket holders. Left out,
+	// nobody is e-mailed.
 	NotifyTicketHolders bool `json:"notifyTicketHolders"`
 } //	@name	EventCancelRequest
 
@@ -630,7 +641,9 @@ type cancelBody struct {
 // /v1/events/{id}/cancel (ADR 0066, ticket 04).
 //
 //	@Summary		Etkinliği iptal et
-//	@Description	Bitmemiş yayımlanmış etkinliği iptal eder: iptal edilmiş olarak görünür kalır, yeni başvuru, yoklama ve sertifika almaz; hiçbir şey silinmez (POST /events/{id}/uncancel geri alır). İptal edilmemiş yarışmaları da iptal edilir. İptal edilmiş etkinlik olduğu gibi döner. Taslak 409 event_not_published (taslak silinir, iptal edilmez), bitmiş etkinlik 409 event_ended. Gövde isteğe bağlı: reason en çok 500 karakter, herkese açık gerekçe; notifyTicketHolders true ise bilet sahiplerine iptal e-postası kuyruğa alınır (gövdesiz istek kimseye göndermez). Taslağı göremeyen 404 alır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Bitmemiş yayımlanmış etkinliği ve iptal edilmemiş yarışmalarını iptal eder; iptal edilmiş etkinlik olduğu gibi döner. Etkinlik görünür kalır ama yeni başvuru, yoklama ve sertifika almaz; hiçbir şey silinmez ve POST /events/{id}/uncancel iptali geri alır. Gövde isteğe bağlıdır: reason en çok 500 karakterlik herkese açık gerekçedir; notifyTicketHolders true ise bilet sahiplerine iptal e-postası kuyruğa alınır, gönderilmezse e-posta gitmez.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				cancelEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -643,7 +656,7 @@ type cancelBody struct {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
-//	@Failure		409	{object}	openapi.Problem	"Taslak (event_not_published), bitmiş (event_ended) ya da iptal edilirken değişti (kodsuz)"
+//	@Failure		409	{object}	openapi.Problem	"Taslak: iptal edilmez, silinir (event_not_published); bitmiş (event_ended) ya da iptal edilirken değişti (kodsuz)"
 //	@Router			/events/{id}/cancel [post]
 func (h *EventHandler) Cancel(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -669,16 +682,18 @@ func (h *EventHandler) Cancel(c fiber.Ctx) error {
 
 // uncancelBody is the body of POST /v1/events/{id}/uncancel, optional.
 type uncancelBody struct {
-	// NotifyTicketHolders queues the mail that the Event is back to whom
-	// the cancellation mail reached (ticket 14); without a cancellation
-	// mail it does nothing.
+	// True queues an e-mail that the Event is back to whom the
+	// cancellation e-mail reached; without a cancellation e-mail it does
+	// nothing.
 	NotifyTicketHolders bool `json:"notifyTicketHolders"`
 } //	@name	EventUncancelRequest
 
 // Uncancel undoes a cancellation: POST /v1/events/{id}/uncancel (ticket 15).
 //
 //	@Summary		İptali geri al
-//	@Description	İptali her zaman geri alır: etkinlik (bitmiş olsa da) yeniden yayımlanır ve iptalden önceki gibi çalışır; onunla iptal edilen yarışmalar önceki durumlarına döner. İptalin zamanı ve gerekçesi silinir. Yayımlanmış etkinlik olduğu gibi döner; taslak 409 event_not_cancelled. Gövde isteğe bağlı: notifyTicketHolders true ise iptal e-postası gitmişse aynı kişilere etkinliğin geri geldiği e-postası kuyruğa alınır. Taslağı göremeyen 404 alır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	İptali geri alır: etkinlik, bitmiş olsa da, yeniden yayımlanır ve iptalden önceki gibi çalışır; onunla iptal edilen yarışmalar önceki durumlarına döner. İptalin zamanı ve gerekçesi silinir; yayımlanmış etkinlik olduğu gibi döner. Gövde isteğe bağlıdır: notifyTicketHolders true ise iptal e-postasını almış kişilere etkinliğin geri geldiğini bildiren e-posta kuyruğa alınır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				uncancelEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -717,26 +732,25 @@ func (h *EventHandler) Uncancel(c fiber.Ctx) error {
 
 // copyBody is the body of POST /v1/events/{id}/copy (ticket 06).
 type copyBody struct {
-	// ID is the copy's id, which the client makes: a retried request
-	// answers the copy it made.
+	// The copy's id, made by the client: a retried request answers the
+	// copy it made.
 	ID                  *uuid.UUID `json:"id"`
 	Name                string     `json:"name"`
 	StartDate           *time.Time `json:"startDate"`
 	IncludeDoorStaff    bool       `json:"includeDoorStaff"`
 	IncludeCompetitions bool       `json:"includeCompetitions"`
-	// IncludeExternalRegistration and IncludeAttendeeNote copy the
-	// source's external registration link and attendee note; none copies
-	// neither.
+	// includeExternalRegistration and includeAttendeeNote copy the
+	// source's external registration link and attendee note; left out,
+	// neither is copied.
 	IncludeExternalRegistration bool `json:"includeExternalRegistration"`
 	IncludeAttendeeNote         bool `json:"includeAttendeeNote"`
-	// OwnerTeam is the copy's Owner team (ticket 16); none is the
-	// source's.
+	// The copy's owner team; left out, the source's.
 	OwnerTeam string `json:"ownerTeam"`
-	// IncludeCoOrganizerPeople copies the source's Co-organizer people
-	// (docs/co-organizers.md); its Co-organizer teams always come along.
+	// Copies the source's co-organizer people; its co-organizer teams
+	// always come along.
 	IncludeCoOrganizerPeople bool `json:"includeCoOrganizerPeople"`
-	// IncludeCertificateTemplate false leaves the certificate template
-	// out (its Event template and binding); none copies it.
+	// False leaves the certificate template and its binding out; left out,
+	// they are copied.
 	IncludeCertificateTemplate *bool `json:"includeCertificateTemplate"`
 } //	@name	EventCopyRequest
 
@@ -746,7 +760,9 @@ type copyBody struct {
 // already.
 //
 //	@Summary		Etkinliği kopyala
-//	@Description	Etkinliğin yapısını yeni bir taslağa kopyalar: günler, oturumlar ve tarihler yeni başlangıca kaydırılarak; istenirse kapı görevlileri, yarışmalar, dış kayıt bağlantısı, katılımcı notu, Ortak düzenleyici kişiler ve sertifika şablonu (includeCertificateTemplate false değilse). Ortak düzenleyici ekipler hep gelir. Kişiler ve geçmiş (bilet, yoklama, sertifika, yarışmacı, e-posta listesi), galeri, dosyalar, videolar ve formlar kopyalanmaz. Kopyalayanın yazamadığı ya da bir kuralın reddettiği parça yazılmaz ve skipped'da adı geçer. id kopyanın kimliğidir, istemci üretir; aynı id ile aynı kaynaktan aynı ekibe tekrar istek ilk kopyayı 200 ile döner, yeni kopya 201. id'yi başka bir etkinlik kullanıyorsa 409. id, name ve startDate zorunlu; ownerTeam boşsa kaynağınki. Yetki: kaynağı görebilen ve Owner team'de etkinlik oluşturabilen (event:manage ya da ADMIN, YK grubu; ekibin Lideri; Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye); başka Owner team'e kopyalamak için kaynağın ekibinde düzenleme ve hedef ekipte oluşturma yetkisi. Oluşturma yetkisi olmayan Ortak düzenleyici yalnız kaynağın Owner team'ine, kopyayı yönetmeye devam edecekse kopyalar. Kopyanın Ortak düzenleyicileri Ekip denetim kaydına yazılır.
+//	@Description	Etkinliğin yapısını yeni bir taslağa kopyalar: günler ve oturumlar tarihleri yeni başlangıca kaydırılarak, ortak düzenleyen ekipler her zaman gelir; kapı görevlileri, yarışmalar, dış kayıt bağlantısı, katılımcı notu ve ortak düzenleyen kişiler istenirse, sertifika şablonu includeCertificateTemplate false değilse kopyalanır. Biletler, yoklamalar, sertifikalar, yarışmacılar, e-posta listesi, galeri, dosyalar, videolar ve formlar kopyalanmaz; kopyalayanın yazamadığı ya da bir kuralın reddettiği parça atlanır ve skipped içinde adı geçer. id, name ve startDate zorunlu, ownerTeam boşsa kaynağınki kullanılır; id'yi istemci üretir ve aynı id ile aynı kaynaktan aynı ekibe gelen tekrar istek ilk kopyayı 200 ile döner.
+//	@Description
+//	@Description	Yetki: kaynağı görebilen ve sahip ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte üye. Başka bir sahip ekibe kopyalamak için kaynağın ekibinde düzenleme, hedef ekipte oluşturma yetkisi gerekir. Oluşturma yetkisi olmayan ortak düzenleyen, yalnız kaynağın sahip ekibine ve kopyayı yönetmeye devam edecekse kopyalayabilir.
 //	@ID				copyEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -819,7 +835,9 @@ func (h *EventHandler) statusChange(c fiber.Ctx, change func(ctx context.Context
 // Create is POST /v1/events.
 //
 //	@Summary		Etkinlik oluştur
-//	@Description	Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Yeni etkinlik oluşturur. name ve location zorunlu; status draft ya da published olur, gönderilmezse published. Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalıdır; ortak düzenleyenler burada değil PUT /events/{id}/organizers ile yazılır.
+//	@Description
+//	@Description	Yetki: sahip ekipte etkinlik oluşturabilen kişi: event:manage rolü, ADMIN ya da YK grubu; ekibin lideri; üyelerinin etkinlik oluşturabildiği ekipte üye. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri yazar; başkasının gönderdiği yok sayılır. Form bağlayan kişi formun Forms'taki ekibinde olmalıdır.
 //	@ID				createEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -829,9 +847,9 @@ func (h *EventHandler) statusChange(c fiber.Ctx, change func(ctx context.Context
 //	@Success		201	{object}	event.Event
 //	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz; ad ya da yer eksik, status, sertifika kuralı, feedbackMode ya da entryMode geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Owner team'de oluşturma yetkisi yok; formun Forms'taki ekibinde değil (forms_access_denied); kapak görseli başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
-//	@Failure		409	{object}	openapi.Problem	"Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
-//	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+//	@Failure		403	{object}	openapi.Problem	"Sahip ekipte oluşturma yetkisi yok; formun Forms'taki ekibinde değil (forms_access_denied); kapak görseli başka sahip ekibin etkinliğinde kullanılıyor (media_team_mismatch)"
+//	@Failure		409	{object}	openapi.Problem	"Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId; görebilene event)"
+//	@Failure		422	{object}	openapi.Problem	"Medya bu alan için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable)"
 //	@Router			/events [post]
 func (h *EventHandler) Create(c fiber.Ctx) error {
@@ -853,7 +871,11 @@ func (h *EventHandler) Create(c fiber.Ctx) error {
 // Update is PUT /v1/events/{id} (and PATCH under its other name, Patch).
 //
 //	@Summary		Etkinliği güncelle
-//	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PATCH /events/{id} ile aynı.
+//	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.
+//	@Description
+//	@Description	Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirebilir; başkasının gönderdiği liste yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				updateEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -864,10 +886,10 @@ func (h *EventHandler) Create(c fiber.Ctx) error {
 //	@Success		200	{object}	event.Event
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Etkinliği ya da yeni Owner team'i düzenleme yetkisi yok; Ortak düzenleyici kişi haklarının bitişini ileri alıyor (co_organizer_person_dates); formun Forms'taki ekibinde değil (forms_access_denied); görsel başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
-//	@Failure		409	{object}	openapi.Problem	"Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
-//	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği ya da yeni sahip ekibi düzenleme yetkisi yok; ortak düzenleyen kişi kendi haklarını uzatıyor (co_organizer_person_dates); formun Forms'taki ekibinde değil (forms_access_denied); görsel başka sahip ekibin etkinliğinde kullanılıyor (media_team_mismatch)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		409	{object}	openapi.Problem	"Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId; görebilene event)"
+//	@Failure		422	{object}	openapi.Problem	"Medya bu alan için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable)"
 //	@Router			/events/{id} [put]
 func (h *EventHandler) Update(c fiber.Ctx) error {
@@ -894,7 +916,11 @@ func (h *EventHandler) Update(c fiber.Ctx) error {
 // Patch is PATCH /v1/events/{id}: Update under its other name.
 //
 //	@Summary		Etkinliği güncelle (PATCH)
-//	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PUT /events/{id} ile aynı.
+//	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen alan değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz; id, status ve active okunmaz, durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır; notifyTicketHolders false değilse yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilir. PUT ile PATCH aynı işi yapar.
+//	@Description
+//	@Description	Sahip ekibi değiştirmek için iki ekipte de düzenleme yetkisi gerekir ve etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalıdır. Kapı görevlilerini yalnız event:manage rolü ya da sahip ekibin lideri değiştirebilir; başkasının gönderdiği liste yok sayılır. Ortak düzenleyen kişi, tarihleri temizleyerek ya da bitişi ileri alarak kendi haklarını uzatamaz.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				patchEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -905,10 +931,10 @@ func (h *EventHandler) Update(c fiber.Ctx) error {
 //	@Success		200	{object}	event.Event
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Etkinliği ya da yeni Owner team'i düzenleme yetkisi yok; Ortak düzenleyici kişi haklarının bitişini ileri alıyor (co_organizer_person_dates); formun Forms'taki ekibinde değil (forms_access_denied); görsel başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
-//	@Failure		409	{object}	openapi.Problem	"Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
-//	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği ya da yeni sahip ekibi düzenleme yetkisi yok; ortak düzenleyen kişi kendi haklarını uzatıyor (co_organizer_person_dates); formun Forms'taki ekibinde değil (forms_access_denied); görsel başka sahip ekibin etkinliğinde kullanılıyor (media_team_mismatch)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		409	{object}	openapi.Problem	"Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId; görebilene event)"
+//	@Failure		422	{object}	openapi.Problem	"Medya bu alan için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable)"
 //	@Router			/events/{id} [patch]
 func (h *EventHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
@@ -916,7 +942,9 @@ func (h *EventHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
 // Delete is DELETE /v1/events/{id}: the Event is archived.
 //
 //	@Summary		Etkinliği sil
-//	@Description	Etkinliği arşivler (POST /events/{id}/restore geri alır); formlarının kısa bağlantıları serbest kalır. Yalnız taslak silinir; yayımlanmış ya da iptal edilmiş etkinliği yalnız event:manage (ya da ADMIN, YK grubu) arşivler, başkasına 409 event_not_draft. Arşivdeki etkinliği yeniden silmek 204. Yetki: event:manage (ya da ADMIN, YK grubu) ya da Owner team'in Lideri (üstündeki ekibin Lideri de); Ortak düzenleyiciler ve ekip üyeleri silemez. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Etkinliği arşivler; POST /events/{id}/restore geri alır. Formlarının kısa bağlantıları serbest kalır; arşivdeki etkinliği yeniden silmek de 204 döner.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; taslakta ayrıca sahip ekibin ya da üst ekibinin lideri. Ortak düzenleyenler ve ekip üyeleri silemez.
 //	@ID				deleteEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -926,8 +954,8 @@ func (h *EventHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği silme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
-//	@Failure		409	{object}	openapi.Problem	"Taslak değil, yalnız event:manage arşivler (event_not_draft)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		409	{object}	openapi.Problem	"Taslak değil; yalnız event:manage rolü, ADMIN ya da YK grubu arşivler (event_not_draft)"
 //	@Router			/events/{id} [delete]
 func (h *EventHandler) Delete(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -947,20 +975,22 @@ func (h *EventHandler) Delete(c fiber.Ctx) error {
 // AddImages adds Media to the Event's gallery: POST /v1/events/{id}/images.
 //
 //	@Summary		Galeriye görsel ekle
-//	@Description	Gövdedeki Media kimliklerini (JSON dizi) galeriye ekler; galeride olan ve boş kimlik atlanır. Görseller etkinlik görseli amacıyla yüklenmiş olmalı; başka Owner team'in etkinliğinde kullanılan Media eklenemez. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Gövdedeki medya kimliklerini (JSON dizi) galeriye ekler; galeride olan ve boş kimlik atlanır. Görseller etkinlik görseli olarak yüklenmiş olmalı ve başka sahip ekibin etkinliğinde kullanılmamalıdır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				addEventImages
 //	@Tags			Etkinlikler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
-//	@Param			body	body		[]string	true	"Media kimlikleri"
+//	@Param			body	body		[]string	true	"Medya kimlikleri"
 //	@Success		200	{object}	event.Event
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; Media başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
-//	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; medya başka sahip ekibin etkinliğinde kullanılıyor (media_team_mismatch)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		422	{object}	openapi.Problem	"Medya bu alan için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/images [post]
 func (h *EventHandler) AddImages(c fiber.Ctx) error {
 	return h.eventMediaChange(c, func(p authz.Principal, id uuid.UUID, ids []uuid.UUID) (event.Event, error) {
@@ -972,19 +1002,21 @@ func (h *EventHandler) AddImages(c fiber.Ctx) error {
 // /v1/events/{id}/images.
 //
 //	@Summary		Galeriden görsel çıkar
-//	@Description	Gövdedeki Media kimliklerini (JSON dizi) galeriden çıkarır; galeride olmayan bir kimlik 404. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Gövdedeki medya kimliklerini (JSON dizi) galeriden çıkarır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				removeEventImages
 //	@Tags			Etkinlikler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
-//	@Param			body	body		[]string	true	"Media kimlikleri"
+//	@Param			body	body		[]string	true	"Medya kimlikleri"
 //	@Success		200	{object}	event.Event
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da Media galeride değil; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, medya galeride değil ya da görülemeyen taslak"
 //	@Router			/events/{id}/images [delete]
 func (h *EventHandler) RemoveImages(c fiber.Ctx) error {
 	return h.eventMediaChange(c, func(p authz.Principal, id uuid.UUID, ids []uuid.UUID) (event.Event, error) {
@@ -1048,20 +1080,22 @@ func (h *EventHandler) OrderFiles(list event.MediaList) fiber.Handler {
 // AddEventFiles is POST /v1/events/{id}/files: AddFiles for the club files.
 //
 //	@Summary		Etkinliğe dosya ekle
-//	@Description	Gövdedeki Media kimliklerini (JSON dizi, eklenecek sırayla) etkinliğin dosyalarının sonuna ekler; listede olan ve boş kimlik atlanır. Media bu liste için yüklenmiş olmalı; başka Owner team'in etkinliğinde kullanılan Media eklenemez; biri bağlanamazsa hiçbiri eklenmez. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Gövdedeki medya kimliklerini (JSON dizi, eklenecek sırayla) etkinliğin dosyalarının sonuna ekler; listede olan ve boş kimlik atlanır. Medya etkinlik dosyası olarak yüklenmiş olmalı ve başka sahip ekibin etkinliğinde kullanılmamalıdır; biri bağlanamazsa hiçbiri eklenmez.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				addEventFiles
 //	@Tags			Etkinlikler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
-//	@Param			body	body		[]string	true	"Media kimlikleri"
+//	@Param			body	body		[]string	true	"Medya kimlikleri"
 //	@Success		200	{object}	event.Event
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; Media başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
-//	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; medya başka sahip ekibin etkinliğinde kullanılıyor (media_team_mismatch)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		422	{object}	openapi.Problem	"Medya bu alan için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/files [post]
 func (h *EventHandler) AddEventFiles(c fiber.Ctx) error { return h.AddFiles(event.Files)(c) }
 
@@ -1069,19 +1103,21 @@ func (h *EventHandler) AddEventFiles(c fiber.Ctx) error { return h.AddFiles(even
 // files.
 //
 //	@Summary		Etkinlikten dosya çıkar
-//	@Description	Gövdedeki Media kimliklerini (JSON dizi) etkinliğin dosyalarının arasından çıkarır; listede olmayan bir kimlik 404, hiçbiri çıkarılmaz. Son bağlantısı giden Media ayrılır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Gövdedeki medya kimliklerini (JSON dizi) etkinliğin dosyalarının arasından çıkarır; biri listede yoksa hiçbiri çıkarılmaz. Başka hiçbir kayda bağlı kalmayan medya serbest kalır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				removeEventFiles
 //	@Tags			Etkinlikler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
-//	@Param			body	body		[]string	true	"Media kimlikleri"
+//	@Param			body	body		[]string	true	"Medya kimlikleri"
 //	@Success		200	{object}	event.Event
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da Media listede değil; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, medya listede değil ya da görülemeyen taslak"
 //	@Router			/events/{id}/files [delete]
 func (h *EventHandler) RemoveEventFiles(c fiber.Ctx) error { return h.RemoveFiles(event.Files)(c) }
 
@@ -1089,19 +1125,21 @@ func (h *EventHandler) RemoveEventFiles(c fiber.Ctx) error { return h.RemoveFile
 // files.
 //
 //	@Summary		Dosya sırasını değiştir
-//	@Description	Etkinliğin dosyalarının sırasını gövdedeki sıraya getirir: listenin (sunulabilen) her öğesinin Media kimliği tam bir kez. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Etkinliğin dosyalarını gövdedeki sıraya dizer. Gövde, listedeki (sunulabilen) her öğenin medya kimliğini tam bir kez içermelidir.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				orderEventFiles
 //	@Tags			Etkinlikler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
-//	@Param			body	body		[]string	true	"Listenin bütün Media kimlikleri, yeni sırayla"
+//	@Param			body	body		[]string	true	"Listenin bütün medya kimlikleri, yeni sırayla"
 //	@Success		200	{object}	event.Event
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; bir kimlik iki kez"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409	{object}	openapi.Problem	"Gövde listenin bütün öğelerini tam bir kez saymıyor (kodsuz)"
 //	@Router			/events/{id}/files/order [put]
 func (h *EventHandler) OrderEventFiles(c fiber.Ctx) error { return h.OrderFiles(event.Files)(c) }
@@ -1109,20 +1147,22 @@ func (h *EventHandler) OrderEventFiles(c fiber.Ctx) error { return h.OrderFiles(
 // AddEventVideos is POST /v1/events/{id}/videos: AddFiles for the videos.
 //
 //	@Summary		Etkinliğe video ekle
-//	@Description	Gövdedeki Media kimliklerini (JSON dizi, eklenecek sırayla) etkinliğin videolarının sonuna ekler; listede olan ve boş kimlik atlanır. Media bu liste için yüklenmiş olmalı; başka Owner team'in etkinliğinde kullanılan Media eklenemez; biri bağlanamazsa hiçbiri eklenmez. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Gövdedeki medya kimliklerini (JSON dizi, eklenecek sırayla) etkinliğin videolarının sonuna ekler; listede olan ve boş kimlik atlanır. Medya etkinlik videosu olarak yüklenmiş olmalı ve başka sahip ekibin etkinliğinde kullanılmamalıdır; biri bağlanamazsa hiçbiri eklenmez.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				addEventVideos
 //	@Tags			Etkinlikler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
-//	@Param			body	body		[]string	true	"Media kimlikleri"
+//	@Param			body	body		[]string	true	"Medya kimlikleri"
 //	@Success		200	{object}	event.Event
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; Media başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
-//	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; medya başka sahip ekibin etkinliğinde kullanılıyor (media_team_mismatch)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		422	{object}	openapi.Problem	"Medya bu alan için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/videos [post]
 func (h *EventHandler) AddEventVideos(c fiber.Ctx) error { return h.AddFiles(event.Videos)(c) }
 
@@ -1130,19 +1170,21 @@ func (h *EventHandler) AddEventVideos(c fiber.Ctx) error { return h.AddFiles(eve
 // videos.
 //
 //	@Summary		Etkinlikten video çıkar
-//	@Description	Gövdedeki Media kimliklerini (JSON dizi) etkinliğin videolarının arasından çıkarır; listede olmayan bir kimlik 404, hiçbiri çıkarılmaz. Son bağlantısı giden Media ayrılır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Gövdedeki medya kimliklerini (JSON dizi) etkinliğin videolarının arasından çıkarır; biri listede yoksa hiçbiri çıkarılmaz. Başka hiçbir kayda bağlı kalmayan medya serbest kalır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				removeEventVideos
 //	@Tags			Etkinlikler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
-//	@Param			body	body		[]string	true	"Media kimlikleri"
+//	@Param			body	body		[]string	true	"Medya kimlikleri"
 //	@Success		200	{object}	event.Event
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da Media listede değil; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, medya listede değil ya da görülemeyen taslak"
 //	@Router			/events/{id}/videos [delete]
 func (h *EventHandler) RemoveEventVideos(c fiber.Ctx) error { return h.RemoveFiles(event.Videos)(c) }
 
@@ -1150,19 +1192,21 @@ func (h *EventHandler) RemoveEventVideos(c fiber.Ctx) error { return h.RemoveFil
 // videos.
 //
 //	@Summary		Video sırasını değiştir
-//	@Description	Etkinliğin videolarının sırasını gövdedeki sıraya getirir: listenin (sunulabilen) her öğesinin Media kimliği tam bir kez. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Etkinliğin videolarını gövdedeki sıraya dizer. Gövde, listedeki (sunulabilen) her öğenin medya kimliğini tam bir kez içermelidir.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				orderEventVideos
 //	@Tags			Etkinlikler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
-//	@Param			body	body		[]string	true	"Listenin bütün Media kimlikleri, yeni sırayla"
+//	@Param			body	body		[]string	true	"Listenin bütün medya kimlikleri, yeni sırayla"
 //	@Success		200	{object}	event.Event
 //	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; bir kimlik iki kez"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409	{object}	openapi.Problem	"Gövde listenin bütün öğelerini tam bir kez saymıyor (kodsuz)"
 //	@Router			/events/{id}/videos/order [put]
 func (h *EventHandler) OrderEventVideos(c fiber.Ctx) error { return h.OrderFiles(event.Videos)(c) }
@@ -1177,22 +1221,24 @@ type posterBody struct {
 // /v1/events/{id}/videos/{mediaId}/poster with {"posterId": "…"}.
 //
 //	@Summary		Video kapağını ayarla
-//	@Description	Etkinliğin videosuna kapak görseli verir ya da kapağını değiştirir: posterId, etkinlik için yüklenmiş bir görsel Media (event_cover ya da event_gallery). Yalnız yeni kapak denetlenir. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Etkinliğin videosuna kapak görseli verir ya da kapağını değiştirir. posterId, etkinlik için yüklenmiş bir görselin (event_cover ya da event_gallery) medya kimliğidir.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				setEventVideoPoster
 //	@Tags			Etkinlikler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
-//	@Param			mediaId	path		string	true	"Videonun Media kimliği"	format(uuid)
-//	@Param			body	body		posterBody	true	"Kapak görselinin Media kimliği"
+//	@Param			mediaId	path		string	true	"Videonun medya kimliği"	format(uuid)
+//	@Param			body	body		posterBody	true	"Kapak görselinin medya kimliği"
 //	@Success		200	{object}	event.Event
-//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, posterId yok"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz ya da posterId yok"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; görsel başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da video etkinliğin değil; kişinin göremediği taslak etkinlik de 404"
-//	@Failure		409	{object}	openapi.Problem	"Kapak aynı anda başka istekle değişip duruyor (kodsuz)"
-//	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
+//	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; görsel başka sahip ekibin etkinliğinde kullanılıyor (media_team_mismatch)"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, video etkinliğin değil ya da görülemeyen taslak"
+//	@Failure		409	{object}	openapi.Problem	"Kapak aynı anda başka isteklerle değişti (kodsuz)"
+//	@Failure		422	{object}	openapi.Problem	"Medya bu alan için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/videos/{mediaId}/poster [put]
 func (h *EventHandler) SetVideoPoster(c fiber.Ctx) error {
 	return h.videoPosterChange(c, func() (*uuid.UUID, bool) {
@@ -1208,18 +1254,20 @@ func (h *EventHandler) SetVideoPoster(c fiber.Ctx) error {
 // /v1/events/{id}/videos/{mediaId}/poster.
 //
 //	@Summary		Video kapağını kaldır
-//	@Description	Etkinliğin videosunun kapak görselini kaldırır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Etkinliğin videosunun kapak görselini kaldırır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				clearEventVideoPoster
 //	@Tags			Etkinlikler
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
-//	@Param			mediaId	path		string	true	"Videonun Media kimliği"	format(uuid)
+//	@Param			mediaId	path		string	true	"Videonun medya kimliği"	format(uuid)
 //	@Success		200	{object}	event.Event
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da video etkinliğin değil; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, video etkinliğin değil ya da görülemeyen taslak"
 //	@Router			/events/{id}/videos/{mediaId}/poster [delete]
 func (h *EventHandler) ClearVideoPoster(c fiber.Ctx) error {
 	return h.videoPosterChange(c, func() (*uuid.UUID, bool) { return nil, true })
@@ -1256,8 +1304,8 @@ func (h *EventHandler) videoPosterChange(c fiber.Ctx, poster func() (*uuid.UUID,
 type certificateRuleBody struct {
 	Rule     string `json:"rule"`
 	MinCount *int   `json:"minCount"`
-	// AutoFinalize turns the automatic attendance finalization on or off;
-	// left out (or null) keeps it.
+	// Turns the automatic attendance finalization on or off; left out (or
+	// null) keeps it.
 	AutoFinalize *bool `json:"autoFinalize"`
 	Sessions     []struct {
 		ID       uuid.UUID `json:"id"`
@@ -1269,7 +1317,9 @@ type certificateRuleBody struct {
 // CertificateRule is GET /v1/events/{id}/certificate-rule.
 //
 //	@Summary		Sertifika kuralını getir
-//	@Description	Etkinliğin sertifika kuralı (none, once, count; eski etkinliklerde ratio), eşiğin saklanan (minCount) ve bugün geçen değeri (effectiveMin, sayılan canlı oturum sayısı countedTotal üzerinden), otomatik yoklama kapanışı ve güncel günlerin oturumları programdaki sırayla (counted, required işaretleriyle). Canlı oturumu olmayan etkinlikte sessionless true: etkinliğin kendisi tek sayılan birimdir. Taslağı göremeyen 404 alır. Yetki: etkinliği düzenleyebilen ya da sertifikalarını ya da sertifika şablonunu okuyabilen (Privileged okuyucu DK, global:read dahil).
+//	@Description	Etkinliğin sertifika kuralını döner: rule (none, once ya da count; ratio yalnız önceden bu kuralı almış etkinliklerde görülür), eşiğin saklanan değeri (minCount) ve bugün uygulanan değeri (effectiveMin, sayılan canlı oturum sayısı countedTotal üzerinden), otomatik yoklama kapanışı ve güncel günlerin oturumları programdaki sırayla, counted ve required işaretleriyle. Canlı oturumu olmayan etkinlikte sessionless true olur ve etkinliğin kendisi tek sayılan birimdir.
+//	@Description
+//	@Description	Yetki: etkinliği düzenleyebilen ya da sertifikalarını veya sertifika şablonunu okuyabilen kişi; DK grubu ya da global:read rolü (yalnız okur).
 //	@ID				getEventCertificateRule
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -1300,7 +1350,9 @@ func (h *EventHandler) CertificateRule(c fiber.Ctx) error {
 // SetCertificateRule is PUT /v1/events/{id}/certificate-rule.
 //
 //	@Summary		Sertifika kuralını yaz
-//	@Description	Kuralı ve listelenen oturumların işaretlerini tek işlemde yazar (hepsi ya da hiçbiri) ve kuralı GET gibi döner. rule none, once ya da count (ratio seçilemez); minCount yalnız count'ta, en az 1 (oturum sayısından büyüğü oturum sayısı gibi uygulanır; null varsayılan, sayılanların dörtte üçü). autoFinalize gönderilmezse ya da null ise korunur. Listelenen her oturum counted ve required'ı birlikte verir; required olan counted olmalı; oturum iki kez ya da etkinliğin güncel oturumu olmayan oturum 400. Taslağı göremeyen 404 alır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Kuralı ve listelenen oturumların işaretlerini tek işlemde yazar (hepsi ya da hiçbiri) ve kuralı GET gibi döner. rule none, once ya da count olabilir; minCount yalnız count kuralında kullanılır, en az 1'dir, oturum sayısından büyüğü oturum sayısı gibi uygulanır ve null varsayılandır (sayılan oturumların dörtte üçü); autoFinalize gönderilmezse ya da null ise korunur. Listelenen her oturum counted ve required'ı birlikte verir ve required olan counted da olmalıdır; bir oturum iki kez geçemez ve etkinliğin güncel oturumu olmalıdır.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi.
 //	@ID				setEventCertificateRule
 //	@Tags			Etkinlikler
 //	@Security		keycloak

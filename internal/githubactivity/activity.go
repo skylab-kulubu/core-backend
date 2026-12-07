@@ -32,8 +32,8 @@ type Activity struct {
 	// Stale is true when GitHub could not be read and this is the last good
 	// answer; GeneratedAt says how old it is.
 	Stale bool `json:"stale"`
-	// Truncated is true when a repository's list ran past the page budget
-	// (GITHUB_ACTIVITY_MAX_PAGES): its figures are a lower bound.
+	// Truncated is true when a repository's list ran past the page budget:
+	// its figures are a lower bound.
 	Truncated bool `json:"truncated,omitempty"`
 }
 

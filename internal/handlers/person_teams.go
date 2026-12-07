@@ -61,7 +61,9 @@ func NewPersonTeamsHandler(teams PersonTeamsSource) *PersonTeamsHandler {
 // address, no count.
 //
 //	@Summary		Kişinin ekiplerini getir
-//	@Description	Kişinin içinde olduğu ve lideri olduğu ekipler, yol sırasıyla (docs/team-delegation.md): role leader (ekibin ya da üstündeki bir ekibin lider grubunda) ya da member. TEAM_DELEGATION açık da kapalı da aynı yanıt. Başka kişi, adres ya da sayı yok; core'un tanımadığı kişiye boş liste. İki izin yolu var: SkyNotify'ın servis hesabı audience:read ile (ekip e-postası, ADR-0067 eki) ya da Forms'un servis hesabı users:read ile (formun sahip ekibi, ADR-0075 eki); users:read'i başka bir ürünün servis hesabı taşısa da 403 alır. İstemci (azp) başına dakikada 600 istek; aşılınca 429 person_teams_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	Kişinin içinde olduğu ve lideri olduğu ekipleri yol sırasıyla döner: role, kişi ekibin ya da üstündeki bir ekibin liderlerindense leader, değilse member olur. Yanıtta başka kişi, e-posta adresi ya da sayı yoktur; core'un tanımadığı kişi için liste boş döner. İstemci başına dakikada 600 istek yapılabilir.
+//	@Description
+//	@Description	Yetki: audience:read rolü taşıyan servis hesabı ya da users:read rolü taşıyan Forms servis hesabı; users:read'i başka bir ürünün servis hesabı taşısa da 403 alır. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				listPersonTeams
 //	@Tags			Ekipler
 //	@Security		keycloakApp[audience:read]
@@ -72,9 +74,9 @@ func NewPersonTeamsHandler(teams PersonTeamsSource) *PersonTeamsHandler {
 //	@Success		200	{object}	personTeamsAnswer
 //	@Failure		400	{object}	openapi.Problem	"sub UUID değil (person_teams_sub_invalid)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Servis hesabı değil (person_teams_service_only) ya da audience:read yok ve Forms'un users:read'i de değil (person_teams_role_missing)"
-//	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (person_teams_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
-//	@Failure		503	{object}	openapi.Problem	"Ekip okumaları kurulu değil (person_teams_unavailable) ya da dizin cevap vermiyor (person_teams_directory_unavailable)"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabı değil (person_teams_service_only) ya da audience:read rolü yok ve Forms'un users:read rolü de yok (person_teams_role_missing)"
+//	@Failure		429	{object}	openapi.Problem	"İstemci başına sınır aşıldı (person_teams_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+//	@Failure		503	{object}	openapi.Problem	"Ekip sorgusu kurulu değil (person_teams_unavailable) ya da kişi dizini cevap vermiyor (person_teams_directory_unavailable)"
 //	@Router			/users/{sub}/teams [get]
 func (h *PersonTeamsHandler) Get(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")

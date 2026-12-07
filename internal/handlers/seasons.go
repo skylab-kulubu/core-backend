@@ -55,7 +55,9 @@ func seasonError(c fiber.Ctx, err error) error {
 // ?lifecycle=.
 //
 //	@Summary		Dönemleri listele
-//	@Description	Arşivde olmayan dönemler, başlangıç tarihine göre (tarihsizler sonda), sonra ada göre. Token göndermeden de çağrılabilir. active=true yalnız etkin dönemleri verir. lifecycle=inactive (yalnız arşivdekiler) ya da all (hepsi) girişli ve season:manage (ya da ADMIN, YK grubu) ister; o zaman active okunmaz.
+//	@Description	Arşivde olmayan dönemleri başlangıç tarihine (tarihsizler sonda), sonra ada göre döner; active=true yalnız etkin dönemleri verir. lifecycle=inactive yalnız arşivdeki dönemleri, all hepsini verir; bu kipte active okunmaz.
+//	@Description
+//	@Description	Yetki: gerekmez. Arşiv için token ve season:manage rolü, ADMIN ya da YK grubu gerekir.
 //	@ID				listSeasons
 //	@Tags			Dönemler
 //	@Security		keycloak
@@ -94,7 +96,9 @@ func (h *SeasonHandler) List(c fiber.Ctx) error {
 // Season.
 //
 //	@Summary		Dönemi arşivden geri al
-//	@Description	Arşivlenmiş dönemi geri alır; arşivde değilse olduğu gibi döner. Yetki: season:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Arşivlenmiş dönemi geri alır; arşivde değilse olduğu gibi döner.
+//	@Description
+//	@Description	Yetki: season:manage rolü, ADMIN ya da YK grubu.
 //	@ID				restoreSeason
 //	@Tags			Dönemler
 //	@Security		keycloak
@@ -103,7 +107,7 @@ func (h *SeasonHandler) List(c fiber.Ctx) error {
 //	@Success		200	{object}	season.Season
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"season:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"season:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Dönem yok"
 //	@Router			/seasons/{id}/restore [post]
 func (h *SeasonHandler) Restore(c fiber.Ctx) error {
@@ -125,7 +129,9 @@ func (h *SeasonHandler) Restore(c fiber.Ctx) error {
 // Get is GET /v1/seasons/{id}.
 //
 //	@Summary		Dönemi getir
-//	@Description	Arşivde olmayan dönemi döner; arşivdeki 404. Token göndermeden de çağrılabilir.
+//	@Description	Arşivde olmayan dönemi döner; arşivdeki dönem 404 döner.
+//	@Description
+//	@Description	Yetki: gerekmez.
 //	@ID				getSeason
 //	@Tags			Dönemler
 //	@Security		keycloak
@@ -152,7 +158,9 @@ func (h *SeasonHandler) Get(c fiber.Ctx) error {
 // Create is POST /v1/seasons.
 //
 //	@Summary		Dönem oluştur
-//	@Description	Yeni dönem; name zorunlu. active dönemin elle verilen "şu anki dönem" işaretidir, başka dönemleri değiştirmez. Yetki: season:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Yeni dönem oluşturur; name zorunludur. active, dönemin elle verilen "şu anki dönem" işaretidir ve başka dönemleri değiştirmez.
+//	@Description
+//	@Description	Yetki: season:manage rolü, ADMIN ya da YK grubu.
 //	@ID				createSeason
 //	@Tags			Dönemler
 //	@Security		keycloak
@@ -162,7 +170,7 @@ func (h *SeasonHandler) Get(c fiber.Ctx) error {
 //	@Success		201		{object}	season.Season
 //	@Failure		400		{object}	openapi.Problem	"Gövde okunamadı ya da name boş"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"season:manage yok"
+//	@Failure		403		{object}	openapi.Problem	"season:manage rolü yok"
 //	@Router			/seasons [post]
 func (h *SeasonHandler) Create(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -185,7 +193,9 @@ func (h *SeasonHandler) Create(c fiber.Ctx) error {
 // Update is PUT /v1/seasons/{id}: it writes the fields the body sends.
 //
 //	@Summary		Dönemi güncelle
-//	@Description	Yalnız gövdede gönderilen alanları yazar; gönderilmeyen alan kalır, tarihe null onu temizler. name boş olamaz, active null olamaz (400). PUT ve PATCH aynı işi yapar. Yetki: season:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Yalnız gövdede gönderilen alanları yazar; gönderilmeyen alan korunur, tarihe null gönderilirse tarih temizlenir. name boş, active null olamaz. PUT ile PATCH aynı işi yapar.
+//	@Description
+//	@Description	Yetki: season:manage rolü, ADMIN ya da YK grubu.
 //	@ID				replaceSeason
 //	@Tags			Dönemler
 //	@Security		keycloak
@@ -196,7 +206,7 @@ func (h *SeasonHandler) Create(c fiber.Ctx) error {
 //	@Success		200		{object}	season.Season
 //	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, name boş ya da active null"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"season:manage yok"
+//	@Failure		403		{object}	openapi.Problem	"season:manage rolü yok"
 //	@Failure		404		{object}	openapi.Problem	"Dönem yok ya da arşivde"
 //	@Router			/seasons/{id} [put]
 func (h *SeasonHandler) Update(c fiber.Ctx) error {
@@ -222,8 +232,10 @@ func (h *SeasonHandler) Update(c fiber.Ctx) error {
 
 // Patch is Update under its other name, PATCH /v1/seasons/{id}.
 //
-//	@Summary		Dönemin alanlarını değiştir
-//	@Description	Yalnız gövdede gönderilen alanları yazar; gönderilmeyen alan kalır, tarihe null onu temizler. name boş olamaz, active null olamaz (400). PUT ve PATCH aynı işi yapar. Yetki: season:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) yazamaz.
+//	@Summary		Dönemi güncelle (PATCH)
+//	@Description	Yalnız gövdede gönderilen alanları yazar; gönderilmeyen alan korunur, tarihe null gönderilirse tarih temizlenir. name boş, active null olamaz. PUT ile PATCH aynı işi yapar.
+//	@Description
+//	@Description	Yetki: season:manage rolü, ADMIN ya da YK grubu.
 //	@ID				updateSeason
 //	@Tags			Dönemler
 //	@Security		keycloak
@@ -234,7 +246,7 @@ func (h *SeasonHandler) Update(c fiber.Ctx) error {
 //	@Success		200		{object}	season.Season
 //	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, name boş ya da active null"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"season:manage yok"
+//	@Failure		403		{object}	openapi.Problem	"season:manage rolü yok"
 //	@Failure		404		{object}	openapi.Problem	"Dönem yok ya da arşivde"
 //	@Router			/seasons/{id} [patch]
 func (h *SeasonHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
@@ -242,7 +254,9 @@ func (h *SeasonHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
 // Delete is DELETE /v1/seasons/{id}: it archives the Season.
 //
 //	@Summary		Dönemi arşivle
-//	@Description	Dönemi arşivler (geri alınabilir: POST /seasons/{id}/restore); arşivdeyse bir şey değişmez. Etkinliklerin dönem bağı kalır. Yetki: season:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Dönemi arşivler; POST /seasons/{id}/restore geri alır, arşivdeyse bir şey değişmez. Etkinliklerin bu döneme bağı korunur.
+//	@Description
+//	@Description	Yetki: season:manage rolü, ADMIN ya da YK grubu.
 //	@ID				deleteSeason
 //	@Tags			Dönemler
 //	@Security		keycloak
@@ -250,7 +264,7 @@ func (h *SeasonHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
 //	@Success		204	"Arşivlendi"
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"season:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"season:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Dönem yok"
 //	@Router			/seasons/{id} [delete]
 func (h *SeasonHandler) Delete(c fiber.Ctx) error {
@@ -271,7 +285,9 @@ func (h *SeasonHandler) Delete(c fiber.Ctx) error {
 // ListEvents is GET /v1/seasons/{id}/events: the Season's published Events.
 //
 //	@Summary		Dönemin etkinliklerini listele
-//	@Description	Döneme bağlı, arşivde olmayan yayımlanmış etkinlikler (taslaklar yok), başlangıç tarihine göre. Token göndermeden de çağrılabilir; her etkinlik çağıranın görebileceği alanlarla döner.
+//	@Description	Döneme bağlı, arşivde olmayan yayımlanmış etkinlikleri başlangıç tarihine göre döner; taslaklar yer almaz. Her etkinlik çağıranın görebileceği alanlarla döner.
+//	@Description
+//	@Description	Yetki: gerekmez.
 //	@ID				listSeasonEvents
 //	@Tags			Dönemler
 //	@Security		keycloak
@@ -306,7 +322,9 @@ func (h *SeasonHandler) ListEvents(c fiber.Ctx) error {
 // the Season.
 //
 //	@Summary		Etkinliği döneme bağla
-//	@Description	Etkinliği döneme bağlar; başka döneme bağlıysa bu döneme taşınır. Gövde yok. Arşivdeki dönem ya da etkinlik 404. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi; season:manage gerekmez. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Etkinliği döneme bağlar; başka döneme bağlıysa bu döneme taşır. Gövde yoktur; arşivdeki dönem ya da etkinlik 404 döner.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. season:manage gerekmez.
 //	@ID				assignEventToSeason
 //	@Tags			Dönemler
 //	@Security		keycloak
@@ -317,7 +335,7 @@ func (h *SeasonHandler) ListEvents(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Dönem ya da etkinlik yok; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		404		{object}	openapi.Problem	"Dönem ya da etkinlik yok ya da görülemeyen taslak"
 //	@Router			/seasons/{id}/events/{eventId} [post]
 func (h *SeasonHandler) AssignEvent(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -346,7 +364,9 @@ func (h *SeasonHandler) AssignEvent(c fiber.Ctx) error {
 // its Season.
 //
 //	@Summary		Etkinliğin dönem bağını kaldır
-//	@Description	Etkinliği döneminden çıkarır (dönemsiz kalır); dönemi yoksa da aynı yanıt. Yanıt etkinliğin kendisidir. Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi; season:manage gerekmez. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Etkinliği döneminden çıkarır; dönemi yoksa da aynı yanıtı verir. Yanıt etkinliğin kendisidir.
+//	@Description
+//	@Description	Yetki: event:manage rolü, ADMIN ya da YK grubu; sahip ekibin ya da ortak düzenleyen bir ekibin lideri; üyelerinin etkinlik düzenleyebildiği sahip ekipte ya da yönetimi üyelere açık ortak düzenleyen ekipte üye; ortak düzenleyen kişi. season:manage gerekmez.
 //	@ID				removeEventFromSeason
 //	@Tags			Dönemler
 //	@Security		keycloak
@@ -356,7 +376,7 @@ func (h *SeasonHandler) AssignEvent(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak"
 //	@Router			/events/{eventId}/season [delete]
 func (h *SeasonHandler) UnassignEvent(c fiber.Ctx) error {
 	p, err := caller(c)

@@ -379,10 +379,10 @@ type MemberCandidate struct {
 	ProfilePictureURL string    `json:"profilePictureUrl,omitempty"`
 	// AlreadyMember: the person is directly in the Group already.
 	AlreadyMember bool `json:"alreadyMember"`
-	// YTULinked: the person is YTÜ-linked (users.ytu_linked).
+	// YTULinked: the person is YTÜ-linked.
 	YTULinked bool `json:"ytuLinked"`
-	// Warnings are WarningNotYTUVerified when the Group is Privileged and
-	// the person is not YTÜ-linked (grup-yonetimi 07); empty otherwise.
+	// Warnings are "not_ytu_verified" when the Group is privileged and the
+	// person is not YTÜ-linked; empty otherwise.
 	Warnings []string `json:"warnings"`
 }
 

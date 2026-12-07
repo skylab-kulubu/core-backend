@@ -82,8 +82,8 @@ type meUser struct {
 	user.User
 	Phone     string `json:"phone,omitempty"`
 	YTULinked bool   `json:"ytuLinked"`
-	// ProfilePictureSizes are the picture's card and page addresses, built
-	// like the Media JSON's sizes.
+	// The picture's card and page sizes with their addresses, in the same
+	// form as a Media's sizes.
 	ProfilePictureSizes map[string]media.ImageAddress `json:"profilePictureSizes,omitempty"`
 } //	@name	MyProfile
 
@@ -93,8 +93,10 @@ const ytuManagedCode = "ytu_managed_field"
 
 // GetMe answers GET /v1/users/me: the caller's own User shadow.
 //
-//	@Summary		Kendi kaydımı getir
-//	@Description	Girişli kişinin core kaydı. Telefon (salt okunur) yalnız bu yanıtta döner. ytuLinked true ise üniversite, fakülte ve bölüm YTÜ girişinden gelir ve burada değiştirilemez. Profil fotoğrafının adresi ve kart, sayfa boyutları.
+//	@Summary		Kendi kaydını getir
+//	@Description	Çağıran kişinin core kaydını döner. Telefon (salt okunur) yalnız bu yanıtta gelir; ytuLinked true ise üniversite, fakülte ve bölüm YTÜ girişinden gelir ve değiştirilemez. Profil fotoğrafının adresi kart ve sayfa boyutlarıyla birlikte döner.
+//	@Description
+//	@Description	Yetki: ek rol gerekmez.
 //	@ID				getMe
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -120,8 +122,10 @@ func (h *MeHandler) identityID(c fiber.Ctx) (user.User, error) {
 
 // PutMe answers PUT /v1/users/me: every profile field, as given.
 //
-//	@Summary		Kendi profilimi yaz
-//	@Description	Profil alanlarının hepsini yazar: verilmeyen alan boşalır. ytuLinked kişide üniversite, fakülte ya da bölümü değiştiren yazım 409 ytu_managed_field. E-posta, kullanıcı adı ve telefon burada değişmez. Yanıt GET /users/me ile aynı.
+//	@Summary		Kendi profilini yaz
+//	@Description	Profil alanlarının hepsini yazar; verilmeyen alan boşalır. ytuLinked kişide üniversite, fakülte ve bölüm değiştirilemez; e-posta, kullanıcı adı ve telefon bu uçla değişmez. Yanıt GET /users/me ile aynıdır.
+//	@Description
+//	@Description	Yetki: ek rol gerekmez.
 //	@ID				replaceMe
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -159,8 +163,10 @@ func (h *MeHandler) PutMe(c fiber.Ctx) error {
 
 // PatchMe answers PATCH /v1/users/me: the profile fields given.
 //
-//	@Summary		Kendi profilimi güncelle
-//	@Description	Yalnız verilen alanları yazar; verilmeyen alan kalır. ytuLinked kişide üniversite, fakülte ya da bölümü değiştiren yazım 409 ytu_managed_field. Yanıt GET /users/me ile aynı.
+//	@Summary		Kendi profilini güncelle
+//	@Description	Yalnız verilen alanları yazar; verilmeyen alan kalır. ytuLinked kişide üniversite, fakülte ve bölüm değiştirilemez. Yanıt GET /users/me ile aynıdır.
+//	@Description
+//	@Description	Yetki: ek rol gerekmez.
 //	@ID				updateMe
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -199,8 +205,10 @@ func (h *MeHandler) PatchMe(c fiber.Ctx) error {
 // ProfilePicture answers POST /v1/users/me/profile-picture: the caller's
 // new profile picture.
 //
-//	@Summary		Profil fotoğrafımı yükle
-//	@Description	image (yoksa file) alanındaki resmi kişinin profil fotoğrafı yapar: JPEG, PNG, WebP ya da GIF, en çok 5 MiB; yeniden kodlanır (en çok 2560 piksel), kart (400) ve sayfa (1200) boyutları üretilir. Kişi başına yükleme bütçesi (yükleme sayısı ve günlük bayt) aşılınca 429 media_rate_limited (Retry-After). Yanıt GET /users/me ile aynı.
+//	@Summary		Kendi profil fotoğrafını yükle
+//	@Description	image alanındaki (yoksa file alanındaki) resmi çağıranın profil fotoğrafı yapar: JPEG, PNG, WebP ya da GIF, en çok 5 MiB. Resim yeniden kodlanır (en çok 2560 piksel), kart (400) ve sayfa (1200) boyutları üretilir; kişi başına yükleme sayısı ve günlük bayt sınırı vardır. Yanıt GET /users/me ile aynıdır.
+//	@Description
+//	@Description	Yetki: ek rol gerekmez.
 //	@ID				uploadMyProfilePicture
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -212,8 +220,8 @@ func (h *MeHandler) PatchMe(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz, ya da hesap silinmekte"
 //	@Failure		413	{object}	openapi.Problem	"Dosya 5 MiB'tan ya da resim piksel sınırından büyük (media_too_large, media_image_too_large)"
 //	@Failure		415	{object}	openapi.Problem	"Dosyanın türü kabul edilmiyor (media_type_not_allowed)"
-//	@Failure		429	{object}	openapi.Problem	"Kişinin yükleme bütçesi aşıldı (media_rate_limited)"
-//	@Failure		503	{object}	openapi.Problem	"core başka resimleri çözüyor; yeniden deneyin (media_busy)"
+//	@Failure		429	{object}	openapi.Problem	"Kişinin yükleme sınırı aşıldı (media_rate_limited; Retry-After)"
+//	@Failure		503	{object}	openapi.Problem	"Sunucu şu an başka resimleri işliyor; istek yeniden denenebilir (media_busy)"
 //	@Router			/users/me/profile-picture [post]
 func (h *MeHandler) ProfilePicture(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -263,8 +271,10 @@ func (h *MeHandler) ProfilePicture(c fiber.Ctx) error {
 // archived-but-still-linked picture is cleared by the next call, whereas an
 // unlinked-but-never-archived upload would be invisible to it.
 //
-//	@Summary		Profil fotoğrafımı kaldır
-//	@Description	Profilin fotoğraf bağını kaldırır; fotoğraf kişinin kendi yüklemesiyse arşivlenir. Fotoğraf yoksa ya da tekrar çağrılırsa yine 204.
+//	@Summary		Kendi profil fotoğrafını kaldır
+//	@Description	Profilin fotoğraf bağını kaldırır; fotoğraf kişinin kendi yüklemesiyse arşivlenir. Fotoğraf yoksa ya da çağrı tekrarlanırsa da 204 döner.
+//	@Description
+//	@Description	Yetki: ek rol gerekmez.
 //	@ID				deleteMyProfilePicture
 //	@Tags			Hesabım
 //	@Security		keycloak

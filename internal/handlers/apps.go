@@ -32,7 +32,9 @@ func appsError(c fiber.Ctx, err error) error {
 // List answers GET /v1/apps.
 //
 //	@Summary		Uygulamaları listele
-//	@Description	Uygulama kataloğundaki her uygulama: rolleri, önerilen rolleri, atama gerekip gerekmediği ve rollerinin doğrudan verildiği grup ve kişi sayısı (kodun yönettikleri dahil). Yanıt önbelleğe alınmaz. Yetki: groups:manage ya da Privileged okuyucu (global:read). Rota yalnız APP_ASSIGNMENTS açıkken var (kapalıyken 404). Yalnız kişiler çağırır; servis hesabı 403.
+//	@Description	Katalogdaki her uygulamayı rolleri, önerilen rolleri, atama gerekip gerekmediği ve rollerinin doğrudan verildiği grup ve kişi sayısıyla döner; yapılandırmayla yönetilen atamalar da sayılır.
+//	@Description
+//	@Description	Yetki: groups:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. Servis hesabı çağıramaz.
 //	@ID				listApps
 //	@Tags			Uygulamalar
 //	@Security		keycloak
@@ -57,19 +59,21 @@ func (h *AppsHandler) List(c fiber.Ctx) error {
 // Assignments answers GET /v1/apps/:clientId/assignments?type=&role=.
 //
 //	@Summary		Uygulama atamalarını listele
-//	@Description	Uygulama rollerinin doğrudan verildiği gruplar (yola göre) ve kişiler (ada göre). area code olan atamayı kod (Keycloak uzlaştırıcısı) yönetir, panel kaldıramaz; reason nedenini söyler. assignedBy ve assignedAt yalnız audit:read taşıyana dolu döner (auditVisible). Yanıt önbelleğe alınmaz. Yetki: groups:manage ya da Privileged okuyucu (global:read). Rota yalnız APP_ASSIGNMENTS açıkken var (kapalıyken 404). Yalnız kişiler çağırır; servis hesabı 403.
+//	@Description	Uygulama rollerinin doğrudan verildiği grupları (yola göre) ve kişileri (ada göre) döner. area değeri code olan atama yapılandırmayla yönetilir ve bu uçlarla kaldırılamaz; reason nedenini verir. assignedBy ve assignedAt yalnız audit:read rolü taşıyana dolu gelir (auditVisible).
+//	@Description
+//	@Description	Yetki: groups:manage ya da global:read rolü; ADMIN, YK ya da DK grubu. Servis hesabı çağıramaz.
 //	@ID				listAppAssignments
 //	@Tags			Uygulamalar
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			clientId	path	string	true	"Uygulamanın Keycloak client'ı (ör. forms)"
+//	@Param			clientId	path	string	true	"Uygulamanın Keycloak istemci kimliği (ör. forms)"
 //	@Param			type	query	string	false	"Yalnız bu türden hedefler"	Enums(group,user)
 //	@Param			role	query	string	false	"Yalnız bu rol; uygulamanın rollerinden biri"
 //	@Success		200	{object}	identity.AppAssignments
 //	@Failure		400	{object}	openapi.Problem	"type ya da role geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Atamaları okuma yetkisi yok"
-//	@Failure		404	{object}	openapi.Problem	"Uygulama yok ya da APP_ASSIGNMENTS kapalı"
+//	@Failure		404	{object}	openapi.Problem	"Uygulama yok ya da özellik bu ortamda kapalı"
 //	@Router			/apps/{clientId}/assignments [get]
 func (h *AppsHandler) Assignments(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -91,21 +95,23 @@ func (h *AppsHandler) Assignments(c fiber.Ctx) error {
 // already (nothing changed, no audit row).
 //
 //	@Summary		Uygulama rolü ata
-//	@Description	Uygulamanın bir rolünü bir ekibe, alt ekibe, bunların Lider grubuna ya da bir kişiye doğrudan verir. Yeni atama 201; hedef rolü zaten doğrudan taşıyorsa değişiklik yok, 200 ve aynı satır. Uygulamanın olmayan rolü, Privileged kök, /ROLLER, servis hesabı, etkin olmayan kişi ve uygun olmayan grup 409 role_placement (reason alanında neden); Keycloak yönetim rolünü taşıyan rol 403 keycloak_admin_role. Her değişiklik ve reddedilen her istek Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Rota yalnız APP_ASSIGNMENTS açıkken var (kapalıyken 404). Yalnız kişiler çağırır; servis hesabı 403.
+//	@Description	Uygulamanın bir rolünü bir ekibe, alt ekibe, bunların lider grubuna ya da bir kişiye doğrudan verir. Yeni atama 201 döner; hedef rolü zaten doğrudan taşıyorsa değişiklik olmaz, 200 ile aynı satır döner. ADMIN, YK, DK grupları, /ROLLER, servis hesabı, etkin olmayan kişi ve uygun olmayan gruplar hedef olamaz; Keycloak yönetim rolünü taşıyan rol verilmez.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Servis hesabı çağıramaz.
 //	@ID				assignAppRole
 //	@Tags			Uygulamalar
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			clientId	path	string	true	"Uygulamanın Keycloak client'ı (ör. forms)"
+//	@Param			clientId	path	string	true	"Uygulamanın Keycloak istemci kimliği (ör. forms)"
 //	@Param			body	body	identity.AppAssignmentInput	true	"Hedef ve rol"
 //	@Success		200	{object}	identity.AppAssignment	"Hedef rolü zaten taşıyordu"
 //	@Success		201	{object}	identity.AppAssignment	"Rol verildi"
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı ya da type, id, role geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"groups:manage yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
+//	@Failure		403	{object}	openapi.Problem	"groups:manage rolü yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
 //	@Failure		404	{object}	openapi.Problem	"Uygulama, grup ya da kişi yok"
-//	@Failure		409	{object}	openapi.Problem	"Rol bu hedefe verilemez (role_placement)"
+//	@Failure		409	{object}	openapi.Problem	"Rol bu hedefe verilemez (role_placement; reason alanı nedeni verir)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/apps/{clientId}/assignments [post]
 func (h *AppsHandler) Assign(c fiber.Ctx) error {
@@ -132,20 +138,22 @@ func (h *AppsHandler) Assign(c fiber.Ctx) error {
 // directly.
 //
 //	@Summary		Uygulama rolünü geri al
-//	@Description	Hedefin doğrudan taşıdığı uygulama rolünü kaldırır; gövde atamadakiyle aynı. Hedef rolü doğrudan taşımıyorsa 404 not_assigned. Kodun yönettiği hedef (Privileged kök, /ROLLER, servis hesabı) 409 role_placement. Her değişiklik ve reddedilen her istek Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Rota yalnız APP_ASSIGNMENTS açıkken var (kapalıyken 404). Yalnız kişiler çağırır; servis hesabı 403.
+//	@Description	Hedefin doğrudan taşıdığı uygulama rolünü kaldırır; gövde atamadakiyle aynıdır. Yapılandırmayla yönetilen hedeflerden (ADMIN, YK, DK grupları, /ROLLER, servis hesabı) rol bu uçla alınmaz.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Servis hesabı çağıramaz.
 //	@ID				unassignAppRole
 //	@Tags			Uygulamalar
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			clientId	path	string	true	"Uygulamanın Keycloak client'ı (ör. forms)"
+//	@Param			clientId	path	string	true	"Uygulamanın Keycloak istemci kimliği (ör. forms)"
 //	@Param			body	body	identity.AppAssignmentInput	true	"Hedef ve rol"
 //	@Success		204	"Rol kaldırıldı"
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı ya da type, id, role geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
+//	@Failure		403	{object}	openapi.Problem	"groups:manage rolü yok"
 //	@Failure		404	{object}	openapi.Problem	"Uygulama, grup ya da kişi yok, ya da hedef rolü doğrudan taşımıyor (not_assigned)"
-//	@Failure		409	{object}	openapi.Problem	"Rol bu hedeften panelde alınamaz (role_placement)"
+//	@Failure		409	{object}	openapi.Problem	"Rol bu hedeften bu uçla alınamaz (role_placement; reason alanı nedeni verir)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/apps/{clientId}/assignments [delete]
 func (h *AppsHandler) Unassign(c fiber.Ctx) error {
@@ -167,16 +175,18 @@ func (h *AppsHandler) Unassign(c fiber.Ctx) error {
 // the Team audit record.
 //
 //	@Summary		Uygulamanın denetim kaydını getir
-//	@Description	Uygulamanın Ekip denetim kaydındaki son yüz satırı (atama, geri alma, reddedilen istekler), en yeni önce. Yanıt önbelleğe alınmaz. Yetki: atamaları okuma (groups:manage ya da Privileged okuyucu, global:read) ve audit:read. Rota yalnız APP_ASSIGNMENTS açıkken var (kapalıyken 404). Yalnız kişiler çağırır; servis hesabı 403.
+//	@Description	Uygulamanın ekip denetim kaydındaki son 100 satırı (atama, geri alma, reddedilen istekler) en yeniden eskiye döner.
+//	@Description
+//	@Description	Yetki: atamaları okuma yetkisi (groups:manage ya da global:read rolü; ADMIN, YK ya da DK grubu) ve audit:read rolü. Servis hesabı çağıramaz.
 //	@ID				listAppAudit
 //	@Tags			Uygulamalar
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			clientId	path	string	true	"Uygulamanın Keycloak client'ı (ör. forms)"
+//	@Param			clientId	path	string	true	"Uygulamanın Keycloak istemci kimliği (ör. forms)"
 //	@Success		200	{array}	identity.AppAuditEntry
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Atamaları okuma yetkisi ya da audit:read yok"
-//	@Failure		404	{object}	openapi.Problem	"Uygulama yok ya da APP_ASSIGNMENTS kapalı"
+//	@Failure		403	{object}	openapi.Problem	"Atamaları okuma yetkisi ya da audit:read rolü yok"
+//	@Failure		404	{object}	openapi.Problem	"Uygulama yok ya da özellik bu ortamda kapalı"
 //	@Router			/apps/{clientId}/audit [get]
 func (h *AppsHandler) Audit(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -194,19 +204,21 @@ func (h *AppsHandler) Audit(c fiber.Ctx) error {
 // Targets answers GET /v1/apps/:clientId/targets?type=group|user&q=.
 //
 //	@Summary		Atama hedeflerini ara
-//	@Description	type=group: yolu, kodu ya da Türkçe adı q'yu içeren ve uygulama rolü verilebilen gruplar, yola göre, en çok 20. type=user: q en az 3 harf; adına göre en çok 10 kişi, e-posta q'nun kendisi değilse maskeli. Her hedefte uygulamanın onda doğrudan duran rolleri. Yanıt önbelleğe alınmaz. Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Rota yalnız APP_ASSIGNMENTS açıkken var (kapalıyken 404). Yalnız kişiler çağırır; servis hesabı 403.
+//	@Description	type=group: yolu, kodu ya da Türkçe adı q'yu içeren ve uygulama rolü verilebilen grupları yola göre sıralı, en çok 20 tane döner. type=user: q en az 3 harf; ada göre en çok 10 kişi, e-posta q'nun kendisi değilse maskeli. Her hedefte uygulamanın o hedefe doğrudan verilmiş rolleri yer alır.
+//	@Description
+//	@Description	Yetki: groups:manage rolü, ADMIN ya da YK grubu. Servis hesabı çağıramaz.
 //	@ID				searchAppTargets
 //	@Tags			Uygulamalar
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			clientId	path	string	true	"Uygulamanın Keycloak client'ı (ör. forms)"
+//	@Param			clientId	path	string	true	"Uygulamanın Keycloak istemci kimliği (ör. forms)"
 //	@Param			type	query	string	true	"Hedef türü"	Enums(group,user)
 //	@Param			q	query	string	false	"Aranan metin; kişide en az 3 harf"
 //	@Success		200	{array}	identity.AppTarget
 //	@Failure		400	{object}	openapi.Problem	"type geçersiz ya da kişi aramasında q 3 harften kısa"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
-//	@Failure		404	{object}	openapi.Problem	"Uygulama yok ya da APP_ASSIGNMENTS kapalı"
+//	@Failure		403	{object}	openapi.Problem	"groups:manage rolü yok"
+//	@Failure		404	{object}	openapi.Problem	"Uygulama yok ya da özellik bu ortamda kapalı"
 //	@Router			/apps/{clientId}/targets [get]
 func (h *AppsHandler) Targets(c fiber.Ctx) error {
 	p, err := caller(c)

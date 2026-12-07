@@ -147,7 +147,11 @@ type mediaUploadForm struct {
 // without one.
 //
 //	@Summary		Medya yükle
-//	@Description	Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB) ve cms_file (PDF; 20 MiB) her kişi, news_image (resim; 10 MiB; haber yazarı), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.
+//	@Description	Çok parçalı formun file alanındaki dosyayı, purpose form alanındaki amaçla tek adımda saklar ve medya kaydını döner; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. purpose yoksa resim en çok 10 MiB, öteki dosyalar en çok 20 MiB olabilir ve adda uzantı bulunmalıdır; istek gövdesi en çok 50 MiB'tır. Kişi başına 10 dakikada 100 yükleme ve günde 2 GiB yüklenebilir (ortama göre değişebilir).
+//	@Description
+//	@Description	Amaçlar (tür; en büyük boyut; yükleyebilen): profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi); event_cover, event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da ortak düzenleyen); cms_image (resim ya da SVG; 10 MiB; her kişi); cms_file (PDF; 20 MiB; her kişi); news_image (resim; 10 MiB; haber yazarı); certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da ortak düzenleyen); certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen); answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi); answer_file_guest (PDF, JPEG, PNG; 50 MiB; media:attach rolü taşıyan Forms servis hesabı); team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; ekip çalışma alanı açıkken kişi). certificate_asset, certificate_font, answer_file, answer_file_guest ve team_submission özeldir: adresi (url) yoktur, okuma bağlantısıyla açılır; son üçü virüs taramasından geçer. club_file, news_file ve video POST /uploads ile gönderilir.
+//	@Description
+//	@Description	Yetki: her amaçta yukarıdaki listede yazan kişi ya da servis hesabı.
 //	@ID				uploadMedia
 //	@Tags			Medya
 //	@Security		keycloak
@@ -155,14 +159,14 @@ type mediaUploadForm struct {
 //	@Produce		json
 //	@Param			body	body		mediaUploadForm	true	"Dosya (file) ve isteğe bağlı amaç (purpose)"
 //	@Success		201		{object}	media.Media
-//	@Failure		400		{object}	openapi.Problem	"Dosya yok ya da boş ya da eski kurallara uymuyor; amaç bilinmiyor (purpose_unknown), amaç Doğrudan yüklemeyle gönderilir (purpose_requires_direct_upload), dosya adı geçersiz (media_name_invalid)"
+//	@Failure		400		{object}	openapi.Problem	"Dosya yok, boş ya da amaçsız yükleme kurallarına uymuyor; amaç bilinmiyor (purpose_unknown), amaç parçalı yüklemeyle gönderilir (purpose_requires_direct_upload), dosya adı geçersiz (media_name_invalid)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Kişi bu amaçla yükleyemez (purpose_forbidden) ya da hesap silinmekte"
 //	@Failure		413		{object}	openapi.Problem	"Dosya amacın sınırından büyük (media_too_large, maxBytes) ya da resim piksel sınırını aşıyor (media_image_too_large, maxPixels)"
 //	@Failure		415		{object}	openapi.Problem	"Dosyanın türü amaca uymuyor (media_type_not_allowed, allowedTypes)"
-//	@Failure		422		{object}	openapi.Problem	"Özel Medya kapalı (private_media_disabled) ya da amaç burada kullanılamıyor: bağlayacak ürün yok ya da tarayıcı yok (purpose_not_available)"
-//	@Failure		429		{object}	openapi.Problem	"Kişinin yükleme bütçesi aşıldı (media_rate_limited)"
-//	@Failure		503		{object}	openapi.Problem	"core başka resimleri çözüyor, yeniden deneyin (media_busy, retryAfterSeconds) ya da özel Medya deposuna ulaşılamıyor (private_media_unavailable)"
+//	@Failure		422		{object}	openapi.Problem	"Özel medya bu ortamda kapalı (private_media_disabled) ya da amaç bu ortamda kullanılamıyor (purpose_not_available)"
+//	@Failure		429		{object}	openapi.Problem	"Kişinin yükleme sınırı aşıldı (media_rate_limited; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds)"
+//	@Failure		503		{object}	openapi.Problem	"Sunucu şu an başka resimleri işliyor, istek yeniden denenebilir (media_busy, retryAfterSeconds) ya da özel medya deposuna ulaşılamıyor (private_media_unavailable)"
 //	@Router			/media [post]
 func (h *MediaHandler) Upload(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -211,7 +215,11 @@ func formPurpose(c fiber.Ctx) string {
 // Get is GET /v1/media/{id}: a Media's metadata.
 //
 //	@Summary		Medyayı getir
-//	@Description	Arşivde olmayan Medyanın kaydı. Yükleyen (uploadedBy), dosya adı (name) ve arşivleyen (deletedBy) kişisel veridir: yalnız Medya yöneticisine (media:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read), yükleyene ve amacın sahibi ürünün servis hesabına döner; başka girişli kişi kaydın geri kalanını alır. Token göndermeden de çağrılabilir: o zaman yalnız gösterim alanları döner (id, type, url, size, kind, width, height, sizes, coverColors, createdAt, updatedAt). Özel Medya yalnız Medya yöneticisine (media:manage ya da ADMIN, YK grubu, Privileged okuyucu DK, global:read), amacının sahibi ürünün servis hesabına ve tarama bitene dek (pending, scanning, rejected) yükleyene görünür, başkasına 404; adresi (url) hiç yoktur.
+//	@Description	Arşivde olmayan medyanın kaydını döner. Yükleyen (uploadedBy), dosya adı (name) ve arşivleyen (deletedBy) alanları yalnız medya yöneticisine, yükleyene ve amacın sahibi ürünün servis hesabına gelir; öteki kişiler kaydın geri kalanını alır. Token gönderilmezse yalnız gösterim alanları döner: id, type, url, size, kind, width, height, sizes, coverColors, createdAt, updatedAt.
+//	@Description
+//	@Description	Özel medyanın adresi (url) yoktur. Özel medya yalnız medya yöneticisine, amacın sahibi ürünün servis hesabına ve tarama bitene dek (pending, scanning, rejected) yükleyene görünür; başkası için yokmuş gibi yanıtlanır.
+//	@Description
+//	@Description	Yetki: gerekmez; token gönderilirse geçerli olmalıdır. Medya yöneticisi media:manage rolü, ADMIN ya da YK grubudur; DK grubu ve global:read rolü de yönetici gibi okur.
 //	@ID				getMedia
 //	@Tags			Medya
 //	@Security		keycloak
@@ -221,7 +229,7 @@ func formPurpose(c fiber.Ctx) string {
 //	@Success		200	{object}	media.Media
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Gönderilen token geçersiz"
-//	@Failure		404	{object}	openapi.Problem	"Medya yok, arşivde ya da görülemeyen özel Medya"
+//	@Failure		404	{object}	openapi.Problem	"Medya yok, arşivde ya da çağıranın göremediği özel medya"
 //	@Router			/media/{id} [get]
 func (h *MediaHandler) Get(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
@@ -298,7 +306,9 @@ func publicMediaView(m media.Media) publicMedia {
 // List is GET /v1/media: every Media, for the people who manage them.
 //
 //	@Summary		Medyaları listele
-//	@Description	Bütün Medya kayıtları, sayfasız. lifecycle ile arşivdekiler de istenebilir. Yetki: media:manage (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read); servis hesabı listeleyemez.
+//	@Description	Bütün medya kayıtlarını sayfalamadan döner; lifecycle ile arşivdekiler de istenebilir.
+//	@Description
+//	@Description	Yetki: media:manage rolü, ADMIN ya da YK grubu; DK grubu ve global:read rolü (yalnız okur). Servis hesabı 403 alır.
 //	@ID				listMedia
 //	@Tags			Medya
 //	@Security		keycloak
@@ -334,7 +344,9 @@ func (h *MediaHandler) List(c fiber.Ctx) error {
 // file is not purged.
 //
 //	@Summary		Medyayı arşivden geri al
-//	@Description	Arşivlenmiş Medyayı geri alır ve kaydını döner; arşivde değilse olduğu gibi döner. Geri alınan Medyanın bağlanmamışsa silinme süresi amacına göre yeniden başlar. Dosyası silinmişse 410, silinmekteyse 409. Yetki: media:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK) ve servis hesabı geri alamaz.
+//	@Description	Arşivlenmiş medyayı geri alır ve kaydını döner; arşivde değilse olduğu gibi döner. Hiçbir kayda bağlı olmayan medyanın silinme süresi amacına göre yeniden başlar. Dosyası silinmekte ya da silinmiş medya geri alınamaz.
+//	@Description
+//	@Description	Yetki: media:manage rolü, ADMIN ya da YK grubu; DK grubu, global:read rolü ve servis hesabı 403 alır.
 //	@ID				restoreMedia
 //	@Tags			Medya
 //	@Security		keycloak
@@ -343,7 +355,7 @@ func (h *MediaHandler) List(c fiber.Ctx) error {
 //	@Success		200	{object}	media.Media
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Medya yönetme yetkisi yok"
+//	@Failure		403	{object}	openapi.Problem	"Medyayı yönetme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Medya yok"
 //	@Failure		409	{object}	openapi.Problem	"Dosyası silinmekte"
 //	@Failure		410	{object}	openapi.Problem	"Dosyası silinmiş"
@@ -367,7 +379,9 @@ func (h *MediaHandler) Restore(c fiber.Ctx) error {
 // Delete is DELETE /v1/media/{id}: the Media is archived, not deleted.
 //
 //	@Summary		Medyayı arşivle
-//	@Description	Medyayı arşive alır; dosyası silinme süresi dolana dek durur ve POST /media/{id}/restore ile geri alınabilir. Arşivdekini yeniden arşivlemek de 204. Yetki: media:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK) ve servis hesabı arşivleyemez.
+//	@Description	Medyayı arşive alır; dosyası silinme süresi dolana dek saklanır ve POST /media/{id}/restore ile geri alınabilir. Arşivdeki medyayı yeniden arşivlemek de 204 döner.
+//	@Description
+//	@Description	Yetki: media:manage rolü, ADMIN ya da YK grubu; DK grubu, global:read rolü ve servis hesabı 403 alır.
 //	@ID				deleteMedia
 //	@Tags			Medya
 //	@Security		keycloak
@@ -376,7 +390,7 @@ func (h *MediaHandler) Restore(c fiber.Ctx) error {
 //	@Success		204	"Arşivlendi"
 //	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Medya yönetme yetkisi yok"
+//	@Failure		403	{object}	openapi.Problem	"Medyayı yönetme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Medya yok"
 //	@Router			/media/{id} [delete]
 func (h *MediaHandler) Delete(c fiber.Ctx) error {

@@ -53,8 +53,8 @@ type CheckIn struct {
 	SessionID  uuid.UUID `json:"sessionId"`
 	EventDayID uuid.UUID `json:"eventDayId"`
 	CreatedAt  time.Time `json:"createdAt"`
-	// ScannedAt is when the door took the scan, when it sent it later
-	// (docs/offline-door.md); nil for a scan core took as it came.
+	// ScannedAt is when the door took the scan, when it sent it later;
+	// nil for a scan core took as it came.
 	ScannedAt *time.Time `json:"scannedAt,omitempty"`
 	// NoMail queues no door mail with it: a scan sent too late for one.
 	NoMail bool `json:"-"`
@@ -65,7 +65,7 @@ type CheckIn struct {
 	ByUserID *uuid.UUID    `json:"-"`
 	// Kind is what a door write answers: check_in, or entry when a scan in
 	// the venue mode wrote the day's Venue entry alone (ID is then the
-	// entry's; docs/venue-entry.md). A stored check-in leaves it out.
+	// entry's). A stored check-in leaves it out.
 	Kind string `json:"kind,omitempty"`
 	// Entry is the day's Venue entry AddCheckIn writes with the check-in
 	// when the Ticket has none that day; nil writes none. EntryWritten
@@ -87,7 +87,7 @@ type DoorCheckIn struct {
 	PersonName string    `json:"personName"`
 	CreatedAt  time.Time `json:"createdAt"`
 	// Kind is check_in, or entry for the day's Venue entry the Session's
-	// door activity lists in the venue mode (docs/venue-entry.md).
+	// door activity lists in the venue mode.
 	Kind string `json:"kind"`
 }
 
@@ -162,7 +162,7 @@ type PersonSummary struct {
 	FirstName string    `json:"firstName"`
 	LastName  string    `json:"lastName"`
 	// Status and DisplayName are set on a ticket's owner, as the user reads
-	// answer them (identity.Person): a deletion-pending owner is answered
+	// answer them: an owner whose account is being deleted is answered
 	// with the id, the status and "Silinmiş kullanıcı" only.
 	Status      user.ReadStatus `json:"status,omitempty"`
 	DisplayName string          `json:"displayName,omitempty"`
@@ -197,13 +197,14 @@ type Ticket struct {
 	GuestEmail       string          `json:"guestEmail,omitempty"`
 	GuestPhoneNumber string          `json:"guestPhoneNumber,omitempty"`
 	// GuestUniversity, GuestDepartment and GuestGrade are what a Walk-in
-	// guest gave, all optional, for the Event's statistics (docs/walk-in.md):
-	// the grade is one of Grades. Empty for none.
+	// guest gave, all optional, for the Event's statistics: the grade is
+	// one of prep, 1, 2, 3, 4, masters, phd, graduate, other. Empty for
+	// none.
 	GuestUniversity string `json:"guestUniversity,omitempty"`
 	GuestDepartment string `json:"guestDepartment,omitempty"`
 	GuestGrade      string `json:"guestGrade,omitempty"`
-	// Code is the Ticket's code as shown, XXXX-XXXX: the holder's and the
-	// panel's (docs/ticket-access-key-and-code.md). Not a credential.
+	// Code is the Ticket's code as shown, XXXX-XXXX, to the holder and to
+	// the Event's organizers. Not a credential.
 	Code string `json:"code,omitempty"`
 	// AccessKey opens the ticket page without a sign-in. Only the holder
 	// is given it (their mail, GET /v1/tickets/me as a link); no answer
@@ -213,16 +214,16 @@ type Ticket struct {
 	// and a QR of an older one is refused online.
 	QRVersion int `json:"-"`
 	// TicketURL and QRToken are the holder's own, in their own list
-	// (GET /v1/tickets/me) only: the ticket page and the Ticket QR
-	// (docs/ticket-page.md, docs/ticket-qr.md).
+	// (GET /v1/tickets/me) only: the ticket page and the Ticket QR.
 	TicketURL string `json:"ticketUrl,omitempty"`
 	QRToken   string `json:"qrToken,omitempty"`
-	// Cancellable is whether the holder may cancel the Ticket now
-	// (HolderMayCancel; kontenjan-iptal-hatirlatma 03), in the holder's own
-	// list (GET /v1/tickets/me) only; every other answer leaves it out.
+	// Cancellable is whether the holder may cancel the Ticket now (an
+	// active Ticket until its Event starts, a waitlisted one until it
+	// ends), in the holder's own list (GET /v1/tickets/me) only; every
+	// other answer leaves it out.
 	Cancellable *bool `json:"cancellable,omitempty"`
 	// Status is active, waitlisted or cancelled; the empty status of a
-	// Ticket made in memory reads as active (Active).
+	// Ticket made in memory reads as active.
 	Status          Status      `json:"status"`
 	StatusChangedAt *time.Time  `json:"statusChangedAt,omitempty"`
 	WaitlistedAt    *time.Time  `json:"waitlistedAt,omitempty"`
@@ -230,25 +231,23 @@ type Ticket struct {
 	CancelledBy     CancelledBy `json:"cancelledBy,omitempty"`
 	CancelReason    string      `json:"cancelReason,omitempty"`
 	// FormsRejectedAt is when Forms declined the answer that wrote the
-	// Ticket (Yusuf, K6 2026-11-25): core no longer cancels such a Ticket
-	// by itself; the panel shows "Forms'ta reddedildi" and offers to cancel
-	// it. A later acceptance of the answer, or of the holder's next answer,
-	// clears it (docs/form-response-tickets.md).
+	// Ticket. The Ticket is not cancelled by it; the organizer may cancel
+	// it. A later acceptance of the answer, or of the holder's next
+	// answer, clears it.
 	FormsRejectedAt *time.Time `json:"formsRejectedAt,omitempty"`
-	// FormsStatus is where the Ticket's forms answer stands in Forms, for
-	// the panel's badge (docs/form-respondents.md): accepted, pending
-	// ("Forms'ta yeniden onay bekliyor"; the Ticket stays) or declined (K6,
-	// FormsRejectedAt); left out for a Ticket no forms answer wrote (one an
-	// operator added).
+	// FormsStatus is where the Ticket's forms answer stands in Forms:
+	// accepted, pending (waiting for approval again; the Ticket stays) or
+	// declined (see formsRejectedAt); left out for a Ticket no forms
+	// answer wrote (one an operator added).
 	FormsStatus string `json:"formsStatus,omitempty"`
 	// OverCapacity is set on the answer of an operator's write that made
-	// the Ticket active past its Event's capacity (docs/event-capacity.md),
-	// for the panel's warning. Never stored.
+	// the Ticket active past its Event's capacity, so the client can warn.
+	// Never stored.
 	OverCapacity bool      `json:"overCapacity,omitempty"`
 	CheckIns     []CheckIn `json:"checkIns"`
-	// Feedback are the holder's own feedback links (ticket 12): only the
-	// holder's own tickets answer (`GET /v1/tickets/me`) carries them, and
-	// only when there is one (docs/event-feedback.md).
+	// Feedback are the holder's own feedback links: only the holder's own
+	// tickets answer (GET /v1/tickets/me) carries them, and only when there
+	// is one.
 	Feedback  []feedback.TicketLink `json:"feedback,omitempty"`
 	CreatedAt time.Time             `json:"createdAt"`
 	UpdatedAt time.Time             `json:"updatedAt"`

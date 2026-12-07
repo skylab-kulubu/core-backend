@@ -27,7 +27,11 @@ type teamAuditRecordsPage struct {
 // kinds of filter, never their values.
 //
 //	@Summary		Ekip denetim kaydını oku
-//	@Description	Ekip denetim kaydının bir sayfası, en yeni önce (occurredAt, sonra id); next bir sonraki sayfanın imi, son sayfada null. Süzgeçler isteğe bağlı ve birleşir. subtree=true groupId ile: grup ve şimdi altındaki gruplar, o anki yolu grubun yolu ya da altı olan satırlar (silinmiş alt ekip ekibinin geçmişinde kalır). Her satırda actor (basis: privileged, leader, none, system, event_editor, door_staff; client token'ın azp'si), target ve successor (kimlik ve görünen ad), group (o anki yol ve şimdiki yol; grup silindiyse currentPath null), before, after, outcome, errorCode ve via. Silinmiş, engellenmiş ya da silinmekte olan kişi Silinmiş kullanıcı adıyla görünür; adres, numara, kullanıcı adı yoktur. Okunamayan süzgeç 400, ama yalnız okuyabilene (başkası önce 403). Her okuma, reddedilen de, süzgeç türleriyle (değerleri değil) bir günlük satırı yazar. Yanıt önbelleğe alınmaz. Yetki: yalnız audit:read rolü (Keycloak'ta ADMIN, YK ve DK'ya eşli); Privileged grup ya da global:read yetmez, Lider 403. Yalnız kişiler çağırır; servis hesabı 403.
+//	@Description	Ekip denetim kaydını en yenisi önce (occurredAt, sonra id) sayfa sayfa döner; next sonraki sayfanın imidir, son sayfada null döner. Süzgeçler isteğe bağlıdır ve birlikte uygulanır; subtree=true, groupId ile birlikte grubun ve şu an altındaki grupların satırlarını getirir (silinmiş alt ekibin satırları üst ekibin geçmişinde kalır). Her satır actor (basis: privileged, leader, none, system, event_editor, door_staff; client, değişikliği yapan token'ın istemcisi), target ve successor (kimlik ve görünen ad), group (o anki ve şimdiki yol; grup silindiyse currentPath null), before, after, outcome, errorCode ve via taşır.
+//	@Description
+//	@Description	Silinmiş, engellenmiş ya da silinmekte olan kişi "Silinmiş kullanıcı" adıyla görünür; e-posta adresi, numara ve kullanıcı adı yer almaz. Geçersiz süzgeç yalnız okuma yetkisi olana bildirilir, yetkisi olmayan önce 403 alır. Yanıt önbelleğe alınmaz.
+//	@Description
+//	@Description	Yetki: audit:read rolü (ADMIN, YK ve DK grupları bu rolü taşır); grup üyeliği tek başına ya da global:read rolü yetmez. Lider ve servis hesabı 403 alır.
 //	@ID				listTeamAuditRecords
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -40,12 +44,12 @@ type teamAuditRecordsPage struct {
 //	@Param			outcome	query	string	false	"Sonuç"	Enums(pending,ok,failed,denied)
 //	@Param			from	query	string	false	"Başlangıç, dahil (RFC 3339)"	format(date-time)
 //	@Param			to		query	string	false	"Bitiş, hariç (RFC 3339); from'dan sonra olmalı"	format(date-time)
-//	@Param			limit	query	int		false	"Sayfa boyu"	minimum(1)	maximum(100)	default(100)
-//	@Param			cursor	query	string	false	"Önceki sayfanın next değeri"
+//	@Param			limit	query	int		false	"Sayfa boyutu"	minimum(1)	maximum(100)	default(100)
+//	@Param			cursor	query	string	false	"Önceki yanıtın next değeri"
 //	@Success		200	{object}	teamAuditRecordsPage
 //	@Failure		400	{object}	openapi.Problem	"Süzgeç okunamadı: groupId, actorId, userId kimlik değil, subtree groupId'siz ya da true/false değil, bilinmeyen action ya da outcome, from/to RFC 3339 değil ya da sırasız, limit 1–100 dışında, cursor geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"audit:read yok ya da servis hesabı"
+//	@Failure		403	{object}	openapi.Problem	"audit:read rolü yok ya da servis hesabı"
 //	@Router			/team-audit-records [get]
 func (h *IdentityHandler) TeamAuditRecords(c fiber.Ctx) error {
 	p, err := caller(c)

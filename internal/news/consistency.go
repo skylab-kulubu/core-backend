@@ -84,7 +84,7 @@ type ConsistencyReport struct {
 	Trigger    string     `json:"trigger"`
 	StartedAt  time.Time  `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
-	// Counts: inscribed's records (live, archived), core's News compared
+	// Counts: the website's records (live, archived), core's News compared
 	// (checked), those whose job still waits (pending: not counted as a
 	// difference), and each kind of difference.
 	Counts      map[string]int `json:"counts"`
@@ -127,7 +127,7 @@ var ErrPublisherOff = errors.New("news: the publisher is off")
 // ConsistencyInput is POST /v1/news/consistency-check's body.
 type ConsistencyInput struct {
 	// Reapply gives every difference core knows a job: core's state is
-	// written over inscribed's.
+	// written over the website's.
 	Reapply bool `json:"reapply"`
 }
 

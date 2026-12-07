@@ -34,19 +34,21 @@ func NewManagementTermsHandler(svc ManagementTerms) *ManagementTermsHandler {
 
 // List answers GET /v1/management-memberships?season=&role=&status=.
 //
-//	@Summary		Yönetim üyeliği dönemlerini listele
-//	@Description	Yönetim gruplarındaki açık üyelik dönemleri, bitişe sonra yola göre. Grupları okuyabilen (groups:manage ya da ADMIN, YK, DK grubu, global:read) hepsini görür; başkası yalnız üyeliğini değiştirebildiği grupların dönemlerini. Silinmiş ya da silinmekte olan kişinin adı boş gelir. Rotalar yalnız MANAGEMENT_TERMS_MODE=apply iken vardır.
+//	@Summary		Yönetim üyeliklerinin görev sürelerini listele
+//	@Description	Yönetim gruplarındaki açık görev sürelerini bitiş tarihine, sonra grup yoluna göre sıralı döner. Silinmiş ya da silinmekte olan kişinin adı boş gelir. Özellik bu ortamda kapalıysa bu uçlar 404 döner.
+//	@Description
+//	@Description	Yetki: groups:manage ya da global:read rolü, ADMIN, YK ya da DK grubu bütün görev sürelerini görür; başkası yalnız üyeliğini değiştirebildiği grupların görev sürelerini görür.
 //	@ID				listManagementMemberships
 //	@Tags			Yönetim üyelikleri
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			season	query		string	false	"Sezon kimliği"	format(uuid)
-//	@Param			role	query		string	false	"Grubun kökü: YK (board), DK (audit), öteki Privileged (privileged), ekip Liderleri (team-leaders)"	Enums(board,audit,privileged,team-leaders)
-//	@Param			status	query		string	false	"Dönemin durumu"	Enums(active,expiring,expired)
+//	@Param			season	query		string	false	"Dönem kimliği"	format(uuid)
+//	@Param			role	query		string	false	"Grup türü: board YK, audit DK, privileged ADMIN, team-leaders ekip liderleri"	Enums(board,audit,privileged,team-leaders)
+//	@Param			status	query		string	false	"Görev süresinin durumu: active, expiring (14 gün içinde bitiyor), expired (bitişi geçti)"	Enums(active,expiring,expired)
 //	@Success		200		{array}		membershipterm.Item
 //	@Failure		400		{object}	openapi.Problem	"season, role ya da status geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		404		{object}	openapi.Problem	"Dönemler sunulmuyor"
+//	@Failure		404		{object}	openapi.Problem	"Özellik bu ortamda kapalı"
 //	@Router			/management-memberships [get]
 func (h *ManagementTermsHandler) List(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -76,31 +78,33 @@ func (h *ManagementTermsHandler) List(c fiber.Ctx) error {
 }
 
 type extendTermBody struct {
-	// EndsAt is a day, "2027-09-30": the term ends at its end in
-	// Istanbul.
+	// The new end day, YYYY-MM-DD: the term ends at the end of that day,
+	// Istanbul time.
 	EndsAt string `json:"endsAt" example:"2027-09-30"`
 } //	@name	ManagementTermExtendRequest
 
 // Extend answers POST /v1/management-memberships/{termId}/extend.
 //
-//	@Summary		Dönemi uzat
-//	@Description	Açık dönemin bitişini endsAt gününün sonuna (İstanbul) taşır; süre dolmuş işareti ve uyarılar silinir, yeni bitiş yeniden uyarılır. endsAt bugünden sonra olmalı; en geç bir sonraki sezonun sonu (tanımlı değilse bir yıl sonra), ötesi 422 term_too_long. Kimse kendi dönemini uzatamaz (403 self_extension). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.
+//	@Summary		Görev süresini uzat
+//	@Description	Açık görev süresinin bitişini endsAt gününün sonuna (İstanbul saatiyle) taşır; süresi doldu işareti ve önceki uyarılar silinir, yeni bitiş için yeniden uyarı gider. endsAt bugünden sonra ve en geç bir sonraki dönemin sonunda (dönem tanımlı değilse bir yıl sonra) olmalıdır. Kişi kendi görev süresini uzatamaz.
+//	@Description
+//	@Description	Yetki: grubun üyeliğini değiştirebilen kişi: groups:manage rolü, ADMIN ya da YK grubu; liderlere yetki devri açıksa ekibi yöneten lider de.
 //	@ID				extendManagementMembership
 //	@Tags			Yönetim üyelikleri
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			termId	path		string						true	"Dönem kimliği"	format(uuid)
+//	@Param			termId	path		string						true	"Görev süresi kimliği"	format(uuid)
 //	@Param			body	body		ManagementTermExtendRequest	true	"Yeni bitiş günü"
 //	@Success		200		{object}	membershipterm.Item
 //	@Failure		400		{object}	openapi.Problem	"Kimlik, gövde ya da gün geçersiz, ya da bitiş geçmişte"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Grubun üyeliğini değiştirme yetkisi yok ya da kendi dönemi (self_extension)"
-//	@Failure		404		{object}	openapi.Problem	"Dönem yok, kapanmış ya da grup yok"
+//	@Failure		403		{object}	openapi.Problem	"Grubun üyeliğini değiştirme yetkisi yok ya da kendi görev süresi (self_extension)"
+//	@Failure		404		{object}	openapi.Problem	"Görev süresi yok, kapanmış ya da grup yok"
 //	@Failure		409		{object}	openapi.Problem	"Grup ağacı uyuşmuyor (group_tree_mismatch)"
 //	@Failure		422		{object}	openapi.Problem	"Bitiş izin verilenden sonra (term_too_long)"
-//	@Failure		429		{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
+//	@Failure		429		{object}	openapi.Problem	"Lider yazma sınırı aşıldı (rate_limited; Retry-After)"
+//	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified; Retry-After)"
 //	@Router			/management-memberships/{termId}/extend [post]
 func (h *ManagementTermsHandler) Extend(c fiber.Ctx) error {
 	p, id, err := termRequest(c)
@@ -124,35 +128,40 @@ func (h *ManagementTermsHandler) Extend(c fiber.Ctx) error {
 
 type handoverTermBody struct {
 	UserID uuid.UUID `json:"userId"`
-	// Mode is "immediate" or "at_term_end".
-	Mode   string `json:"mode"`
+	// immediate removes the current holder from the Group now; at_term_end
+	// keeps them until their own term ends.
+	Mode string `json:"mode"`
+	// The successor's end day, YYYY-MM-DD. Left out, the term ends at the
+	// end of the current season.
 	EndsAt string `json:"endsAt"`
-	// UnverifiedAck confirms the warning of adding someone not YTÜ-linked
-	// to a Privileged Group, as the member route's does.
+	// Confirms the warning about adding someone without a linked YTÜ
+	// account to a Group under ADMIN, YK or DK.
 	UnverifiedAck bool `json:"unverifiedAck"`
 } //	@name	ManagementTermHandoverRequest
 
 // Handover answers POST /v1/management-memberships/{termId}/handover with
 // the successor's term.
 //
-//	@Summary		Dönemi devret
-//	@Description	userId'deki kişiyi dönemin grubuna üye ekleme yoluyla ekler ve ona bir dönem verir; yanıt halefin dönemidir. mode immediate eski sahibi hemen gruptan çıkarır, at_term_end onu kendi döneminin sonuna dek bırakır. endsAt (gün) verilmezse halefin dönemi etkin sezonun sonunda biter. YTÜ bağlı olmayan birini Privileged gruba eklemenin uyarısı unverifiedAck ile onaylanır. Kimse kendine devredemez (403 self_extension). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.
+//	@Summary		Görev süresini devret
+//	@Description	userId'deki kişiyi görev süresinin grubuna üye olarak ekler ve ona bir görev süresi açar; yanıt yeni sahibin görev süresidir. mode immediate görev süresinin şimdiki sahibini hemen gruptan çıkarır, at_term_end onu kendi görev süresinin sonuna kadar bırakır; endsAt verilmezse yeni görev süresi etkin dönemin sonunda biter. YTÜ hesabı bağlı olmayan birini ADMIN, YK ya da DK altındaki bir gruba eklerken uyarı unverifiedAck ile onaylanır; kişi görev süresini kendine devredemez.
+//	@Description
+//	@Description	Yetki: grubun üyeliğini değiştirebilen kişi: groups:manage rolü, ADMIN ya da YK grubu; liderlere yetki devri açıksa ekibi yöneten lider de.
 //	@ID				handOverManagementMembership
 //	@Tags			Yönetim üyelikleri
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			termId	path		string							true	"Dönem kimliği"	format(uuid)
-//	@Param			body	body		ManagementTermHandoverRequest	true	"Halef ve devir biçimi"
+//	@Param			termId	path		string							true	"Görev süresi kimliği"	format(uuid)
+//	@Param			body	body		ManagementTermHandoverRequest	true	"Yeni sahip ve devir biçimi"
 //	@Success		200		{object}	membershipterm.Item
 //	@Failure		400		{object}	openapi.Problem	"Kimlik, gövde, userId, mode ya da gün geçersiz, ya da bitiş geçmişte"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Grubun üyeliğini değiştirme yetkisi yok, korumalı grup ya da kendine devir (self_extension)"
-//	@Failure		404		{object}	openapi.Problem	"Dönem yok, kapanmış, ya da grup ya da kişi yok"
-//	@Failure		409		{object}	openapi.Problem	"Üye eklenemedi: grup sınırı (group_limit), grup ağacı uyuşmuyor (group_tree_mismatch) ya da hesap engelli"
+//	@Failure		403		{object}	openapi.Problem	"Grubun üyeliğini değiştirme yetkisi yok, korunan grup ya da kendine devir (self_extension)"
+//	@Failure		404		{object}	openapi.Problem	"Görev süresi yok, kapanmış, ya da grup ya da kişi yok"
+//	@Failure		409		{object}	openapi.Problem	"Üye eklenemedi: grup sınırı (group_limit), grup ağacı uyuşmuyor (group_tree_mismatch) ya da kişinin hesabı etkin değil"
 //	@Failure		422		{object}	openapi.Problem	"Bitiş izin verilenden sonra (term_too_long)"
-//	@Failure		429		{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
+//	@Failure		429		{object}	openapi.Problem	"Lider yazma sınırı aşıldı (rate_limited; Retry-After)"
+//	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified; Retry-After)"
 //	@Router			/management-memberships/{termId}/handover [post]
 func (h *ManagementTermsHandler) Handover(c fiber.Ctx) error {
 	p, id, err := termRequest(c)
@@ -183,19 +192,21 @@ func (h *ManagementTermsHandler) Handover(c fiber.Ctx) error {
 // term's holder leaves the Group.
 //
 //	@Summary		Süresi dolmuş üyeyi gruptan çıkar
-//	@Description	Süresi dolmuş dönemin sahibini üye çıkarma yoluyla gruptan çıkarır ve dönemi kapatır. Süresi dolmamış dönem 409 term_not_expired (üye çıkarma rotası kullanılır). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.
+//	@Description	Süresi dolmuş görev süresinin sahibini gruptan çıkarır ve görev süresini kapatır. Görev süresi dolmamışsa çalışmaz; o durumda gruptan üye çıkarma ucu kullanılır.
+//	@Description
+//	@Description	Yetki: grubun üyeliğini değiştirebilen kişi: groups:manage rolü, ADMIN ya da YK grubu; liderlere yetki devri açıksa ekibi yöneten lider de.
 //	@ID				removeManagementMembership
 //	@Tags			Yönetim üyelikleri
 //	@Security		keycloak
-//	@Param			termId	path	string	true	"Dönem kimliği"	format(uuid)
+//	@Param			termId	path	string	true	"Görev süresi kimliği"	format(uuid)
 //	@Success		204		"Çıkarıldı"
 //	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Grubun üyeliğini değiştirme yetkisi yok ya da korumalı grup"
-//	@Failure		404		{object}	openapi.Problem	"Dönem yok, kapanmış ya da kişi grupta değil"
-//	@Failure		409		{object}	openapi.Problem	"Dönemin süresi dolmamış (term_not_expired) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
-//	@Failure		429		{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
+//	@Failure		403		{object}	openapi.Problem	"Grubun üyeliğini değiştirme yetkisi yok ya da korunan grup"
+//	@Failure		404		{object}	openapi.Problem	"Görev süresi yok, kapanmış ya da kişi grupta değil"
+//	@Failure		409		{object}	openapi.Problem	"Görev süresi dolmamış (term_not_expired) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+//	@Failure		429		{object}	openapi.Problem	"Lider yazma sınırı aşıldı (rate_limited; Retry-After)"
+//	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified; Retry-After)"
 //	@Router			/management-memberships/{termId} [delete]
 func (h *ManagementTermsHandler) Remove(c fiber.Ctx) error {
 	p, id, err := termRequest(c)

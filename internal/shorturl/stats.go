@@ -59,14 +59,16 @@ type LinkStats struct {
 	// Daily has one entry for every day of the window, oldest first, zero
 	// included.
 	Daily []DayCount `json:"daily"`
-	// Sources counts the clicks by channel (KeptSource: a known channel,
-	// "other", or "" for an untagged click).
+	// Sources counts the clicks by channel: a known channel (instagram,
+	// whatsapp, linkedin, youtube, email, x, website, qr), "other", or ""
+	// for an untagged click.
 	Sources []SourceCount `json:"sources"`
 	// Referrers counts the clicks by the referring site's host, without
 	// "www."; "" is a click that named no site. Beyond the first ten, sites
 	// are counted together under "other".
 	Referrers []NamedCount `json:"referrers"`
-	// Devices counts the clicks by the kind of device (DeviceMobile …).
+	// Devices counts the clicks by the kind of device: mobile, tablet,
+	// desktop, bot or unknown.
 	Devices []NamedCount `json:"devices"`
 }
 
