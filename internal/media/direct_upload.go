@@ -167,7 +167,7 @@ func DirectUploadPurposesFromEnv(getenv func(string) string, catalogue Catalogue
 		}
 		if purpose.Visibility == VisibilityPrivate {
 			// It could never open: switching it on is a mistake.
-			return nil, fmt.Errorf("MEDIA_DIRECT_UPLOAD_PURPOSES: %q is private, and a private purpose cannot be sent by Direct upload until ticket 21", name)
+			return nil, fmt.Errorf("MEDIA_DIRECT_UPLOAD_PURPOSES: %q is private, and a private purpose cannot be sent by Direct upload yet", name)
 		}
 		out = append(out, name)
 	}

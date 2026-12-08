@@ -154,7 +154,7 @@ func mediaLegacyReportCommand(ctx context.Context, out, errOut io.Writer, now ti
 	fmt.Fprintf(errOut, "orphans: %d (%.1f MiB)\n", len(report.Orphans), float64(total)/(1<<20))
 	fmt.Fprintf(errOut, "legacy Media core attaches: %d\n", report.AttachedByCore)
 	fmt.Fprintf(errOut, "core links without a Media attachment: %d\n", report.CoreLinksWithoutAttachment)
-	fmt.Fprintf(errOut, "Media whose detach expiry is held (released after stage 5, ticket 18): %d\n", report.DetachExpiryHeld)
+	fmt.Fprintf(errOut, "Media whose detach expiry is held (held until CMS images get their Media attachments): %d\n", report.DetachExpiryHeld)
 	if report.HoldReleasedAt == nil {
 		fmt.Fprintln(errOut, "detach expiry hold: not released")
 	} else {

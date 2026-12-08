@@ -201,7 +201,7 @@ jobs:
       - name: scripts/ci/tested-tree.sh
         run: bash scripts/ci/tested-tree_test.sh
 
-      # The RabbitMQ event catalog (ADR-0071, 2026-12-04 addendum): the
+      # The RabbitMQ event catalog (AsyncAPI 3.0, CloudEvents; ADR 0071): the
       # document, every example against its schemas and the CloudEvents rule.
       # cmd/core-backend's test reads every example through core's decoders.
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
