@@ -22,9 +22,8 @@ depends on it.
 roles the panel assigns and the ones its add drawer selects first (SkyNotify's
 `skynotify:access` + `skynotify:templates:read`, "send for approval"). The roles
 are exactly core's app roles (`authz.AppRoles`, [team-delegation.md](team-delegation.md#role-classes));
-`TestAppCatalogueIsAppRoles` fails when the two lists differ. Until e-skylab-keycloak
-has its own `config/app-assignments.json` this file is core's
-own copy; then it is copied from there.
+`TestAppCatalogueIsAppRoles` fails when the two lists differ. This file is a copy of
+the apps of e-skylab-keycloak's `config/app-assignments.json`.
 
 "Assignment required" is enforced by each app through its own seat role
 (Forms' `skyforms:access`, SkyNotify's `skynotify:access`); Keycloak has no such

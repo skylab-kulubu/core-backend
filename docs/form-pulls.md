@@ -32,7 +32,7 @@ Authorization: Bearer <the organizer's token>
 
 No body. It queues the form's gathering (`collect`,
 [form-respondents.md](form-respondents.md#gathering-a-linked-form)); before
-2026-11-25 it queued a pull that wrote Tickets. The caller is a person who may edit the Event (a product's
+respondents were gathered ([form-respondents.md](form-respondents.md)) it queued a pull that wrote Tickets. The caller is a person who may edit the Event (a product's
 service account never asks) and who is on the form's team in Forms, read
 from Forms at each request: its owner, an editor or a viewer (Yusuf,
 2026-11-26; [form-respondents.md](form-respondents.md#who-may-link-a-form)).
@@ -60,7 +60,7 @@ the daily pass had not seen gets its watermark then.
 
 The gathering reads every answer of the form, any status, and keeps rows,
 never a Ticket. What follows is the daily catch-up's way, as the backfill
-did before 2026-11-25. Each
+did before respondents were gathered. Each
 answer takes the Ticket rule as an event's does: on every current
 Event that lists the form, not cancelled, not ended, open to applications
 when the answer was sent (`submittedAt`), within capacity or on the waiting
@@ -164,7 +164,7 @@ Ids and times only; `requested_by` is a person's subject for at most a week.
 ## Metrics
 
 `/v1/metrics`: `skylab_form_pulls_total{kind="collect|catchup",outcome="done|retry|abandoned"}`
-(`kind="backfill"` before 2026-11-25),
+(`kind="backfill"` before respondents were gathered),
 and the answers' `skylab_forms_answers_total{via="pull",outcome}` and
 `skylab_forms_answer_reads_total{result}` (shared with `core.forms`).
 
