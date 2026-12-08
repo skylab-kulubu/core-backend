@@ -24,7 +24,7 @@ caller's token.
   below for a Group they manage.
   It also turns on the Owner team inheritance below.
 
-Turn it on only after the Team code check ([team-codes.md](team-codes.md)) is in production and the tree report
+Turn it on only after Privileged comes only from the fixed root paths ([authz-roles.md](authz-roles.md)) and the Team code check ([team-codes.md](team-codes.md)) are in production and the tree report
 ([`team-structure-report`](team-structure-report.md)) shows no duplicate codes and no names with a `/` (security
 review of #227), and after the report's `-seed-retired` has written to
 `retired_team_codes` the codes the CMS's Teams and the sites' `TEAM_META`
