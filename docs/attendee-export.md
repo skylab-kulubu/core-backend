@@ -68,7 +68,7 @@ panel shows it (Hazırlık, 1.–4. sınıf, Yüksek lisans, Doktora, Mezun, Di�
 phone is a text cell in the XLSX; in the CSV a leading `+` gets the
 apostrophe below, so Excel keeps it as text, and the apostrophe shows in
 the cell (`'+905551112233`): the XLSX is the format to read phones in
-(Yusuf, 2026-11-26: the phone is exported).
+(the phone is exported).
 
 | Report | Rows | Columns after the person |
 | --- | --- | --- |

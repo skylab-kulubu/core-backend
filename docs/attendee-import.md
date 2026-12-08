@@ -2,7 +2,7 @@
 
 Some Events take their sign-up on another product's form (Microsoft Forms,
 Google Forms, a spreadsheet) instead of a Skyforms form. Two things serve
-them (Yusuf, 2026-11-24):
+them:
 
 - the Event's **external registration link**, public, where a "Kayıt ol"
   (SkyEvents, a page of the site) sends people;

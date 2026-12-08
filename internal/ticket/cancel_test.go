@@ -70,8 +70,8 @@ func (e *cancelEnv) cancel(t *testing.T, id uuid.UUID) ticket.Ticket {
 	return got
 }
 
-// Who may cancel and restore: exactly who may edit the Event (Yusuf,
-// 2026-11-24). The owning team's Leader, Privileged (YK; event:manage in the
+// Who may cancel and restore: exactly who may edit the Event. The owning
+// team's Leader, Privileged (YK; event:manage in the
 // roles mode) and, on a GECEKODU Event, a GECEKODU member. DK reads only; an
 // ordinary member, the holder, another team's people, a GECEKODU member on
 // another team's Event and ticket:manage alone may not.

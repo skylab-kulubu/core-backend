@@ -36,7 +36,7 @@ per Event and form, for a form the Event lists as its application
 All under `/v1/events/{id}/forms/{formId}`, with the organizer's token.
 The caller is a person who may edit the Event (authz `Update` on the Event,
 its Co-organizers included), and on the form's team in Forms: its owner, an
-editor or a viewer (Yusuf, 2026-11-26: a mapping changes nothing in the
+editor or a viewer (a mapping changes nothing in the
 form, only says which question names the guest, and Forms shows a viewer
 the answers already; until then a viewer was refused). Someone not on the
 team is refused. A product's service account never is. Each route
@@ -55,7 +55,7 @@ sends no `collaborators` lets nobody in.
 core's service account, forms-backend #43); the team in it is not passed
 on. `inputType` and `identity` are
 left out when Forms has none. `suggestion` is what the form's identity
-fields give (Yusuf, 2026-11-25): a field one
+fields give: a field one
 question claims is filled, else `null`. The panel guesses the rest from
 `inputType` and the question's text; the organizer saves.
 
@@ -141,7 +141,7 @@ The guest from the answers:
 - a full name question fills only what those leave empty: the last word is
   the last name, the words before it the first name.
 
-Two decisions of Yusuf (2026-11-25), each in one
+Two decisions, each in one
 place:
 
 - A full name of one word: no Ticket, counted `mapping_incomplete`
@@ -161,7 +161,7 @@ nobody is `no_respondent`, as before.
 ## The details
 
 The optional `phone`, `university`, `department` and `grade` questions
-(Yusuf, 2026-11-26) fill the guest Ticket's columns a Walk-in fills
+fill the guest Ticket's columns a Walk-in fills
 ([walk-in.md](walk-in.md)): `guest_phone_number`, `guest_university`,
 `guest_department`, `guest_grade`, for the Event's statistics and the
 attendee exports. Only a **guest's** Ticket takes them, whoever names the
@@ -188,7 +188,7 @@ their account.
     else answered, a year past 4, or more than one of them (a multiple
     choice's "1. Sınıf, 2. Sınıf"), `other`. Forms keeps a choice
     question's answer as the option's text, so a choice question reads.
-    The answer itself is not kept (Yusuf, 2026-11-26): the column holds
+    The answer itself is not kept: the column holds
     the key alone; nothing reads a free text, and it would be a stranger's.
 - A new guest Ticket takes the details; one already there takes only those
   it has none of (as its phone number always did): a value it has is never

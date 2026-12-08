@@ -73,7 +73,7 @@ A change made by a reconciler, an automation that signs in with a
 **confidential** client of the club's realm and its service account, is
 recorded with `client` `keycloak:reconcile` and **sends no mail** (no
 membership mail, no privilege notice, no direct-role warning: reconcilers
-map roles to Groups and service accounts by design; Yusuf, 2026-11-25). The
+map roles to Groups and service accounts by design). The
 management terms still hear of a membership.
 
 `KEYCLOAK_CONSOLE_AUDIT_AUTOMATION_CLIENTS` names those clients. Today that

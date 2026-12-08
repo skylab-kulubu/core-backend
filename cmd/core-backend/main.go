@@ -628,7 +628,7 @@ func main() {
 		userSyncDir = keycloakDirectory
 	}
 	// The organizer outside the panel names a Team "WEBLAB · Web
-	// Geliştirme" (Yusuf, 2026-11-23): the Teams' Turkish names, read from
+	// Geliştirme": the Teams' Turkish names, read from
 	// the Groups at most every DefaultNamesTTL, the codes while unreadable.
 	organizer.UseNames(organizer.NewNames(identity.TurkishTeamNames(dir), organizer.DefaultNamesTTL, func(err error) {
 		log.Printf("organizer: team names: %v", err)

@@ -46,8 +46,7 @@ func TestBackfillRequestRules(t *testing.T) {
 	editor := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/YK"}}
 	member := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/GAMELAB"}}
 	service := authz.Principal{ID: uuid.NewString(), ServiceAccount: true, Groups: []string{"/UYELER/YK"}}
-	// The editor's place on the form's team in Forms: a viewer is enough
-	// (Yusuf, 2026-11-26).
+	// The editor's place on the form's team in Forms: a viewer is enough.
 	teamForm := func(role string) FormReader {
 		return stubForm{form: Form{FormID: form, AccessListed: true, Collaborators: []Collaborator{
 			{UserID: uuid.MustParse(editor.ID), Role: role}, {UserID: uuid.New(), Role: RoleOwner}}}}

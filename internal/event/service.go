@@ -223,7 +223,7 @@ func (s *service) ProjectFor(p *authz.Principal, in Event) Event {
 		in.CoOrganizerIDsView = slices.Clone(in.CoOrganizerIDs)
 	}
 	// The attendee note (the venue's Wi-Fi) only to who may edit the Event,
-	// and to who reads its Tickets (DK; Yusuf, 2026-11-25), read-only.
+	// and to who reads its Tickets (DK), read-only.
 	in.AttendeeNoteView = nil
 	if p != nil && s.readsAttendeeNote(*p, in) {
 		note := ""

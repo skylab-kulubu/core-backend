@@ -217,7 +217,7 @@ func field(value string) string {
 }
 
 // mediaLegacyExpireCommand starts the 30-day window of the legacy orphans
-// Yusuf reviewed. It reads their ids from in: the first column of each row
+// the operator reviewed. It reads their ids from in: the first column of each row
 // of the report, the header, '#' lines and empty lines skipped, so the
 // reviewed report (rows to keep deleted) can be fed back as it is. Without
 // -apply it only counts. It writes to errOut only.

@@ -13,7 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// The operator's lookup, as Yusuf runs it for a migration that does not
+// The operator's lookup, as it is run for a migration that does not
 // know the uploader: addresses on standard input, one tab-separated row per
 // address on standard output (Media id, purpose, status, whether it has an
 // uploader), counts on standard error, and nothing that names a person or

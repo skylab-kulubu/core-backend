@@ -132,7 +132,7 @@ var readerReads = []decision{
 
 // readerShortcutReads are the short-link and form-link reads: the Group
 // shortcut in the groups and both modes, global:read in the both and roles
-// modes (Yusuf, 2026-10-13: DK reads them in every mode).
+// modes (DK reads them in every mode).
 var readerShortcutReads = []decision{
 	{"everyone's short links", Resource{Type: TypeURL}, Read},
 	{"my short links", Resource{Type: TypeURL}, ReadMe},

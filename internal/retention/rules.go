@@ -52,13 +52,13 @@ const (
 	SubjectRequestPeriod = 3 * 365 * day
 	// ManagementTermPeriod: a management membership term (YK, DK, a Team's
 	// Leaders; docs/management-membership-terms.md), three years after the
-	// membership ended (ended_at; Yusuf, 2026-10-31). An open term, expired
+	// membership ended (ended_at). An open term, expired
 	// or not, stays: its holder is still in the Group.
 	ManagementTermPeriod = 3 * 365 * day
 	// EventChangeNoticePeriod: a record of an editor's answer to "tell the
 	// Ticket holders?" (event_change_notice_choices,
 	// docs/event-updated-notification.md#the-editors-choice), three years
-	// after it was given, as the Team audit record (Yusuf, 2026-11-25).
+	// after it was given, as the Team audit record.
 	EventChangeNoticePeriod = 3 * 365 * day
 	// CoOrganizerPeoplePeriod: an Event's Co-organizer people
 	// (event_co_organizers' person rows, docs/co-organizers.md), its end +

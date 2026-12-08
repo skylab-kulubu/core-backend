@@ -10,8 +10,8 @@ things ask for it:
   answered it: core keeps no answer of a form no Event listed
   (`not_listed`). Linking the form (or first saving its mapping), and the
   organizer's button below, queue a gathering of every answer that is not
-  archived, kept as Unticketed respondents; **it writes no Ticket** (Yusuf,
-  2026-11-25: a Ticket is always the organizer's choice, sent from the
+  archived, kept as Unticketed respondents; **it writes no Ticket** (a
+  Ticket is always the organizer's choice, sent from the
   list; this replaces 2026-11-22's "only the button pulls, and writes
   Tickets"). Its rules are in [form-respondents.md](form-respondents.md#gathering-a-linked-form).
 - **The daily catch-up.** Once a day for each form the current Events list,
@@ -34,8 +34,8 @@ No body. It queues the form's gathering (`collect`,
 [form-respondents.md](form-respondents.md#gathering-a-linked-form)); before
 respondents were gathered ([form-respondents.md](form-respondents.md)) it queued a pull that wrote Tickets. The caller is a person who may edit the Event (a product's
 service account never asks) and who is on the form's team in Forms, read
-from Forms at each request: its owner, an editor or a viewer (Yusuf,
-2026-11-26; [form-respondents.md](form-respondents.md#who-may-link-a-form)).
+from Forms at each request: its owner, an editor or a viewer
+([form-respondents.md](form-respondents.md#who-may-link-a-form)).
 Then, in order:
 
 | Answer | When |
@@ -140,8 +140,8 @@ line with `via` `pull`.
 
 ## Off and on
 
-The pulls share core.forms' switch, `EVENTS_FORMS_ENABLED` (Yusuf,
-2026-11-24: one switch of its own for Forms' integration; the plan had
+The pulls share core.forms' switch, `EVENTS_FORMS_ENABLED` (one
+switch of its own for Forms' integration; the plan had
 proposed no new variable). With `true` they run, whether or not
 `EVENTS_ENABLED` is on (the list is HTTP, apart from the broker), and core
 needs Forms' internal address (`FORMS_INTERNAL_URL`, else

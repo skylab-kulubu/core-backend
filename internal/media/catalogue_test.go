@@ -281,8 +281,8 @@ func TestCatalogue_SizesStayUnderTheGlobalMaximums(t *testing.T) {
 	}
 }
 
-// Answer files take up to 50 MiB, signed in or as a guest (Yusuf and Fatih,
-// 2026-10-07): the largest a single-step upload may be.
+// Answer files take up to 50 MiB, signed in or as a guest: the largest a
+// single-step upload may be.
 func TestCatalogue_AnswerFilesTakeUpTo50MiB(t *testing.T) {
 	t.Parallel()
 	catalogue, err := media.LoadCatalogue()

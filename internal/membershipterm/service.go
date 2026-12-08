@@ -261,7 +261,7 @@ func (s *Service) defaultEnd(ctx context.Context) (seasonEnd, bool) {
 // next season (the earliest starting after the active season's end, or,
 // when no active season has an end ahead, the earliest not over yet: one
 // entered but not set active counts even once begun), or a year on
-// (MaxExtension) when no next season is defined (Yusuf, 2026-10-19).
+// (MaxExtension) when no next season is defined.
 func (s *Service) latestEnd(ctx context.Context, now time.Time) (time.Time, error) {
 	seasons, err := s.config.Seasons.List(ctx, false)
 	if err != nil {

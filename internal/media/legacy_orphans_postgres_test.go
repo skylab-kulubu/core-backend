@@ -121,7 +121,7 @@ func expireOrphans(t *testing.T, db mediaDatabase, ids []uuid.UUID, now time.Tim
 	return report
 }
 
-// The switch Yusuf runs after reviewing the report: each reviewed Media
+// The switch the operator runs after reviewing the report: each reviewed Media
 // that is still a legacy orphan gets 30 days, after which the expiry cleanup
 // purges it. Without apply it only counts. Media no longer orphans are named
 // and left alone, and a second run does not restart a window.

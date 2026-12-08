@@ -2,7 +2,7 @@
 
 A Member without sky-app adds their SkyPass to Google Wallet and shows it at the door. The pass face is the person's name and skyNumber, no photo ([ADR 0024](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0024-skypass-face-name-skynumber-no-photo.md)). Its QR code rotates on the phone every 60 seconds (Google's `rotatingBarcode` with TOTP, [ADR 0023](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0023-wallet-skypass-qr-platform-rotation.md): "typically every minute", not the 3-second example of Google's how-to). The door scanner sends the code to core, which checks it and settles the check-in on the same route as the in-app SkyPass QR and the Student card.
 
-Google only for now (Yusuf, 2026-10-07). Apple Wallet comes when the club has an Apple Developer account.
+Google only for now. Apple Wallet comes when the club has an Apple Developer account.
 
 Off until `SKYPASS_GOOGLE_WALLET_ENABLED=true` and its settings are in place ([Settings](#settings)). Off, the status route says `available: false`, the link routes answer `503 skypass_google_wallet_off`, and the door reads no Wallet code.
 

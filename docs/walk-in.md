@@ -1,6 +1,6 @@
 # Walk-in at the door (`POST /v1/events/{id}/entries/walk-in`)
 
-"Kapıda kayıt" (Yusuf, 2026-11-26, ARTLAB): a person comes to the door
+"Kapıda kayıt" (ARTLAB): a person comes to the door
 without a Ticket. Who may take check-ins at the Event's door registers
 them there: core writes their guest Ticket, its mail goes as any new
 Ticket's, and in the `venue` Entry mode their entry for the day is written

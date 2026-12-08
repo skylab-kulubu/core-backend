@@ -1,6 +1,6 @@
 # An Event's capacity and waiting list
 
-kontenjan-iptal-hatirlatma 06 and 07 (Yusuf's answers of 2026-11-24): an
+kontenjan-iptal-hatirlatma 06 and 07: an
 Event's `capacity` bounds its active Tickets; once full, a registration goes
 on its waiting list (a `waitlisted` Ticket, [ticket-cancellation.md](ticket-cancellation.md)),
 and a place that frees goes to the longest waiting, by itself.

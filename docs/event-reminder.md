@@ -24,7 +24,7 @@ SkyNotify's Notification type `event.reminder` says. It is off until
 
 This is a transactional mail about the holder's own Ticket, not an
 announcement: the type is required (no preferences, no consent, no
-unsubscribe link; Yusuf, 2026-11-24) and rides SkyNotify's `system` lane, so it
+unsubscribe link) and rides SkyNotify's `system` lane, so it
 leaves from the transactional mailbox. Luma lets people turn its reminder
 off; this is a deviation.
 

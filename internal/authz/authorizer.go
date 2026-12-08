@@ -213,7 +213,7 @@ func (a *authorizer) allowEvent(p Principal, r Resource, action Action) bool {
 	case Read:
 		return true
 	case Assign, ManageOrganizers:
-		// Door staff and the Co-organizer list (Yusuf S3, 2026-11-25):
+		// Door staff and the Co-organizer list (S3):
 		// Privileged and the Owner team's Leaders; on an Event without an
 		// Owner team, Privileged alone.
 		return a.privileged(p, RoleEventManage) || a.ownerLeader(p, r)
@@ -334,7 +334,7 @@ func (a *authorizer) competitionBasis(p Principal, r Resource, privileged bool) 
 // competition:manage too: renamedRoles; allowCompetitor), adds, edits and
 // removes someone else's competitor on an Event: who manages the Event's
 // Competitions, by the same rule as the Competition module
-// (competitionBasis; Yusuf, 2026-11-23). The Owner team's Leaders and
+// (competitionBasis). The Owner team's Leaders and
 // coordinators, a Leader of a Team above, and its members while the Team's
 // "Yarışmaları kim yönetir" says all members (TeamAttrCompetitionManage).
 // Editing the Event (the Event policy, GECEKODU's members) is not enough,

@@ -19,8 +19,8 @@ import (
 )
 
 // answerFileLimit is the largest Answer file sent through core, signed in
-// (answer_file) or as a guest (answer_file_guest): 50 MiB, as Yusuf and
-// Fatih agreed for form file uploads on 2026-10-07.
+// (answer_file) or as a guest (answer_file_guest): 50 MiB, the limit agreed
+// for form file uploads.
 const answerFileLimit = 50 << 20
 
 // Answer files of both kinds take up to 50 MiB through the whole

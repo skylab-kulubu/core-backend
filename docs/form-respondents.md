@@ -9,7 +9,7 @@ one or all at once. A respondent is not a Ticket: no capacity, door,
 attendance, certificate or mail. Once the person holds a Ticket on the Event,
 the row goes (the Ticket keeps the answer, `form_response_id`).
 
-Decisions: Yusuf, 2026-11-25. Code: `internal/formsfeed` (`Respondents`, `Collects`,
+Code: `internal/formsfeed` (`Respondents`, `Collects`,
 `TicketJobs`, `PostgresRespondents`, `PostgresTicketJobs`), the Ticket write
 `ticket.Service.AdmitFormRespondent`.
 
@@ -70,7 +70,7 @@ Linking a form gathers every answer of it with core's own service account,
 the names and e-mails with them (below). So an Event lists a form newly,
 as its application (`formUrl`) or an extra form (`extraFormUrls`), only
 when the person writing it is on the form's team in Forms: its owner, an
-editor or a viewer (Yusuf, 2026-11-26). Before a create or an update
+editor or a viewer. Before a create or an update
 (`POST`, `PUT`, `PATCH /v1/events…`) writes, core reads each form the
 Event did not list before from Forms (`GET {FORMS_INTERNAL_URL}/internal/v1/forms/{formId}`,
 its `collaborators`; [form-mappings.md](form-mappings.md#routes)):
@@ -131,7 +131,7 @@ outcomes `kept`, `ticketed`, `declined`, `gone`, `no_respondent`,
 `POST /v1/events/{id}/forms/{formId}/backfill` now queues the same
 gathering (its refusals and 15-minute cooldown as before,
 [form-pulls.md](form-pulls.md#backfill)); it no longer writes Tickets
-(Yusuf, 2026-11-25, replacing the rule of 2026-11-22: a Ticket is always the
+(replacing the rule of 2026-11-22: a Ticket is always the
 organizer's choice). A `backfill` job left from the release before runs as a
 gathering.
 

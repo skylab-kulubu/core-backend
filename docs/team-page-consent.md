@@ -101,7 +101,7 @@ longer stops core. Nothing reads it any more.
 ## The notice (not to be used)
 
 **Refused since 2026-10-31:** nobody is hidden on a date any more, so
-there is nothing to tell (Yusuf: the team page notice is not sent).
+there is nothing to tell (the team page notice is not sent).
 `./core-backend team-page-notice`, dry or `-apply`, refuses every run with
 exit 2 ("ekip sayfaları varsayılan açık; bu bildirim artık gönderilmez")
 whatever the environment holds, and reads or writes nothing: no Keycloak,

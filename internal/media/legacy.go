@@ -155,7 +155,7 @@ func legacyPurpose(uses []attachmentUse, catalogue Catalogue) (string, legacyDec
 	return "", legacyKeptMixed, nil
 }
 
-// LegacyReport is what Yusuf reviews before any legacy Media is removed.
+// LegacyReport is what the operator reviews before any legacy Media is removed.
 type LegacyReport struct {
 	// Orphans are the current legacy Media nothing in core uses, oldest
 	// upload first. Skyforms answers and CMS content use Media by address,

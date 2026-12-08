@@ -1,6 +1,6 @@
 # Certificate rule
 
-Sertifika × oturum katılımı (Yusuf's decisions of 2026-11-23). An Event's certificate rule reads "at least M of the N counted Sessions": the organizer picks which Sessions count, which are required, and M.
+Sertifika × oturum katılımı. An Event's certificate rule reads "at least M of the N counted Sessions": the organizer picks which Sessions count, which are required, and M.
 
 This page covers the data, the rule endpoints and the decision; eligibility over the marks in a fixed number of queries, the attendance list and the manual issue's justification; and automatic finalization, early manual finalization and rescan.
 

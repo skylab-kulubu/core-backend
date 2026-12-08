@@ -119,7 +119,7 @@ type Config struct {
 	// whose service accounts reconcile it (account-center-config), by
 	// client id (resolved to Keycloak's internal id with view-clients; a
 	// public client or one without a service account is refused). Their changes are recorded as keycloak:reconcile
-	// and send no mail (Yusuf, 2026-11-25). Never a public client such as
+	// and send no mail. Never a public client such as
 	// admin-cli: people sign in through it too.
 	AutomationClients []string
 	Interval          time.Duration

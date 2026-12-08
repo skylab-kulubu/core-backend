@@ -161,8 +161,7 @@ func TestPageAnswersOnlyWhatThePageShows(t *testing.T) {
 }
 
 // An Event of the Board (YK), DK or ADMIN is the club's: the page and the
-// PDF name the club as its organizer, and the page keeps ownerTeam (Yusuf,
-// 2026-11-23).
+// PDF name the club as its organizer, and the page keeps ownerTeam.
 func TestClubEventNamesTheClub(t *testing.T) {
 	t.Parallel()
 	for _, team := range []string{"YK", "DK", "ADMIN"} {
@@ -195,7 +194,7 @@ func TestClubEventNamesTheClub(t *testing.T) {
 }
 
 // Another team's Event says the team's code and Turkish name, as core's
-// mails name a Team (Yusuf, 2026-11-23). Not parallel: organizer.UseNames is
+// mails name a Team. Not parallel: organizer.UseNames is
 // the process's one setting.
 func TestTeamEventNamesTheTeam(t *testing.T) {
 	organizer.UseNames(organizer.NewNames(func(context.Context) (map[string]string, error) {

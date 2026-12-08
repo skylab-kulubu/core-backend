@@ -3,7 +3,7 @@
 // membership of YK or DK (a Privileged root that is not ADMIN, or a Group
 // under one) or of a Team's LIDERLER/KOORDINATORLER ends with the season.
 //
-// At the end the term is marked (Yusuf, 2026-10-12 22:15): core warns the
+// At the end the term is marked: core warns the
 // person and those over them 14 days and 1 day before, writes expired_at
 // when it passes, records it and tells ADMIN. Thirty days after the end
 // core takes the holder out of the Group itself (ADR-0078),
@@ -173,7 +173,7 @@ func (r Rules) rootsNamed(label string) []string {
 // overseers are the Group paths whose trees are told of a term of the
 // Group at path, beside the holder: for YK and DK,
 // ADMIN and the root itself; for a Leader group, the Leader
-// groups of the Team above (when there is one) and YK (Yusuf, 2026-10-19).
+// groups of the Team above (when there is one) and YK.
 func (r Rules) overseers(path string) []string {
 	if root := authz.PrivilegedRoot(r.PrivilegedRoots, path); root != "" {
 		return append(r.adminRoots(), root)
@@ -222,8 +222,8 @@ func (t Term) RemovalDue(now time.Time) bool {
 		!now.Before(t.EndsAt.Add(RemoveAfter)) && !now.Before(t.ExpiredAt.Add(RemoveAfter))
 }
 
-// MaxExtension bounds an extension when no later season is defined (Yusuf,
-// 2026-10-19: one year).
+// MaxExtension bounds an extension when no later season is defined: one
+// year.
 const MaxExtension = 365 * 24 * time.Hour
 
 // Term is a management membership's term. Ids only.

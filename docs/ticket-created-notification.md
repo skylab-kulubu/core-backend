@@ -27,13 +27,13 @@ are dropped. A draft's Tickets are told of later only if the organizer asks
 when publishing it (below). A Walk-in at the door
 ([walk-in.md](walk-in.md)) writes a guest Ticket and is told as Guest apply
 is: the person needs the Ticket for the Sessions' attendance QR and their
-certificate (Yusuf, 2026-11-26; [ADR 0093](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0093-door-staff-register-a-walk-in-at-the-door-and-the-ticket-mail-goes.md)).
+certificate ([ADR 0093](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0093-door-staff-register-a-walk-in-at-the-door-and-the-ticket-mail-goes.md)).
 
 ## Publishing a draft
 
 The worker drops a draft's row at its first pass, so a Ticket written while
-the Event was a draft would never be told of. The publish dialog asks (Yusuf,
-2026-11-22): `POST /v1/events/{id}/publish` with
+the Event was a draft would never be told of. The publish dialog asks:
+`POST /v1/events/{id}/publish` with
 `{"notifyTicketHolders": true}` queues a `ticket_notifications` row for each
 of the Event's Tickets in the transaction that publishes it (a row still
 queued stays as it is; [event-drafts.md](event-drafts.md#publish-and-unpublish)).
@@ -86,7 +86,7 @@ Ticket insert ──(same statement)──▶ ticket_notifications ──▶ wor
   `POST /v1/mail_tasks/single` with `template_key: event.ticket-created`, the
   same variables and the guest's name. No inbox item.
 - `OwnerTeam` is the template's "Düzenleyen" row: the organizer as the club
-  shows it (Yusuf, 2026-11-23), "SKY LAB: Bilgisayar Bilimleri Kulübü" for
+  shows it, "SKY LAB: Bilgisayar Bilimleri Kulübü" for
   an Event of YK, DK or ADMIN or of no Owner team, else the Owner team's
   code and Turkish name, "WEBLAB · Web Geliştirme" (`internal/organizer`). The variable keeps its name, so SkyNotify's
   template needs no change.

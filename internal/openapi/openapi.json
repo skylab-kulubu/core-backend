@@ -1341,7 +1341,7 @@
             "EventPublishRequest": {
                 "properties": {
                     "notifyTicketHolders": {
-                        "description": "NotifyTicketHolders queues the \"your ticket is ready\" Notification\n(event.ticket-created) of the Tickets written while the Event was a\ndraft (Yusuf, 2026-11-22, K3). A body without it mails nobody: an\nolder client (sky-app) does not start a mail.",
+                        "description": "NotifyTicketHolders queues the \"your ticket is ready\" Notification\n(event.ticket-created) of the Tickets written while the Event was a\ndraft (K3). A body without it mails nobody: an\nolder client (sky-app) does not start a mail.",
                         "type": "boolean"
                     }
                 },
@@ -2541,7 +2541,7 @@
                         "uniqueItems": false
                     },
                     "formsRejectedAt": {
-                        "description": "FormsRejectedAt is when Forms declined the answer that wrote the\nTicket (Yusuf, K6 2026-11-25): core no longer cancels such a Ticket\nby itself; the panel shows \"Forms'ta reddedildi\" and offers to cancel\nit. A later acceptance of the answer, or of the holder's next answer,\nclears it (docs/form-response-tickets.md).",
+                        "description": "FormsRejectedAt is when Forms declined the answer that wrote the\nTicket (K6): core no longer cancels such a Ticket\nby itself; the panel shows \"Forms'ta reddedildi\" and offers to cancel\nit. A later acceptance of the answer, or of the holder's next answer,\nclears it (docs/form-response-tickets.md).",
                         "type": "string"
                     },
                     "formsStatus": {
@@ -7832,7 +7832,7 @@
                         "type": "boolean"
                     },
                     "competitionManagers": {
-                        "description": "CompetitionManagers is who manages the Team's Events' Competitions\n(\"Yarışmaları kim yönetir\", authz.TeamAttrCompetitionManage; Yusuf,\n2026-10-12 and 2026-10-31): CompetitionManagersLeaders, the default,\nor CompetitionManagersMembers.",
+                        "description": "CompetitionManagers is who manages the Team's Events' Competitions\n(\"Yarışmaları kim yönetir\", authz.TeamAttrCompetitionManage):\nCompetitionManagersLeaders, the default,\nor CompetitionManagersMembers.",
                         "type": "string"
                     },
                     "meetingLateMinutes": {
@@ -11695,7 +11695,7 @@
                         "uniqueItems": false
                     },
                     "formsRejectedAt": {
-                        "description": "FormsRejectedAt is when Forms declined the answer that wrote the\nTicket (Yusuf, K6 2026-11-25): core no longer cancels such a Ticket\nby itself; the panel shows \"Forms'ta reddedildi\" and offers to cancel\nit. A later acceptance of the answer, or of the holder's next answer,\nclears it (docs/form-response-tickets.md).",
+                        "description": "FormsRejectedAt is when Forms declined the answer that wrote the\nTicket (K6): core no longer cancels such a Ticket\nby itself; the panel shows \"Forms'ta reddedildi\" and offers to cancel\nit. A later acceptance of the answer, or of the holder's next answer,\nclears it (docs/form-response-tickets.md).",
                         "type": "string"
                     },
                     "formsStatus": {

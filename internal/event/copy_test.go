@@ -340,7 +340,7 @@ func TestCopySkipsWhatItMayNotWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The Owner team's Leader assigns door staff (Yusuf S3, 2026-11-25):
+	// The Owner team's Leader assigns door staff (S3):
 	// they come along; the cover does not.
 	if !slices.Equal(got.Skipped, []string{event.SkippedCover}) || got.Event.CoverImageID != nil || !slices.Equal(got.Event.DoorStaffIDs, source.DoorStaffIDs) {
 		t.Fatalf("skipped %v cover %v staff %v", got.Skipped, got.Event.CoverImageID, got.Event.DoorStaffIDs)

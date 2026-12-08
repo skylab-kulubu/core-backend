@@ -15,8 +15,8 @@ import (
 // (docs/team-delegation.md "Team settings").
 type TeamSettings struct {
 	// CompetitionManagers is who manages the Team's Events' Competitions
-	// ("Yarışmaları kim yönetir", authz.TeamAttrCompetitionManage; Yusuf,
-	// 2026-10-12 and 2026-10-31): CompetitionManagersLeaders, the default,
+	// ("Yarışmaları kim yönetir", authz.TeamAttrCompetitionManage):
+	// CompetitionManagersLeaders, the default,
 	// or CompetitionManagersMembers.
 	CompetitionManagers string `json:"competitionManagers"`
 	// NewsMemberAuthoring is who writes the Team's News ("Haber
@@ -97,8 +97,8 @@ const (
 )
 
 // TeamSettingsChange is what a settings write changes: a nil field keeps
-// the stored value. The retired members_manage_competitors (Yusuf,
-// 2026-11-23: only who may edit the Event or manage its Competitions writes
+// the stored value. The retired members_manage_competitors (only
+// who may edit the Event or manage its Competitions writes
 // someone else's competitor) is neither read nor written.
 type TeamSettingsChange struct {
 	CompetitionManagers  *string
@@ -168,8 +168,8 @@ func (c TeamSettingsChange) writeTo(attrs map[string]string) {
 // their own and those below it), never on a protected Group; the change is
 // a group.attributes row of the Team audit record, a refusal a denied row.
 // The competition setting and the News setting widen what the members may
-// do, and still are the manager's (ADR-0065's exceptions for them, Yusuf
-// 2026-10-31 and ADR 0099): the Leader, the Leaders of the Teams above and
+// do, and still are the manager's (ADR-0065's exceptions for them
+// and ADR 0099): the Leader, the Leaders of the Teams above and
 // Privileged; on a protected Group Privileged alone. Only a Team
 // takes settings (not a Leader group, an area or a root), and a change
 // sets something known: 400 (ErrInvalid) otherwise. The team workspace's

@@ -83,8 +83,7 @@ func TestClientReadsAFormsQuestions(t *testing.T) {
 		got.Questions[0] != (Question{ID: "q1", Type: "short_text", Question: "Adınız", InputType: "name"}) || got.Questions[1].Identity != "email" {
 		t.Fatalf("%s %+v", path, got)
 	}
-	// The owner and a viewer are on the team; nobody else is (Yusuf,
-	// 2026-11-26: a viewer too).
+	// The owner and a viewer are on the team; nobody else is.
 	if !got.AccessListed || !got.Sees(personID.String()) || !got.Sees(responseID.String()) || got.Sees(uuid.NewString()) || got.Sees("not-a-uuid") {
 		t.Fatalf("team %+v", got.Collaborators)
 	}
@@ -328,7 +327,7 @@ func TestMappingRoutesRules(t *testing.T) {
 		t.Fatalf("delete off: %v", err)
 	}
 	// A viewer in Forms reads the questions, maps, reads and deletes the
-	// mapping (Yusuf, 2026-11-26); someone not on the team does none of it.
+	// mapping; someone not on the team does none of it.
 	m, store = build(true, stubForm{form: withTeam(team(RoleViewer), true)})
 	if got, err := m.Questions(ctx, editor, open.ID, form); err != nil || len(got.Questions) != 3 {
 		t.Fatalf("questions, viewer: %+v %v", got, err)

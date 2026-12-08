@@ -182,7 +182,7 @@ func TestDKReadsEverythingChangesNothing(t *testing.T) {
 			}
 			walk(tree)
 
-			// ADMIN and YK change DK's membership (Yusuf, 2026-10-12 22:15).
+			// ADMIN and YK change DK's membership.
 			for _, as := range []string{"admin", "yk"} {
 				token := e.boardToken(as, mode)
 				if got := e.send(token, fiber.MethodPost, e.group("/UYELER/DK")+"/members", newcomer); got.status/100 != 2 {

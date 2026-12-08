@@ -87,7 +87,7 @@ func TestService_StaffRegisterOtherAndScore(t *testing.T) {
 }
 
 // A plain member of the Owner team enters and withdraws only themselves,
-// with no score and no win (Yusuf, 2026-11-23: a member adding someone else
+// with no score and no win (a member adding someone else
 // was a hole); someone else's competitor they neither add, edit nor remove.
 func TestService_MemberRegistersOnlyThemselves(t *testing.T) {
 	t.Parallel()

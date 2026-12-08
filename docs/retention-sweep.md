@@ -153,25 +153,25 @@ The KVKK md. 11 data subject requests ([`subject-requests.md`](subject-requests.
 |---|---|---|---|
 | `subject_requests_age` | a `subject_requests` row answered or rejected | `SubjectRequestPeriod`, 3 years after `answered_on` (a day: due once it lies before the cutoff's day) | row deleted with its `subject_request_events`; an open request is never selected |
 
-The management membership terms ([`management-membership-terms.md`](management-membership-terms.md#data); rule set v9, Yusuf 2026-10-31):
+The management membership terms ([`management-membership-terms.md`](management-membership-terms.md#data); rule set v9):
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
 | `management_terms_age` | a `management_membership_terms` row whose membership ended (`ended_at` set: removed through core, handed over, or found gone from Keycloak) | `ManagementTermPeriod`, 3 years after `ended_at` | row deleted; an open term, expired or not (its holder is still in the Group), is never selected. The Team audit rows of the term go by `team_audit_age` |
 
-The record of the editors' answers about telling an Event's Ticket holders ([`event-updated-notification.md`](event-updated-notification.md#the-editors-choice); rule set v10, Yusuf 2026-11-25):
+The record of the editors' answers about telling an Event's Ticket holders ([`event-updated-notification.md`](event-updated-notification.md#the-editors-choice); rule set v10):
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
 | `event_change_notices_age` | an `event_change_notice_choices` row | `EventChangeNoticePeriod`, 3 years after `decided_at` (as the Team audit record) | row deleted |
 
-An Event's Co-organizer people ([`co-organizers.md`](co-organizers.md#data); rule set v11, Yusuf 2026-11-25):
+An Event's Co-organizer people ([`co-organizers.md`](co-organizers.md#data); rule set v11):
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
 | `co_organizer_people` | an `event_co_organizers` person row (`user_id` set) | `CoOrganizerPeoplePeriod`, 90 days after the Event end, as `door_staff`; an Event with no date is counted as `anchorless`, never changed | row deleted (a relationship row). The person's rights end 30 days after the Event, before the row goes; a team row lives with the Event |
 
-The Unticketed respondents ([`form-respondents.md`](form-respondents.md#data); rule set v12, Yusuf 2026-11-25; v11 is taken by the Co-organizer people rule of a parallel change):
+The Unticketed respondents ([`form-respondents.md`](form-respondents.md#data); rule set v12; v11 is taken by the Co-organizer people rule of a parallel change):
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
@@ -387,7 +387,7 @@ operations on age, so one run removes them again.
    read `retention_run_rules` of the latest run. Check that `matched` fits
    expectations per rule, `anchorless` is explained, no audit alarms, and
    which rules say `would_refuse_large`.
-3. Yusuf decides when to apply. First `core-backend retention-sweep --apply
+3. The operator decides when to apply. First `core-backend retention-sweep --apply
    --allow-large --rule NAME` for each rule the dry run says
    `would_refuse_large` about, then `RETENTION_SWEEP_MODE=apply` and
    redeploy.

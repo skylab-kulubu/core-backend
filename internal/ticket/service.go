@@ -691,7 +691,7 @@ func (s *service) ApplyForOther(ctx context.Context, p authz.Principal, eventID,
 	if err := s.resolveApplyTarget(ctx, userID); err != nil {
 		return Ticket{}, err
 	}
-	// An operator adds past the capacity (Yusuf, 2026-11-24): the answer's
+	// An operator adds past the capacity: the answer's
 	// overCapacity tells the panel to warn.
 	return s.applyRegistered(ctx, eventID, userID, Admission{Over: true})
 }

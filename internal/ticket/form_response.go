@@ -481,7 +481,7 @@ func notEnded(listing []event.Event, now time.Time) []event.Event {
 
 // openWhenSubmitted leaves out the Events whose organizer had closed
 // applying, by hand or by the deadline, when the answer was sent
-// (event.ApplyingClosedAt): Yusuf, 2026-10-20. Closing applying never
+// (event.ApplyingClosedAt). Closing applying never
 // refuses an answer whose report does not say when it was sent: an answer
 // sent in time and approved after the closure still earns its Ticket, and
 // one the forms service reports late still does.

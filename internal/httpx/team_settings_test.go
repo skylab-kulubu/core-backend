@@ -43,7 +43,7 @@ func (e *delegationEnv) setAttribute(path, name, value string) {
 	}
 }
 
-// The retired members_manage_competitors (Yusuf, 2026-11-23) is no setting
+// The retired members_manage_competitors is no setting
 // any more: the route takes it from nobody, writes nothing and answers
 // without it.
 func TestTeamSettingsRetiredMembersManageCompetitors(t *testing.T) {
@@ -75,8 +75,8 @@ func TestTeamSettingsRetiredMembersManageCompetitors(t *testing.T) {
 	}
 }
 
-// End to end, as main wires it (Yusuf, 2026-11-23: "Ahmet Kaya olsam Yusuf
-// İnan diye birini ekleyebilirim"): a plain member of the Owner team enters
+// End to end, as main wires it (no member adds anyone under any name):
+// a plain member of the Owner team enters
 // and withdraws only themselves, whatever members_manage_competitors an
 // older core left on the Team; the Leader, a coordinator and YK add anyone;
 // "Yarışmaları kim yönetir: Tüm üyeler" lets the members add others too.
@@ -176,7 +176,7 @@ func TestCompetitorWritesAreTheEventManagers(t *testing.T) {
 		}
 	}
 
-	// Editing the Event is not managing its Competitions (Yusuf, 2026-11-23):
+	// Editing the Event is not managing its Competitions:
 	// a GECEKODU member adds only themselves to GECEKODU's Event.
 	gk := e.send(yk, fiber.MethodPost, "/v1/events", `{"name":"Gece","location":"YTÜ","ownerTeam":"GECEKODU"}`)
 	wantStatus(t, "GECEKODU event", gk, fiber.StatusCreated, "")
@@ -199,7 +199,7 @@ func TestCompetitorWritesAreTheEventManagers(t *testing.T) {
 	wantStatus(t, "a member, all members manage", add("member", "mobLeader"), fiber.StatusCreated, "")
 }
 
-// "Yarışmaları kim yönetir" (Yusuf, 2026-10-12 and 2026-10-31): the Team's
+// "Yarışmaları kim yönetir": the Team's
 // manager, its own Leader included, opens its Competitions to all members
 // though the setting widens (ADR-0065's exception for it); a member is
 // refused with a denied row; the other settings and attributes stay; an

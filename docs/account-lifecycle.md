@@ -202,7 +202,7 @@ subject only from a matching Account Center access token and freshly
 authenticated ID token, preserves the same durable request/outbox/marker
 ordering, and never exposes the privileged target-by-ID command.
 
-**Blocking release gate.** The realm has no LDAP or other user-storage federation: 0 components and 0 `federation_link` (checked 2026-09-24). YTÜ sign-in goes through the `OBS` identity provider, which links an identity and imports no directory. A deleted person who signs in again with YTÜ Microsoft therefore gets a new, empty account with a new `sub`. Nothing links it to the old account, and the old marker does not block the new `sub` (Yusuf, 2026-09-24). No production clone is built. Before account deletion is enabled in production:
+**Blocking release gate.** The realm has no LDAP or other user-storage federation: 0 components and 0 `federation_link` (checked 2026-09-24). YTÜ sign-in goes through the `OBS` identity provider, which links an identity and imports no directory. A deleted person who signs in again with YTÜ Microsoft therefore gets a new, empty account with a new `sub`. Nothing links it to the old account, and the old marker does not block the new `sub`. No production clone is built. Before account deletion is enabled in production:
 
 1. The local full harness proves disable, logout, delete and the retry after `404` against a real Keycloak, inside the nine-step saga with its three service checkpoints (ADR-0051; account-erasure ticket 10).
 2. In the same harness, a deleted person signs in again through a fake `OBS` identity provider. The record shows a new `sub`, no block from the old marker and no link to the old data (ticket 10).

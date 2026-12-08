@@ -6,7 +6,7 @@ command: `core-backend management-terms`; routes:
 `/v1/management-memberships` (the panel's handover and extend screen).
 
 **At the end the term is marked; 30 days later its holder leaves the
-Group** (Yusuf, 2026-10-12, changed 2026-11-24; [ADR 0078](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0078-management-memberships-are-marked-at-season-end-and-reviewed-yearly.md)):
+Group** (changed 2026-11-24; [ADR 0078](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0078-management-memberships-are-marked-at-season-end-and-reviewed-yearly.md)):
 
 - 14 days and 1 day before the end, the holder and those over them are
   warned by mail;
@@ -54,8 +54,8 @@ A term's end moves only by an extension or a handover (below), and only
 within a limit: the end of the **next season** (the earliest season that
 starts after the active one ends, or, when no active season has an end
 ahead, the earliest not over yet, even one already begun but not set
-active), or, when no next season is defined, **a year from today**
-(Yusuf, 2026-10-19). The new end must be after now.
+active), or, when no next season is defined, **a year from today**.
+The new end must be after now.
 
 ## The daily job
 
@@ -113,8 +113,8 @@ again at the next check.
 | Term of | Told | Rule |
 |---|---|---|
 | YK, DK (a Privileged root's tree) | the holder; every member of ADMIN's trees and of that root's tree | [ADR 0078](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0078-management-memberships-are-marked-at-season-end-and-reviewed-yearly.md) |
-| a Team's Leader group | the holder; the members of the Leader groups of the **Team above** (when the Team sits under a Team, not an area); every member of YK's trees | Yusuf, 2026-10-19 |
-| the day's expired list, the weekly summary | every member of ADMIN's trees | Yusuf, 2026-10-12 |
+| a Team's Leader group | the holder; the members of the Leader groups of the **Team above** (when the Team sits under a Team, not an area); every member of YK's trees | — |
+| the day's expired list, the weekly summary | every member of ADMIN's trees | — |
 
 Each person gets one mail per warning (one in ADMIN and YK gets one). The
 rosters are read at the run; a roster that cannot be read leaves that
@@ -122,7 +122,7 @@ warning, or the expiry, for the next run.
 
 ## Removal
 
-Yusuf, 2026-11-24 ([ADR 0078](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0078-management-memberships-are-marked-at-season-end-and-reviewed-yearly.md)): an expired management membership
+Since 2026-11-24 ([ADR 0078](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0078-management-memberships-are-marked-at-season-end-and-reviewed-yearly.md)): an expired management membership
 leaves 30 days after its end, whichever management membership it is (YK,
 DK, their Groups, a Team's `LIDERLER` or `KOORDINATORLER`). The 30 days are
 for an extension or a handover.
@@ -295,7 +295,7 @@ tables once an hour (every replica reports the same).
 - **Account erasure** (`anonymize_core`) deletes the person's terms and the
   mails that go to them or name them, and forgets them as the one who
   granted a term. The Team audit rows stay, as all of them do.
-- **Retention** (Yusuf, 2026-10-31): an ended term is kept **three years
+- **Retention**: an ended term is kept **three years
   from `ended_at`**, the day its membership ended (removed through core,
   handed over, or found gone from Keycloak), and then deleted by the
   retention sweep's `management_terms_age` rule
@@ -356,8 +356,7 @@ What matches, and every deviation (benchmarked as the club decided,
   Enterprise editions), tells 72 hours before and then removes the member.
 - **Okta** has time-bound access requests and admin roles, revoked at the
   end.
-- **Deviation 1 (30 days' grace, Yusuf 2026-10-12 and
-  2026-11-24):** at the end, access stays for 30 days: the term is marked
+- **Deviation 1 (30 days' grace):** at the end, access stays for 30 days: the term is marked
   expired, recorded and listed to ADMIN; then core removes the membership
   by itself. Every product looked at removes the access at the end.
   Consequence: an expired member keeps the Group's rights for 30 days (or
@@ -381,5 +380,5 @@ What matches, and every deviation (benchmarked as the club decided,
   season's end; in PIM such an assignment would be permanent unless policy
   forbids it.
 - **Deviation 7:** an extension is bounded by the next season's end, or a
-  year when none is defined (Yusuf, 2026-10-19), not by a policy's maximum
+  year when none is defined, not by a policy's maximum
   duration.
