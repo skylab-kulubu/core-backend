@@ -20,5 +20,6 @@ func ApplyBefore(ctx context.Context, pool *pgxpool.Pool, version int64) error {
 	if err := lock(ctx, conn); err != nil {
 		return err
 	}
-	return applyBefore(ctx, conn, version)
+	_, err = applyBefore(ctx, conn, version)
+	return err
 }

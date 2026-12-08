@@ -2686,16 +2686,87 @@ const LockName = "core-backend migrations"
 // connection leaves the pool and is closed at the end, which releases the
 // lock whatever happened in between.
 func Apply(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := ApplyReport(ctx, pool)
+	return err
+}
+
+// Report is where Apply left the database: the newest version recorded
+// before (From) and after (To; 0 for none), the newest migration the build
+// embeds (Latest), the versions it ran (Applied) and those it found already
+// in the schema and only recorded (Recorded), both empty when there were
+// none. Ahead: the database holds a version newer than the build (the
+// previous image after a rollback); nothing of it is undone.
+type Report struct {
+	From     int64
+	To       int64
+	Latest   int64
+	Applied  []int64
+	Recorded []int64
+	Ahead    bool
+}
+
+// ApplyReport is Apply, saying what it did (the migrate command's report).
+// Applied and Recorded are those of this run, read under the lock. ctx
+// ends the wait for the lock; once it holds the lock the migrations are not
+// cut off by it (a stop signal never leaves one half done).
+func ApplyReport(ctx context.Context, pool *pgxpool.Pool) (Report, error) {
 	held, err := pool.Acquire(ctx)
 	if err != nil {
-		return fmt.Errorf("migrate: connection: %w", err)
+		return Report{}, fmt.Errorf("migrate: connection: %w", err)
 	}
 	conn := held.Hijack()
 	defer conn.Close(context.Background())
 	if err := lock(ctx, conn); err != nil {
-		return err
+		return Report{}, err
 	}
-	return apply(ctx, conn)
+	return apply(context.WithoutCancel(ctx), conn)
+}
+
+// Mode is DATABASE_MIGRATIONS_MODE: whether the server applies the
+// migrations at start-up.
+type Mode string
+
+const (
+	// ModeApply migrates before listening (the default, as before).
+	ModeApply Mode = "apply"
+	// ModeOff starts without touching the schema: the migration job
+	// (`core-backend migrate`) owns it.
+	ModeOff Mode = "off"
+)
+
+// ModeEnv names the variable ModeFromEnv reads.
+const ModeEnv = "DATABASE_MIGRATIONS_MODE"
+
+// ModeFromEnv reads DATABASE_MIGRATIONS_MODE: apply (also when unset) or
+// off. Anything else stops start-up.
+func ModeFromEnv(getenv func(string) string) (Mode, error) {
+	switch mode := Mode(strings.TrimSpace(getenv(ModeEnv))); mode {
+	case "", ModeApply:
+		return ModeApply, nil
+	case ModeOff:
+		return ModeOff, nil
+	default:
+		return "", fmt.Errorf("%s must be apply or off", ModeEnv)
+	}
+}
+
+// OnStartup is the server's step before it listens: with ModeApply it runs
+// Apply; with ModeOff it takes no connection and changes nothing.
+func OnStartup(ctx context.Context, mode Mode, pool *pgxpool.Pool) (ran bool, err error) {
+	if mode != ModeApply {
+		return false, nil
+	}
+	return true, Apply(ctx, pool)
+}
+
+// DatabaseURLFromEnv is the address the migrate command connects with:
+// DATABASE_MIGRATIONS_URL (the role that owns the schema; only the
+// migration job has it) when set, else DATABASE_URL.
+func DatabaseURLFromEnv(getenv func(string) string) string {
+	if url := strings.TrimSpace(getenv("DATABASE_MIGRATIONS_URL")); url != "" {
+		return url
+	}
+	return strings.TrimSpace(getenv("DATABASE_URL"))
 }
 
 // lockRetry is how often a replica that found LockName taken tries again.
@@ -2729,33 +2800,41 @@ func lock(ctx context.Context, conn *pgx.Conn) error {
 	}
 }
 
-func apply(ctx context.Context, conn *pgx.Conn) error {
+func apply(ctx context.Context, conn *pgx.Conn) (Report, error) {
 	return applyBefore(ctx, conn, 0)
 }
 
 // applyBefore is apply with the migrations of version before and later left
 // out, as a release that does not have them yet runs it; 0 leaves none out.
 // The tests start an older image with it (the SkyNotify rename's rollback).
-func applyBefore(ctx context.Context, conn *pgx.Conn, before int64) error {
+func applyBefore(ctx context.Context, conn *pgx.Conn, before int64) (Report, error) {
+	report := Report{Applied: []int64{}, Recorded: []int64{}}
 	if _, err := conn.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			version BIGINT PRIMARY KEY,
 			applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 		)`); err != nil {
-		return fmt.Errorf("schema_migrations: %w", err)
+		return report, fmt.Errorf("schema_migrations: %w", err)
 	}
 
 	files, err := listUp()
 	if err != nil {
-		return err
+		return report, err
 	}
 	if before > 0 {
 		files = slices.DeleteFunc(files, func(f file) bool { return f.version >= before })
 	}
+	if len(files) > 0 {
+		report.Latest = files[len(files)-1].version
+	}
 	applied, err := loadApplied(ctx, conn)
 	if err != nil {
-		return err
+		return report, err
 	}
+	for v := range applied {
+		report.From = max(report.From, v)
+	}
+	report.To = report.From
 
 	for _, f := range files {
 		if applied[f.version] {
@@ -2763,42 +2842,47 @@ func applyBefore(ctx context.Context, conn *pgx.Conn, before int64) error {
 		}
 		present, err := alreadyPresent(ctx, conn, f.version)
 		if err != nil {
-			return fmt.Errorf("fingerprint %d: %w", f.version, err)
+			return report, fmt.Errorf("fingerprint %d: %w", f.version, err)
 		}
 		if present {
 			if err := record(ctx, conn, f.version); err != nil {
-				return err
+				return report, err
 			}
+			report.Recorded = append(report.Recorded, f.version)
+			report.To = max(report.To, f.version)
 			log.Printf("migrate: recorded existing %d", f.version)
 			continue
 		}
 		body, err := fs.ReadFile(db.UpSQL, path.Join("migrations", f.name))
 		if err != nil {
-			return err
+			return report, err
 		}
 		if index, ok := concurrentIndexes[f.version]; ok {
 			if err := dropInvalidIndex(ctx, conn, index); err != nil {
-				return fmt.Errorf("migration %d: %w", f.version, err)
+				return report, fmt.Errorf("migration %d: %w", f.version, err)
 			}
 		}
 		if err := execSQL(ctx, conn, string(body)); err != nil {
-			return fmt.Errorf("migration %d: %w", f.version, err)
+			return report, fmt.Errorf("migration %d: %w", f.version, err)
 		}
 		if _, hasFingerprint := fingerprints[f.version]; hasFingerprint {
 			present, err := alreadyPresent(ctx, conn, f.version)
 			if err != nil {
-				return fmt.Errorf("migration %d postcondition: %w", f.version, err)
+				return report, fmt.Errorf("migration %d postcondition: %w", f.version, err)
 			}
 			if !present {
-				return fmt.Errorf("migration %d postcondition: schema fingerprint is incomplete", f.version)
+				return report, fmt.Errorf("migration %d postcondition: schema fingerprint is incomplete", f.version)
 			}
 		}
 		if err := record(ctx, conn, f.version); err != nil {
-			return err
+			return report, err
 		}
+		report.Applied = append(report.Applied, f.version)
+		report.To = max(report.To, f.version)
 		log.Printf("migrate: applied %d", f.version)
 	}
-	return nil
+	report.Ahead = report.To > report.Latest
+	return report, nil
 }
 
 func Versions() ([]int64, error) {
