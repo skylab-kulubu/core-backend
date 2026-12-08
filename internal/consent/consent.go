@@ -1,5 +1,5 @@
 // Package consent keeps contact consents (ADR-0062, Davet onayı): a person's
-// explicit consent (KVKK art. 5/1) for one purpose: invitations to SKY LAB's
+// explicit consent for one purpose: invitations to SKY LAB's
 // other events and announcements, promotional mails, or keeping a team
 // application for future recruitment (docs/contact-consents.md).
 //
@@ -45,19 +45,18 @@ const (
 	PurposeRecruitmentPool Purpose = "recruitment_pool"
 	// PurposeTeamPage was the consent to be shown on the teams' public
 	// pages (ekip-sayfasi-v1, 2026-10-27 to 2026-10-31). Since 2026-10-31
-	// every member is shown on the club's legitimate interest unless they
-	// object (PurposeTeamPageObjection; Yusuf, lawyer approved), so it is no
-	// longer taken. Its rows stay as proof: an open one changes nothing, and
-	// a withdrawn one was carried over as an objection (migration
-	// 20261031200000, docs/team-page-consent.md).
+	// every member is shown unless they object (PurposeTeamPageObjection),
+	// so it is no longer taken. Its rows stay as proof: an open one changes
+	// nothing, and a withdrawn one was carried over as an objection
+	// (migration 20261031200000, docs/team-page-consent.md).
 	PurposeTeamPage Purpose = "team_page"
 	// PurposeTeamPageObjection is a member's objection to being shown on
-	// their teams' public pages (SkyApp reads core's public rosters;
-	// aydınlatma s6 row 4 b): an open grant hides them, ending it shows them
-	// again. It is not a consent and not a mail: it is kept here for the
-	// same evidence (text, source, client, times), proof and erasure. Only
-	// the person records it, for their own account, in Account Center; no
-	// product records, looks up or mails it. It lasts until it is withdrawn.
+	// their teams' public pages (SkyApp reads core's public rosters): an
+	// open grant hides them, ending it shows them again. It is not a
+	// consent and not a mail: it is kept here for the same evidence (text,
+	// source, client, times), proof and erasure. Only the person records it,
+	// for their own account, in Account Center; no product records, looks
+	// up or mails it. It lasts until it is withdrawn.
 	PurposeTeamPageObjection Purpose = "team_page_objection"
 )
 

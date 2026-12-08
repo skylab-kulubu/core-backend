@@ -279,7 +279,7 @@ What matches:
   count on the review screen).
 - **Cursor pages** keyed by the last id, as Stripe's `starting_after`.
 - **Data minimization**: addresses and names in the answer only, counts in
-  the logs (KVKK md. 4, GDPR art. 5(1)(c)).
+  the logs.
 
 Deviations (all):
 

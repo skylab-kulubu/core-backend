@@ -138,7 +138,7 @@ Every failed pass logs one line, `account erasure worker: account erasure <code>
 
 A request that becomes overdue or goes to manual intervention gets one log line, `account_erasure_attention request_id=… reason=overdue|manual_intervention step=… code=…`, with no subject. It is written once per request and reason while that state lasts, and once more after a restart. Alarm delivery belongs to ops, outside this repository (`ops/wizards/erasure/erasure-alarm.sh`, installed as `skylab-erasure-alarm` with the hourly systemd timer in `ops/wizards/erasure/systemd/`): it reads these gauges from inside core's container over loopback, never through Traefik, and while `overdue` or `manual_intervention` is above zero it mails `/ADMIN` through the rotator's direct SMTP path (ADR-0050), so the alarm arrives even when SkyNotify is the broken service. It mails when the state starts, again at once when either count rises, and once a day while the state lasts; it stays silent while the gauges are absent.
 
-**Completion proof.** A completed request (`created_at`, `completed_at`) and its step rows (`completed_at` per step; `counts` on service steps and on `anonymize_core`, one key, `form_respondents_deleted`) are the KVKK destruction record. They hold no e-mail and no name. They are kept at least three years (KVKK deletion regulation art. 7(3)): no code path deletes these rows, `TestNoCodePathDeletesErasureProof` guards that, and no foreign key cascades into them from anything but their own request. Since they carry no personal data, they need not be deleted after three years either. They carry no Media id either: the upload ids `anonymize_core` records (`account_deletion_media`) each go once `erase_profile_media` has purged or kept their Media, and the database refuses to complete a request while any is left ([`data-lifecycle.md`](data-lifecycle.md)). The proof query, without the subject:
+**Completion proof.** A completed request (`created_at`, `completed_at`) and its step rows (`completed_at` per step; `counts` on service steps and on `anonymize_core`, one key, `form_respondents_deleted`) are the destruction record. They hold no e-mail and no name. They are kept at least three years: no code path deletes these rows, `TestNoCodePathDeletesErasureProof` guards that, and no foreign key cascades into them from anything but their own request. Since they carry no personal data, they need not be deleted after three years either. They carry no Media id either: the upload ids `anonymize_core` records (`account_deletion_media`) each go once `erase_profile_media` has purged or kept their Media, and the database refuses to complete a request while any is left ([`data-lifecycle.md`](data-lifecycle.md)). The proof query, without the subject:
 
 <!-- erasure-proof-query -->
 ```sql
@@ -154,11 +154,11 @@ WHERE request.status = 'completed'
 ORDER BY request.completed_at, request.id, step.completed_at, step.step;
 ```
 
-**Periodic destruction interval.** `PERIODIC_DESTRUCTION_INTERVAL` is the one configured periodic-destruction period (KVKK deletion regulation art. 11): at most six months if the data controller owes a retention and destruction policy, otherwise at most three; 90 days is valid either way. Whether the club or YTÜ is the controller is undecided, so the value is configuration, not code. The backup and log retention caps and every cleanup job this work adds take their period from it. Startup accepts at most 184 days. The retention sweep's periods ([`retention-sweep.md`](retention-sweep.md)) are this interval too; it is read for them whether or not the erasure worker is on, and only while `RETENTION_SWEEP_MODE` is on.
+**Periodic destruction interval.** `PERIODIC_DESTRUCTION_INTERVAL` is the one configured periodic-destruction period; it is configuration, not code. The backup and log retention caps and every cleanup job this work adds take their period from it. Startup accepts at most 184 days. The retention sweep's periods ([`retention-sweep.md`](retention-sweep.md)) are this interval too; it is read for them whether or not the erasure worker is on, and only while `RETENTION_SWEEP_MODE` is on.
 
 ## Deletion notices
 
-The person is told twice, by e-mail, at every address of the pass (KVKK art. 13: the application is answered and its outcome told):
+The person is told twice, by e-mail, at every address of the pass:
 
 | Notice | Template (`SKYNOTIFY_…_TEMPLATE_KEY`) | Sent | Variables |
 |---|---|---|---|

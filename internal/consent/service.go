@@ -911,7 +911,7 @@ func (s *Service) WithdrawForAddress(ctx context.Context, purpose Purpose, rawEm
 }
 
 // WithdrawByStaff ends, on a request the person sent the club by mail
-// (info@yildizskylab.com, aydınlatma s6 §6), every open grant of each of
+// (info@yildizskylab.com), every open grant of each of
 // purposes of the person holding the address (personTarget: the grants
 // given for it, and the own grant of every account holding it with the
 // grants for that account's addresses), as ended by staff (ended_via staff:

@@ -12,7 +12,7 @@ import (
 )
 
 // TeamPageConsents answers who objects to being shown on the team pages
-// (consent.Service.TeamPageDecisions; aydınlatma s6 row 4 b): false for a
+// (consent.Service.TeamPageDecisions): false for a
 // person with an open objection, absent (or true) for everyone else.
 type TeamPageConsents interface {
 	TeamPageDecisions(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error)
@@ -22,13 +22,10 @@ type TeamPageConsents interface {
 // and /leaders, read by SkyApp without a sign-in; the site reads neither) show
 // (docs/team-page-consent.md):
 //
-//   - every member in full, on the club's legitimate interest (Yusuf,
-//     2026-10-31, lawyer approved), unless they object;
+//   - every member in full, unless they object;
 //   - a member who objects (Account Center's switch turned off) nowhere, at
 //     once; on the Board's own roster (a team in or under a YK Privileged
-//     root) a Board member who objects stays by first and last name only:
-//     the Board's names and roles are public on the club's legitimate
-//     interest (s6 row 4 a, KVKK art. 5/2-f; Yusuf, 2026-10-27).
+//     root) a Board member who objects stays by first and last name only.
 type TeamPageVisibility struct {
 	Consents TeamPageConsents
 }

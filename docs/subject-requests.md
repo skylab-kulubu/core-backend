@@ -1,6 +1,6 @@
 # KVKK md. 11 data subject requests
 
-The board (YK) keeps the register of the requests people make about their personal data (KVKK md. 11) in core: each request that reaches `info@yildizskylab.com`, the post or a hand is recorded in the admin panel ("KVKK başvuruları"), with when and how it was answered. The answer is due within 30 days (KVKK md. 13/2; Kurul's Veri Sorumlusuna Başvuru Usul ve Esasları Hakkında Tebliğ md. 6), and the register is what proves it. Decision: Yusuf, 2026-10-27; the procedure is the hub's `notes/hukuki/yk-info-kutusu-yordami-20261027.md`.
+The board (YK) keeps the register of the requests people make about their personal data (KVKK md. 11) in core: each request that reaches `info@yildizskylab.com`, the post or a hand is recorded in the admin panel ("KVKK başvuruları"), with when and how it was answered. The answer is due within 30 days, and the register is what proves it.
 
 ## What a request holds
 
@@ -52,4 +52,4 @@ Three years after the request was answered or rejected ([ADR 0062](https://githu
 
 ## Compared with others
 
-KVKK md. 11/13 and the Tebliğ: 30 days, free, written or electronic answer, a refusal with reasons. Matches: the deadline from receipt, the answer's date and summary, a reasoned refusal as its own status, the channels the club uses among the Tebliğ's (no KEP or e-signature here). OneTrust's DSAR register (and TrustArc, Microsoft Purview DSR) also keep a type, the subject, an identity check, a deadline, an assignee, a status and an audit trail. Deviations: no extension (KVKK has none, unlike GDPR's two months), no intake portal (info@ is entered by hand), no attachments or correspondence (least data), a fixed responder title instead of an assignee, no record of reads.
+The register keeps the deadline from receipt, the answer's date and summary, a reasoned refusal as its own status, and the channels the club uses (no KEP or e-signature here). OneTrust's DSAR register (and TrustArc, Microsoft Purview DSR) also keep a type, the subject, an identity check, a deadline, an assignee, a status and an audit trail. Deviations: no extension, no intake portal (info@ is entered by hand), no attachments or correspondence (least data), a fixed responder title instead of an assignee, no record of reads.

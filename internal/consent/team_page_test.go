@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// The team page objection (s6 row 4 b) is the person's own, on their
+// The team page objection is the person's own, on their
 // account, and is about publishing on the web, not mails: no product
 // records it and no mail route serves it. The team_page consent before it
 // is no longer taken; its text stays for the rows kept as proof.

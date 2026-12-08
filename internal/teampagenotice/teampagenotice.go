@@ -5,9 +5,9 @@
 // show only those who consent. One mail per person, however many pages list
 // them; a ledger (team_page_notices) keeps anyone from getting it twice.
 //
-// It is a transactional mail (SkyNotify's islem stream, KVKK art. 10): it tells
-// a person of a change in how their own data is published. Nothing
-// promotional goes into it.
+// It is a transactional mail (SkyNotify's islem stream): it tells a person
+// of a change in how their own data is published. Nothing promotional goes
+// into it.
 package teampagenotice
 
 import (

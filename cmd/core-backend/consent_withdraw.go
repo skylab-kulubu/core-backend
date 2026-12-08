@@ -18,7 +18,7 @@ import (
 )
 
 // The staff withdrawal (docs/contact-consents.md, "Withdrawal by mail"): a
-// person asked by mail to info@yildizskylab.com (aydınlatma s6 §6) that their
+// person asked by mail to info@yildizskylab.com that their
 // consent end. Yusuf runs it inside the core container, the address on
 // standard input, so that it is in no process list, shell history or log:
 //
