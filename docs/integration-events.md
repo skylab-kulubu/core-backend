@@ -362,7 +362,8 @@ published there yet (`KK_TO_RMQ_ADMIN_RESOURCES=USER,GROUP`). The handler:
   `EVENTS_PUBLISH_ENABLED=true` ([core-events.md](core-events.md)): the
   person of a user event above, of an admin's `USER` event and of an admin
   `GROUP_MEMBERSHIP` event (a person added to or removed from a Group;
-  the provider publishes it and ops bind
+  the provider publishes it once `KK_TO_RMQ_ADMIN_RESOURCES` includes it,
+  not yet in production, and ops bind
   `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.*`), in the event's
   transaction; a `GROUP DELETE` brings the hourly pass forward.
 

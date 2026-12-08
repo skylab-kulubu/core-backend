@@ -321,14 +321,14 @@ records without acting).
 Keycloak's own events follow the same pattern: its provider writes each
 event to an outbox in the transaction of the change and publishes it with
 publisher confirms, retrying until the broker confirms (provider 3.6.0, in
-production since 2026-12-05; e-skylab-keycloak
-`docs/keycloak-events-to-rabbitmq.md`).
+production since 2026-12-05; [Keycloak events to RabbitMQ](https://github.com/skylab-kulubu/e-skylab-keycloak/blob/main/docs/keycloak-events-to-rabbitmq.md)).
 
 Deviations: production does not publish `GROUP_MEMBERSHIP` yet
 (`KK_TO_RMQ_ADMIN_RESOURCES=USER,GROUP`), and Keycloak raises no event at
-all for some changes (a membership an identity provider mapper gives at
-sign-in, the members of a deleted Group): those reach core through the
-hourly pass.
+for some changes (a membership an identity provider mapper gives at
+sign-in; the members of a deleted Group, for whom only the Group's
+`GROUP DELETE` comes, which brings the pass forward): those reach core
+through the hourly pass.
 
 ## Rolling back
 
