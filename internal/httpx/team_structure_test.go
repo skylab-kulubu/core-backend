@@ -141,7 +141,7 @@ func TestSubTeamCreate(t *testing.T) {
 		fiber.StatusForbidden, "")
 }
 
-// The names a Sub-team never gets (#227 review Y1 and Y2): a Leader
+// The names a Sub-team never gets: a Leader
 // group's, one that looks like it, a reserved or malformed one, one another
 // Group, a record of core or a retired code holds. YK is refused the same.
 func TestSubTeamCreateNames(t *testing.T) {
@@ -150,7 +150,7 @@ func TestSubTeamCreateNames(t *testing.T) {
 	e.codes.Hold("EVENTLAB")
 	e.codes.HoldAs(teamcode.RecordTemplateBinding, "BOUNDLAB")
 	// A code only the CMS, Forms or a site names, written to the retired
-	// codes by ticket 03's report (--seed-retired).
+	// codes by the team structure report (--seed-retired).
 	e.retire("CMSLAB")
 	for _, as := range []string{"webLeader", "yk"} {
 		for code, want := range map[string]struct {
@@ -254,7 +254,7 @@ func TestTeamCodeChange(t *testing.T) {
 	}
 }
 
-// A code core's records name is not changed (S9): the answer names the
+// A code core's records name is not changed: the answer names the
 // kinds of record, never one. Nothing is retired or renamed.
 func TestTeamCodeInUse(t *testing.T) {
 	t.Parallel()
@@ -291,7 +291,7 @@ func TestTeamCodeOfACoOrganizerInUse(t *testing.T) {
 }
 
 // A Sub-team never takes a Leader group's name, nor one that looks like it,
-// nor a taken one (#227 review Y1: a Sub-team made KOORDINATORLER would
+// nor a taken one (a Sub-team made KOORDINATORLER would
 // make its members Leaders of the Team above).
 func TestTeamCodeChangeNames(t *testing.T) {
 	t.Parallel()
@@ -320,7 +320,7 @@ func TestTeamCodeChangeNames(t *testing.T) {
 
 // Whoever manages a Sub-team strictly deletes it, with every Sub-team and
 // Leader group under it, once nobody is in any of them and core's records
-// name none of their codes (S10). Every code given up is retired.
+// name none of their codes. Every code given up is retired.
 func TestTeamDelete(t *testing.T) {
 	t.Parallel()
 	e := newDelegationEnv(t, delegationSetup{on: true})

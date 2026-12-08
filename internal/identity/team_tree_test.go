@@ -235,7 +235,7 @@ func (l *snapshotThenBlock) ListGroups(context.Context) ([]Group, error) {
 	return snap, nil
 }
 
-// A read in flight across a write and ForgetAll (review of #305): it may
+// A read in flight across a write and ForgetAll: it may
 // have read Keycloak before the write, so the decision after the write
 // reads again and the old answer is not kept.
 func TestTeamTree_ForgetAllDuringInFlightRead(t *testing.T) {

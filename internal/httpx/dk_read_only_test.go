@@ -12,7 +12,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 )
 
-// grup-yonetimi GY1 (ticket 08): DK reads everything and the Team audit
+// DK reads everything and the Team audit
 // record, and changes nothing; ADMIN and YK change DK's membership.
 
 // withBoards adds /ADMIN and /UYELER/DK to the delegation realm, with an
@@ -34,7 +34,7 @@ func (e *delegationEnv) withBoards() {
 // token carries, in every mode, what production's Keycloak seeds today
 // (every role of the contract, url:moderator and url:access included) and
 // the new global:read and audit:read: the code must not rely on Keycloak
-// taking DK's write roles off (review of #244, A2).
+// taking DK's write roles off.
 func (e *delegationEnv) boardToken(name string, mode authz.RoleMode) string {
 	e.t.Helper()
 	mine, err := e.dir.GroupsForUser(context.Background(), e.people[name])

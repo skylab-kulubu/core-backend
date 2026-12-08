@@ -10,7 +10,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
-// Undoing a cancellation (ADR 0066 addendum 2026-10-19, ticket 15): always
+// Undoing a cancellation (ADR 0066): always
 // possible, back to published, everything as before.
 func TestEventUncancel(t *testing.T) {
 	t.Parallel()

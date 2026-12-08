@@ -13,8 +13,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 )
 
-// Team structure (docs/team-delegation.md "Team structure", ADR 0065
-// ticket 05): a Team's manager opens a Sub-team under it, and whoever
+// Team structure (docs/team-delegation.md "Team structure",
+// ADR 0065): a Team's manager opens a Sub-team under it, and whoever
 // manages a Sub-team strictly changes its code or deletes it. Privileged
 // does the same on every Team. Every check and the Keycloak write run under
 // the Team code lock, with the Groups read again by id inside it.
@@ -62,7 +62,7 @@ const maxDisplayName = 80
 // Privileged under any Team, a Leader (delegation on) under a Team they
 // manage (authz.Policy.Manages). The code passes the name rule and is free
 // everywhere; a leader subgroup's name, or one that only looks like one, is
-// refused (a Leader group is made by naming a Leader, ticket 06). The
+// refused (a Leader group is made by naming a Leader). The
 // Team structure limits hold for every caller. The Sub-team is created with
 // its display names in one Keycloak write, a team.create row.
 func (s *service) CreateSubTeam(ctx context.Context, p authz.Principal, parentRef string, in NewSubTeam) (Group, error) {
@@ -150,7 +150,7 @@ func (s *service) createSubTeam(ctx context.Context, records teamcode.Records, p
 // TEAM_DELEGATION_LEADER_CODES on (authz.Policy.ChangesTeamCode), refused
 // with team_code_privileged_only otherwise. The new code passes the name rule and is free everywhere, as a
 // create's; the old one is retired with the write, and refused with
-// code_in_use while core's records still name it (S9). Every kept Group
+// code_in_use while core's records still name it. Every kept Group
 // read is forgotten: the Team's path, and every path under it, changed.
 func (s *service) ChangeTeamCode(ctx context.Context, p authz.Principal, groupRef, code string) (Group, error) {
 	var updated Group
@@ -248,7 +248,7 @@ func (s *service) changeTeamCode(ctx context.Context, records teamcode.Records, 
 
 // subTeamCode refuses, beside the name rule, the names a Team structure
 // write never gives: a leader subgroup's (a Leader group is made only by
-// naming a Leader, ticket 06; #227 review Y1) and one that only looks like
+// naming a Leader) and one that only looks like
 // one (LIDERLER-ESKI: a reader of paths by substring, such as the CMS's
 // Teams rule, could take its members for Leaders).
 func (s *service) subTeamCode(parentPath, code string) error {

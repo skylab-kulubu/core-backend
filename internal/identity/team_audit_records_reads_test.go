@@ -43,7 +43,7 @@ func (c *countedGroups) reset() (gets, list int) {
 // A page's current paths: a subtree query reuses the list it read and
 // reads no Group again; otherwise each Group is read by its id, never a
 // list of the realm, which Keycloak builds one Group's children at a time
-// (review of #333, T2). A handover row names its successor (T3).
+// A handover row names its successor.
 func TestTeamAuditRecordsReadGroupsOnce(t *testing.T) {
 	t.Parallel()
 	m := identity.NewMemory()
@@ -96,7 +96,7 @@ func TestTeamAuditRecordsReadGroupsOnce(t *testing.T) {
 			t.Fatalf("%s: %d rows, want %d", name, len(page.Items), rows)
 		}
 		for _, item := range page.Items {
-			// T3: a handover names its successor; no other row has one.
+			// A handover names its successor; no other row has one.
 			if item.Action == string(teamaudit.ActionTermHandover) {
 				if item.Successor == nil || item.Successor.ID != successor || item.Successor.DisplayName != "Halef Kişi" {
 					t.Fatalf("%s: handover's successor %+v", name, item.Successor)

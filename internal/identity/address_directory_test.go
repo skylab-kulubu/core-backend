@@ -210,7 +210,7 @@ func TestMemoryAddressDirectory(t *testing.T) {
 
 // The person card's ownership search asks Keycloak for the address as a
 // Primary e-mail and as each address attribute, the Club e-mail included
-// (ADR-0100, K8), and keeps only the rows that hold it, whatever the search
+// (ADR-0100), and keeps only the rows that hold it, whatever the search
 // matched.
 func TestKeycloakAddressHoldersCountTheClubEmail(t *testing.T) {
 	t.Parallel()

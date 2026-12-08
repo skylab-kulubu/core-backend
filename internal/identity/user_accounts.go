@@ -455,7 +455,7 @@ var (
 
 // everyonesRealmRoles are the realm roles that make nobody privileged
 // (authz.EveryonesRealmRoles: the default role's Keycloak parts and the
-// Java era's USER, which /UYELER holds until the role cleanup's F3;
+// Java era's USER, which /UYELER holds until a later role cleanup step;
 // ADR-0076). default-roles-<realm> is matched by its prefix.
 var everyonesRealmRoles = authz.EveryonesRealmRoles()
 
@@ -768,7 +768,7 @@ func IsSchoolDomain(address string) bool {
 // IsClubDomain reports whether the address is on the club's domain
 // (yildizskylab.com or a subdomain), where the Club e-mail, an alias of the
 // shared info@ box, lives: never a Personal or Primary e-mail (ADR-0100,
-// 2026-12-03 addendum; ADR-0083 decision 7).
+// ADR-0083).
 func IsClubDomain(address string) bool {
 	domain := addressDomain(address)
 	return domain == "yildizskylab.com" || strings.HasSuffix(domain, ".yildizskylab.com")

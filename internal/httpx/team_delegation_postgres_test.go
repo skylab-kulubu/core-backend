@@ -30,7 +30,7 @@ func (s slowAdds) AddMember(ctx context.Context, groupID string, userID uuid.UUI
 	return s.Memory.AddMember(ctx, groupID, userID)
 }
 
-// Delegated writes cannot use up core's database pool (review of #235, B2):
+// Delegated writes cannot use up core's database pool:
 // with a pool of 4, eight callers who lead nothing and six Leaders writing
 // at once all finish in bounded time, an unrelated query does not wait for
 // them, every refusal keeps its denied row and every Leader's add is made

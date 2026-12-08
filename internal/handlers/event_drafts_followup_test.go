@@ -17,7 +17,7 @@ import (
 )
 
 // Draft visibility on the Competitor, certificate, mail list and Ticket
-// paths (ADR 0066, SPEC §2.4, ticket 03 follow-up): a draft does not exist
+// paths (ADR 0066): a draft does not exist
 // for who may not see it, and a published Event with Competitors does not
 // become a draft again.
 

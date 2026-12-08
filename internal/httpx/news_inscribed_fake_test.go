@@ -51,7 +51,7 @@ type fakeRecord struct {
 	archived bool
 }
 
-// The v3 definition's fields (spec §4.2, ticket 07).
+// The v3 definition's fields (spec §4.2).
 var newsV3Fields = map[string]bool{"title": true, "summary": true, "body": true, "heroImage": true, "heroAlt": true,
 	"gallery": true, "attachments": true, "links": true, "cta": true, "tags": true, "author": true, "featured": true,
 	"featuredUntil": true, "kind": true, "publishedAt": true, "expiresAt": true, "ownerTeam": true, "ownerTeamName": true,

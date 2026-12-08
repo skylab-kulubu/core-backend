@@ -76,8 +76,7 @@ func leaderGroupID(t *testing.T, dir *identity.Memory) string {
 }
 
 // A Team's settings written through one core process reach the other's
-// Owner team tree: its next decision reads the new setting
-// (horizontal-scale ticket 38).
+// Owner team tree: its next decision reads the new setting.
 func TestTeamSettingsOnOneReplicaReachTheOthersTeamTree(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -100,7 +99,7 @@ func TestTeamSettingsOnOneReplicaReachTheOthersTeamTree(t *testing.T) {
 
 // A Leader taken out of their Leader group through one core process no
 // longer leads in the other at its next request; someone else's kept
-// answers stay (horizontal-scale ticket 38).
+// answers stay.
 func TestMembershipWriteOnOneReplicaReachesTheOthersDelegation(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

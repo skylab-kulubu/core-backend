@@ -17,8 +17,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// POST /v1/events/{id}/certificates/rescan (certificate × session ticket 03;
-// docs/certificate-rule.md): 403 for who may not issue, 409 while the
+// POST /v1/events/{id}/certificates/rescan
+// (docs/certificate-rule.md): 403 for who may not issue, 409 while the
 // attendance is open, 202 with the batch, then 200 with queued 0 and no
 // batch.
 func TestCertificateRescanHTTP(t *testing.T) {

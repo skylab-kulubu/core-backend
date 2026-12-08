@@ -13,12 +13,12 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// Team Leaders (docs/team-delegation.md "Leaders", ADR 0065 ticket 06):
+// Team Leaders (docs/team-delegation.md "Leaders", ADR 0065):
 // whoever manages a Team strictly names and removes its Leaders and
 // Coordinators. The Leader group (LIDERLER, KOORDINATORLER) is opened by
 // core, right under the Team, when its first Leader is named: the only way
 // a Group gets a leader subgroup's name once delegation is on. Nobody
-// changes the Leaders of their own Team (S2), and a top Team's only
+// changes the Leaders of their own Team, and a top Team's only
 // Privileged.
 
 // TeamLeader is one Leader or Coordinator of a Team (GET
@@ -344,8 +344,7 @@ func (s *service) leaderWrite(ctx context.Context, action teamaudit.Action, team
 // leaderGroupsByLeadersRoute refuses a leader subgroup's name on the
 // Privileged Group routes (POST /v1/groups, a rename through PATCH) once
 // team delegation is on: a Leader group is then made only by naming a
-// Leader (AddTeamLeader), Privileged's too (ticket 06, the exception of
-// ticket 01 ends). Off, they make one as before.
+// Leader (AddTeamLeader), Privileged's too. Off, they make one as before.
 func (s *service) leaderGroupsByLeadersRoute(name string) error {
 	if !s.delegation.On() || !slices.Contains(authz.DefaultPolicy().LeaderSubgroups, name) {
 		return nil

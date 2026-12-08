@@ -72,7 +72,7 @@ func TestSharedGroupCacheAppliesWhatAnotherProcessSaid(t *testing.T) {
 }
 
 // A NOTIFY that fails is logged by its class only: the pool's connection
-// error names the user, the database and the address (review T2).
+// error names the user, the database and the address.
 func TestSharedGroupCacheLogsNoConnectionDetails(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex

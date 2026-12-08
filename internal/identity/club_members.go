@@ -17,11 +17,10 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// The club membership question (docs/club-members.md; sky_lab_genel
-// .scratch/ortak-kutu bilet 11): SkyMail's service account asks, for the
+// The club membership question (docs/club-members.md): SkyMail's service account asks, for the
 // people it gives a club address to, whether each is a Member (in the
 // /UYELER tree), in YK, and whether their account is enabled, and lists YK.
-// A platform user read (ADR-0071 karar 3); core decides nothing with it.
+// A platform user read (ADR-0071); core decides nothing with it.
 
 const (
 	// ClubMembersRoot is the Group whose tree holds the club's Members

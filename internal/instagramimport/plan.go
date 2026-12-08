@@ -1,12 +1,12 @@
 // Package instagramimport imports the club's past Events from its Instagram
-// account (content platform ticket 03, docs/instagram-import.md). It reads
+// account (docs/instagram-import.md). It reads
 // the plan the local preparation script writes after a person reviewed every
 // post (format skylab-instagram-import-plan, version 1) and writes each Event
 // through the Event and Media services, as the panel would: published, in
 // the past, owned by YK, with no form, no capacity and no mail.
 //
 // The command is `core-backend import-instagram` (cmd/core-backend). The
-// plan's News rows are kept as written for ticket 19, which imports them
+// plan's News rows are kept as written for the News import, which reads them
 // with the same package, pacing and Media upload (Uploader).
 package instagramimport
 
@@ -65,7 +65,7 @@ type Plan struct {
 	// for the reviewed decisions.
 	SHA256 string
 	Events []Event
-	// News are the plan's News rows as written: ticket 19 reads them; the
+	// News are the plan's News rows as written: the News import reads them; the
 	// Event import only counts them.
 	News []json.RawMessage
 	// Withheld counts the images left out because the reviewer marked a

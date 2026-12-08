@@ -40,7 +40,7 @@ func reminderApp(e *draftEnv, rem *reminders, ident authn.Identity) *fiber.App {
 	return a
 }
 
-// The panel's switch (ticket 07): whoever may edit the Event cancels the
+// The panel's switch: whoever may edit the Event cancels the
 // reminders of its form or of a Session's.
 func TestFeedbackCloseEndpoints(t *testing.T) {
 	t.Parallel()
