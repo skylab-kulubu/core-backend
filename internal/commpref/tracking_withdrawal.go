@@ -18,13 +18,13 @@ import (
 	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
-// Not started since B9 (ADR-0074, 2026-11-24 addendum: every mail is
+// Not started since 2026-11-24 (ADR-0074: every mail is
 // tracked, an objection no longer stops it): core queues no withdrawal and
 // main runs no worker. The code and the queue table stay until the old
 // tracking rows are dealt with; see docs/communication-preferences.md.
 //
-// The withdrawal tells SkyNotify that a person turned tracking off (hub ticket
-// 16, SkyNotify's ticket 14c): SkyNotify closes every tracking token of their
+// The withdrawal tells SkyNotify that a person turned tracking off:
+// SkyNotify closes every tracking token of their
 // mail and deletes their openings and clicks; their old mail's links still
 // redirect. One way, core → SkyNotify, through the outbox Apply writes:
 //

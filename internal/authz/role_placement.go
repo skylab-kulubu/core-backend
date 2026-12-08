@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Role placement (rol-temizligi K4, S5; ticket 06; Microsoft Entra's
+// Role placement (Microsoft Entra's
 // model: access through groups, never a role on a person). A client role is
 // mapped to four kinds of Group only:
 //
@@ -14,7 +14,7 @@ import (
 //   - a top Team's Leader group (/UYELER/<area>/<team>/LIDERLER or
 //     KOORDINATORLER): what every Leader of the Team gets;
 //   - a top Team itself (/UYELER/<area>/<team>), an app role only
-//     (ClassifyRole; ekip-yetkileri ticket 04, ADR 0065 addendum): what
+//     (ClassifyRole; ADR 0065): what
 //     every member of the Team and its Sub-teams gets, Forms' seat and
 //     SkyNotify's access. An admin role, or one nobody has classified, would
 //     make the Team a Protected group, so it is refused there

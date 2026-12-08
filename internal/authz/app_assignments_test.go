@@ -22,9 +22,8 @@ func TestParseAppAssignments(t *testing.T) {
 }
 
 // The panel assigns exactly core's app roles: the catalogue
-// (config/app-assignments.json, ticket 03's copy once it exists) and
-// AppRoles name the same (client, role) pairs (ticket 15 "Liste
-// karşılaştırma testi").
+// (config/app-assignments.json) and
+// AppRoles name the same (client, role) pairs.
 func TestAppCatalogueIsAppRoles(t *testing.T) {
 	t.Parallel()
 	apps, err := LoadApps()

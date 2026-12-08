@@ -324,7 +324,7 @@ func TestPostgresCopyIsOneTransaction(t *testing.T) {
 	}
 }
 
-// Into another Owner team (ticket 16) the template binding follows the
+// Into another Owner team the template binding follows the
 // binding rule for that team: a template of the source's team stays
 // behind, one of no team comes along.
 func TestPostgresCopyIntoAnotherTeam(t *testing.T) {

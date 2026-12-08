@@ -93,7 +93,7 @@ func asyncAPIExamples(t *testing.T, file string) []asyncAPIExample {
 	return out
 }
 
-// Every example of core's own asyncapi.json (ADR-0071, 2026-12-04 addendum)
+// Every example of core's own asyncapi.json (ADR-0071)
 // on a queue core consumes goes through that queue's decoder, as the broker
 // would hand it over, and through the queue's reading of it: the catalog says
 // what core reads, and core reads it. CI checks the examples against the

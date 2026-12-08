@@ -18,10 +18,10 @@ func membershipTemplateKeys(sky *mail.SkyNotify, lookup func(string) (string, bo
 	sky.GroupMembershipTemplateKey = templateKey(lookup, "SKYNOTIFY_GROUP_MEMBERSHIP_TEMPLATE_KEY", mail.DefaultGroupMembershipTemplateKey)
 	// The privilege notice (docs/privilege-change-mail.md) the same way.
 	sky.PrivilegeNoticeTemplateKey = templateKey(lookup, "SKYNOTIFY_PRIVILEGE_NOTICE_TEMPLATE_KEY", mail.DefaultPrivilegeNoticeTemplateKey)
-	// The Event status mails (docs/event-cancel.md, ticket 14) the same way.
+	// The Event status mails (docs/event-cancel.md) the same way.
 	sky.EventCancelledTemplateKey = templateKey(lookup, "SKYNOTIFY_EVENT_CANCELLED_TEMPLATE_KEY", mail.DefaultEventCancelledTemplateKey)
 	sky.EventReinstatedTemplateKey = templateKey(lookup, "SKYNOTIFY_EVENT_REINSTATED_TEMPLATE_KEY", mail.DefaultEventReinstatedTemplateKey)
-	// The feedback mails (docs/event-feedback.md, ticket 06) the same way.
+	// The feedback mails (docs/event-feedback.md) the same way.
 	sky.FeedbackRequestTemplateKey = templateKey(lookup, "SKYNOTIFY_FEEDBACK_REQUEST_TEMPLATE_KEY", mail.DefaultFeedbackRequestTemplateKey)
 	sky.FeedbackReminderTemplateKey = templateKey(lookup, "SKYNOTIFY_FEEDBACK_REMINDER_TEMPLATE_KEY", mail.DefaultFeedbackReminderTemplateKey)
 	// The management term mails (docs/management-membership-terms.md) the

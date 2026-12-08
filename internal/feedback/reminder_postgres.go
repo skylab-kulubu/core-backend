@@ -9,9 +9,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// The feedback reminder (ticket 07, docs/event-feedback.md): three days
+// The feedback reminder (docs/event-feedback.md): three days
 // after a feedback mail went, one reminder with the same links, to whom has
-// not answered; never once the form closed (decision S3).
+// not answered; never once the form closed.
 
 const (
 	// ReminderDelay is how long after a feedback mail went its reminder
@@ -31,7 +31,7 @@ const (
 // PlanReminders first cancels for good the reminders of the forms whose
 // closing time came (a closed form's invites are never reminded, even if it
 // opens again). Then it queues the reminders that are due at now: one
-// reminder a Ticket a day (ADR 0069 decision 9: the reminder is one mail
+// reminder a Ticket a day (ADR 0069: the reminder is one mail
 // too), ReminderDelay after the day's last feedback mail went (within
 // ReminderWindow), with the targets of all that day's mails whose invite is
 // neither answered, reminded nor cancelled. A person who got the morning's

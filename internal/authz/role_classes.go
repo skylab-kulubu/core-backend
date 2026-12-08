@@ -5,8 +5,7 @@ import (
 	"strings"
 )
 
-// Role classes (ADR 0065 decision 10, addendum of 2026-10-12; Yusuf:
-// "sektör nasılsa öyle", Microsoft Entra's model). A Keycloak client role
+// Role classes (ADR 0065; the industry's model, as in Microsoft Entra). A Keycloak client role
 // is one of two classes, named by its (client, role) pair, never by its
 // name alone:
 //
@@ -145,10 +144,9 @@ func SiteClients() []string {
 //   - every Site client's content:read: reading.
 //
 // news:read, planned for /UYELER (duyuru-haber), joins when it exists. The
-// broker's read-token left the list (ekip-yetkileri ticket 15, YETKI-MATRISI
-// §6.4): no app reads it, and it lets its holder read the identity provider
+// broker's read-token left the list: no app reads it, and it lets its holder read the identity provider
 // token Keycloak stored for them. skycloud:access stays unclassified until
-// it is known whether it opens other people's files (ticket 15). The panel
+// it is known whether it opens other people's files. The panel
 // assigns exactly these roles (config/app-assignments.json, LoadApps).
 func AppRoles() []RoleRef {
 	out := []RoleRef{

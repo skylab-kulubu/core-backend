@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// The feedback mail (ticket 06, docs/event-feedback.md): which targets are
+// The feedback mail (docs/event-feedback.md): which targets are
 // due, the queue of mails, one per Ticket, and the targets each carries.
 
 const (
@@ -49,7 +49,7 @@ type Mail struct {
 	ID       uuid.UUID
 	EventID  uuid.UUID
 	TicketID uuid.UUID
-	// Kind is KindRequest, the form's mail, or KindReminder (ticket 07).
+	// Kind is KindRequest, the form's mail, or KindReminder.
 	Kind string
 	// EventDayID is the day the schedule's mail gathers (nil for a manual
 	// mail, or the Event's form of an Event without a day).
@@ -93,7 +93,7 @@ type dueTarget struct {
 	EndsAt  time.Time
 }
 
-// eventEndsSQL is an Event's end (bilet 02's expression): its end date,
+// eventEndsSQL is an Event's end: its end date,
 // else a day after its start; NULL when it has neither.
 const eventEndsSQL = `COALESCE(e.end_date, e.start_date + interval '24 hours')`
 

@@ -238,7 +238,7 @@ func (t *Tree) Resolve(e Explicit, m Membership, c Category) Value {
 }
 
 // ResolveChosen is the value of category c for a recipient the sender chose
-// (ADR 0072 karar 3, Dynamics' nonrestrictive purpose): only the person's
+// (ADR 0072; Dynamics' nonrestrictive purpose): only the person's
 // own "off" holds a mail back. The master switch and the explicit choices
 // are read as Resolve reads them (the most specific choice of the kind from
 // the team up through the teams above it wins), but every default counts

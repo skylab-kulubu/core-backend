@@ -26,7 +26,7 @@ const (
 // Respondent is who an answer names: what the Ticket rule writes a Ticket
 // for. Resolving it (ResolveRespondents) and writing the Ticket
 // (RecordRespondents) are apart, so that a later step may keep the
-// respondent and write the Ticket afterwards (hub bilet 04).
+// respondent and write the Ticket afterwards.
 type Respondent struct {
 	Source string
 	UserID *uuid.UUID

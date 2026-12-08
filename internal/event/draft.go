@@ -21,7 +21,7 @@ var (
 	ErrHasCompetitors = fmt.Errorf("event: has competitors: %w", ErrConflict)
 	// ErrNotDraft refuses to delete (archive) a published or cancelled
 	// Event for who does not hold event:manage (problem code
-	// event_not_draft; ADR 0066, decision 3).
+	// event_not_draft; ADR 0066).
 	ErrNotDraft = fmt.Errorf("event: not a draft: %w", ErrConflict)
 )
 

@@ -24,7 +24,7 @@ import (
 )
 
 // The erase_profile_media step erases the uploads anonymize_core recorded
-// (media redesign ticket 07) as well as the profile picture.
+// as well as the profile picture.
 
 // recordsFixture is a person being erased, core's Postgres store and the
 // public and private buckets.
@@ -633,7 +633,7 @@ func TestEraseProfileMediaKeepsAProfilePictureACMSPageUses(t *testing.T) {
 
 // A legacy upload nothing used when anonymize_core recorded it, but that a
 // CMS page uses by the time erase_profile_media runs, is club content after
-// all (decision E1, read again under the purge's locks): its record goes
+// all (read again under the purge's locks): its record goes
 // without a purge, the file stays, and the request completes past the
 // completion guard.
 func TestEraseProfileMediaKeepsARecordedLegacyUploadUsedSince(t *testing.T) {

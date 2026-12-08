@@ -158,7 +158,7 @@ func TestAccountCenterLink(t *testing.T) {
 }
 
 // goldenFormatOne is a format 1 token that main signed before the key ring
-// (abonelik-cikisi 13) with testKey(): every link already mailed looks like
+// existed, with testKey(): every link already mailed looks like
 // it, and must keep reading.
 const goldenFormatOne = "AXUBbxwtPktaTG2Of5ChssPU5QIBBCQyYjBmOGE0ZS0wZjRjLTRhNDMtOWIwYi0xZDFlMmYzYTRiNWNqYVfXkwjP-gPq6nRmOXl3"
 

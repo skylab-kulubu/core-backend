@@ -32,7 +32,7 @@ import (
 //	core-backend import-instagram -plan <plan.json> -media <package folder> -actor <person id or e-mail>
 //	    [-since YYYY-MM-DD] [-expect-sha256 <hex>] [-part events|news] [-apply]
 //
-// -part news imports the plan's News instead (ticket 19,
+// -part news imports the plan's News instead (see
 // instagram_import_news.go).
 //
 // It reads the same environment as the server, so it runs inside the core

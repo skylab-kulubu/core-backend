@@ -289,7 +289,7 @@ func TestAudienceMembers(t *testing.T) {
 		t.Fatalf("a person core has no row for is named by Keycloak: %+v", back)
 	}
 	// Every recipient passed the e-mail preference (masterOff and clubOff
-	// are left out): the channels SkyNotify may use are e-mail (ticket 06).
+	// are left out): the channels SkyNotify may use are e-mail.
 	for _, r := range page.Items {
 		if !slices.Equal(r.AllowedChannels, []Channel{ChannelEmail}) {
 			t.Fatalf("%s allowedChannels = %v, want [email]", r.UserID, r.AllowedChannels)
@@ -405,7 +405,7 @@ func TestAudienceTwoTeamsOnce(t *testing.T) {
 	}
 }
 
-// Faz 1 (ADR 0067 karar 3): only public records exist, so only herkes is
+// Faz 1 (ADR 0067): only public records exist, so only herkes is
 // accepted; an absent visibility is herkes.
 func TestAudienceFaz1VisibilityIsPublicOnly(t *testing.T) {
 	f := newAudienceFixture(t, false)

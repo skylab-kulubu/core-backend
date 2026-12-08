@@ -77,7 +77,7 @@ func ViewerAbilities() []string {
 // viewer is what p may do on e: each key the decision its endpoint takes.
 // Four read more than one decision: event.manageOrganizers also
 // EVENT_CO_ORGANIZERS_WRITE; event.delete also that only event:manage
-// archives a published or cancelled Event (Delete, ADR 0066 decision 3);
+// archives a published or cancelled Event (Delete, ADR 0066);
 // certificate.template.assign also that who may edit the Event binds its
 // template (docs/certificate-event-templates.md); door.checkIn also the
 // Team door scan of the organizer teams whose membership counts for p

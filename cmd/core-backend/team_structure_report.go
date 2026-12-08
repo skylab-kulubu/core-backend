@@ -19,8 +19,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 )
 
-// The team structure report (docs/team-structure-report.md; ekip-yetki-devri
-// ticket 03) reads the realm's Group tree and core's own records before team
+// The team structure report (docs/team-structure-report.md)
+// reads the realm's Group tree and core's own records before team
 // delegation is switched on, and lists what delegation would get wrong. It
 // runs inside the core container, beside the server (the binary is
 // /app/core-backend):
@@ -856,8 +856,8 @@ func (r *teamStructureReport) codes(codes []unmatchedCode, skipped []skippedCode
 	}
 }
 
-// gate is the line team delegation's switch waits on (ticket 03, review of
-// #227 Y3): (c) and (i) empty or decided.
+// gate is the line team delegation's switch waits on:
+// (c) and (i) empty or decided.
 func (r *teamStructureReport) gate() {
 	r.printf("\ndelegation gate (TEAM_DELEGATION=on): (c) %d, (i) %d; both 0, or every row decided\n", r.duplicateCodes, r.slashCount)
 }

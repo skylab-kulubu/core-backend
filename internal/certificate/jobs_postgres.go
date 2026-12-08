@@ -136,7 +136,7 @@ func (s *PostgresStore) ClaimJobs(ctx context.Context, limit int, lease time.Dur
 	// claim takes the job, the earlier holder can no longer finish it.
 	leaseToken := uuid.New()
 	// A cancelled Event's jobs wait, untouched, until its cancellation is
-	// undone (ADR 0066 addendum 2026-10-19; ticket 04).
+	// undone (ADR 0066).
 	rows, err := s.pool.Query(ctx, `
 		WITH picked AS (
 			SELECT id FROM certificate_jobs

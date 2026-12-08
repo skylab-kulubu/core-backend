@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// grup-yonetimi GY1 (ticket 08): DK reads everything a Privileged member
+// DK reads everything a Privileged member
 // reads, the Team audit record included, and changes nothing.
 
 func TestPrivilegedReaderRootsFromEnv(t *testing.T) {

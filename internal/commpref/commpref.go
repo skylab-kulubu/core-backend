@@ -194,7 +194,7 @@ var (
 // preferences are off and their routes answer 503.
 const KeyEnv = "COMMUNICATION_PREFERENCE_KEY"
 
-// The key ring (abonelik-cikisi 13, ADR 0072 Consequences): a link carries
+// The key ring (ADR 0072): a link carries
 // the version of the key that signed it, so a new key does not break the
 // links already mailed.
 const (
@@ -341,7 +341,7 @@ func httpURL(raw string) (string, error) {
 
 // AccountCenterLink is the Account center page for the category cat on
 // channel ch: AccountCenterURL with ?kategori=<category>&kanal=<channel>,
-// so the screen can show that row first (bilet 09). No token travels
+// so the screen can show that row first. No token travels
 // there: the person signs in to the Account center.
 func (c Config) AccountCenterLink(ch Channel, cat Category) string {
 	link, err := url.Parse(c.AccountCenterURL)

@@ -334,7 +334,7 @@ func TestRecipientsInactive(t *testing.T) {
 
 // Only the person's own "off" holds a mail back: the master switch, the
 // club choice, or the most specific choice of the kind from the team up.
-// A default never does (ADR 0072 karar 3).
+// A default never does (ADR 0072).
 func TestRecipientsOptOuts(t *testing.T) {
 	f := newRecipientsFixture(t)
 	duyuru := Team("g-front", KindAnnouncement)

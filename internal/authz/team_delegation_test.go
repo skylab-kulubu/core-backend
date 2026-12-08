@@ -307,7 +307,7 @@ func TestManagesLeaderGroupMustAgree(t *testing.T) {
 
 // A client role is delegable only when it is an app role, named by its
 // (client, role) pair; a known admin role and a role nobody has classified
-// protect (ADR 0065 decision 10, addendum of 2026-10-12).
+// protect (ADR 0065).
 func TestClassifyRole(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

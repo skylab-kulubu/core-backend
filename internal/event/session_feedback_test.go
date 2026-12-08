@@ -11,7 +11,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/optional"
 )
 
-// A Session's feedback form (etkinlik geri bildirim formu, ticket 03).
+// A Session's feedback form.
 
 type sessionFeedbackEnv struct {
 	store *event.MemoryStore

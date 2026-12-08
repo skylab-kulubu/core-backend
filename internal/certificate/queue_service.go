@@ -318,7 +318,7 @@ func (s *service) RetryBatch(ctx context.Context, p authz.Principal, id uuid.UUI
 }
 
 // jobLease is how long one claimed certificate job is held. Past it another
-// claim may take the job; the holder then may not finish it (ticket 25).
+// claim may take the job; the holder then may not finish it.
 const jobLease = 2 * time.Minute
 
 func (s *service) ProcessNext(ctx context.Context, limit int) (int, error) {
@@ -361,7 +361,7 @@ func (s *service) processJob(ctx context.Context, job Job) error {
 	if active, err := s.store.GetActive(ctx, job.EventID, job.TicketID); err == nil {
 		// An earlier claim of this job wrote the certificate and lost its
 		// lease before it could complete the job: complete it now and send the
-		// e-mail it never sent, issuing nothing again (ticket 25, review B2).
+		// e-mail it never sent, issuing nothing again.
 		if active.JobID != nil && *active.JobID == job.ID {
 			if err := s.queueMail(ctx, active); err != nil {
 				return err
@@ -390,7 +390,7 @@ func (s *service) processJob(ctx context.Context, job Job) error {
 	if ev.Status == event.StatusCancelled {
 		// Cancelled since the claim: issue nothing and leave the job as it
 		// is. Its lease runs out, and the claim takes it again once the
-		// cancellation is undone (ticket 04).
+		// cancellation is undone.
 		return nil
 	}
 	item, err := s.tickets.Get(ctx, job.TicketID)

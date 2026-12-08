@@ -11,7 +11,7 @@ import (
 )
 
 // startEventStatusMail starts the worker that sends the Event status mails
-// (docs/event-cancel.md, ticket 14) until ctx is cancelled, and answers a
+// (docs/event-cancel.md) until ctx is cancelled, and answers a
 // channel that closes once it has stopped. Without SkyNotify it is off; the
 // cancellation still queues its mail, sent once SkyNotify is configured. A
 // mail whose template key is empty is done with unsent.

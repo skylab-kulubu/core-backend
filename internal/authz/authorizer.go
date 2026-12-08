@@ -37,7 +37,7 @@ const (
 	// BasisMemberSetting: a member of the Owner team while its setting
 	// TeamAttrCompetitionManage lets all members manage.
 	BasisMemberSetting CompetitionBasis = "member_setting"
-	// BasisStaff is a Competition's staff (yarışma modülü ticket 26); no
+	// BasisStaff is a Competition's staff; no
 	// decision gives it yet.
 	BasisStaff CompetitionBasis = "staff"
 )
@@ -171,7 +171,7 @@ func (a *authorizer) Allow(p Principal, r Resource, action Action) bool {
 		return a.privileged(p, RoleWorkspaceManage)
 	case TypeNews:
 		// People only: a service account writes and reads no News here (the
-		// publisher is core itself, ticket 10). A Privileged reader (DK,
+		// publisher is core itself). A Privileged reader (DK,
 		// global:read) reads every News and changes none (ADR-0077).
 		if p.Product != "" || p.ServiceAccount {
 			return false
@@ -803,7 +803,7 @@ func (a *authorizer) privilegedGroup(p Principal, read bool) string {
 // segments: a member is in a Group one of whose segments is owner, a Leader
 // in a leader subgroup that is the last segment, right under owner. With
 // the Team tree and delegation on, a Leader of a Team above owner is its
-// Leader too (ADR-0065 decision 2), not its member. Paths under a Privileged
+// Leader too (ADR-0065), not its member. Paths under a Privileged
 // root name no Owner team: such a member is Privileged, which the decisions
 // read first, or in the roles mode holds roles.
 func (a *authorizer) ownerLevels(p Principal, owner string) []Level {

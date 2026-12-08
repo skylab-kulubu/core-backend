@@ -74,7 +74,7 @@ func TestStores(t *testing.T) {
 			if ids, err := store.TeamGroupIDs(ctx); err != nil || !slices.Equal(ids, []string{"g-airlab", "g-weblab"}) {
 				t.Fatalf("ids = %v %v", ids, err)
 			}
-			// The audience's reads (bilet 03): who chose a kind on a team,
+			// The audience's reads: who chose a kind on a team,
 			// and many people's rows at once.
 			for _, c := range []struct {
 				kind  commpref.Kind

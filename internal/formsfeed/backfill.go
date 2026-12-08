@@ -29,8 +29,8 @@ type BackfillEvents interface {
 	ListIncludingDrafts(ctx context.Context, ownerTeam string) ([]event.Event, error)
 }
 
-// Backfills takes an organizer's request to gather a form's answers again
-// (SPEC §10 eki, R13 eki 1; since hub bilet 04, K1 of 2026-11-25): it
+// Backfills takes an organizer's request to gather a form's answers again:
+// it
 // queues the gathering (PullCollect) of every answer of a form an Event
 // lists, kept as Unticketed respondents; it writes no Ticket
 // (docs/form-respondents.md).
@@ -52,7 +52,7 @@ type Backfills struct {
 // Event (a product's service account never asks); the
 // Event must be current (not archived), not cancelled, not ended, and list
 // the form as its application or an extra form, and no other current Event
-// may list it (the one-place rule, ADR 0069 addendum of 2026-11-22, K4:
+// may list it (the one-place rule, ADR 0069:
 // an old form linked to a new Event must not ticket last year's applicants
 // there through another Event). The caller must be on the form's team in
 // Forms, read now (ErrFormsAccessDenied, ErrFormsUnavailable): an Event that

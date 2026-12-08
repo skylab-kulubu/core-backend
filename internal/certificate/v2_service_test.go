@@ -174,7 +174,7 @@ func TestLayoutValidationRejectsUnknownOrMissingRequiredElements(t *testing.T) {
 	}
 }
 
-// The Event's name is optional (ADR-0040 addendum 2026-11-25): a background
+// The Event's name is optional (ADR-0040): a background
 // may print it already. The recipient and the QR or the serial stay required.
 func TestLayoutWithoutEventNameIsValid(t *testing.T) {
 	layout := versionedLayout("ok")
@@ -197,7 +197,7 @@ func problemCode(err error) string {
 	return ""
 }
 
-// The verification QR is optional (ADR-0040 addendum 2026-11-24): a layout
+// The verification QR is optional (ADR-0040): a layout
 // without one is valid and renders with no image, its serial still printed.
 func TestLayoutWithoutVerificationQrIsValid(t *testing.T) {
 	layout := versionedLayout("ok")

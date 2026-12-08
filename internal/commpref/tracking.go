@@ -12,8 +12,8 @@ import (
 
 // Open and click tracking (hub ticket iletisim-servisi 16,
 // docs/communication-preferences.md "Tracking"): SkyNotify records whether a
-// person opened a mail and which link they clicked. Since ADR-0074's
-// 2026-11-24 addendum (B9) every mail is tracked: a person's objection, a
+// person opened a mail and which link they clicked. Since 2026-11-24
+// (ADR-0074) every mail is tracked: a person's objection, a
 // non-Member and a recipient without an account no longer stop it. Only an
 // inactive account (disabled, being erased or erased) and the operator's
 // brake (COMMUNICATION_TRACKING_MODE=opt_in) do.
@@ -97,7 +97,7 @@ func (s *Service) TrackingMode() TrackingMode {
 }
 
 // TrackingResolveRole is core's client role of the service account that may
-// ask whom a send may track: SkyNotify's (hub ticket 17). A person's token
+// ask whom a send may track: SkyNotify's. A person's token
 // never may, whatever roles it carries. It follows audience:read: core's
 // client roles carry no "core:" prefix.
 const TrackingResolveRole = "communication-preferences:read"

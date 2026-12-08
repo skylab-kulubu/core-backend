@@ -1,8 +1,8 @@
-// Package feedbackmail sends the feedback mails (etkinlik geri bildirim
-// formu, ticket 06; docs/event-feedback.md): an Event's or Session's
+// Package feedbackmail sends the feedback mails
+// (docs/event-feedback.md): an Event's or Session's
 // feedback form, with each person's own invite link, to whom checked in,
 // two hours after it ends (one mail a person a day) or at once with
-// "Şimdi gönder", and their one reminder three days later (ticket 07). It
+// "Şimdi gönder", and their one reminder three days later. It
 // follows the Event status mail worker
 // (internal/eventstatusmail): the queue holds ids, the address is read when
 // the mail goes, a pass holds a mail under a lease and a failure is tried
@@ -40,7 +40,7 @@ const (
 	// off does not go weeks late).
 	GiveUpAfter = 72 * time.Hour
 	lease       = 5 * time.Minute
-	// pollInterval is the schedule's minute (ticket 06).
+	// pollInterval is the schedule's minute.
 	pollInterval = time.Minute
 	maxMails     = 50
 	writeTimeout = 5 * time.Second
@@ -302,7 +302,7 @@ func (s *Service) deliver(ctx context.Context, claimed feedback.Mail, report *Re
 		}
 		for _, it := range items {
 			// A reminder goes on the schedule's terms whoever sent the form
-			// (ticket 07: not with the box off).
+			// (not with the box off).
 			if !goes(it, m.Manual && !reminder) {
 				continue
 			}

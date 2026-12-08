@@ -12,7 +12,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 )
 
-// Copying an Event (ADR 0066, ticket 06; spec §3).
+// Copying an Event (ADR 0066).
 
 var (
 	copyLeader = authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/WEBLAB/LIDERLER"}}
@@ -364,7 +364,7 @@ func TestCopySkipsWhatItMayNotWrite(t *testing.T) {
 	}
 }
 
-// Into another Owner team (ticket 16): who may edit the source and create
+// Into another Owner team: who may edit the source and create
 // Events in the target; each part is decided for the target.
 func TestCopyIntoAnotherTeam(t *testing.T) {
 	t.Parallel()
