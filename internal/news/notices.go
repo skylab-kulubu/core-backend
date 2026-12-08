@@ -13,7 +13,7 @@ import (
 
 // The notices (spec §7.5): what the workflow tells people, through Notify
 // (ADR-0070). Each is written with its transition (news_notices) and sent
-// by the scheduler. SkyNotify seeds their templates.
+// by the scheduler. Their Notify templates are not written yet.
 const (
 	// NoticeReviewRequested: a member's version waits for the Team's
 	// Leaders (15 minutes gathered into one).
@@ -43,8 +43,8 @@ const (
 	NoticeSyncDrift = "sync_drift"
 )
 
-// NoticeTemplates are the Notify template keys of the notices (SkyNotify
-// seeds them).
+// NoticeTemplates are the Notify template keys of the notices (the
+// templates themselves are not written yet).
 var NoticeTemplates = map[string]string{
 	NoticeSyncFailing:       "news.sync-failing",
 	NoticeSyncDrift:         "news.sync-drift",
@@ -111,7 +111,7 @@ type NoticeItem struct {
 	At            time.Time  `json:"at"`
 }
 
-// Notifier sends a batch through Notify (Notify resolves the
+// Notifier sends a batch through Notify (its implementation resolves the
 // audience, a Team's Leaders or the approvers, to people and sends the
 // template to each by their subject). idempotencyKey is the same on every
 // try of the same batch. An error is tried again later.
