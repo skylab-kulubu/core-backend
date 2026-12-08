@@ -46,7 +46,7 @@ The images are public on GHCR and need no login:
 | `sha-<7>`, `<full 40-character commit SHA>` | exactly that commit | pushes to `main` and `production` |
 | `tree-<git tree SHA>` | one source tree, whichever branch built it | pushes to `main` and `production` |
 
-Releases follow SemVer; each is a `vX.Y.Z` GitHub Release with its notes, and the three images carry the same version (ADR 0103). The images are built for linux/amd64 and linux/arm64 (`core-pdf-tools` for linux/amd64 only), each with an SBOM and provenance. Pin a version, a commit or the image digest for anything that must not change under you.
+Releases follow SemVer; each is a `vX.Y.Z` GitHub Release with its notes, and the three images carry the same version ([ADR 0103](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0103-products-are-versioned-with-semver-and-a-release-tags-the-image-built-once-on-main.md)). The images are built for linux/amd64 and linux/arm64 (`core-pdf-tools` for linux/amd64 only), each with an SBOM and provenance. Pin a version, a commit or the image digest for anything that must not change under you.
 
 ### Run it with Docker Compose
 
@@ -306,7 +306,7 @@ most:
 
 ## Events
 
-Core **consumes** Integration events from RabbitMQ (ADR 0071) and **publishes** its own on `core.events`. The
+Core **consumes** Integration events from RabbitMQ ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)) and **publishes** its own on `core.events`. The
 contract is [`asyncapi.json`](asyncapi.json) (AsyncAPI 3.0); the producers' own documents are copied, sha256-pinned,
 under [`contracts/`](contracts), and a test runs every producer example through core's decoder.
 
@@ -378,7 +378,7 @@ so a migration that waits for a lock fails fast instead of holding the table's r
 (`internal/migrate` tests every file newer than 20261206160000).
 
 **Migration job.** `core-backend migrate`, from the same image, applies the migrations and exits; the release runs it
-in a one-off container before the deploy (e-skylab ADR-0050 addendum, ADR 0105 decision 6). It opens no port, starts
+in a one-off container before the deploy ([ADR 0050](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0050-secrets-rotate-nightly-and-database-logins-alternate.md), [ADR 0105](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0105-production-changes-go-through-an-approved-github-pipeline-and-a-pull-agent-applies-them-on-the-server.md)). It opens no port, starts
 no worker and reads only the database address: `DATABASE_MIGRATIONS_URL` (the role that owns the schema; only the
 job has it), else `DATABASE_URL`. Same lock and rules as at start-up; it waits for the lock until a stop signal, and a
 migration under way is not cut off. Exit 0 applied (or nothing to apply), 1 failed, 2 usage or configuration. The
@@ -416,7 +416,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
   `production`, the nightly run (02:17 UTC), pull requests labelled `full-ci` and release PRs run the **full** size:
   every package, sharded, each shard with one PostgreSQL 18 server, `go test -race`. `pdf-tools` has its own job.
   The one required check is **`gate`**.
-- **GHCR** (`ghcr.yml`, e-skylab's shared workflow, ADR 0103). On `main`: builds the three images once for both
+- **GHCR** (`ghcr.yml`, e-skylab's shared workflow, [ADR 0103](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0103-products-are-versioned-with-semver-and-a-release-tags-the-image-built-once-on-main.md)). On `main`: builds the three images once for both
   platforms (`sandbox`, `sha-<7>`, commit, `tree-…`; SBOM, provenance, Trivy scan) and deploys sandbox. On
   `production`: waits until a fully green full Checks run has tested the same tree, then re-tags `main`'s image of
   that tree as `production`, `sha-<7>` and the commit (same digest, no rebuild); the release wizard deploys

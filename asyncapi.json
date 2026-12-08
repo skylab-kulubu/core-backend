@@ -4,7 +4,7 @@
   "info": {
     "title": "core-backend olayları",
     "version": "1.1.0",
-    "description": "core'un RabbitMQ'da okuduğu olaylar, tüketici gözüyle, ve yayımladığı olaylar (`core.events`, üretici gözüyle: `send`) (ADR-0071; `docs/integration-events.md`). Şemalar core'un okuduğu alanlardır; bilmediği alanı yok sayar (tolerant reader). Yayıncı örneklerinin bu şemalara uyduğunu e-skylab `tools/asyncapi/contracts.cjs` denetler (consumer-driven); core'un `contracts/` kopyalarıyla `cmd/core-backend` testi yayıncı örneklerini core'un çözücüsünden geçirir. Üretici sözleşmeleri üreticinin deposunda: Keycloak `e-skylab-keycloak/rabbitmq-provider/asyncapi.json`, Forms (Fatih taşıyana kadar) `e-skylab/docs/events/forms.asyncapi.json`. Platform dizini: e-skylab `docs/events/README.md`.\n\nGeçiş (ADR-0071 eki 2026-12-04): core bugün Forms'un eski adlarını (`source` `/forms`, `type` `forms.response.created`…) ve Keycloak sağlayıcısının 3.4.0 öncesi düz JSON biçimini (CloudEvents başlıksız; `source` `/keycloak`) de okur; geçişin son adımında bu okuma kalkar. Bu belge hedef sözleşmeyi gösterir.\n\n`core.events` (core'un yayımladığı olaylar) yolda: bu belgeye `send` işlemleri olarak eklenecek.\n\nCI: belge ve örnekler `scripts/asyncapi` ile doğrulanır; `cmd/core-backend` testi her örneği core'un gerçek çözücüsünden geçirir.",
+    "description": "core'un RabbitMQ'da okuduğu olaylar, tüketici gözüyle, ve yayımladığı olaylar (`core.events`, üretici gözüyle: `send`). Servisler arası olaylar RabbitMQ'dan geçer ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)); ayrıntı `docs/integration-events.md`'de. Şemalar core'un okuduğu alanlardır; bilmediği alanı yok sayar (tolerant reader). Yayıncı örneklerinin bu şemalara uyduğunu e-skylab `tools/asyncapi/contracts.cjs` denetler (consumer-driven); core'un `contracts/` kopyalarıyla `cmd/core-backend` testi yayıncı örneklerini core'un çözücüsünden geçirir. Üretici sözleşmeleri üreticinin deposunda: Keycloak `e-skylab-keycloak/rabbitmq-provider/asyncapi.json`, Forms (Forms deposuna taşınana kadar) `e-skylab/docs/events/forms.asyncapi.json`. Platform dizini: e-skylab `docs/events/README.md`.\n\nGeçiş: core bugün Forms'un eski adlarını (`source` `/forms`, `type` `forms.response.created`…) ve Keycloak sağlayıcısının 3.4.0 öncesi düz JSON biçimini (CloudEvents başlıksız; `source` `/keycloak`) de okur; geçişin son adımında bu okuma kalkar. Bu belge hedef sözleşmeyi gösterir.\n\n`core.events` (core'un yayımladığı olaylar) yolda: bu belgeye `send` işlemleri olarak eklenecek.\n\nCI: belge ve örnekler `scripts/asyncapi` ile doğrulanır; `cmd/core-backend` testi her örneği core'un gerçek çözücüsünden geçirir.",
     "contact": {
       "name": "SKY LAB",
       "url": "https://github.com/skylab-kulubu/core-backend"
@@ -18,7 +18,7 @@
       "protocolVersion": "0.9.1",
       "pathname": "/skylab",
       "title": "Production RabbitMQ",
-      "description": "Ortamın events iç ağındaki RabbitMQ 4.x, vhost `skylab`; core'un kullanıcısı yalnız `^core\\.` okur, hiçbir şey kurmaz (ADR-0071 karar 7). Topolojiyi ops kurar.",
+      "description": "Ortamın events iç ağındaki RabbitMQ 4.x, vhost `skylab`; core'un kullanıcısı yalnız `^core\\.` okur, hiçbir şey kurmaz: exchange ve kuyrukları ops kurar.",
       "variables": {
         "host": {
           "description": "`RABBITMQ_HOST`."
@@ -542,7 +542,7 @@
     "coreEvents": {
       "address": "{routingKey}",
       "title": "core.events",
-      "description": "core'un kendi olaylarının topic exchange'i (ADR-0071 eki 2026-12-04; `docs/core-events.md`). Routing key türün `com.yildizskylab.` öneksiz hâlidir (`core.member.joined`); core'un kullanıcısı yalnız `core.` önekli anahtarla yazar. Giden kutusundan publisher confirms ve mandatory ile, tek yayın bağlantısında (`core-backend-publisher`); bağı olmayan tür `unrouted` alternate exchange'ine düşer. Tüketici: SkyMail (`skymail.core`).",
+      "description": "core'un kendi olaylarının topic exchange'i (ayrıntı `docs/core-events.md`). Routing key türün `com.yildizskylab.` öneksiz hâlidir (`core.member.joined`); core'un kullanıcısı yalnız `core.` önekli anahtarla yazar. Giden kutusundan publisher confirms ve mandatory ile, tek yayın bağlantısında (`core-backend-publisher`); bağı olmayan tür `unrouted` alternate exchange'ine düşer. Tüketici: SkyMail (`skymail.core`).",
       "parameters": {
         "routingKey": {
           "description": "Türün `com.yildizskylab.` öneksiz hâli.",
@@ -1104,7 +1104,7 @@
         "name": "CoreAccountErasureStarted",
         "title": "com.yildizskylab.core.account.erasure_started",
         "contentType": "application/cloudevents+json",
-        "summary": "core kişinin hesap silmesini başlattı (ADR-0051); kişinin son olayıdır.",
+        "summary": "core kişinin hesap silmesini başlattı; kişinin son olayıdır.",
         "payload": {
           "$ref": "#/components/schemas/CoreAccountErasureStartedEvent"
         },
@@ -1408,7 +1408,7 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "Giden kutusu satırının kimliği; yeniden yayımda değişmez (ADR-0071 karar 5)."
+            "description": "Giden kutusu satırının kimliği; yeniden yayımda değişmez; tüketici tekrarı bununla eler."
           },
           "source": {
             "type": "string",
@@ -1435,7 +1435,7 @@
           "traceparent": {
             "type": "string",
             "pattern": "^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
-            "description": "İsteğe bağlı CloudEvents Distributed Tracing uzantısı (ADR-0071 eki 2026-10-26)."
+            "description": "İsteğe bağlı CloudEvents Distributed Tracing uzantısı."
           },
           "data": {
             "$ref": "#/components/schemas/FormsResponseCreatedData"
@@ -1486,7 +1486,7 @@
           },
           "hasGuest": {
             "type": "boolean",
-            "description": "Adlı misafir cevabı: core adı Forms'un tek cevap ucundan okur (claim check, ADR-0071 karar 11)."
+            "description": "Adlı misafir cevabı: kişisel veri olaya girmez; core adı Forms'un tek cevap ucundan okur (claim check)."
           },
           "submittedAt": {
             "type": "string",
@@ -1494,14 +1494,14 @@
           },
           "hiddenFields": {
             "type": "object",
-            "description": "Gizli alanlar; yalnız kısa kodlar (ADR-0071 karar 5).",
+            "description": "Gizli alanlar; kişisel veri olaya girmediği için yalnız kısa kodlar.",
             "additionalProperties": {
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,100}$"
             }
           },
           "version": {
-            "description": "Kaydın sürümü: satır sürümü (tam sayı) ya da `UpdatedAt` (RFC 3339). Tüketici eski ya da eşit sürümü yok sayar; sıra garanti değil (ADR-0071 karar 5).",
+            "description": "Kaydın sürümü: satır sürümü (tam sayı) ya da `UpdatedAt` (RFC 3339). Tüketici eski ya da eşit sürümü yok sayar; sıra garanti değil.",
             "oneOf": [
               {
                 "type": "integer",
@@ -1533,7 +1533,7 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "Giden kutusu satırının kimliği; yeniden yayımda değişmez (ADR-0071 karar 5)."
+            "description": "Giden kutusu satırının kimliği; yeniden yayımda değişmez; tüketici tekrarı bununla eler."
           },
           "source": {
             "type": "string",
@@ -1560,7 +1560,7 @@
           "traceparent": {
             "type": "string",
             "pattern": "^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
-            "description": "İsteğe bağlı CloudEvents Distributed Tracing uzantısı (ADR-0071 eki 2026-10-26)."
+            "description": "İsteğe bağlı CloudEvents Distributed Tracing uzantısı."
           },
           "data": {
             "$ref": "#/components/schemas/FormsResponseStatusChangedData"
@@ -1606,7 +1606,7 @@
             ]
           },
           "version": {
-            "description": "Kaydın sürümü: satır sürümü (tam sayı) ya da `UpdatedAt` (RFC 3339). Tüketici eski ya da eşit sürümü yok sayar; sıra garanti değil (ADR-0071 karar 5).",
+            "description": "Kaydın sürümü: satır sürümü (tam sayı) ya da `UpdatedAt` (RFC 3339). Tüketici eski ya da eşit sürümü yok sayar; sıra garanti değil.",
             "oneOf": [
               {
                 "type": "integer",
@@ -1638,7 +1638,7 @@
           "id": {
             "type": "string",
             "format": "uuid",
-            "description": "Giden kutusu satırının kimliği; yeniden yayımda değişmez (ADR-0071 karar 5)."
+            "description": "Giden kutusu satırının kimliği; yeniden yayımda değişmez; tüketici tekrarı bununla eler."
           },
           "source": {
             "type": "string",
@@ -1665,7 +1665,7 @@
           "traceparent": {
             "type": "string",
             "pattern": "^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$",
-            "description": "İsteğe bağlı CloudEvents Distributed Tracing uzantısı (ADR-0071 eki 2026-10-26)."
+            "description": "İsteğe bağlı CloudEvents Distributed Tracing uzantısı."
           },
           "data": {
             "$ref": "#/components/schemas/FormsFormUpdatedData"
@@ -1706,7 +1706,7 @@
             ]
           },
           "version": {
-            "description": "Kaydın sürümü: satır sürümü (tam sayı) ya da `UpdatedAt` (RFC 3339). Tüketici eski ya da eşit sürümü yok sayar; sıra garanti değil (ADR-0071 karar 5).",
+            "description": "Kaydın sürümü: satır sürümü (tam sayı) ya da `UpdatedAt` (RFC 3339). Tüketici eski ya da eşit sürümü yok sayar; sıra garanti değil.",
             "oneOf": [
               {
                 "type": "integer",

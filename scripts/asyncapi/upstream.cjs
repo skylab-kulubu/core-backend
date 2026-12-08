@@ -1,7 +1,7 @@
 'use strict';
 // The producers' AsyncAPI documents core keeps a copy of (contracts/producers.json): each copy's
-// SHA-256 is the one the manifest pins, checked offline (ADR-0071, 2026-12-04 addendum:
-// consumer-driven contract). Whether a producer's main still has that file is e-skylab's nightly
+// SHA-256 is the one the manifest pins, checked offline (consumer-driven
+// contract, ADR 0071). Whether a producer's main still has that file is e-skylab's nightly
 // check (tools/asyncapi/contracts.cjs --nightly), which reads this manifest.
 // Usage: node upstream.cjs <contracts/producers.json>
 const crypto = require('node:crypto');

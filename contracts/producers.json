@@ -1,6 +1,6 @@
 {
   "_aciklama": [
-    "Yayıncıların AsyncAPI belgelerinin kopyaları (ADR-0071 eki 2026-12-04, consumer-driven sözleşme): cmd/core-backend'in TestProducerExamplesAreReadByCore testi her yayıncı örneğini core'un çözücüsünden geçirir.",
+    "Yayıncıların AsyncAPI belgelerinin kopyaları (consumer-driven sözleşme, ADR 0071): cmd/core-backend'in TestProducerExamplesAreReadByCore testi her yayıncı örneğini core'un çözücüsünden geçirir.",
     "sha256: kopyanın özeti. PR'da scripts/asyncapi/upstream.cjs kopyayı bu özetle çevrimdışı karşılaştırır; e-skylab'ın gece işi yayıncının main'indeki dosyanın özetiyle karşılaştırır, farklıysa kırmızıdır: kopya ve özet birlikte güncellenir. Yayıncının main'inde dosya henüz yoksa (ilk kurulum) gece işi uyarı verir.",
     "queue: örneklerin core'da düştüğü kuyruk (çözücüyü seçer)."
   ],

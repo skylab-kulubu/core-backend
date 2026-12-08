@@ -243,7 +243,7 @@ func (s *Service) deliverNotices(ctx context.Context, report *SchedulerReport) e
 				Decision: n.Decision, Late: n.Late, At: n.CreatedAt})
 		}
 		if s.notifier == nil {
-			s.logf("news: notice %s to %s not sent (no Notify yet, ticket 13): %d items", batch.Template, batch.Audience, len(batch.Items))
+			s.logf("news: notice %s to %s not sent (no Notify client is configured): %d items", batch.Template, batch.Audience, len(batch.Items))
 			s.metrics.notice(lead.Kind, NoticeUnsent)
 			report.NoticesUnsent++
 			if err := s.store.finishNotices(ctx, ids, lease, now, NoticeUnsent); err != nil {
