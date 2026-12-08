@@ -350,6 +350,7 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | Variables | Default | Meaning | Document |
 |---|---|---|---|
 | `DATABASE_URL`, `PORT` | –, `8080` | database, port | – |
+| `DATABASE_MIGRATIONS_MODE`, `DATABASE_MIGRATIONS_URL` | `apply`, `DATABASE_URL` | migrations at start-up or only in the migration job | [Migrations](#migrations) |
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET`, `KEYCLOAK_ADMIN_URL`, `KEYCLOAK_JWKS_URL` | unset | token verification and Admin REST | [keycloak-admin-permissions](docs/keycloak-admin-permissions.md) |
 | `AUTHZ_ROLE_MODE`, `AUTHZ_PRIVILEGED_ROOTS`, `AUTHZ_PRIVILEGED_READER_ROOTS` | the six Privileged roots | how permissions are read | [authz-roles](docs/authz-roles.md) |
 | `TRUSTED_PROXY_RANGES` | the edge proxy and loopback | whose `X-Forwarded-For` is believed | [client-ip-trust](docs/client-ip-trust.md) |
@@ -376,9 +377,21 @@ before it listens. Each `up` file has a matching `down` file. Each file starts w
 so a migration that waits for a lock fails fast instead of holding the table's reads and writes behind it
 (`internal/migrate` tests every file newer than 20261206160000).
 
+**Migration job.** `core-backend migrate`, from the same image, applies the migrations and exits; the release runs it
+in a one-off container before the deploy (e-skylab ADR-0050 addendum, ADR 0105 decision 6). It opens no port, starts
+no worker and reads only the database address: `DATABASE_MIGRATIONS_URL` (the role that owns the schema; only the
+job has it), else `DATABASE_URL`. Same lock and rules as at start-up; it waits for the lock until a stop signal, and a
+migration under way is not cut off. Exit 0 applied (or nothing to apply), 1 failed, 2 usage or configuration. The
+last line on stdout is the report, one JSON object:
+`{"event":"migrations","ok":true,"from":…,"to":…,"latest":…,"applied":[…],"recorded":[…],"ahead":false,…}` (`from`
+and `to` the newest recorded version before and after, `recorded` the versions found already in the schema and only
+recorded, `ahead` a database newer than the image); on failure `"ok":false` and `"error"`.
+`DATABASE_MIGRATIONS_MODE=off` starts the server without touching the schema; `apply` (the default, unset) migrates at
+start-up as before. With the job, the server runs with `off` and a role that only reads and writes.
+
 ### Commands
 
-The same binary runs one-off commands: `core-backend <command> [flags]`, for example `healthcheck`,
+The same binary runs one-off commands: `core-backend <command> [flags]`, for example `healthcheck`, `migrate`,
 `retention-sweep`, `replay-from-backup`, `erasure-manual-step`, `team-structure-report`, `map-check`,
 `media-scan-selftest`, `import-instagram`. Each is documented beside its feature.
 

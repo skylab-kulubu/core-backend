@@ -92,6 +92,15 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == healthcheckCommandName {
 		os.Exit(runHealthcheck(os.Args[2:], os.Getenv, os.Stderr))
 	}
+	// The migration job instead of the server (README "Migrations"): the
+	// migrations, then exit; no port, no worker. Its log lines are JSON on
+	// stdout like the server's.
+	if len(os.Args) > 1 && os.Args[1] == migrateCommandName {
+		logHandler := obs.NewLogHandler(os.Stdout, obs.LogOptions{Service: serviceName})
+		slog.SetDefault(slog.New(logHandler))
+		obslog.Install(logHandler)
+		os.Exit(runMigrate(os.Args[2:], os.Getenv, os.Stdout))
+	}
 	if len(os.Args) > 1 && os.Args[1] == formDetailsBackfillCommandName {
 		os.Exit(runFormDetailsBackfill(os.Args[2:], os.Getenv, os.Stdout))
 	}
@@ -173,6 +182,13 @@ func main() {
 	if databaseURL == "" {
 		obslog.Fatal("DATABASE_URL is required")
 	}
+	// DATABASE_MIGRATIONS_MODE: apply (unset) migrates before listening;
+	// off leaves the schema to the migration job (`core-backend migrate`).
+	migrationMode, err := migrate.ModeFromEnv(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("database migrations at start-up: %s (%s)", migrationMode, migrate.ModeEnv)
 	// A proxy list that cannot be read stops startup: continuing would either
 	// believe a header any caller can write or stop believing the real proxy,
 	// and both are silent until someone reads the recorded addresses.
@@ -214,13 +230,14 @@ func main() {
 		obslog.Fatal(err)
 	}
 	defer pool.Close()
-	if err := migrate.Apply(context.Background(), pool); err != nil {
+	if _, err := migrate.OnStartup(context.Background(), migrationMode, pool); err != nil {
 		obslog.Fatal(err)
 	}
 	// GET /v1/ready and the container's health check (internal/health):
 	// the database answers, on a connection of readiness's own, and the
-	// task is not shutting down. Migrations are done by now: core listens
-	// only after this point.
+	// task is not shutting down. Migrations are done by now (with
+	// DATABASE_MIGRATIONS_MODE=off, by the migration job before the deploy):
+	// core listens only after this point.
 	readinessDatabase, err := openReadinessDatabase(databaseURL)
 	if err != nil {
 		obslog.Fatal(err)
