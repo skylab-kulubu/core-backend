@@ -325,7 +325,7 @@ production since 2026-12-05; [Keycloak events to RabbitMQ](https://github.com/sk
 
 Deviations: production does not publish `GROUP_MEMBERSHIP` yet
 (`KK_TO_RMQ_ADMIN_RESOURCES=USER,GROUP`), and Keycloak raises no event at
-for some changes (a membership an identity provider mapper gives at
+all for some changes (a membership an identity provider mapper gives at
 sign-in; the members of a deleted Group, for whom only the Group's
 `GROUP DELETE` comes, which brings the pass forward): those reach core
 through the hourly pass.
