@@ -13,7 +13,7 @@ import (
 )
 
 // The candidate list says who is YTÜ-linked, and warns only for a
-// Privileged Group (grup-yonetimi 07).
+// Privileged Group.
 func TestMemberCandidatesCarryTheYTUMarkAndTheWarning(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

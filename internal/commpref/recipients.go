@@ -15,8 +15,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// The recipient question (ADR 0072 karar 3; sky_lab_genel
-// .scratch/abonelik-cikisi bilet 01; docs/news-audience.md, "Recipients"):
+// The recipient question (ADR 0072;
+// docs/news-audience.md, "Recipients"):
 // SkyNotify names the recipients a sender chose (a list, a Keycloak Group, a
 // form's respondents) and asks, for one category, which of them are a
 // person, whether the mail may go to each, and each one's unsubscribe link.
@@ -450,7 +450,7 @@ func CheckRecipients(ch Channel, cat Category, queries []RecipientQuery) error {
 }
 
 // Resolve answers each recipient of queries, in order, for category cat on
-// channel ch (ADR 0072 karar 3). A recipient is matched by a verified
+// channel ch (ADR 0072). A recipient is matched by a verified
 // address in the directory or by a subject it holds; then the first of
 // these that holds is the answer: inactive (disabled in Keycloak, being
 // erased or erased in core), opted out (the master switch, or the

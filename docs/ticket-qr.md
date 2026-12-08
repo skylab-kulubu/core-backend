@@ -1,6 +1,6 @@
 # The Ticket QR
 
-ADR 0082 (e-skylab), ADR 0022 addendum; bilet-qr-ve-pdf ticket 02. Every
+A Ticket's QR is signed and checked at the door ([ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md), [ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)). Every
 Ticket, a member's and a guest's, has a Ticket QR: a signed, static code the
 door scans with the same camera and on the same route as the SkyPass QR. The
 mail, the PDF, the ticket page and sky-app show the same code. Staff scan
@@ -19,11 +19,11 @@ payload {"sub":"<ticket id>","evt":"<event id>","qv":<QR version>,"exp":<unix se
   paper.
 - **Static.** It is signed deterministically (RFC 6979): the same Ticket,
   QR version and Event dates always give the same string, wherever it is
-  shown. It changes when the panel renews the link (`qv` + 1, ticket 05) or
+  shown. It changes when the panel renews the link (`qv` + 1) or
   the Event's dates change (`exp`). Core never stores it; it is signed when
   shown.
 - **`exp`:** a day after the Event ends (its end date, else a day after its
-  start: ADR 0066). An Event with no date never ends; its codes expire a
+  start: [ADR 0066](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0066-event-status-is-stored-and-copies-start-as-drafts.md)). An Event with no date never ends; its codes expire a
   year after the Ticket was written.
 - **Key.** ES256 (P-256), derived from the SkyPass signing key with
   HKDF-SHA256 (RFC 5869, info `skylab ticket-qr es256 v1`, 40 bytes reduced
@@ -85,18 +85,18 @@ The order, as for SkyPass:
 `DoorService.isSkyPassToken` says yes: three parts, `alg` ES256 and a
 non-empty `sub`. A Ticket QR is one (a Go test mirrors the rule).
 
-**Asked of the scanner, not urgent** (bilet-qr-ve-pdf ticket 11):
+**Asked of the scanner, not urgent**:
 
 - (a) "Tanınmayan kod" instead of "SkyPass kodu değil".
 - (b) For `410 ticket_qr_superseded`: show `detail`.
-- (c) On-device verification and Queued check-in (ADR 0022): the key from
+- (c) On-device verification and Queued check-in ([ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)): the key from
   the JWKS by `kid`; for a `tk-*` kid, `evt` must be the selected Event and
   `exp` in the future. Offline, `exp` is all the device has: a code sent
   before the Event moved later may be refused offline; online core takes
   it. The queued scans go to core later with `scannedAt`
   ([offline-door.md](offline-door.md)).
 - (d) The member's own Ticket QR in the app, from `/v1/tickets/me`
-  (`qrToken`, ticket 03).
+  (`qrToken`).
 
 ## The desk: `POST /v1/sessions/{sessionId}/check-in/resolve`
 
@@ -138,10 +138,10 @@ A static code can be photographed and forwarded. What bounds it:
 - One check-in per Ticket and Session: the first scan wins, the second is
   `409`.
 - The scanner shows the name of who checked in; staff compare.
-- The panel renews the link (ticket 05): a new `qv`, the old code `410`
+- The panel renews the link: a new `qv`, the old code `410`
   online.
 - Offline (Queued check-in), a renewed code can still pass until the
-  scanner syncs: the accepted cost of ADR 0022's fail-open door.
+  scanner syncs: the accepted cost of [ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)'s fail-open door.
 
 ## Key rotation
 
@@ -151,14 +151,14 @@ every Ticket QR already mailed or printed stops verifying. The ticket page,
 the mail's QR image (fetched when the mail is opened) and the app sign with
 the new key at once; a PDF saved before does not.
 
-A rotation gives the new key the **next kid** (ADR 0082): `tk-e1` is the
+A rotation gives the new key the **next kid** ([ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md)): `tk-e1` is the
 first, the new one `tk-e2`, and so on, never back. Before rotating, copy the
 current `tk-…` entry of the JWKS; with the new SkyPass key set:
 
 | Variable | Value |
 |---|---|
 | `TICKET_QR_KID` | the new kid, `tk-e2` after the first rotation (default `tk-e1`); it stays after the window |
-| `TICKET_QR_PREVIOUS_JWK` | the copied entry, one JSON object with its own kid (a public key, not a secret; an OpenBao reference in deployments, ADR-0049) |
+| `TICKET_QR_PREVIOUS_JWK` | the copied entry, one JSON object with its own kid (a public key, not a secret; an OpenBao reference in deployments, [ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0049-secrets-live-in-openbao-and-services-hold-references.md)) |
 | `TICKET_QR_PREVIOUS_UNTIL` | when it stops (RFC 3339): the latest expiry of the codes it signed (the last Event's end plus a day; for an Event with no date, a year from its Ticket), at most 366 days ahead |
 
 Until then core takes a code signed with either key, each under its own kid,
@@ -173,7 +173,7 @@ and picks by kid.
 
 **A rotation for a leaked key** gives the new kid and sets no previous key:
 the old key could sign anything. Holders then open their ticket page (or
-the panel resends the ticket, ticket 05) for a new code.
+the panel resends the ticket) for a new code.
 
 ## Metrics
 
@@ -189,4 +189,4 @@ Matches: a static code per ticket, first scan wins (Eventbrite); a signed
 code verified offline with published keys (EU Digital COVID Certificate,
 COSE_Sign1 ES256). Deviation: no rotating code (Ticketmaster SafeTix,
 Google Wallet `rotatingBarcode`): the ticket has to go on a PDF and on
-paper, the club's Events are free, and the door is fail-open (ADR 0022).
+paper, the club's Events are free, and the door is fail-open ([ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)).

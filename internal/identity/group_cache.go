@@ -66,7 +66,7 @@ type SharedGroupCacheOptions struct {
 }
 
 // SharedGroupCache spreads the forgets of a process's GroupCache to every
-// core process (horizontal-scale ticket 26). Forget and ForgetAll drop the
+// core process. Forget and ForgetAll drop the
 // local answers at once and NOTIFY GroupsChangedChannel; Run LISTENs on a
 // connection of its own and drops what another process said changed. While
 // the listening connection is down nothing arrives, so each time it listens
@@ -76,7 +76,7 @@ type SharedGroupCacheOptions struct {
 //
 // What another process says, and listening again, also reach the caches
 // joined to it (Join): the identity service's team delegation, Owner team
-// tree, seat search and app counts (horizontal-scale ticket 38).
+// tree, seat search and app counts.
 type SharedGroupCache struct {
 	local     GroupCache
 	notify    Notifier

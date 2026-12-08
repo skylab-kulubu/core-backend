@@ -160,7 +160,7 @@ func results(t *testing.T, resp jsonResponse) []map[string]any {
 }
 
 // Products store CDN addresses for old uploads; the lookup turns them into
-// Media ids for stage 5 (media redesign ticket 28). One PostgreSQL for
+// Media ids for stage 5. One PostgreSQL for
 // every slice: the machine runs the whole suite at once.
 func TestMediaAddressLookupHTTP(t *testing.T) {
 	e := newLookupEnv(t)

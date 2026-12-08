@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the candidate images of the local full erasure harness (account-erasure ticket 10)
+# Builds the candidate images of the local full erasure harness
 # from origin/main of each repository and records what was built.
 #
 #   test/erasure-harness/build.sh               # every image, skipping the ones already built

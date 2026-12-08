@@ -33,12 +33,12 @@ func TestTrackingModeFromEnv(t *testing.T) {
 	}
 }
 
-// The resolver's table (B9): every active account is tracked, a Member or
+// The resolver's table: every active account is tracked, a Member or
 // not, with an objection on record or not; only an inactive account and the
 // brake (opt_in) say no, the brake first. It needs no link key.
 func TestResolveTracking(t *testing.T) {
 	f := newAudienceFixture(t, false)
-	// Rows written before B9 change nothing.
+	// Rows written before 2026-11-24 change nothing.
 	f.choose("air", Tracking(), false)
 	f.choose("drone", Tracking(), true)
 	f.choose("disabled", Tracking(), true)
@@ -122,7 +122,7 @@ func TestResolveTracking(t *testing.T) {
 	}
 }
 
-// The old Account center switch (B9): the screen's tracking field is the
+// The old Account center switch: the screen's tracking field is the
 // mode's, whatever the person's old row says, Member or not; a PUT of the
 // switch is checked (true or false, e-mail only, once) and then dropped: no
 // row, no audit, no withdrawal, and a News item beside it is still written.
@@ -138,7 +138,7 @@ func TestTrackingSwitch(t *testing.T) {
 	}
 	f.svc.SetTrackingMode(TrackingOptOut)
 
-	// A row written before B9 is not read.
+	// A row written before 2026-11-24 is not read.
 	off := false
 	if err := f.store.Apply(context.Background(), f.person, []Change{{Channel: ChannelEmail, Category: Tracking(), Enabled: &off}}, SourceAccountCenter, time.Now()); err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestTrackingSwitch(t *testing.T) {
 	}
 }
 
-// A non-Member is tracked too (B9): the field says so.
+// A non-Member is tracked too: the field says so.
 func TestTrackingSwitchForANonMember(t *testing.T) {
 	f := newFixture(t)
 	if err := f.dir.RemoveMember(context.Background(), "g-front", f.person); err != nil {

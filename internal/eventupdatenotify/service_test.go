@@ -531,7 +531,7 @@ func TestAnUnseededTypeKeepsTheRowForLater(t *testing.T) {
 }
 
 // While TICKET_PAGE_URL is set, each holder's mail carries their Ticket's
-// page and code (ticket 04, addendum): a member holding a guest Ticket under
+// page and code: a member holding a guest Ticket under
 // their address too gets their own registered Ticket's. Unset: as before.
 func TestTheMailCarriesTheHoldersTicketPage(t *testing.T) {
 	for _, pageURL := range []string{"https://yildizskylab.com/bilet/{key}", ""} {

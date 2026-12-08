@@ -81,7 +81,7 @@ func (f unverifiedFixture) add(t *testing.T, group string, person uuid.UUID, ext
 	return rows[len(rows)-1]
 }
 
-// The check answers only whoever may read the Group (review of #241, F3):
+// The check answers only whoever may read the Group:
 // an ordinary member, or a caller with no subject, learns nothing of the
 // person and the Group, and nothing is written.
 func TestMemberCheckRefusesWhoMayNotReadTheGroup(t *testing.T) {
@@ -103,7 +103,7 @@ func TestMemberCheckRefusesWhoMayNotReadTheGroup(t *testing.T) {
 	}
 }
 
-// grup-yonetimi 07: adding someone who is not YTÜ-linked to a Privileged
+// Adding someone who is not YTÜ-linked to a Privileged
 // Group is never refused; the row records whether the caller confirmed the
 // warning, and only such a row carries the mark.
 func TestUnverifiedAddToAPrivilegedGroupIsMarkedNotRefused(t *testing.T) {

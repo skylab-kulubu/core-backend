@@ -1,14 +1,12 @@
 # Management membership terms
 
-YK, DK and a Team's Leaders serve for a season (grup-yonetimi GY2, ticket
-11). Core keeps a **term** for each such membership: when it ends, who is
+YK, DK and a Team's Leaders serve for a season. Core keeps a **term** for each such membership: when it ends, who is
 told before, and whether it has expired. Code: `internal/membershipterm`;
 command: `core-backend management-terms`; routes:
-`/v1/management-memberships` (the panel's handover and extend screen,
-ticket 12).
+`/v1/management-memberships` (the panel's handover and extend screen).
 
 **At the end the term is marked; 30 days later its holder leaves the
-Group** (Yusuf, 2026-10-12 22:15; ADR-0078 karar 3 changed 2026-11-24):
+Group** (Yusuf, 2026-10-12, changed 2026-11-24; [ADR 0078](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0078-management-memberships-are-marked-at-season-end-and-reviewed-yearly.md)):
 
 - 14 days and 1 day before the end, the holder and those over them are
   warned by mail;
@@ -32,7 +30,7 @@ A direct membership of:
 | a Team's `LIDERLER` or `KOORDINATORLER` (`authz.TeamOf`: a Team is at least three deep under `/UYELER`) | `leader` | `team-leaders` |
 
 No term: ADMIN's trees (`/ADMIN`, `/UYELER/ADMIN` and below), a Team's own
-Group (an ordinary membership, GY7), an area's own `LIDERLER`
+Group (an ordinary membership), an area's own `LIDERLER`
 (`/UYELER/ARGE/LIDERLER`: an area is no Team) and every other Group. A
 person in `/UYELER/YK` and in `/UYELER/YK/BASKAN` has two terms.
 
@@ -114,9 +112,9 @@ again at the next check.
 
 | Term of | Told | Rule |
 |---|---|---|
-| YK, DK (a Privileged root's tree) | the holder; every member of ADMIN's trees and of that root's tree | grup-yonetimi 05's rule 2 |
+| YK, DK (a Privileged root's tree) | the holder; every member of ADMIN's trees and of that root's tree | [ADR 0078](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0078-management-memberships-are-marked-at-season-end-and-reviewed-yearly.md) |
 | a Team's Leader group | the holder; the members of the Leader groups of the **Team above** (when the Team sits under a Team, not an area); every member of YK's trees | Yusuf, 2026-10-19 |
-| the day's expired list, the weekly summary | every member of ADMIN's trees | GY2 |
+| the day's expired list, the weekly summary | every member of ADMIN's trees | Yusuf, 2026-10-12 |
 
 Each person gets one mail per warning (one in ADMIN and YK gets one). The
 rosters are read at the run; a roster that cannot be read leaves that
@@ -124,7 +122,7 @@ warning, or the expiry, for the next run.
 
 ## Removal
 
-ADR-0078 karar 3 (Yusuf, 2026-11-24): an expired management membership
+Yusuf, 2026-11-24 ([ADR 0078](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0078-management-memberships-are-marked-at-season-end-and-reviewed-yearly.md)): an expired management membership
 leaves 30 days after its end, whichever management membership it is (YK,
 DK, their Groups, a Team's `LIDERLER` or `KOORDINATORLER`). The 30 days are
 for an extension or a handover.
@@ -150,7 +148,7 @@ takes each due holder out, one at a time:
 3. the member route's removal mail goes to the holder
    ([team-membership-mail.md](team-membership-mail.md)) and, for a
    Privileged Group, the privilege notice to ADMIN and that root
-   ([privilege-change-mail.md](privilege-change-mail.md), ADR-0080), both
+   ([privilege-change-mail.md](privilege-change-mail.md), [ADR 0080](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0080-privilege-changes-are-mailed-and-unverified-accounts-get-a-warning.md)), both
    without an actor's name;
 4. the term ends (`ended_at`).
 
@@ -323,7 +321,7 @@ tables once an hour (every replica reports the same).
    memberships the production measurement counts.
 5. `MANAGEMENT_TERMS_MODE=apply` and redeploy. The first run writes the
    terms (`source` `backfill`) with the season's end; the routes open for
-   the panel (ticket 12).
+   the panel.
 6. The removal: `MANAGEMENT_TERMS_AUTO_REMOVE=dry-run` and redeploy; read
    `skylab_management_terms_removal_due` and the runs' `removed` (none is
    due before 30 June 2027 for 2026–2027). Then `apply` and redeploy, at
@@ -358,7 +356,7 @@ What matches, and every deviation (benchmarked as the club decided,
   Enterprise editions), tells 72 hours before and then removes the member.
 - **Okta** has time-bound access requests and admin roles, revoked at the
   end.
-- **Deviation 1 (30 days' grace, Yusuf 2026-10-12 22:15 and
+- **Deviation 1 (30 days' grace, Yusuf 2026-10-12 and
   2026-11-24):** at the end, access stays for 30 days: the term is marked
   expired, recorded and listed to ADMIN; then core removes the membership
   by itself. Every product looked at removes the access at the end.
@@ -373,12 +371,11 @@ What matches, and every deviation (benchmarked as the club decided,
   a duration from the moment it was granted (PIM's and Okta's durations).
 - **Deviation 3:** two warnings, 14 days and 1 day before (Google: one, 72
   hours before; PIM: one before the end).
-- **Deviation 4:** an ordinary Team membership has no term (GY7); only YK,
+- **Deviation 4:** an ordinary Team membership has no term; only YK,
   DK and Team Leaders do. ADMIN has none (it is the break-glass and the
   overseer).
 - **Deviation 5:** core keeps the terms, not the directory (Keycloak's
-  Workflows are not used), because the record and the mail are core's
-  (grup-yonetimi §3, GY2 sapma 4).
+  Workflows are not used), because the record and the mail are core's.
 - **Deviation 6:** a member found in a management Group without a term (an
   add in Keycloak's console) is given one by the daily job, with the
   season's end; in PIM such an assignment would be permanent unless policy

@@ -12,8 +12,8 @@ import (
 // allows them, and in the roles mode global:read does. Keycloak gives DK
 // global:read and audit:read and takes url:moderator off (url:access stays:
 // one's own links, Yusuf 2026-10-14); counting the short-link and form-link
-// reads as url:moderator disagreements would cloud the both → roles gate
-// (grup-yonetimi 09). Measurement only: the decisions do not move.
+// reads as url:moderator disagreements would cloud the both → roles gate.
+// Measurement only: the decisions do not move.
 func TestBothMode_ReaderReadsAreNoDisagreement(t *testing.T) {
 	t.Parallel()
 	var logs bytes.Buffer

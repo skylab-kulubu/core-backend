@@ -60,7 +60,7 @@ func TestMediaLegacyReportWritesRowsToStdoutAndTheSummaryToStderr(t *testing.T) 
 		"orphans: 2 (4.0 MiB)",
 		"legacy Media core attaches: 4",
 		"core links without a Media attachment: 0",
-		"Media whose detach expiry is held (released after stage 5, ticket 18): 7",
+		"Media whose detach expiry is held (held until CMS images get their Media attachments): 7",
 		"detach expiry hold: not released",
 		"uploader groups unread: 1",
 	} {

@@ -216,7 +216,7 @@ func TestTicketPDFUnavailable(t *testing.T) {
 	}
 }
 
-// The holder cancels from the page (kontenjan-iptal-hatirlatma 03): no
+// The holder cancels from the page: no
 // body, 200 {"state":"ticket_cancelled"} with nothing of the person, again
 // the same; no-store like the page. An unknown or malformed key is 404.
 func TestTicketPageCancelRoute(t *testing.T) {

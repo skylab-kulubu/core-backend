@@ -1,18 +1,18 @@
 # A Ticket's status and an operator's cancellation
 
-kontenjan-iptal-hatirlatma ticket 02 (SPEC §3.1, §3.4). A Ticket is never
+A Ticket is never
 deleted to cancel it: it gets a status. The holder's own cancellation
-(ticket 03, below), the cancellation and waiting-list mails (04,
-[ticket-status-mail.md](ticket-status-mail.md)), the forms decline (05,
-[form-response-tickets.md](form-response-tickets.md)) and the waiting list
-itself (06, 07) build on this.
+(below), the cancellation and waiting-list mails
+([ticket-status-mail.md](ticket-status-mail.md)), the forms decline
+([form-response-tickets.md](form-response-tickets.md)) and the waiting list
+itself build on this.
 
 ## Status
 
 | `status` | Meaning | Door, QR, PDF | Counted, told, certificate, competition |
 |---|---|---|---|
 | `active` | the Ticket as before | yes | yes |
-| `waitlisted` | on the Event's waiting list (ticket 06 writes it) | no (`409 ticket_waitlisted`; page QR/PDF `410`) | no |
+| `waitlisted` | on the Event's waiting list (the waiting list writes it) | no (`409 ticket_waitlisted`; page QR/PDF `410`) | no |
 | `cancelled` | cancelled | no (`409 ticket_cancelled`; page QR/PDF `410`) | no |
 
 Columns (migration `20261124100000`, which gives up after a 5s
@@ -20,7 +20,7 @@ Columns (migration `20261124100000`, which gives up after a 5s
 Ticket before the migration is active, and the release before writes active
 Tickets on the new schema), `status_changed_at`, `waitlisted_at`,
 `cancelled_at`, `cancelled_by` (`holder`, `operator`, `form`: Forms'
-decline before K6, 2026-11-25; a decline marks the Ticket since,
+decline before 2026-11-25; a decline marks the Ticket since,
 `formsRejectedAt`, [form-response-tickets.md](form-response-tickets.md)),
 `cancel_reason` (at most 500 characters). A cancelled Ticket always has
 `cancelled_at` and `cancelled_by`; any other has none of the three. Index
@@ -98,7 +98,7 @@ characters (`400 cancel_reason_too_long` with `max` over), `notify` whether the 
   **`409 ticket_checked_in`** for a Ticket with a check-in (undo it first,
   `DELETE /v1/tickets/{id}/sessions/{sessionId}/check-in`);
   **`409 ticket_in_competition`** for a Ticket of a Competition's current
-  Entrant (ADR 0068; a withdrawn or disqualified Entrant's Ticket may go).
+  Entrant ([ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md); a withdrawn or disqualified Entrant's Ticket may go).
 - The Ticket's "Biletin hazır" mail still waiting is dropped. Its link and
   QR stay: the page says `ticket_cancelled`, QR and PDF answer `410`.
 - The holder is told ("Biletin iptal edildi", `event.ticket-cancelled`,
@@ -111,7 +111,7 @@ characters (`400 cancel_reason_too_long` with `max` over), `notify` whether the 
 
 ## The holder's own cancellation
 
-kontenjan-iptal-hatirlatma ticket 03 (SPEC §3.4; Yusuf, 2026-11-24). A
+Yusuf, 2026-11-24. A
 member cancels their own Ticket on the same route,
 `POST /v1/tickets/{id}/cancel` (sky-app, Hesap Merkezi); a guest from the
 ticket page with its key, `POST /v1/public/tickets/{key}/cancel`

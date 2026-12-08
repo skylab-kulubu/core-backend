@@ -1,6 +1,5 @@
 // Package feedback keeps the feedback invites of the Events' and Sessions'
-// feedback forms (etkinlik geri bildirim formu, ticket 04;
-// docs/event-feedback.md): one row per Ticket and target whose form was
+// feedback forms (docs/event-feedback.md): one row per Ticket and target whose form was
 // mailed, with the Ticket's own code, so that the reminder goes only to whom
 // has not answered. Core keeps no answer: Forms does.
 package feedback
@@ -79,8 +78,7 @@ func ValidCode(code string) bool {
 
 // Link is the invite's link: the form's own address (never the short link,
 // whose clicks are recorded with their query) with the code alone as its
-// query. Nothing else goes into it: not the Sessions the person attended
-// (decision S1).
+// query. Nothing else goes into it: not the Sessions the person attended.
 func Link(formURL, code string) (string, error) {
 	parsed, err := url.Parse(strings.TrimSpace(formURL))
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {

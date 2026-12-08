@@ -45,8 +45,8 @@ func (f *fixture) exec(t *testing.T, sql string, args ...any) {
 	}
 }
 
-// Three days after a person's last mail of the day, one reminder (ADR 0069
-// decision 9) with the same links, of the forms not answered; never twice.
+// Three days after a person's last mail of the day, one reminder (ADR 0069)
+// with the same links, of the forms not answered; never twice.
 // Grace got A at 13:06 and the Event's form at 17:06: one reminder, after
 // the second.
 func TestReminderOnceADayWithTheSameLinks(t *testing.T) {

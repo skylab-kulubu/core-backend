@@ -141,7 +141,7 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 }
 
-// D3: the Account center link names the row to show first, keeps a query
+// The Account center link names the row to show first, keeps a query
 // the setting already has, and carries no token.
 func TestAccountCenterLink(t *testing.T) {
 	config := TestConfig(testKey(), "https://api.example.test")
@@ -158,7 +158,7 @@ func TestAccountCenterLink(t *testing.T) {
 }
 
 // goldenFormatOne is a format 1 token that main signed before the key ring
-// (abonelik-cikisi 13) with testKey(): every link already mailed looks like
+// existed, with testKey(): every link already mailed looks like
 // it, and must keep reading.
 const goldenFormatOne = "AXUBbxwtPktaTG2Of5ChssPU5QIBBCQyYjBmOGE0ZS0wZjRjLTRhNDMtOWIwYi0xZDFlMmYzYTRiNWNqYVfXkwjP-gPq6nRmOXl3"
 

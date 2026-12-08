@@ -23,8 +23,8 @@ func (d *TeamDelegation) Tree(ctx context.Context, userID uuid.UUID, privileged 
 }
 
 // TreeFor is Tree for a caller who is Privileged for reading Groups
-// (privileged) and for changing them (write). A Privileged reader (DK,
-// grup-yonetimi GY1) gets every Team with group.read and nothing to
+// (privileged) and for changing them (write). A Privileged reader
+// (DK) gets every Team with group.read and nothing to
 // change: the tree of a Privileged member whose write decisions are all
 // false.
 func (d *TeamDelegation) TreeFor(ctx context.Context, userID uuid.UUID, privileged, write bool) ([]ManagedNode, error) {

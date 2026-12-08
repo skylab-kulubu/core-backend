@@ -13,8 +13,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 )
 
-// Moving a Team (docs/team-delegation.md "Moving a Team", ADR 0065 ticket
-// 07, K4): a Sub-team goes under another Team when the caller manages
+// Moving a Team (docs/team-delegation.md "Moving a Team",
+// ADR 0065): a Sub-team goes under another Team when the caller manages
 // both, the one it leaves strictly (authz.Policy.ManagesStrict) and the one
 // it joins (Manages): their common upper Leader, or Privileged. Privileged
 // also moves a top Team, to another area. Never into its own subtree, never
@@ -315,7 +315,7 @@ func (s *service) groupWithAbove(ctx context.Context, id string) (Group, []Group
 }
 
 // checkMove checks the rules of moving sides.group under sides.parent
-// (SPEC §7; review of #227, Y4), for Privileged when privileged.
+// (SPEC §7), for Privileged when privileged.
 func (s *service) checkMove(ctx context.Context, records teamcode.Records, sides moveSides, privileged bool) error {
 	g, parent := sides.group, sides.parent
 	below, err := s.groupsBelow(ctx, g)

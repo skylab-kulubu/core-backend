@@ -1,8 +1,8 @@
 # SkyPass in Google Wallet
 
-A Member without sky-app adds their SkyPass to Google Wallet and shows it at the door. The pass face is the person's name and skyNumber, no photo (ADR-0024). Its QR code rotates on the phone every 60 seconds (Google's `rotatingBarcode` with TOTP, ADR-0023: "typically every minute", not the 3-second example of Google's how-to). The door scanner sends the code to core, which checks it and settles the check-in on the same route as the in-app SkyPass QR and the Student card.
+A Member without sky-app adds their SkyPass to Google Wallet and shows it at the door. The pass face is the person's name and skyNumber, no photo ([ADR 0024](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0024-skypass-face-name-skynumber-no-photo.md)). Its QR code rotates on the phone every 60 seconds (Google's `rotatingBarcode` with TOTP, [ADR 0023](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0023-wallet-skypass-qr-platform-rotation.md): "typically every minute", not the 3-second example of Google's how-to). The door scanner sends the code to core, which checks it and settles the check-in on the same route as the in-app SkyPass QR and the Student card.
 
-Google only for now (Yusuf, 2026-10-07). Apple Wallet comes when the club has an Apple Developer account (platform-rebuild ticket 39).
+Google only for now (Yusuf, 2026-10-07). Apple Wallet comes when the club has an Apple Developer account.
 
 Off until `SKYPASS_GOOGLE_WALLET_ENABLED=true` and its settings are in place ([Settings](#settings)). Off, the status route says `available: false`, the link routes answer `503 skypass_google_wallet_off`, and the door reads no Wallet code.
 
@@ -53,7 +53,7 @@ Ends the person's pass, for a lost or replaced phone: its codes stop opening the
 
 A Wallet code is the QR value `SPW1:<pass id>:<8 digits>`, for example `SPW1:MKEJHZR37KOZLLPVDAOC4E62HE:04718392`. It contains only QR alphanumeric characters, so the code stays small. The scanner tells it apart from an in-app token (a JWT, `eyJ…`) by the `SPW1:` prefix.
 
-**Online only.** The code is a TOTP of a secret only core and Google hold, so the scanner cannot check it on the device (unlike the in-app token, ADR-0022) and does not queue it while core is unreachable. Without core, the person shows their Student card or the desk finds them by name.
+**Online only.** The code is a TOTP of a secret only core and Google hold, so the scanner cannot check it on the device (unlike the in-app token, [ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)) and does not queue it while core is unreachable. Without core, the person shows their Student card or the desk finds them by name.
 
 | Route | What it does with a Wallet code |
 | --- | --- |
@@ -109,7 +109,7 @@ A 409 `skypass_wallet_code_used` after a network retry usually means the first r
 | `SKYPASS_GOOGLE_WALLET_ENABLED` | | `true` or `false` (unset: `false`). `false` reads none of the others. |
 | `SKYPASS_GOOGLE_WALLET_ISSUER_ID` | yes | the issuer's number (Google Pay & Wallet console) |
 | `SKYPASS_GOOGLE_WALLET_CLASS_SUFFIX` | yes | this side's class, for example `skypass-production`, `skypass-sandbox` (letters, digits, `.`, `_`, `-`) |
-| `SKYPASS_GOOGLE_WALLET_SERVICE_ACCOUNT_JSON` | yes | the service account's JSON key, standard padded base64 (`base64 < key.json \| tr -d '\n'`; line breaks are ignored), or the raw JSON. An OpenBao reference in Dokploy (ADR-0049). |
+| `SKYPASS_GOOGLE_WALLET_SERVICE_ACCOUNT_JSON` | yes | the service account's JSON key, standard padded base64 (`base64 < key.json \| tr -d '\n'`; line breaks are ignored), or the raw JSON. An OpenBao reference in Dokploy ([ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0049-secrets-live-in-openbao-and-services-hold-references.md)). |
 | `SKYPASS_GOOGLE_WALLET_TOTP_KEY` | yes | 32 random bytes, unpadded base64url. An OpenBao reference in Dokploy. Each side its own. |
 | `SKYPASS_GOOGLE_WALLET_ORIGINS` | no | comma-separated web origins allowed to show Google's save button for core's links (the JWT's `origins`); `https`, or `http` on localhost |
 | `SKYPASS_GOOGLE_WALLET_LOGO_URL` | no | an `https` logo for the pass |
@@ -138,11 +138,11 @@ What matches:
 
 - Google's rotating barcode guidance: the object is inserted over the API and the save JWT references it by id, so the key is not in the JWT; one OTP key per pass; the reader accepts the newest code only once.
 - RFC 6238: SHA-1 TOTP from the Unix epoch, a one-step window, and a code is not accepted twice after a successful validation (§5.2). RFC 4226 §4: 160-bit secrets; §7: a throttle on wrong values.
-- ADR-0023: 60-second period, optional screenshot block used. ADR-0024: name and skyNumber, no photo.
+- [ADR 0023](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0023-wallet-skypass-qr-platform-rotation.md): 60-second period, optional screenshot block used. [ADR 0024](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0024-skypass-face-name-skynumber-no-photo.md): name and skyNumber, no photo.
 
 Deviations:
 
-- **Online only, no Queued check-in (ADR-0022).** ADR-0022 and CONTEXT ("a 60-second Google code … valid at the door if unexpired and signed") assume the scanner checks a Wallet code on the device. A TOTP is not a signature, and sending every pass's secret to staff phones is not acceptable, so the door is fail-closed for Wallet codes when core is down; the Student card and the desk remain. An e-skylab ADR amendment should record this.
+- **Online only, no Queued check-in ([ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)).** [ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md) and CONTEXT ("a 60-second Google code … valid at the door if unexpired and signed") assume the scanner checks a Wallet code on the device. A TOTP is not a signature, and sending every pass's secret to staff phones is not acceptable, so the door is fail-closed for Wallet codes when core is down; the Student card and the desk remain. An e-skylab ADR amendment should record this.
 - **One step forward too.** RFC 6238 recommends at most one step backward; core also takes one step ahead, for a phone clock that runs fast.
 - **`verify` does not spend.** A staff check of who the code belongs to leaves the code for the check-in; only the check-in spends it.
 - **A spent code is spent before the check-in is written.** If the check-in then fails (the holder has no Ticket for that Event, a duplicate), the code stays spent and the pass's next code (within a minute) is needed. A scanner that may not take check-ins at that Session is refused before the code is read and spends nothing.

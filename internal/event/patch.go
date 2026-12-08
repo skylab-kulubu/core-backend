@@ -13,7 +13,7 @@ import (
 
 // Patch is the body of PUT and PATCH /v1/events/{id}: a field left out
 // keeps the Event's value, null (or "" for text) clears a field that may be
-// empty (ADR 0066 addendum, ticket 13). Name, location and the Owner team
+// empty (ADR 0066). Name, location and the Owner team
 // may not be cleared, nor ranked or registrationClosed set null: that is
 // ErrInvalid. The body's id, status and active are not read: the status
 // changes only through its endpoints, and active is derived.
@@ -74,8 +74,7 @@ type Patch struct {
 	AttendanceAutoFinalize optional.Field[bool]        `json:"attendanceAutoFinalize"`
 	DoorStaffIDs           optional.Field[[]uuid.UUID] `json:"doorStaffIds"`
 	// RegistrationClosed closes or opens applying by hand (null is
-	// ErrInvalid); RegistrationClosesAt sets the deadline, null clears it
-	// (ticket 12).
+	// ErrInvalid); RegistrationClosesAt sets the deadline, null clears it.
 	RegistrationClosed   optional.Field[bool]       `json:"registrationClosed"`
 	RegistrationClosesAt optional.Field[*time.Time] `json:"registrationClosesAt"`
 	// CancelReason edits a cancelled Event's public reason (null or ""
@@ -83,7 +82,7 @@ type Patch struct {
 	// status is: the write applies it only while the Event is cancelled.
 	CancelReason optional.Field[string] `json:"cancelReason"`
 	// FeedbackMode, FeedbackFormURL, FeedbackFormAlias and FeedbackAutoSend
-	// are the Event's feedback (etkinlik geri bildirim formu, ticket 02):
+	// are the Event's feedback form:
 	// the mode and the box may not be null; the form and its alias are
 	// cleared with null or "".
 	FeedbackMode      optional.Field[FeedbackMode] `json:"feedbackMode"`

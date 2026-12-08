@@ -47,7 +47,7 @@ type CopyInput struct {
 	// asks for each; a client that sends neither copies neither.
 	IncludeExternalRegistration bool
 	IncludeAttendeeNote         bool
-	// OwnerTeam is the copy's Owner team (ticket 16); empty is the
+	// OwnerTeam is the copy's Owner team; empty is the
 	// source's.
 	OwnerTeam string
 	// IncludeCoOrganizerPeople copies the source's Co-organizer people
@@ -229,15 +229,15 @@ func earliest(a, b *time.Time) *time.Time {
 	return b
 }
 
-// Copy copies the source Event's structure into a new draft (ADR 0066,
-// ticket 06): its details, cover, capacity, certificate rule, Event
+// Copy copies the source Event's structure into a new draft (ADR 0066):
+// its details, cover, capacity, certificate rule, Event
 // template (an own copy) or template binding, days and Sessions, and, when asked, its door staff,
 // Competitions with their stages, external registration link and attendee
 // note. People and history (Tickets, check-ins,
 // certificates, Competitors, the mail list), the gallery, files and videos,
 // the forms and their short links are never copied. The dates move with the
 // new start (Shift). Whoever may see the source and create Events in its
-// Owner team may; into another Owner team (ticket 16), whoever may edit the
+// Owner team may; into another Owner team, whoever may edit the
 // source and create Events in that team, and each part is decided for that
 // team. A part the copier may not write, or a rule refuses, is left out and
 // named in Skipped. Its Co-organizer teams come along with their choices
@@ -259,7 +259,7 @@ func (s *service) Copy(ctx context.Context, p authz.Principal, sourceID uuid.UUI
 	}
 	team := source.OwnerTeam
 	if target := strings.TrimSpace(in.OwnerTeam); target != "" && target != team {
-		// Into another team (ticket 16): who may edit the source, not who
+		// Into another team: who may edit the source, not who
 		// only reads it, and may create Events in the target.
 		if !s.authz.Allow(p, resource(team), authz.Update) {
 			return Copied{}, false, ErrForbidden

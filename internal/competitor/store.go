@@ -16,7 +16,7 @@ var (
 	ErrConflict  = errors.New("competitor: conflict")
 	// ErrOwnCompetitor is a score or win written on the writer's own
 	// competitor: nobody scores themselves, a Leader or Privileged neither
-	// (as the Competition ledger's own_entrant, yarışma modülü A3). It is an
+	// (as the Competition ledger's own_entrant). It is an
 	// ErrForbidden too.
 	ErrOwnCompetitor = fmt.Errorf("%w: own competitor", ErrForbidden)
 )

@@ -20,7 +20,7 @@ import (
 )
 
 // The Forms seat search (GET /v1/users?role=skyforms:…&q=, Forms' people
-// picker; ekip-yetkileri ticket 04, post-cutover 17). Its reads are kept a
+// picker). Its reads are kept a
 // minute (seatCacheTTL): the seat's holders through Groups, each person's
 // effective seat and each person's membership. A membership or role
 // mapping written through core drops them at once; one made in Keycloak's
@@ -347,7 +347,7 @@ func (s *service) isMember(ctx context.Context, id uuid.UUID) (bool, error) {
 }
 
 // memberPath reports whether a Group at path makes its people members of
-// the club for the members' seat search (ekip-yetkileri ticket 04): a Team,
+// the club for the members' seat search: a Team,
 // a Sub-team or a Leader group (/UYELER/<area>/<team>…), or a Privileged
 // root or a Group under one. /UYELER itself, where an account that signed
 // itself up lands, an area (/UYELER/ARGE), /ROLLER and anything else are
@@ -374,7 +374,7 @@ func (s *service) memberCaller(p authz.Principal) bool {
 // seatCaller reports whether p may make the members' seat search: a member
 // (memberCaller), or a person (not a product's or a client's service
 // account) who holds the seat in effect, e.g. through /ROLLER/FORMS-ACCESS
-// only (ekip-yetkileri ticket 16). The seat is read as holdsSeatInEffect
+// only. The seat is read as holdsSeatInEffect
 // reads it, kept seatCacheTTL; a realm without the client is no holder.
 func (s *service) seatCaller(ctx context.Context, p authz.Principal, clientID, role string) (bool, error) {
 	if s.memberCaller(p) {
@@ -394,9 +394,9 @@ func (s *service) seatCaller(ctx context.Context, p authz.Principal, clientID, r
 	return holds, err
 }
 
-// memberSeatSearch is the seat search of a member who may not read people
-// (ekip-yetkileri ticket 04), or of a person who holds the seat
-// (seatCaller, ticket 16): Forms' seat (skyforms:access) only, a query of
+// memberSeatSearch is the seat search of a member who may not read people,
+// or of a person who holds the seat
+// (seatCaller): Forms' seat (skyforms:access) only, a query of
 // at least three letters (shorter answers no one), thirty searches a
 // minute. It answers at most ten people who hold the seat and are members
 // (or hold it through a role group), by the names only, e-mail masked; a

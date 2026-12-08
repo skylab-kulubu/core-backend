@@ -149,7 +149,7 @@ func (e *workspaceEnv) scanClean() {
 
 const fileTask = `{"title":"Hafta 3 ödevi","description":"CNN eğitimi","dueAt":"2026-12-08T20:59:00Z","submissionType":"file","maxScore":10}`
 
-// Who may do what on a task (ADR 0096 karar 5 and 11): a draft is its
+// Who may do what on a task (ADR 0096): a draft is its
 // managers' (and DK's to read); publishing opens an assignment for every
 // member of the scope (Leader groups aside); the table is the managers'
 // and DK's whole, a Sub-team's Leader sees and reviews only their
@@ -393,7 +393,7 @@ func TestWorkspaceTaskFiles(t *testing.T) {
 	wantStatus(t, "a service account's upload", e.upload("service"), fiber.StatusForbidden, "purpose_forbidden")
 }
 
-// Due, late, missing and the close (ADR 0096 karar 5): before the due a
+// Due, late, missing and the close (ADR 0096): before the due a
 // submission is on time, after it late (frozen); without one it reads
 // missing; past the close nobody submits but whose own due, after an
 // extension, is later; the extension to everyone who has not submitted
@@ -569,7 +569,7 @@ func TestWorkspaceTaskScopeChangesAndArchive(t *testing.T) {
 	}
 }
 
-// An extension only moves a person's due forward (E1): the extension to
+// An extension only moves a person's due forward: the extension to
 // everyone who has not submitted leaves a later own due alone and must be
 // after the task's due; one person's must be ahead and not before the
 // task's; a task's due moved later than a person's own leaves nobody
@@ -620,9 +620,9 @@ func TestWorkspaceTaskExtensionsOnlyMoveForward(t *testing.T) {
 }
 
 // A review names the version it was given on: a newer one is 409
-// submission_changed, none 400 (K1). A return may extend the person's due
-// in the same step; an accept may not (K8). An excuse forgets the review
-// (K5).
+// submission_changed, none 400. A return may extend the person's due
+// in the same step; an accept may not. An excuse forgets the
+// review.
 func TestWorkspaceTaskReviewNamesTheVersion(t *testing.T) {
 	t.Parallel()
 	e := newWorkspaceEnv(t, "pilot")
@@ -661,13 +661,13 @@ func TestWorkspaceTaskReviewNamesTheVersion(t *testing.T) {
 	}
 }
 
-// Who left the task's scope submits nothing (ADR 0096 karar 11, K4): 403
+// Who left the task's scope submits nothing (ADR 0096): 403
 // not_in_scope, and canSubmit says so. A task for named people is no
-// Sub-team Leader's whose Sub-teams hold none of them (K2). Account
+// Sub-team Leader's whose Sub-teams hold none of them. Account
 // erasure under way: nobody being erased gets an assignment or an
 // attendance row, at the close, by a check-in or a manager's mark (409
 // not_expected), and a row from before is not changed; the list awaits
-// them nowhere (no pending line) (K3).
+// them nowhere (no pending line).
 func TestWorkspaceTaskScopeAndErasure(t *testing.T) {
 	t.Parallel()
 	e := newWorkspaceEnv(t, "pilot")
@@ -759,7 +759,7 @@ func TestWorkspaceTaskScopeAndErasure(t *testing.T) {
 
 // A ZIP (a notebook inside) is a submission file; a bare notebook (JSON)
 // is no file type of the purpose; a file the scan rejected gets no link
-// (410 media_rejected) (K6).
+// (410 media_rejected).
 func TestWorkspaceTaskZIPAndRejectedFiles(t *testing.T) {
 	t.Parallel()
 	e := newWorkspaceEnv(t, "pilot")

@@ -5,17 +5,16 @@ a Session with `POST /v1/sessions/{sessionId}/check-in/guest`. The route takes
 no sign-in. Until now it took only an e-mail, and Session ids are public
 (`GET /v1/event-days/{id}/sessions`), so anybody anywhere could write an
 attendance for any guest e-mail with a Ticket on that Event. Attendance turns
-into certificates (ADR-0039).
+into certificates ([ADR 0039](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0039-certificate-issuance-follows-attendance-finalization.md)).
 
 The door QR closes that: a short-lived token, signed by core, shown on a
 screen at the door. Scanning it is the proof that the guest is at the door.
 Decision: Yusuf, 2026-10-03 (`core-internal-auth` spec, question 3).
 
 Members' own check-in (`POST /v1/sessions/{id}/check-in/me`, with their
-token) had the same hole (U12): the Session QR was a static image of the
+token) had the same hole: the Session QR was a static image of the
 Session's API address, so a photo of it sent home wrote an attendance, and a
-certificate after it. The same signed token now closes that too (ADR-0082
-decision 10): the Session QR is the door QR, shown on the projector or OBS
+certificate after it. The same signed token now closes that too ([ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md)): the Session QR is the door QR, shown on the projector or OBS
 and rotated every 15 seconds, and `check-in/me` takes it as `doorToken`.
 `SESSION_QR_MODE=qr` retires the static QR (below).
 
@@ -101,13 +100,13 @@ sky-app):
   Ticket of the member whose account e-mail it is (primary, or school
   e-mail), on this Event. Case and spaces do not matter.
 - With both, the key is used.
-- The key and a member's e-mail need a valid `doorToken` **in every mode**
-  (ticket 19): a key without one is `403 door_qr_required`; in `open` mode
+- The key and a member's e-mail need a valid `doorToken` **in every mode**:
+  a key without one is `403 door_qr_required`; in `open` mode
   an e-mail without one finds a guest Ticket only, as before, and a
   member's is 404 without `registrationUrl` (the member was not looked
   for, so "register" could be wrong).
 
-Accepted risks (Yusuf's ticket 19 decision, the guest path's own): someone
+Accepted risks (Yusuf's decision, the guest path's own): someone
 in the room, holding a fresh token, can type another person's school or
 account e-mail and check them in; and 201/409 against 404 tells them whether
 that address holds a Ticket of this Event. The token proves presence; the
@@ -361,18 +360,16 @@ Requests refused by a failure budget (429) do not reach the counters.
 3. The door screen ships (core-frontend#20; sky-app staff scanner) and the
    guest page (skylab-site#40, `/kapi/{sessionId}`, no sign-in); then
    `DOOR_QR_GUEST_URL` (values above).
-   Contract: `sky_lab_genel/.scratch/core-internal-auth/door-qr-sozlesme.md`.
 
 Rollback: `GUEST_SELF_CHECKIN_MODE=open`.
 
-### Session QR (U12)
+### Session QR
 
 1. This change, `SESSION_QR_MODE=open`: nothing changes for today's sky-app.
    The panel shows the rotating attendance QR (`?use=display`) on the
    projector; the static download stays while the mode is `open`.
 2. sky-app's "QR Okut" reads the rotating QR (`/kapi/{id}?dq=…`, and the API
-   shape with `dq`) and sends `doorToken` (contract for Mobile Lab:
-   `sky_lab_genel/.scratch/bilet-qr-ve-pdf/sky-app-sozlesme-yoklama-qr.md`).
+   shape with `dq`) and sends `doorToken`.
 3. When that version is in the stores and
    `skylab_session_self_checkin_total{door_qr="absent",outcome="checked_in"}`
    has stopped growing at events: `SESSION_QR_MODE=qr`. The old app then
@@ -381,8 +378,8 @@ Rollback: `GUEST_SELF_CHECKIN_MODE=open`.
 Rollback: `SESSION_QR_MODE=open`.
 
 Members on `/kapi` by account e-mail or ticket key and `registrationUrl` on
-a 404 came with ticket 22's rest; the Venue entry a check-in writes with
-ticket 21 ([venue-entry.md](venue-entry.md)). The page (skylab-site) sends
+a 404 came later, and so did the Venue entry a check-in writes
+([venue-entry.md](venue-entry.md)). The page (skylab-site) sends
 `ticketKey` and shows `registrationUrl` in its own release; until then
 members already check in there with their account e-mail.
 

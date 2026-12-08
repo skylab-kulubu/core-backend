@@ -70,7 +70,7 @@ func TestDirectUploadPurposesFromEnv(t *testing.T) {
 	// A private purpose can never be sent by Direct upload yet:
 	// switching it on is a mistake to stop at, named as such.
 	_, err = media.DirectUploadPurposesFromEnv(func(string) string { return "video,answer_file_large" }, catalogue)
-	if err == nil || !strings.Contains(err.Error(), "answer_file_large") || !strings.Contains(err.Error(), "private") || !strings.Contains(err.Error(), "ticket 21") {
+	if err == nil || !strings.Contains(err.Error(), "answer_file_large") || !strings.Contains(err.Error(), "private") || !strings.Contains(err.Error(), "Direct upload yet") {
 		t.Fatalf("a private purpose switched on: %v", err)
 	}
 }

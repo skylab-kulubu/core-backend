@@ -292,8 +292,8 @@ func TestKeycloakGroupProtection(t *testing.T) {
 				{"id": "cr", "name": "content:read", "clientRole": true, "containerId": "c-site"},
 				{"id": "cw", "name": "content:write", "clientRole": true, "containerId": "c-site"},
 			}}, true},
-		// A Site editor's write (ADR 0065 decision 10, addendum of
-		// 2026-10-12): content:write, mapped or inside cms:access, on any
+		// A Site editor's write (ADR 0065):
+		// content:write, mapped or inside cms:access, on any
 		// Site client; content:read alone is reading.
 		{"content:write", clientMapping("frontend-arge", map[string]any{"id": "cw", "name": "content:write"}), nil, true},
 		{"content:read alone", clientMapping("frontend-main", map[string]any{"id": "cr", "name": "content:read"}), nil, false},
@@ -303,7 +303,7 @@ func TestKeycloakGroupProtection(t *testing.T) {
 			map[string][]map[string]any{"cms": {
 				{"id": "cr", "name": "content:read", "clientRole": true, "containerId": "c-site"},
 			}}, true},
-		// Role classes (ADR 0065 decision 10, addendum of 2026-10-12).
+		// Role classes (ADR 0065).
 		{"an app role", clientMapping("core", map[string]any{"id": "ci", "name": "certificate:issue"}), nil, false},
 		{"an unclassified role", clientMapping("forms", map[string]any{"id": "fe", "name": "forms:editor"}), nil, true},
 		{"an app role's name on another client", clientMapping("forms", map[string]any{"id": "ci", "name": "certificate:issue"}), nil, true},

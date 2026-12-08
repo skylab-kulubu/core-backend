@@ -9,7 +9,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 )
 
-// The Event's feedback form (etkinlik geri bildirim formu, ticket 02).
+// The Event's feedback form.
 
 // A create without the feedback fields gets the defaults: mode event, no
 // form, mailed when the Event ends. A form in a second place is 409
@@ -31,8 +31,7 @@ func TestEventFeedbackFormOnCreate(t *testing.T) {
 	if status != fiber.StatusConflict || refused["code"] != "form_in_use" {
 		t.Fatalf("second place %d %v", status, refused)
 	}
-	// The refusal says where the form is (ADR 0069, addendum of
-	// 2026-11-22).
+	// The refusal says where the form is (ADR 0069).
 	if holder, _ := refused["event"].(map[string]any); refused["formId"] != strings.TrimPrefix(form, "https://forms.yildizskylab.com/") ||
 		holder["id"] != withForm["id"] || holder["name"] != "Hack 2" || holder["status"] != "published" {
 		t.Fatalf("second place body %v", refused)

@@ -11,7 +11,7 @@ with or without an alias. An Event's feedback form (`feedbackFormUrl`) is
 not listed: its answers write no Ticket ([event-feedback.md](event-feedback.md)).
 Archived Events list nothing. A form is listed by one current Event only, a
 draft or an ended one too: binding it to a second is `409 form_in_use`
-(ADR 0069, addendum of 2026-11-22; [event-feedback.md](event-feedback.md#one-place-per-form)).
+([ADR 0069](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0069-feedback-forms-write-no-tickets-and-go-to-checked-in-attendees.md); [event-feedback.md](event-feedback.md#one-place-per-form)).
 A form two Events listed before that rule stays on both until one lets it
 go; its answers write the Tickets of those of them still open (below).
 
@@ -50,7 +50,7 @@ carries only ids, the status and the outcome, never who answered.
 
 `POST /v1/forms/{formId}/responses` was Forms' first way in
 (`CoreResponseFeed`). **Deprecated:** it is removed after Forms stops
-sending it (hub ticket R16, RabbitMQ audit S1 of 2026-12-04). Until then
+sending it. Until then
 core checks the caller as before and answers `204`; it never reads, keeps or
 logs the request, and writes no Ticket. The events above carry the same
 answers.
@@ -70,8 +70,7 @@ and is neither cancelled nor ended. When every such Event is cancelled, nothing 
 and the outcome is `event_cancelled` (checked first); when every one left
 has ended, `event_ended`.
 
-**An ended Event takes no new application** (ADR 0069, addendum of
-2026-11-22). Ended is the Event's end (`endDate`, else a day after
+**An ended Event takes no new application** ([ADR 0069](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0069-feedback-forms-write-no-tickets-and-go-to-checked-in-attendees.md)). Ended is the Event's end (`endDate`, else a day after
 `startDate`) at the moment core reads the report: an answer approved after
 the Event ended earns no Ticket, since the door and the certificates need a
 Check-in by then. The organizer adds a late person from the panel. An Event
@@ -101,8 +100,8 @@ guest; an operator corrects names from the Event hub.
 
 A pending answer writes nothing until Forms reports it accepted, so a form
 that needs review tickets on approval. A declined answer writes nothing and
-**cancels nothing** (Yusuf, K6 2026-11-25; before it, kontenjan-iptal-hatirlatma
-ticket 05 cancelled): it marks the Tickets **the same answer** earned, and
+**cancels nothing** (Yusuf, 2026-11-25; before that change a decline
+cancelled the Ticket): it marks the Tickets **the same answer** earned, and
 the panel shows "Forms'ta reddedildi" with a one-click cancel (the
 operator's cancellation, [ticket-cancellation.md](ticket-cancellation.md)).
 
@@ -148,7 +147,7 @@ operator's cancellation, [ticket-cancellation.md](ticket-cancellation.md)).
 - Ticket answers carry `formsStatus` (`accepted`, `pending`, `declined`;
   none for a Ticket no answer wrote), read from `form_response_status`, for
   the panel's badge ([form-respondents.md](form-respondents.md#the-tickets-forms-status)).
-- A Ticket Forms' decline cancelled before K6 (`cancelledBy: form`) is
+- A Ticket Forms' decline cancelled before the 2026-11-25 change (`cancelledBy: form`) is
   reopened by its answer's acceptance, as below.
 - Account erasure clears `form_response_id` with the person's other data;
   the mark is a time only.
@@ -179,7 +178,7 @@ whatever their status (`0` when the answer ended before they were read).
 More than one is a form shared before the one-place rule; such a form is
 left as it is and the line is how it shows. The deprecated HTTP report
 writes no line.
-`outcome` is `recorded`, `not_accepted`, `forms_rejected`, `respondent_kept` ([form-respondents.md](form-respondents.md)), `cancelled` (before K6), `no_respondent`, `not_listed`,
+`outcome` is `recorded`, `not_accepted`, `forms_rejected`, `respondent_kept` ([form-respondents.md](form-respondents.md)), `cancelled` (before the 2026-11-25 change), `no_respondent`, `not_listed`,
 `event_cancelled`, `event_ended`, `registration_closed`, `waitlisted`, `event_full`, `person_unavailable`, `invalid` or `failed`. The line never carries the
 `userId`, a name or an e-mail.
 
@@ -188,4 +187,4 @@ writes no line.
 Keycloak (e-skylab-keycloak): the `core` client role `ticket:forms`, granted
 to the forms service account only, is now read only by the deprecated HTTP
 report; it goes with the route. The events need no token: only Forms'
-RabbitMQ user may publish on `forms.events` (ADR-0071).
+RabbitMQ user may publish on `forms.events` ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)).

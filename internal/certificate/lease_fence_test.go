@@ -119,7 +119,7 @@ func (f fenceFixture) certificates(t *testing.T, s certificate.Service) (all, ac
 // Two replicas share the queue. The first claims two reissue jobs and is still
 // on the first when its lease runs out; the second claims both and finishes
 // them. The first may then neither finish the job it has left nor put back the
-// one it was on: each reissue sends one e-mail (ticket 25).
+// one it was on: each reissue sends one e-mail.
 func TestStaleReplicaReissuesNothingAfterItsLeaseRanOut(t *testing.T) {
 	ctx := context.Background()
 	f := newFenceFixture(t)
@@ -184,7 +184,7 @@ func (l *lateCompletion) CompleteJob(ctx context.Context, jobID, leaseToken, cer
 // The stale replica wrote the certificate but lost the job before it could
 // complete it. The replica that claims the job next finds the certificate this
 // job wrote: it completes the job and sends the one e-mail, and issues nothing
-// again, for a first issue and for a reissue alike (ticket 25, review B2).
+// again, for a first issue and for a reissue alike.
 func TestJobCompletedByTheNextClaimWhenItsCertificateWasWrittenLate(t *testing.T) {
 	for _, reissue := range []bool{false, true} {
 		t.Run(map[bool]string{false: "issue", true: "reissue"}[reissue], func(t *testing.T) {
@@ -269,7 +269,7 @@ func (b *brokenDatabase) FailJob(ctx context.Context, jobID, leaseToken uuid.UUI
 
 // A lease that cannot be renewed and a job that cannot be put back are logged
 // with the job and the error's class: the pool's connection error names the
-// user, the database and the address (review T2).
+// user, the database and the address.
 func TestQueueLogsNoConnectionDetails(t *testing.T) {
 	for _, broken := range []brokenDatabase{{renew: true}, {batch: true, fail: true}} {
 		ctx := context.Background()

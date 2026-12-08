@@ -154,7 +154,7 @@ func mediaLegacyReportCommand(ctx context.Context, out, errOut io.Writer, now ti
 	fmt.Fprintf(errOut, "orphans: %d (%.1f MiB)\n", len(report.Orphans), float64(total)/(1<<20))
 	fmt.Fprintf(errOut, "legacy Media core attaches: %d\n", report.AttachedByCore)
 	fmt.Fprintf(errOut, "core links without a Media attachment: %d\n", report.CoreLinksWithoutAttachment)
-	fmt.Fprintf(errOut, "Media whose detach expiry is held (released after stage 5, ticket 18): %d\n", report.DetachExpiryHeld)
+	fmt.Fprintf(errOut, "Media whose detach expiry is held (held until CMS images get their Media attachments): %d\n", report.DetachExpiryHeld)
 	if report.HoldReleasedAt == nil {
 		fmt.Fprintln(errOut, "detach expiry hold: not released")
 	} else {
@@ -290,8 +290,8 @@ func reviewedIDs(in io.Reader) ([]uuid.UUID, error) {
 }
 
 // mediaLegacyReleaseHoldCommand ends the hold the legacy purpose backfill
-// put on the detach expiry of the Media it gave a purpose (decision K2),
-// after stage 5 (ticket 18). Without -apply it only counts. It writes counts
+// put on the detach expiry of the Media it gave a purpose, after stage 5
+// (see "Detach expiry hold" in docs/media-lifecycle.md). Without -apply it only counts. It writes counts
 // to errOut only.
 func mediaLegacyReleaseHoldCommand(ctx context.Context, args []string, errOut io.Writer, release func(context.Context, bool) (media.HoldReleaseReport, error)) int {
 	flags := flag.NewFlagSet(mediaLegacyReleaseHoldCommandName, flag.ContinueOnError)

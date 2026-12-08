@@ -5,8 +5,7 @@ import (
 	"strings"
 )
 
-// Role classes (ADR 0065 decision 10, addendum of 2026-10-12; Yusuf:
-// "sektör nasılsa öyle", Microsoft Entra's model). A Keycloak client role
+// Role classes (ADR 0065; the industry's model, as in Microsoft Entra). A Keycloak client role
 // is one of two classes, named by its (client, role) pair, never by its
 // name alone:
 //
@@ -21,7 +20,7 @@ import (
 // core logs and counts it (TeamDelegation). Realm roles are not classified
 // here: a realm role protects unless DelegableRealmRole lets it through
 // (everyone's roles and the Java era's area and top Team names, holding nothing;
-// they leave the groups in the role cleanup's F3, .scratch/rol-temizligi).
+// they leave the groups in the role cleanup).
 // Changing either list is Yusuf's decision (docs/team-delegation.md lists
 // both).
 
@@ -33,7 +32,7 @@ func ClassifyRealmRole(string) RoleClass { return RoleClassAdmin }
 
 // EveryonesRealmRoles are the realm roles every account holds through the
 // realm's default role (production's default-roles-e-skylab holds USER,
-// offline_access and uma_authorization: ekip-yetkileri precheck of
+// offline_access and uma_authorization, as read on
 // 2026-10-23): a Group that maps one hands nobody a role they lack, so they
 // make nobody privileged (ADR-0076) and protect no Group.
 func EveryonesRealmRoles() []string {
@@ -145,10 +144,9 @@ func SiteClients() []string {
 //   - every Site client's content:read: reading.
 //
 // news:read, planned for /UYELER (duyuru-haber), joins when it exists. The
-// broker's read-token left the list (ekip-yetkileri ticket 15, YETKI-MATRISI
-// §6.4): no app reads it, and it lets its holder read the identity provider
+// broker's read-token left the list: no app reads it, and it lets its holder read the identity provider
 // token Keycloak stored for them. skycloud:access stays unclassified until
-// it is known whether it opens other people's files (ticket 15). The panel
+// it is known whether it opens other people's files. The panel
 // assigns exactly these roles (config/app-assignments.json, LoadApps).
 func AppRoles() []RoleRef {
 	out := []RoleRef{
@@ -201,7 +199,7 @@ func AdminRoles() []RoleRef {
 		out = append(out, RoleRef{Role: role})
 	}
 	out = append(out, RoleRef{Client: "realm-management", AnyRole: true})
-	// skyforms:read-all: DK's read-only Forms role (grup-yonetimi 08), every
+	// skyforms:read-all: DK's read-only Forms role, every
 	// form and answer, so club-wide personal data.
 	for _, role := range []string{"skyforms:*", "skyforms:feedback:*", "skyforms:read-all", "skyforms:account:erase"} {
 		out = append(out, RoleRef{Client: "forms", Role: role})

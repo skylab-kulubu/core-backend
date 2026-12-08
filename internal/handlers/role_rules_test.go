@@ -17,11 +17,10 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// The role cleanup's rules in core (sky_lab_genel .scratch/rol-temizligi,
-// ticket 06): no direct role on a person (K1), roles mapped only to a
-// Privileged root, a top Team's Leader group or a role group (K4, S5), and
-// no membership change in a Group holding a Keycloak administration role
-// (K3).
+// The role cleanup's rules in core: no direct role on a person, roles
+// mapped only to a Privileged root, a top Team's Leader group or a role
+// group, and no membership change in a Group holding a Keycloak
+// administration role.
 
 type roleRulesEnv struct {
 	t   *testing.T
@@ -118,7 +117,7 @@ func TestDirectRoleOnAPersonIsRefused(t *testing.T) {
 	if got := e.send(fiber.MethodPost, "/v1/users/"+service.String()+"/client-roles", role); got.status != fiber.StatusNoContent {
 		t.Fatalf("service account: %d %v", got.status, got.body)
 	}
-	// Taking a direct role off stays allowed (F2 migrates them away).
+	// Taking a direct role off stays allowed (the role cleanup moves them away).
 	if err := e.dir.AddUserExtraRole(context.Background(), person, identity.ClientRole{ClientID: "forms", Role: "skyforms:access"}); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +147,7 @@ func TestRolePlacementHTTP(t *testing.T) {
 		{"g-yk", ""},
 		{"g-weblab-leaders", ""},
 		{"g-forms-access", ""},
-		{"g-weblab", ""}, // a top Team takes an app role (ekip-yetkileri 04)
+		{"g-weblab", ""}, // a top Team takes an app role
 		{"g-uyeler", authz.PlacementMembersRoot},
 		{"g-arge", authz.PlacementArea},
 		{"g-front", authz.PlacementTeam},
@@ -267,9 +266,9 @@ func TestNoMembershipChangeInAKeycloakAdminGroup(t *testing.T) {
 	}
 }
 
-// Keycloak administration is never mapped through core (K3; review of #245,
-// B1): a realm-management role, or a composite that holds one at any depth
-// or holds a realm role core cannot see into, is refused on a Group and on
+// Keycloak administration is never mapped through core: a
+// realm-management role, or a composite that holds one at any depth or
+// holds a realm role core cannot see into, is refused on a Group and on
 // a person, a service account included; nothing reaches the directory.
 func TestKeycloakAdminRoleIsNeverMapped(t *testing.T) {
 	t.Parallel()
@@ -315,7 +314,7 @@ func TestKeycloakAdminRoleIsNeverMapped(t *testing.T) {
 	}
 }
 
-// The placement rule's structural holes (review of #245): no Group under a
+// The placement rule's structural holes: no Group under a
 // role group, and a role-bearing top Leader group is not renamed into a
 // Team.
 func TestRolePlacementCreateAndRename(t *testing.T) {

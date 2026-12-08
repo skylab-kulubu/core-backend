@@ -11,8 +11,8 @@ import (
 	"github.com/skylab-kulubu/skykit-go/events"
 )
 
-// The envelope is CloudEvents 1.0 in structured mode as ADR-0071 karar 5
-// and its 2026-12-04 addendum say, and core's own decoder reads it back.
+// The envelope is CloudEvents 1.0 in structured mode as ADR-0071
+// says, and core's own decoder reads it back.
 func TestEnvelope(t *testing.T) {
 	t.Parallel()
 	id := uuid.MustParse("0193a1b2-0000-7000-8000-000000000001")

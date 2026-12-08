@@ -82,7 +82,7 @@ type Service interface {
 	MoveTeam(ctx context.Context, p authz.Principal, groupRef, parentRef string) (Group, error)
 	MoveTeamPreview(ctx context.Context, p authz.Principal, groupRef, parentRef string) (MovePreview, error)
 	// MemberCheck is what adding a person to a Group would warn of
-	// (grup-yonetimi 07); it never refuses the add.
+	// it never refuses the add.
 	MemberCheck(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) (MemberCheck, error)
 	// The app assignments (docs/app-assignments.md).
 	Apps(ctx context.Context, p authz.Principal) ([]AppSummary, error)
@@ -92,7 +92,7 @@ type Service interface {
 	AppAudit(ctx context.Context, p authz.Principal, clientID string) ([]AppAuditEntry, error)
 	AppTargets(ctx context.Context, p authz.Principal, clientID, kind, q string) ([]AppTarget, error)
 	// TeamAuditRecords is a page of the Team audit record
-	// (docs/team-audit.md, ticket 10).
+	// (docs/team-audit.md).
 	TeamAuditRecords(ctx context.Context, p authz.Principal, q AuditQuery) (AuditPage, error)
 }
 
@@ -176,7 +176,7 @@ type Options struct {
 	// themselves are recorded by AuditedDirectory). Nil records none.
 	TeamAudit teamaudit.Writer
 	// DirectUserRoles lets a client role be given to a person directly
-	// (DIRECT_USER_ROLES=on). Off, the default (rol-temizligi K1), a role
+	// (DIRECT_USER_ROLES=on). Off, the default, a role
 	// reaches a person only through a Group; a client's service account
 	// still takes one. Taking a role off a person is always allowed.
 	DirectUserRoles bool
@@ -186,8 +186,8 @@ type Options struct {
 	AdminGroups KeycloakAdminGroups
 	// NoMemberSeatSearch switches the members' seat search off
 	// (SEAT_SEARCH_MEMBERS=off): a member without users:read gets 403 from
-	// GET /v1/users?role=skyforms:access, as before ekip-yetkileri ticket
-	// 04. The zero value, on, lets a member find Forms' seat holders
+	// GET /v1/users?role=skyforms:access, as before the members'
+	// seat search. The zero value, on, lets a member find Forms' seat holders
 	// (memberSeatSearch).
 	NoMemberSeatSearch bool
 	// Now is the clock of the seat search's minute (what it keeps and the
@@ -651,8 +651,8 @@ func (s *service) RemoveMember(ctx context.Context, p authz.Principal, groupRef 
 
 // RemoveMemberAsSystem takes userID out of the Group groupRef for one of
 // core's own jobs, client naming it (teamaudit.SystemTermRemoval: the
-// management term job, 30 days after a term's end; ADR-0078 karar 3,
-// 2026-11-24). No person decides, so nothing is authorized; the write is
+// management term job, 30 days after a term's end; ADR-0078).
+// No person decides, so nothing is authorized; the write is
 // recorded with the system basis and client (teamaudit.BasisSystem), and
 // the notifiers hear of it as of a member route's removal, with no actor
 // (the membership mail, the privilege notice, the term's end). Only a
@@ -715,7 +715,7 @@ func (s *service) forgetAllElsewhere() {
 // ownCaches are what the service itself keeps of Groups beside the Group
 // overage cache: team delegation, the Owner team tree, seat search and app
 // counts. Joined to a SharedGroupCache, the other processes' writes reach
-// them too (horizontal-scale ticket 38).
+// them too.
 type ownCaches struct{ s *service }
 
 func (o ownCaches) Forget(userID uuid.UUID) {
@@ -766,7 +766,7 @@ func (s *service) ListUsers(ctx context.Context, p authz.Principal, q string, se
 			return nil, err
 		}
 		// No users:read: a member may still find Forms' seat holders,
-		// narrowly (ekip-yetkileri ticket 04).
+		// narrowly.
 		return s.memberSeatSearch(ctx, p, clientID, role, q)
 	}
 	full := s.authz.Allow(p, authz.Resource{Type: authz.TypeUser}, authz.ReadFull)

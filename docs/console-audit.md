@@ -2,7 +2,7 @@
 
 Keycloak's own console (and its Admin REST API) can change Groups, role
 mappings and clients without core. The club keeps the console for
-emergencies (grup-yonetimi GY3/GY4); this is the detection: with
+emergencies; this is the detection: with
 `KEYCLOAK_CONSOLE_AUDIT=on`, core reads Keycloak's admin events back, writes
 each change made outside core to the [Team audit record](team-audit.md), and
 sends the [privilege notice](privilege-change-mail.md) and the
@@ -33,7 +33,7 @@ change made in the panel. Nothing is undone.
 - An event made by core's own service account (the `sub` of core's token)
   is skipped: core's write has its row already, naming the person. An event
   of a write that failed (`error`) is skipped.
-- Keycloak keeps admin events 30 days (ADR-0062). A cursor older than 29 days
+- Keycloak keeps admin events 30 days ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). A cursor older than 29 days
   (core off that long) logs a WARN and counts
   `skylab_console_audit_gap_total`: changes may have been missed.
 - Keycloak unreachable, or a row that cannot be written: the pass stops,
@@ -170,7 +170,7 @@ notice without the console's name.
 - **Deviation 1:** the record is up to one interval late (Entra writes it
   with the change).
 - **Deviation 2:** the console's write is not prevented, only recorded and
-  told (GY4: prevention is policy, this is detection).
+  told (prevention is a rule people follow, this is detection).
 - **Deviation 3:** a master realm account is not named in the mail
   ("Keycloak konsolu"); its subject is in the record.
 - **Deviation 4:** a role mapped to a person directly is recorded and logged

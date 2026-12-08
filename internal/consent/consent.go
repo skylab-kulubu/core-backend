@@ -313,8 +313,7 @@ const (
 	WithdrawByOneClick WithdrawVia = viaOneClick
 )
 
-// Durations of the lifecycle (decisions S1-A and §7.2 of the retention
-// proposal, docs/contact-consents.md).
+// Durations of the lifecycle (docs/contact-consents.md).
 const (
 	// PendingTTL is how long a grant waits for its confirmation. The
 	// confirmation link expires with it and the retention sweep deletes the

@@ -89,7 +89,7 @@ func (f eventTemplateFixture) create(t *testing.T, p authz.Principal, from strin
 	return item
 }
 
-// Who may edit the Event decides its Event template (K4): a GECEKODU member
+// Who may edit the Event decides its Event template: a GECEKODU member
 // without a certificate role creates, edits, publishes and binds; another
 // team's Leader may not; DK reads and writes nothing; ADMIN and YK do
 // everything. The team template stays the team's.

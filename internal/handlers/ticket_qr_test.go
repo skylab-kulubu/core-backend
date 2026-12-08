@@ -242,7 +242,7 @@ func TestTicketQRRefusals(t *testing.T) {
 		t.Fatalf("no such Ticket: %+v", got)
 	}
 
-	// A QR version the Ticket does not have (renewing the link, ticket 05,
+	// A QR version the Ticket does not have (renewing the link
 	// raises it): 410 with a Turkish detail.
 	otherVersion, _ := d.signer.Mint(ticketqr.Claims{Ticket: d.member.ID, Event: d.ev.ID, Version: 2, ExpiresAt: time.Now().Add(time.Hour)})
 	if got := d.scan(app, "scan", d.sess.ID, otherVersion); got.status != fiber.StatusGone || got.code != "ticket_qr_superseded" || !strings.Contains(got.detail, "yenilenmiş") {

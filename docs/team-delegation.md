@@ -1,14 +1,12 @@
 # Team delegation
 
-A Leader manages their Team and every Sub-team below it through core: they
-read its Groups and rosters, add and remove members (SPEC
-`.scratch/ekip-yetki-devri`, ADR 0065, ticket 04), and open and delete
-Sub-teams (ticket 05, [Team structure](#team-structure); a Sub-team's code
-is YK's to change unless `TEAM_DELEGATION_LEADER_CODES=on`).
-name the Leaders of the Sub-teams below theirs (ticket 06,
-[Leaders](#leaders)) and move Sub-teams between the Teams they manage
-(ticket 07, [Moving a Team](#moving-a-team)). Editing a Team's profile
-comes in ticket 08. Keycloak is only ever called by core's service account; the decision
+A Leader manages their Team and every Sub-team below it through core
+([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)): they read its Groups and rosters, add and remove members, open
+and delete Sub-teams ([Team structure](#team-structure); a Sub-team's code
+is YK's to change unless `TEAM_DELEGATION_LEADER_CODES=on`), name the
+Leaders of the Sub-teams below theirs ([Leaders](#leaders)) and move
+Sub-teams between the Teams they manage ([Moving a Team](#moving-a-team)).
+Editing a Team's profile comes later. Keycloak is only ever called by core's service account; the decision
 is made in `internal/authz` (`Policy.Manages`, `ManagesStrict`,
 `ManagesMembership`), from what core reads from Keycloak, never from the
 caller's token.
@@ -26,11 +24,11 @@ caller's token.
   below for a Group they manage.
   It also turns on the Owner team inheritance below.
 
-Turn it on only after ticket 01 is in production and the tree report
-([`team-structure-report`](team-structure-report.md), ticket 03) shows no duplicate codes and no names with a `/` (security
-review of #227, Y3), and after the report's `-seed-retired` has written to
+Turn it on only after Privileged comes only from the fixed root paths ([authz-roles.md](authz-roles.md)) and the Team code check ([team-codes.md](team-codes.md)) are in production and the tree report
+([`team-structure-report`](team-structure-report.md)) shows no duplicate codes and no names with a `/` (security
+review of #227), and after the report's `-seed-retired` has written to
 `retired_team_codes` the codes the CMS's Teams and the sites' `TEAM_META`
-name without a Group (Forms stores none) (review of #227, Y2): core reads
+name without a Group (Forms stores none) (review of #227): core reads
 none of those systems, so a Sub-team code is checked against them only
 through that table ([team-codes.md](team-codes.md) rule 3). Read the report's (e) too: a
 protected `/UYELER` or area leaves every Team under it to Privileged, and
@@ -40,7 +38,7 @@ stay in Keycloak and in the audit record.
 
 ## Who manages what
 
-- **Leader**: directly in a Team's `LIDERLER` or `KOORDINATORLER` (S3),
+- **Leader**: directly in a Team's `LIDERLER` or `KOORDINATORLER`,
   as Keycloak says now (`GET /users/{id}/groups`, then each such Group by id
   for its parent). A token issued before the person left the Group grants
   nothing.
@@ -55,7 +53,7 @@ stay in Keycloak and in the audit record.
 - **Membership** of G: `Manages(G)` for a Team; `ManagesStrict` of its Team
   for a Leader group, refused with `leader_group_needs_parent` when the
   caller manages the Team but not strictly. Nobody makes themselves a
-  Leader, names a co-Leader (S2) or leaves their Team without one.
+  Leader, names a co-Leader or leaves their Team without one.
 - **Protected group**: the Group or a Group above it holds a **realm
   role** in effect that is not let through (see [Realm roles](#realm-roles);
   mapped, or inside a client composite: Keycloak hides a composite's realm
@@ -87,8 +85,7 @@ tool's shortcut: delegated, it is 403.
 
 ### Role classes
 
-ADR 0065 decision 10, addendum of 2026-10-12 (Yusuf: Microsoft Entra's
-model). A client role is classed by its **(client, role) pair**, never by
+Roles are classed as in Microsoft Entra (Yusuf, 2026-10-12; [ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)). A client role is classed by its **(client, role) pair**, never by
 its name alone (`authz.ClassifyRole`):
 
 - **App roles** (Entra's app roles): what they grant is bound to the
@@ -103,8 +100,7 @@ its name alone (`authz.ClassifyRole`):
   | `skynotify` | `skynotify:access`, `skynotify:templates:read` |
   | `frontend-main`, `frontend-arge`, `frontend-artlab`, `frontend-yildizjam`, `frontend-skydays` (the Site clients) | `content:read` |
 
-  The broker's `read-token` left the list (ekip-yetkileri ticket 15,
-  YETKI-MATRISI §6.4): no app reads it. `skycloud:access` stays
+  The broker's `read-token` left the list: no app reads it. `skycloud:access` stays
   unclassified until it is known whether it opens other people's files.
   The admin panel assigns exactly these roles from Uygulamalar
   ([app-assignments.md](app-assignments.md)).
@@ -150,7 +146,7 @@ unless `authz.DelegableRealmRole` lets it through, which needs both:
   counts as composite), and
 - it is **everyone's** (`USER`, `offline_access`, `uma_authorization`:
   production's default role gives every account all three, so a Group
-  that maps one hands nobody a role they lack; ADR-0076's
+  that maps one hands nobody a role they lack; [ADR 0076](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0076-permissions-come-only-from-groups-and-the-console-uses-separate-master-accounts.md)'s
   `everyonesRealmRoles`), or a Java-era **membership mirror**: the name of
   the area or the top Team on the Group's path (`/UYELER/<area>/<top
   Team>`: `WEBLAB` on `/UYELER/ARGE/WEBLAB` and every Group below it). A
@@ -173,14 +169,14 @@ them to a Leader.
 Production (Keycloak drift alarm, 2026-12-03) holds `USER` on `/UYELER`
 and top Teams' own names on them: with this rule they no longer shut every
 Team. The role cleanup still takes every Java-era realm role off the
-groups (hub `.scratch/rol-temizligi` ticket 19); until then a Team whose
+groups; until then a Team whose
 chain holds one that protects stays Privileged's, and the report's (e)
 names it with the role. `authz.ClassifyRealmRole` answers `admin` for every
 realm role, for callers that name a role's class (the membership notice).
 
 ## Owner team inheritance (Events)
 
-ADR-0065 decision 2 (ekip-yetkileri ticket 12): with `TEAM_DELEGATION=on`,
+A Leader of a Team leads the Teams below it too ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)): with `TEAM_DELEGATION=on`,
 a person directly in a Team's Leader group is a Leader (`LEADER`, not
 `MEMBER`) of every Owner team below that Team. Every Owner team decision
 reads it from `ownerLevels`: Events, Event days and Sessions, drafts, the
@@ -204,7 +200,7 @@ nothing changes.
   `levels: ["LEADER"]`, so the panel finds their decisions.
 - More people read an Event's applicants (participants' personal data).
   The Team audit record does not cover Event decisions; whether it should
-  is open (ADR-0065 "Açık").
+  is open ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md) "Açık").
 
 ## Team settings
 
@@ -256,7 +252,7 @@ attributes (`GET /v1/groups/{id}`).
   `true` for `members`, `false` for `leaders`; only `true` (case and blanks
   aside) opens it. It **widens** what the members may do (their
   Competitions and their Events' competitors), and still is the manager's,
-  not only Privileged's: ADR-0065 keeps widening attributes Privileged's and
+  not only Privileged's: [ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md) keeps widening attributes Privileged's and
   makes this one the exception (as Teams' "Who can manage tags", which a
   team owner sets). The decision reads the Owner team's own Group from the
   realm's Groups kept a minute (`identity.TeamTree`); core's own write
@@ -268,17 +264,17 @@ attributes (`GET /v1/groups/{id}`).
   It **fails closed**: a tree that cannot be read, or a code that is not one
   Group's, is `leaders`. Leaders lose nothing by it.
 - `newsMemberAuthoring` (`team_news_member_authoring`, "Haber
-  yazabilenler: Liderler ve koordinatörler / Tüm üyeler"; ADR 0099 karar
+  yazabilenler: Liderler ve koordinatörler / Tüm üyeler"; [ADR 0099](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0099-news-is-written-and-approved-in-core-and-core-alone-publishes-it-to-inscribed.md) karar
   6, [news-workflow.md](news-workflow.md)): who writes the Team's News.
   `leaders`, the default, is the Team's Leaders and coordinators, a Leader
   of a Team above, and `news:manage`; `members` lets the Team's members
   (its Sub-teams' members included) write their own drafts too, whose
-  versions then go to a Leader before YK (ticket 09). The attribute holds
+  versions then go to a Leader before YK. The attribute holds
   the word itself; only `members` (case and blanks aside) opens it, and an
   unknown or missing value is `leaders`. Each Team has its own: a Team
   above does not open its Sub-teams. Like `competitionManagers` it
-  **widens** and still is the manager's (ADR-0065's exception, written in
-  ADR 0099): the Team's Leader, a Leader of a Team above and Privileged;
+  **widens** and still is the manager's ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)'s exception, written in
+  [ADR 0099](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0099-news-is-written-and-approved-in-core-and-core-alone-publishes-it-to-inscribed.md)): the Team's Leader, a Leader of a Team above and Privileged;
   a protected Group Privileged's alone. The News decisions read it from
   the Team's own Group by id, kept a minute and forgotten by core's own
   write, as the team workspace reads its Groups. Taken and answered only while
@@ -287,25 +283,25 @@ attributes (`GET /v1/groups/{id}`).
 
 ## Role rules
 
-The role cleanup (sky_lab_genel `.scratch/rol-temizligi`, ticket 06; Yusuf, 2026-10-12: "Microsoft gibi"): access comes through Groups, and a role is mapped only where the rule allows it. These hold for every caller, Privileged included.
+The role cleanup (Yusuf, 2026-10-12: "Microsoft gibi"): access comes through Groups, and a role is mapped only where the rule allows it. These hold for every caller, Privileged included.
 
-- **No direct role on a person (K1).** `POST /v1/users/{id}/client-roles` for a person answers `403 direct_role_not_allowed`, with a `detail`. A client's service account (Keycloak's `serviceAccountClientId`) still takes one. `DELETE /v1/users/{id}/client-roles` stays: the direct roles given before are taken off (F2). Switch: `DIRECT_USER_ROLES=off|on`, `off` when unset (refused); any other value stops startup; `on` gives the route back as it was, as the way back.
-- **Role placement (K4, S5).** `PUT /v1/groups/{id}/client-roles` adds a client role only to:
+- **No direct role on a person.** `POST /v1/users/{id}/client-roles` for a person answers `403 direct_role_not_allowed`, with a `detail`. A client's service account (Keycloak's `serviceAccountClientId`) still takes one. `DELETE /v1/users/{id}/client-roles` stays: the direct roles given before are taken off (F2). Switch: `DIRECT_USER_ROLES=off|on`, `off` when unset (refused); any other value stops startup; `on` gives the route back as it was, as the way back.
+- **Role placement.** `PUT /v1/groups/{id}/client-roles` adds a client role only to:
   - a Privileged root itself (`/ADMIN`, `/UYELER/YK`, …), not a Group under one (a YK duty group);
   - a top Team's Leader group (`/UYELER/<area>/<team>/LIDERLER` or `KOORDINATORLER`), not a Sub-team's;
-  - a top Team itself (`/UYELER/<area>/<team>`), an **app role only** (the app roles list above: Forms' seat `skyforms:access`, SkyNotify's `skynotify:access` and `skynotify:templates:read`, …; ekip-yetkileri ticket 04, ADR 0065 addendum). Every member of the Team and its Sub-teams gets it, and the Team stays delegable. An admin role or an unclassified one there is `409 role_placement` with `reason` `top_team_admin_role`: it would make the Team Protected. The class is read by the role's name;
-  - a role group: a leaf right under `/ROLLER` (`/ROLLER/<APP>-<ROLE>`, S4).
+  - a top Team itself (`/UYELER/<area>/<team>`), an **app role only** (the app roles list above: Forms' seat `skyforms:access`, SkyNotify's `skynotify:access` and `skynotify:templates:read`, …; [ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)). Every member of the Team and its Sub-teams gets it, and the Team stays delegable. An admin role or an unclassified one there is `409 role_placement` with `reason` `top_team_admin_role`: it would make the Team Protected. The class is read by the role's name;
+  - a role group: a leaf right under `/ROLLER` (`/ROLLER/<APP>-<ROLE>`).
 
   Anywhere else the write is `409 role_placement`, with a `reason` member and a `detail`: `members_root` (`/UYELER`), `area`, `team` (a Sub-team), `top_team_admin_role`, `sub_team_leader_group`, `privileged_subgroup`, `roles_root` (`/ROLLER` itself), `roles_group_not_leaf` (a role group with Groups under it), `roles_nested`, `outside_role_places` (any other Group). Only an add is refused: a write that keeps or takes off mappings made before the rule goes through, so they can be cleaned. When the Group's mappings cannot be read, every role counts as an add. One exception: with `APP_ASSIGNMENTS=on`, a write that adds or takes off an app role of a Team, a Sub-team or a Leader group is `409 role_placement` with `reason` `use_app_assignments`, before the other rules; those app roles are the Uygulamalar page's ([app-assignments.md](app-assignments.md)), and a mapping read that fails refuses the write. Realm roles are not this route's (they leave in F3).
-- **No Keycloak administration through core (K3).** A role mapping write (`PUT /v1/groups/{id}/client-roles`) or a direct role (`POST /v1/users/{id}/client-roles`, a service account included) that adds a `realm-management` role, or a client role that holds one as a composite at any depth (8 levels; deeper counts as one), is `403 keycloak_admin_role`, before the placement rule. A composite that holds a realm role counts as one too: core cannot read into realm roles (no `view-realm`), so it fails closed (realm roles leave in F3). Keycloak administration is given in Keycloak's console only. Core's Keycloak layer refuses a `realm-management` add on its own as well.
-- **Role groups stay leaves, and roles stay in place on a rename.** `POST /v1/groups` under a role group (`/ROLLER/<X>`) is `409 role_placement` (`roles_group_not_leaf`). A rename that would move a Group's client roles from an allowed place to a refused one (a top Team's `LIDERLER` renamed into a Team) is `409 role_placement` with the new place's reason; a Group mapped against the rule from before renames as before. Core has no Group move route; Keycloak's console stays outside these rules (rol-temizligi ticket 17 watches it).
-- **No membership change in a Keycloak administration Group (K3).** A Privileged add or remove in a Group that holds a `realm-management` role, or under one, mapped or inside a composite (a client role's or a realm role's), is `403 keycloak_admin_group`: such a Group is changed in Keycloak's console only, by its writers. While K3 holds (no `realm-management` role on any e-skylab Group) this never happens; it is defence in depth against the `manage-users` → administration Group escalation (rol-temizligi spec §1.2). A delegated request never reaches such a Group: its role is an admin role, so it is `protected_group` first. A Group that cannot be read fails the change.
+- **No Keycloak administration through core.** A role mapping write (`PUT /v1/groups/{id}/client-roles`) or a direct role (`POST /v1/users/{id}/client-roles`, a service account included) that adds a `realm-management` role, or a client role that holds one as a composite at any depth (8 levels; deeper counts as one), is `403 keycloak_admin_role`, before the placement rule. A composite that holds a realm role counts as one too: core cannot read into realm roles (no `view-realm`), so it fails closed (realm roles leave in F3). Keycloak administration is given in Keycloak's console only. Core's Keycloak layer refuses a `realm-management` add on its own as well.
+- **Role groups stay leaves, and roles stay in place on a rename.** `POST /v1/groups` under a role group (`/ROLLER/<X>`) is `409 role_placement` (`roles_group_not_leaf`). A rename that would move a Group's client roles from an allowed place to a refused one (a top Team's `LIDERLER` renamed into a Team) is `409 role_placement` with the new place's reason; a Group mapped against the rule from before renames as before. Core has no Group move route; Keycloak's console stays outside these rules (the console audit watches it, [console-audit.md](console-audit.md)).
+- **No membership change in a Keycloak administration Group.** A Privileged add or remove in a Group that holds a `realm-management` role, or under one, mapped or inside a composite (a client role's or a realm role's), is `403 keycloak_admin_group`: such a Group is changed in Keycloak's console only, by its writers. While no e-skylab Group holds a `realm-management` role this never happens; it is defence in depth against the `manage-users` → administration Group escalation. A delegated request never reaches such a Group: its role is an admin role, so it is `protected_group` first. A Group that cannot be read fails the change.
 
-Errors are RFC 9457 problems with `code` (and `reason` for placement). The panel (core-frontend, rol-temizligi ticket 07) drops "ekstra rol ekle" and shows `detail` on a refusal.
+Errors are RFC 9457 problems with `code` (and `reason` for placement). The panel (core-frontend) drops "ekstra rol ekle" and shows `detail` on a refusal.
 
 **Microsoft Entra.** Matches: access through groups (group-based assignment), administrative roles only on dedicated groups (role-assignable groups), app roles handed out by group membership, and a directory's admin roles kept off ordinary groups. Deviations:
 
-1. **No direct app role on a person through these routes.** Entra lets an app role be assigned to a user or a group; here only to a Group (a service account aside). Since ekip-yetkileri ticket 15 the panel's app assignments ([app-assignments.md](app-assignments.md), `APP_ASSIGNMENTS`) give an app role, and only an app role, to a Team, a Sub-team, a Leader group or a person, with an audit row each, as Entra's "Users and groups" does; these routes and their rules stay as they are.
+1. **No direct app role on a person through these routes.** Entra lets an app role be assigned to a user or a group; here only to a Group (a service account aside). The panel's app assignments ([app-assignments.md](app-assignments.md), `APP_ASSIGNMENTS`) give an app role, and only an app role, to a Team, a Sub-team, a Leader group or a person, with an audit row each, as Entra's "Users and groups" does; these routes and their rules stay as they are.
 2. **Placement is by place in the tree, not by a group flag.** Entra marks a group role-assignable when it is created (`isAssignableToRole`) and the mark cannot change; here the rule reads the Group's path (Privileged root, top Leader group, `/ROLLER` leaf). A Group moved or renamed into a place gets its rights; core's name rule ([team-codes.md](team-codes.md)) reserves `ROLLER` for `/ROLLER` itself and keeps the roots from being moved or made by a rename.
 3. **Keycloak roles flow down to subgroups** (Entra's do not), so a role on a Group with Groups under it is refused, and a Leader group takes roles only at the top Team. A top Team takes app roles on purpose: one mapping reaches the whole Team tree (Entra's nested groups would not get it).
 4. **The administration blocks are ours.** Entra keeps directory roles off non-role-assignable groups by itself; Keycloak does not, so core refuses mapping administration roles and changing membership where they are, and the console's writers keep them.
@@ -315,7 +311,7 @@ Errors are RFC 9457 problems with `code` (and `reason` for placement). The panel
 `GET /v1/users?q=…&clientId=forms&role=skyforms:access` is Forms' people picker (forms-frontend `useUser.js`, with the person's own `skyforms` token). The answer stays a plain array of the safe card (`id`, `email`, `firstName`, `lastName`, `profilePictureUrl`, `profilePictureSizes`, `status`, `displayName`).
 
 - **With `users:read` or Privileged** (`users:manage`, a reader root): as before, every seat holder who matches, the full card for a full reader.
-- **A member without `users:read`** (ekip-yetkileri ticket 04): a person (no service account, no product token) whose token's `groups` name a member's Group: a Team, a Sub-team or a Leader group (`/UYELER/<area>/<team>…`), or a Privileged root or a Group under one. `/UYELER` itself (where an account that signed itself up lands), an area, `/ROLLER` and anything else are no member: `403`, as is a token without `groups` (or an overage core could not read). For them:
+- **A member without `users:read`**: a person (no service account, no product token) whose token's `groups` name a member's Group: a Team, a Sub-team or a Leader group (`/UYELER/<area>/<team>…`), or a Privileged root or a Group under one. `/UYELER` itself (where an account that signed itself up lands), an area, `/ROLLER` and anything else are no member: `403`, as is a token without `groups` (or an overage core could not read). For them:
   - only `role=skyforms:access` (any other role `403`); no `role` stays `403` (never the whole list);
   - `q` of at least three letters; a shorter one answers `200 []` without reading anything;
   - at most ten people, sorted by last and first name; matched by the names only, so a part of an address finds nobody; a query that is a whole address answers its holder with the address unmasked; every other answer masks the address (`a***@example.com`), as the candidate search does;
@@ -334,9 +330,9 @@ Errors are RFC 9457 problems with `code` (and `reason` for placement). The panel
 | `GET /v1/users/me/capabilities` | everyone | `managedTeams` (docs/authz-roles.md), `can["audit.read"]` |
 | `GET /v1/users/me/managed-groups` | everyone | the tree below |
 | `GET /v1/groups/{id}` | `Manages` | the Group and its attributes |
-| `GET /v1/groups/{id}/members` | `Manages` | the roster with Source groups; a Leader sees id, names, e-mail, profile picture (SPEC §6.4) |
+| `GET /v1/groups/{id}/members` | `Manages` | the roster with Source groups; a Leader sees id, names, e-mail, profile picture |
 | `GET /v1/groups/{id}/member-candidates?q=` | `Manages` | below |
-| `POST /v1/groups/{id}/members` `{userId}` | membership of the Group | an active account (S4); limits below |
+| `POST /v1/groups/{id}/members` `{userId}` | membership of the Group | an active account; limits below |
 | `DELETE /v1/groups/{id}/members/{userId}` | `Manages` of the Group, membership of the Source group | the person leaves the Group they sit in |
 | `PUT /v1/groups/{id}/settings` | `Manages` (a Team only) | the Team's own settings, below |
 | `POST /v1/groups/{id}/children` `{code, displayNameTr, displayNameEn?}` | `Manages` of the Team | a Sub-team ([Team structure](#team-structure)) |
@@ -347,7 +343,7 @@ Errors are RFC 9457 problems with `code` (and `reason` for placement). The panel
 | `DELETE /v1/groups/{id}/leaders/{userId}` | `ManagesStrict` | `{lastLeader}` |
 | `GET /v1/groups/{id}/move-preview?parentId=` | as the move | what the move would do ([Moving a Team](#moving-a-team)) |
 | `POST /v1/groups/{id}/move` `{parentId}` | `ManagesStrict` of the Team, `Manages` of the new parent | the Team with everything under it |
-| `GET /v1/team-audit-records` | none: a Leader is `403` (S7) | the `audit:read` role only ([team-audit.md](team-audit.md#get-v1team-audit-records)) |
+| `GET /v1/team-audit-records` | none: a Leader is `403` | the `audit:read` role only ([team-audit.md](team-audit.md#get-v1team-audit-records)) |
 
 `GET /v1/groups`, `POST /v1/groups`, `PATCH /v1/groups/{id}` and the
 client-role routes stay Privileged's (Forms reads the list).
@@ -380,7 +376,7 @@ with `actor_basis` `leader` and the Team that grants it. No row, no change:
 503 `audit_unavailable`.
 
 - `409 group_limit`: the add would put the person directly in more than
-  `TEAM_DELEGATION_GROUP_LIMIT` Groups (25; token size, SPEC §4.5). A repeat
+  `TEAM_DELEGATION_GROUP_LIMIT` Groups (25, so the token stays small). A repeat
   add of a member is no new Group.
 - `409 team_code_not_unique`: a Group on the way to the target (Leader
   groups aside) shares its name, without case, with another Group of the
@@ -406,7 +402,7 @@ now, the way their token would carry it, with core's service account:
 
 - **Groups:** every Group they are in (`GroupsForUser`, full paths), so a
   person in more Groups than a token carries (the Group overage,
-  ADR-0059) is read whole.
+  [ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md)) is read whole.
 - **Roles:** core's client roles they hold in effect
   (`EffectiveClientRoles` of `core`: direct, through their Groups and the
   Groups above them, the default roles and composites). This is what a
@@ -425,7 +421,7 @@ allows: fail-closed. Nothing is cached. Code:
 
 ### Team structure
 
-ADR 0065 ticket 05 (S9, S10). The same three routes serve Privileged on
+Leaders open, rename and delete Sub-teams ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)). The same three routes serve Privileged on
 every Team (top Teams included) and a Leader with delegation on; every
 check and the Keycloak write run under the Team code lock, the Groups read
 again **by id** inside it (a Group named by a path or a name is 404 for
@@ -438,7 +434,7 @@ its code; a change is a `team.create`, `team.code` or `team.delete` row.
   name rule ([team-codes.md](team-codes.md)) and must be free everywhere;
   `LIDERLER`, `KOORDINATORLER` and every name that starts like them
   (`LIDERLER-ESKI`) are `422 reserved_name` here for everyone: a Leader
-  group is made only by naming a Leader (ticket 06; review of #227, Y1).
+  group is made only by naming a Leader (review of #227).
   The display names (Turkish required, at most 80 characters each) are
   written as `display_name_tr`/`display_name_en` in the same Keycloak write.
   Answers `201` with the Group.
@@ -468,7 +464,7 @@ its code; a change is a `team.create`, `team.code` or `team.delete` row.
   protected, and core's records name none of their codes
   (`409 code_in_use` with `records`). Every code given up is retired
   (`deleted`), Leader groups' aside. The rest is [group-deletion.md](group-deletion.md).
-- **Limits** (SPEC §4.5, every caller, Privileged too): at most
+- **Limits** (every caller, Privileged too): at most
   `TEAM_SUBTEAM_DEPTH_LIMIT` (2) levels of Sub-teams below a top Team and
   paths of at most `TEAM_PATH_LENGTH_LIMIT` (128) characters, a code
   change's longer paths below included (`409 depth_limit`); at most
@@ -481,7 +477,7 @@ Leader's is `false` unless `TEAM_DELEGATION_LEADER_CODES=on`).
 
 ### Leaders
 
-ADR 0065 ticket 06 (S2: a Leader names no co-Leader of their own Team).
+A Leader names the Leaders of the Teams below theirs, but no co-Leader of their own Team ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)).
 Privileged on every Team, a Leader (delegation on) on a Team they manage
 strictly: the Leaders of the Sub-teams below their own. A top Team's
 Leaders are Privileged's alone, and nobody changes the Leaders of their own
@@ -489,7 +485,7 @@ Team (adds a co-Leader, makes themselves one, leaves).
 
 - `GET /v1/groups/{id}/leaders` (`Manages`): `[{…person, kind, groupId}]`,
   `LIDERLER` first, then `KOORDINATORLER`, each by username. A Leader sees
-  the person's id, names, e-mail address and profile picture (SPEC §6.4).
+  the person's id, names, e-mail address and profile picture.
 - `POST /v1/groups/{id}/leaders` `{userId, kind?}`, `kind` `LIDERLER` (the
   default) or `KOORDINATORLER` (anything else `400`), a Team only (`400`
   otherwise). When the Team has no such Leader group, core opens it right
@@ -498,7 +494,7 @@ Team (adds a co-Leader, makes themselves one, leaves).
   `POST /v1/groups` and a rename through `PATCH /v1/groups/{id}` refuse a
   leader subgroup's name (`422 reserved_name`), Privileged's too, and no
   Group is created under a Leader group (`400`); off, they work as before
-  (ticket 01's exception). The person is an active account (`404`
+  (the Team code check's exception). The person is an active account (`404`
   otherwise); a delegated add keeps them within `TEAM_DELEGATION_GROUP_LIMIT`
   (`409 group_limit`) and never reaches a protected Leader group
   (`403 protected_group`). A repeat add changes nothing. `204`.
@@ -514,7 +510,7 @@ Leader is a `denied` row. The team membership mail goes as for a member
 
 ### Moving a Team
 
-ADR 0065 ticket 07 (K4; GitHub's "maintainer of both teams" rule). A Leader
+A Leader moves a Team only between Teams they manage ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md); GitHub's "maintainer of both teams" rule). A Leader
 moves a Sub-team they manage strictly under a Team they manage: in effect
 under their common upper Leader. Privileged moves any Team, a top Team to
 another area too. `parentId` is a Keycloak id only (a name or path is
@@ -524,7 +520,7 @@ the Groups above them read again by id; each refusal has its own code:
 | Code | When |
 |---|---|
 | `403` (`protected_group`) | a Leader who does not manage both sides; a protected new parent |
-| `409 privileged_root` | a Privileged root, a Group under one or above one moves, the new parent is one or under one, or the move would make one (a Group named `ADMIN` moved under `/UYELER`): **for every caller** (review of #227, Y4) |
+| `409 privileged_root` | a Privileged root, a Group under one or above one moves, the new parent is one or under one, or the move would make one (a Group named `ADMIN` moved under `/UYELER`): **for every caller** (review of #227) |
 | `409 invalid_move_source` | the Group is no Team (an area, `/UYELER`, a Leader group, a Group outside `/UYELER`); a Leader moves Sub-teams only |
 | `409 cycle` | the new parent is the Group or under it (by path and by the parent ids) |
 | `409 leader_group_target` | the new parent is a Leader group |
@@ -581,8 +577,7 @@ core's own membership writes.
 `GET /v1/users/{sub}/teams` tells another service which Teams a
 person is in and which they lead, **with `TEAM_DELEGATION` on or off**: the
 answer changes nobody's rights in Keycloak, so the switch does not gate it
-(ADR-0067 addendum of 2026-11-08, Team mail; ADR-0075 addendum of
-2026-11-08, a form's owner team). The decisions in Keycloak stay closed
+(Team mail, [ADR 0067](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0067-news-and-announcements-are-mailed-through-skymail-and-core-picks-the-audience.md); a form's owner team, [ADR 0075](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0075-domain-services-do-not-know-each-other-core-decides-notifications-and-forms-mail-moves-to-core.md)). The decisions in Keycloak stay closed
 with delegation off; this route opens no write and no managed tree.
 
 ```
@@ -618,8 +613,8 @@ GET /v1/users/{sub}/teams
   token is `403 person_teams_service_only` whatever it carries; any other
   service account `403 person_teams_role_missing`. A `sub` that is no
   id is `400 person_teams_sub_invalid`.
-- A public `/v1` route (ADR 0101): the callers still reach core over the
-  Docker network (ADR-0016); through the public edge no token is `401`.
+- A public `/v1` route ([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md)): the callers still reach core over the
+  Docker network ([ADR 0016](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0016-ingress-vs-internal-dns.md)); through the public edge no token is `401`.
   600 requests a minute per service client (`azp`) in each core process,
   past it `429 person_teams_rate_limited` with `Retry-After`.
   `Cache-Control: no-store` on every answer.

@@ -1,6 +1,6 @@
 # Integration events
 
-Core consumes Integration events (CONTEXT "Integration event", ADR-0071): facts
+Core consumes Integration events (CONTEXT "Integration event", [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)): facts
 another service publishes through RabbitMQ ("a response was created", "a form
 closed") without knowing who reads them. Code: the shared module
 [`github.com/skylab-kulubu/skykit-go/events`](https://github.com/skylab-kulubu/skykit-go)
@@ -8,10 +8,9 @@ closed") without knowing who reads them. Code: the shared module
 exchange in `cmd/core-backend/events_settings.go`, Keycloak's format in
 `internal/keycloakevents`, wired in `cmd/core-backend/integration_events.go`.
 
-Queues core reads: `core.keycloak`, whose events wake the user sync (below;
-hub ticket R09), and, with its own switch, `core.forms`, whose events write
+Queues core reads: `core.keycloak`, whose events wake the user sync (below), and, with its own switch, `core.forms`, whose events write
 Tickets, mark feedback invites answered and close feedback forms' reminders
-by the one Ticket rule (below; hub ticket R13, rabbitmq-olaylar 17).
+by the one Ticket rule (below).
 
 ## Off by default
 
@@ -42,15 +41,15 @@ connected.
 | `EVENTS_FORMS_ENABLED` | `false` | The one switch of Forms' integration: `true` reads `core.forms` too, while `EVENTS_ENABLED=true`, and runs the pulls from Forms ([form-pulls.md](form-pulls.md)) either way. Off, its events wait in the queue and nothing is pulled. Any other value stops core. On, it needs `FORMS_INTERNAL_URL` and core's service account (below), else core stops naming what is missing. |
 | `FORMS_INTERNAL_URL` | `ACCOUNT_ERASURE_FORMS_URL` | Forms' address on the internal network, for the single answer read of `core.forms` and the pulls ([form-pulls.md](form-pulls.md)). Unset: the Erasure command's Forms address. |
 
-`EVENTS_FORMS_ENABLED` is a switch of its own (Yusuf, 2026-11-24; the SPEC
+`EVENTS_FORMS_ENABLED` is a switch of its own (Yusuf, 2026-11-24; the plan
 had proposed no new variable): production runs `EVENTS_ENABLED=true` for
 `core.keycloak` since 2026-11-22, and a release that reads `core.forms`
 must not open Forms' events by itself. Ops turns it on, same image, once
-Forms publishes (hub ticket B8).
+Forms publishes.
 
 In a deployment `RABBITMQ_HOST`, `RABBITMQ_VHOST`, `RABBITMQ_USERNAME` and
 `RABBITMQ_PASSWORD` are OpenBao references (`kv/<env>/core/RABBITMQ_*`,
-ADR-0049); `RABBITMQ_TLS`, `RABBITMQ_PORT` and `RABBITMQ_CA_CERT_FILE` are
+[ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0049-secrets-live-in-openbao-and-services-hold-references.md)); `RABBITMQ_TLS`, `RABBITMQ_PORT` and `RABBITMQ_CA_CERT_FILE` are
 plain lines (hub `ops/wizards/rabbitmq-tls-wizard.sh` writes them). The password is sent as SASL PLAIN on the connection, never put in a
 URL, and never written to a log line, an error or a metric (an error that
 quoted it would show `[redacted]`). A setting core cannot read stops startup
@@ -59,7 +58,7 @@ with the variable's name, never its value.
 ## What core may do on the broker
 
 Core's user has no `configure` permission, `read` of the queues it consumes,
-by name (`^core\.(forms|keycloak)$`, ADR-0071 §4.1; not its exchanges, not
+by name (`^core\.(forms|keycloak)$`, [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md) §4.1; not its exchanges, not
 the DLQs or the wait queues), and `write` of `core.retry`, which takes a
 delivery's copy to its wait queue for a delayed retry (below), and of
 `core.events`, with `core.`-prefixed routing keys only, for its own events
@@ -112,8 +111,8 @@ consumer after the HTTP drain and before the database pool closes
 
 ## TLS
 
-ADR-0071's 2026-12-04 addendum: connections to the broker are AMQP over TLS
-(CloudEvents' "protocol level security"). The broker listens on 5671 with a
+Connections to the broker are AMQP over TLS
+(CloudEvents' "protocol level security"; [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)). The broker listens on 5671 with a
 certificate from the platform's internal CA (OpenBao PKI, 30 days, renewed
 by ops without a restart) whose name is the broker's host name on the events
 network, the value of `RABBITMQ_HOST`. With `RABBITMQ_TLS=true`:
@@ -136,7 +135,7 @@ network, the value of `RABBITMQ_HOST`. With `RABBITMQ_TLS=true`:
   name, not an address;
 - the TLS handshake shares the dial's 10-second bound;
 - no client certificate: core's identity on the broker is its user and
-  password, sent inside TLS (the addendum says why).
+  password, sent inside TLS ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md) says why).
 
 Off (the default) core speaks plain AMQP, as it did before; the broker keeps
 its plain listener only until the last publisher (Forms) moves to TLS.
@@ -144,7 +143,7 @@ its plain listener only until the last publisher (Forms) moves to TLS.
 ## A delivery
 
 1. **Decode.** A queue's decoder reads the message; the default is CloudEvents
-   1.0 (ADR-0071 §5 and its 2026-12-04 addendum) in either content mode of the
+   1.0 ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)) in either content mode of the
    CloudEvents AMQP binding, told apart by the AMQP content type as the
    binding says: structured JSON mode when it is `application/cloudevents+json`
    (or absent and the message has no CloudEvents headers), binary mode
@@ -186,7 +185,7 @@ its plain listener only until the last publisher (Forms) moves to TLS.
    requeue against its `delivery-limit`, so `requeue=true` would loop on a
    poison message. A core that crashes while it holds a delivery leaves it
    to the broker, which returns it to the queue; the queue's `delivery-limit`
-   (5, ops' policy, ADR-0071 §3.2) is what then sends a message that keeps
+   (5, ops' policy, [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md) §3.2) is what then sends a message that keeps
    failing that way to the DLQ. That is the broker's behaviour and its
    topology's: core's tests do not cover it.
 
@@ -198,8 +197,8 @@ constraint (its message and detail can quote a value), a panic as its type (a
 Go runtime error keeps its text), e-mail and IPv4 addresses as `[e-mail]` and
 `[ip]`, the password as `[redacted]`.
 
-DLQ messages are put back by an ops command (hub ticket R06,
-`skylab-rabbitmq-watch --dlq-geri-al`); nothing does it automatically. A
+DLQ messages are put back by an ops command
+(`skylab-rabbitmq-watch --dlq-geri-al`); nothing does it automatically. A
 message put back starts its delayed retries over.
 
 ## Delayed retries
@@ -258,7 +257,7 @@ publish leaves the delivery unsettled: it goes back to the queue, and a copy
 that went is a duplicate later.
 
 Events of one record can overtake each other while one of them waits. That
-was already so (ADR-0071 §5): `core.forms` keeps the latest version it
+was already so ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md) §5): `core.forms` keeps the latest version it
 handled, and `core.keycloak`'s events only wake a fresh read.
 
 ### Envelope extension: `traceparent`
@@ -277,7 +276,7 @@ header when a handler calls another service is not done yet.
 
 Keycloak's RabbitMQ provider (keycloak-to-rabbitmq, on `keycloak.events`)
 publishes Keycloak's own event JSON as the data of a CloudEvent in the AMQP
-binding's binary mode from 3.4.0 (ADR-0071, 2026-12-04 addendum): the
+binding's binary mode from 3.4.0 ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)): the
 `cloudEvents_*` headers carry the `id` (Keycloak's event id), the `source`
 (the realm's issuer, `https://e.yildizskylab.com/realms/<realm>`), the
 reverse-DNS `type` (`com.yildizskylab.keycloak.register`,
@@ -300,7 +299,7 @@ body, as from the legacy format:
   `type`), each an upper-case Keycloak name; anything else goes to the DLQ;
 - in the legacy format (no CloudEvents headers): the id is Keycloak's event
   id, else the message-id, else the body's SHA-256 (the provider before SKY
-  LAB's fork, hub ticket R07, sends none; the same body is the same event),
+  LAB's fork sends none; the same body is the same event),
   the source `/keycloak`, the type `keycloak.register`,
   `keycloak.admin.user.update`;
 - `realmId`, `clientId`, `userId`, whether Keycloak sent an `error`, and
@@ -321,7 +320,7 @@ it does not know are ignored.
 
 An event only wakes something: what changes is decided on a fresh read of
 Keycloak, the order of events does not matter, and an event that was lost
-(Keycloak publishes after its commit, without an outbox; ADR-0071 sapma 4) is
+(Keycloak publishes after its commit, without an outbox; [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)) is
 caught by the periodic passes, which stay. The handler:
 
 - **Wakes the user sync** ([user-sync.md](user-sync.md)) on the user events
@@ -357,7 +356,7 @@ caught by the periodic passes, which stay. The handler:
   `EVENTS_PUBLISH_ENABLED=true` ([core-events.md](core-events.md)): the
   person of a user event above, of an admin's `USER` event and of an admin
   `GROUP_MEMBERSHIP` event (a person added to or removed from a Group;
-  ADR-0071's 2026-12-04 addendum has the provider publish it and ops bind
+  the provider publishes it and ops bind
   `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.*`), in the event's
   transaction; a `GROUP DELETE` brings the hourly pass forward.
 
@@ -372,9 +371,9 @@ says which parts are on.
 ## `core.forms`: Forms' events
 
 Forms publishes CloudEvents 1.0 on `forms.events` from its outbox
-(ADR-0071; the contract Forms writes to: e-skylab
+([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md); the contract Forms writes to: e-skylab
 `docs/events/forms.asyncapi.json`, until Forms carries it). Ops binds
-`core.forms` to `forms.response.*` and `forms.form.*` (and, for ADR-0075, to
+`core.forms` to `forms.response.*` and `forms.form.*` (and, for [ADR 0075](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0075-domain-services-do-not-know-each-other-core-decides-notifications-and-forms-mail-moves-to-core.md), to
 `forms.workflow_run.*` and `forms.attempt.*`): the routing key is the type
 without its `com.yildizskylab.` prefix. The default decoder reads the
 envelope; code: `internal/formsfeed`. The table's types are the reverse-DNS
@@ -385,9 +384,9 @@ are read the same way ("Names").
 | Type | `data` core reads | What core does |
 | --- | --- | --- |
 | `forms.response.created` | `formId`, `responseId`, `status` (`accepted`, `pending`, `declined`), `userId` (null for a guest), `hasGuest`, `submittedAt` (RFC 3339 with a zone), `hiddenFields` (name → value), `version` | the Ticket rule ([form-response-tickets.md](form-response-tickets.md)) |
-| `forms.response.status_changed` | `formId`, `responseId`, `status`, `userId`, `version` (`nextFormId`, `returnedQuestionCount`, `reviewedAt` are ADR-0075's, read later) | the same rule, on the answer's state now |
+| `forms.response.status_changed` | `formId`, `responseId`, `status`, `userId`, `version` (`nextFormId`, `returnedQuestionCount`, `reviewedAt` are [ADR 0075](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0075-domain-services-do-not-know-each-other-core-decides-notifications-and-forms-mail-moves-to-core.md)'s, read later) | the same rule, on the answer's state now |
 | `forms.form.updated` | `formId`, `status` (`open`, `closed`, `deleted`), `closesAt` (null or RFC 3339), `version` | the feedback reminders ([event-feedback.md](event-feedback.md): a closed form's are cancelled for good) |
-| any other (`forms.workflow_run.reopened`, `forms.attempt.updated` until ADR-0075's mail moves to core) | | unrelated: acked, not recorded |
+| any other (`forms.workflow_run.reopened`, `forms.attempt.updated` until [ADR 0075](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0075-domain-services-do-not-know-each-other-core-decides-notifications-and-forms-mail-moves-to-core.md)'s mail moves to core) | | unrelated: acked, not recorded |
 
 An event whose `source` is neither `https://forms.yildizskylab.com` nor the
 legacy `/forms`, whose `dataschema` names a version other than 1 (the number
@@ -395,7 +394,7 @@ after its last colon: `tag:yildizskylab.com,2026:schema:forms.response.created:1
 the legacy `urn:skylab:schema:forms.response.created:1`), or whose data lacks an id, a known status or a `version` goes
 to the DLQ. A `dataschema` that is absent is read as version 1.
 
-**Version order.** Events of one record may come out of order (ADR-0071
+**Version order.** Events of one record may come out of order ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)
 §5). Core keeps the latest `version` it handled of each answer and form
 (`forms_record_versions`, migration `20261124160000`: kind, the record's
 id, the version, when; no personal data) in the event's transaction: an
@@ -407,7 +406,7 @@ A row goes 30 days after its last change, hourly, with `consumed_events`.
 **One rule.** An answer becomes a `ticket.FormResponse` and goes to
 `ticket.Service.RecordFormResponse`, with the forms service's authority
 (only Forms' RabbitMQ user may publish on `forms.events`): `submittedAt`
-against the registration closure (ADR-0071 karar 16), the `davet` hidden
+against the registration closure (a late answer is judged by when it was sent; [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)), the `davet` hidden
 field as the feedback
 invite's code, a feedback form's answers marking invites and writing no
 Ticket, capacity and the waiting list ([event-capacity.md](event-capacity.md)),
@@ -431,8 +430,8 @@ writing nothing and mailing nobody a second time. Moving the rule into the
 consumer's transaction would have split it from the pulls', which is the
 one thing every way in must share.
 
-**Claim check.** An event never carries a guest's name or e-mail (ADR-0071
-karar 11). For an accepted answer to an application form (a current Event's
+**Claim check.** An event never carries a guest's name or e-mail, so personal
+data stays out of the queues ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)). For an accepted answer to an application form (a current Event's
 application or extra form) core reads the answer from Forms when the event
 lacks what a Ticket needs: a guest's answer (`userId` null and `hasGuest`),
 and every `status_changed` (which carries no `submittedAt` or hidden
@@ -470,8 +469,7 @@ e-mail. A form's state writes `"event":"form_state"` with `form_id`,
 
 ## Names and the catalog
 
-The catalog is machine-readable (ADR-0071, 2026-12-04 addendum, closing its
-deviation 10): each publisher carries the AsyncAPI 3 document of what it
+The catalog is machine-readable (AsyncAPI, [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)): each publisher carries the AsyncAPI 3 document of what it
 sends (Keycloak: `e-skylab-keycloak` `rabbitmq-provider/asyncapi.json`;
 Forms: e-skylab `docs/events/forms.asyncapi.json` until Forms carries it),
 e-skylab `docs/events/README.md` lists them with the exchanges, queues, DLX,
@@ -538,7 +536,7 @@ Migration `20261021153000` (expand only):
 The primary key is the first three; an index on `processed_at` serves the
 cleanup. Ids only, no personal data.
 
-A row goes 30 days after it was handled (ADR-0071 §2.7): longer than a
+A row goes 30 days after it was handled ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md) §2.7): longer than a
 publisher's outbox (7 days) and a DLQ (14 days) can hand the same event over
 again. The cleanup runs at startup and then hourly on every replica, 1,000 rows
 a statement.
@@ -587,7 +585,7 @@ skykit-go's `events` has unit tests for the settings, the envelope (both
 content modes) and its `traceparent`, every outcome of a delivery, the masking of a handler's error in the
 log, the reconnection wait and a broker that cannot be reached, and integration tests against PostgreSQL and a real RabbitMQ 4.2
 (skykit-go's `testkit/rabbitmq`, the image e-skylab-keycloak's tests run). The broker
-test sets up ADR-0071's topology (quorum queue, `delivery-limit`,
+test sets up [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)'s topology (quorum queue, `delivery-limit`,
 at-least-once dead-lettering to a DLQ, wait queues with a short TTL and the
 retry exchange) and a core user without `configure` whose only `write` is
 `core.retry`, and checks: an event handled once however often it comes, the
@@ -634,7 +632,7 @@ reliability guide), publishing on a connection of its own, and for
 truth, a change notification only brings the next pass forward.
 
 Deviations: dropping repeats is the consumer's, the broker has no duplicate
-detection window (ADR-0071 deviation 6); prefetch 20 is under RabbitMQ's suggested 100 to 300, for a
+detection window ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)); prefetch 20 is under RabbitMQ's suggested 100 to 300, for a
 low volume with a database write each; `traceparent` follows CloudEvents'
 Distributed Tracing extension, but core has no tracing (no OpenTelemetry
 spans or collector): the trace id only joins log lines.

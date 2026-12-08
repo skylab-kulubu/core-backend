@@ -13,7 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
-// Cancelling an Event (ADR 0066, ticket 04): who may, on what, and what a
+// Cancelling an Event (ADR 0066): who may, on what, and what a
 // cancelled Event still does.
 
 func TestEventCancelWhoAndWhen(t *testing.T) {

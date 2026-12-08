@@ -126,7 +126,7 @@ func TestService_MemberRegistersOnlyThemselves(t *testing.T) {
 
 // A person brings back only the competitor they withdrew themselves; one
 // the Event's managers withdrew comes back only through a manager, and the
-// person does not see it among the withdrawn ones either (review T1).
+// person does not see it among the withdrawn ones either.
 func TestService_OnlyWhoWithdrewThemselvesReinstatesThemselves(t *testing.T) {
 	t.Parallel()
 	events, svc := setup(t)
@@ -169,7 +169,7 @@ func TestService_OnlyWhoWithdrewThemselvesReinstatesThemselves(t *testing.T) {
 }
 
 // Nobody writes the score or the win of their own competitor on the old
-// routes either, a Leader and Privileged included (review T2, as the
+// routes either, a Leader and Privileged included (as the
 // Competition ledger's own_entrant): not on their own row, not by making a
 // scored row theirs. An edit that leaves their result as it is passes; a
 // Leader still scores everybody else.

@@ -1,6 +1,6 @@
 # A Ticket's access key, code and QR version
 
-ADR 0082 (e-skylab); bilet-qr-ve-pdf ticket 01. Every Ticket, a member's and
+Each Ticket carries the keys its page and QR need ([ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md)). Every Ticket, a member's and
 a guest's, has three fields besides who holds it. They are the ground the
 ticket page, the Ticket QR and the desk's code search stand on.
 

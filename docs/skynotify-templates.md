@@ -54,7 +54,7 @@ no recipient name: whoever typed the address may have typed any name. Seed it wi
 show the consent box; a refused send writes
 `{"event":"skynotify_call_failed","kind":"consent_confirmation",…}` and the
 grant stays pending. The mail must carry no sponsor or other commercial
-content (ADR-0062).
+content ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)).
 
 A fourth, the membership mail, goes to a person added to a Group or removed
 from one: `club.team-membership` for a team, `club.role-membership` for a
@@ -80,7 +80,7 @@ the cancellation is undone. `SKYNOTIFY_EVENT_CANCELLED_TEMPLATE_KEY` and
 empty: off). See [event-cancel.md](event-cancel.md#mails).
 
 An eighth, `event.ticket-created`, is no mail of core's own but a
-Notification (ADR 0070): core posts `POST /v1/notifications` with the
+Notification ([ADR 0070](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0070-communication-is-one-service-core-says-what-and-to-whom-the-service-picks-the-channel.md)): core posts `POST /v1/notifications` with the
 Ticket holder's subject and SkyNotify picks the channels (inbox and e-mail)
 and the text; a guest, who has no subject, gets the type's e-mail template
 by address through `/v1/mail_tasks/single`. It rides a queue of its own and is
@@ -127,7 +127,7 @@ variable says which. `SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY` addresses it
 The feedback mails (`core.feedback-request`, `core.feedback-reminder`) go the
 same way to a member once `FEEDBACK_NOTIFICATION=on`: a Notification whose
 type is the template's key, so it lands in the inbox too; a guest's stays an
-e-mail. See [event-feedback.md](event-feedback.md#to-the-inbox-ticket-13).
+e-mail. See [event-feedback.md](event-feedback.md#to-the-inbox).
 
 The account deletion notices, `account.deletion-requested` and
 `account.deletion-completed`, go by key alone from the erasure worker once

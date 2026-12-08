@@ -20,7 +20,7 @@ import (
 )
 
 // GET /v1/events/{id}/certificates/attendance and the manual issue's
-// justification (certificate × session ticket 02; docs/certificate-rule.md).
+// justification (docs/certificate-rule.md).
 func TestCertificateAttendanceHTTP(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

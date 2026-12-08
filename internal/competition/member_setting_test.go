@@ -48,7 +48,7 @@ func (f fixture) owned(t *testing.T, p authz.Principal) ticket.Ticket {
 // With AGC's setting on, a member manages AGC's Competition but does not
 // archive it; every ledger row keeps its writer's and revoker's basis;
 // nobody, Leader and Privileged included, writes or revokes a score of an
-// Entrant they are in (A3).
+// Entrant they are in.
 func runMemberSetting(t *testing.T, f fixture) {
 	t.Helper()
 	ctx := t.Context()

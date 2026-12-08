@@ -1,7 +1,7 @@
 # Team workspace
 
 A Team's own working place in the panel ("Ekibim", "İşlerim"; e-skylab
-ADR 0096): its meeting series and meetings with their attendance, its
+[ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)): its meeting series and meetings with their attendance, its
 tasks with their submissions and reviews, and (next) polls and reports. **A team meeting is no Event**: nothing here
 refers to the Event, Session, Ticket, Check-in, door or certificate tables,
 and no Event reader sees a team meeting. Its attendance is its own
@@ -34,7 +34,7 @@ The workspace's Leaders are Team managers, so `pilot` and `on` need
 `TEAM_DELEGATION=on`; without it core does not start. Roll back with `off`
 and a redeploy: the records stay.
 
-Order (ADR 0096 karar 17): sandbox, then production with
+Order ([ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)): sandbox, then production with
 `TEAM_WORKSPACE=pilot` and `TEAM_WORKSPACE_PILOT_TEAMS=AIRLAB` for two or
 three weeks, then `on`.
 
@@ -68,7 +68,7 @@ token carries (the Group overage) is read whole.
 So a Sub-team's Leader manages that Sub-team's records only, and the Team's
 Leader manages them all. DK writes nothing ([authz-roles.md](authz-roles.md#privileged-readers-dk)),
 but a DK member who is in a Team does their own work there (their check-in,
-their absence notice). Area Leaders get nothing new (ADR 0096 karar 11). A record whose
+their absence notice). Area Leaders get nothing new ([ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)). A record whose
 scope Groups are all gone (a Sub-team deleted) is read and managed by the
 whole Team's managers and Privileged only.
 
@@ -124,7 +124,7 @@ expected at the meetings; on), `scope`.
   Season of its new start (its late minutes stay its own). A day the series
   no longer has (another weekday, an end moved earlier) is taken away, with
   its absence notices; a new day is made at once. A meeting held, begun,
-  moved, edited or cancelled on its own stays (ADR 0096 karar 3). The job
+  moved, edited or cancelled on its own stays ([ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)). The job
   makes nothing from a series read before an edit or an archive that
   committed meanwhile: it looks at the series' `updated_at` under its lock.
 - **Archiving** (`DELETE`) stops it: its meetings to come that nobody
@@ -155,7 +155,7 @@ none. `status` is `scheduled`, `open`, `closed` ([attendance](#attendance)) or
 
 ## Attendance
 
-Four statuses (ADR 0096 karar 4): `present` (Var), `late` (Geç), `excused`
+Four statuses ([ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)): `present` (Var), `late` (Geç), `excused`
 (Mazeretli), `absent` (Yok). **Attendance rate** = (Var + Geç) / (Var + Geç
 + Yok); Mazeretli is left out of both; no weights; `null` with nothing to
 divide. Only closed meetings that are not archived count.
@@ -266,7 +266,7 @@ while the workspace is open; the retention sweep's
 
 ## Tasks
 
-A Team's task (ADR 0096 karar 5; AIR LAB's "görev/ödev"): its managers
+A Team's task ([ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md); AIR LAB's "görev/ödev"): its managers
 write a **draft**, then **publish** it; every person it is for gets their
 own **assignment**, and each submits, gets reviewed and talks under it on
 their own. One person's completion completes nobody else's. Code:
@@ -349,8 +349,8 @@ content is `400`. An excused person (`409 assignment_excused`) and an
 accepted submission (`409 assignment_accepted`) take no new version; a
 person without an assignment (one who joined after the due, or is no
 named person) is `403 not_assigned`; one no longer in the task's scope
-now (read from Keycloak, ADR 0096 karar 11: one's own work only inside
-the scope) is `403 not_in_scope`, their assignment kept; a draft or an
+now (read from Keycloak; one's own work only inside
+the scope, [ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)) is `403 not_in_scope`, their assignment kept; a draft or an
 archived task `409 task_not_open`. The caller's own assignment (`mine` in
 a task, `tasks[].assignment` in İşlerim, the detail) carries `canSubmit`
 and, when false, `submitRefusal`: the code a submission would answer now

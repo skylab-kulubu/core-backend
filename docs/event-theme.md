@@ -6,9 +6,7 @@ code, not data: core's catalogue (`internal/ticket/theme`), the same key
 words as the forms service's brand. Kurumsal (SKY LAB) is the default; the
 catalogue has one more today, `artlab`. Each surface draws a theme in its own
 code by the key: core the PDF, SkyNotify the mails (one template, the theme
-chosen when it is sent), the site the ticket page. Hub plan:
-`notes/etkinlik-temasi-plan-2026-11-26.md`; contract for the panel, the site
-and SkyNotify: `.scratch/etkinlik-temasi/SOZLESME.md`.
+chosen when it is sent), the site the ticket page.
 
 ## The Event's fields
 
@@ -107,6 +105,6 @@ guarded: `{{if and .Theme (eq .Theme "artlab")}}`.
 Themes are code (Microsoft Teams' webinar themes and Dynamics' brand
 profiles are data): one theme beside the default, and a typeface, a PDF
 layout and a page head cannot be data safely. Each surface defines its
-themes in its own code (services do not read one another, ADR 0075); the key
+themes in its own code (services do not read one another, [ADR 0075](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0075-domain-services-do-not-know-each-other-core-decides-notifications-and-forms-mail-moves-to-core.md)); the key
 words are shared. The QR is black on white, at its place and size, in every
 theme (the door reads it the same way).

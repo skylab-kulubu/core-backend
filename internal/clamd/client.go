@@ -1,5 +1,5 @@
-// Package clamd is a client of ClamAV's scanning daemon over TCP (media
-// redesign ticket 12, ADR-0052). Core streams a file to clamd with INSTREAM,
+// Package clamd is a client of ClamAV's scanning daemon over TCP
+// (ADR-0052). Core streams a file to clamd with INSTREAM,
 // in length-prefixed chunks, and reads its verdict; nothing is written to
 // disk on core's side. See "Malware scan" in docs/media-lifecycle.md.
 package clamd

@@ -128,12 +128,11 @@ func (e *MappingQuestionMissingError) Error() string {
 	return fmt.Sprintf("formsfeed: the form has no question of %d of the mapping's ids", len(e.Missing))
 }
 
-// Suggest is the mapping a form's identity fields give (SPEC §11 K5,
-// decided by Yusuf on 2026-11-25 as proposed): a form with identity fields
+// Suggest is the mapping a form's identity fields give: a form with identity fields
 // (props.identity firstName, lastName, email) already makes Forms send a
 // named guest, so the panel opens its mapping filled from them, and the
 // organizer may change it. A field more than one question claims is left
-// empty. This is the one place K5 is decided in core; the panel's guesses
+// empty. This is the one place core decides the suggestion; the panel's guesses
 // from the input type and the question's text are the panel's (SPEC §5.2).
 func Suggest(questions []Question) Mapping {
 	found := map[string]string{}

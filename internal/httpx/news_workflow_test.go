@@ -20,7 +20,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// newsOutbox records the publisher's jobs (ticket 10's Outbox) and checks,
+// newsOutbox records the publisher's jobs and checks,
 // in the job's own transaction, that the version may go out.
 type newsOutbox struct {
 	mu   sync.Mutex
@@ -45,8 +45,8 @@ func (o *newsOutbox) Enqueue(ctx context.Context, tx pgx.Tx, job news.Publicatio
 			return fmt.Errorf("a job for a version that may not go out: %+v", job)
 		}
 	}
-	// core's own outbox too: the database checks the job (ticket 10's
-	// guard) and the publisher takes it.
+	// core's own outbox too: the database checks the job and
+	// the publisher takes it.
 	if err := (news.PostgresOutbox{}).Enqueue(ctx, tx, job); err != nil {
 		return err
 	}
@@ -142,7 +142,7 @@ func (e *newsEnv) kinds(id string) []string {
 
 func at(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
-// The member → Leader → YK chain (spec §7.1, ADR 0099 karar 6–7): with
+// The member → Leader → YK chain (spec §7.1, ADR 0099): with
 // the Team's setting open, a member's version waits for the Leader (not in
 // YK's queue; YK's approval is 409); the Leader forwards it; YK narrows the
 // surfaces and approves; it goes live, its slug fixed. Every step is an
@@ -290,10 +290,10 @@ func TestNewsMemberSubmissionClosed(t *testing.T) {
 	}
 }
 
-// YK approves its own submission (Yusuf S2): the version and its audit row
+// YK approves its own submission: the version and its audit row
 // say selfApproved. A Leader's, YK's, ADMIN's submission goes to YK at
 // once; a DK member who leads the Team submits as its Leader but does not
-// approve (ADR-0077 karar 7).
+// approve (ADR-0077).
 func TestNewsSelfApprovalAndDirectSubmission(t *testing.T) {
 	t.Parallel()
 	e := newNewsEnv(t, news.ModeOn)
@@ -454,7 +454,7 @@ func TestNewsReturnRejectWithdraw(t *testing.T) {
 	wantStatus(t, "no summary", e.actionIfMatch("leader", bare, "submit", "").rawResponse, 422, news.CodeIncomplete)
 }
 
-// A change to the live News (spec §7.3, ADR 0099 karar 8): what only
+// A change to the live News (spec §7.3, ADR 0099): what only
 // narrows (a surface off, the e-mail withdrawn, the featuring ended) goes
 // live at once without YK; anything else goes to YK while the live
 // version stays. A change needs a change note; a change that is no change
@@ -785,7 +785,7 @@ func (f *fakeNotifier) NewsNotice(_ context.Context, _ string, b news.NoticeBatc
 
 // The notices (spec §7.5): YK's queue notice waits 15 minutes and goes as
 // one for every version that came meanwhile; the submitter's go at once;
-// without Notify (before ticket 13) they are logged and counted unsent; a
+// without Notify they are logged and counted unsent; a
 // refusal is tried again.
 func TestNewsNotices(t *testing.T) {
 	t.Parallel()
@@ -928,7 +928,7 @@ func nameIn(doc map[string]any, person uuid.UUID) string {
 	return name
 }
 
-// The names the panel shows (bilet 15): a list's item carries the version
+// The names the panel shows: a list's item carries the version
 // waiting (who submitted it, which Leader forwarded it, what it asks for)
 // and where the News stands with its readers; the list, the News, a
 // transition's answer, its versions and its audit rows name their people
@@ -1088,7 +1088,7 @@ func TestNewsSchedulerIsolatesFailures(t *testing.T) {
 	}
 }
 
-// A version's Media through the workflow (ticket 11's check): a file the
+// A version's Media through the workflow: a file the
 // scan rejects after the version was submitted does not break the
 // transitions that give the version back (the copy leaves it out); a
 // draft naming a rejected file is not submitted; a Leader restores a
@@ -1119,7 +1119,7 @@ func TestNewsWorkflowMedia(t *testing.T) {
 	if d := draftOf(t, got); len(d["attachments"].([]any)) != 0 || d["title"] != "Ekli" {
 		t.Errorf("the draft back %v", d)
 	}
-	// The file left out is told (ticket 10, from 09's review): a warning on
+	// The file left out is told: a warning on
 	// the answer and an audit row naming it.
 	if w, _ := newsDoc(t, got)["warnings"].([]any); len(w) != 1 || w[0].(map[string]any)["code"] != news.WarnMediaLeftOut ||
 		w[0].(map[string]any)["count"] != float64(1) {

@@ -1,6 +1,6 @@
 # Sending a Ticket again and renewing its link
 
-ADR 0082 (e-skylab); bilet-qr-ve-pdf ticket 05. The panel's attendee row
+The panel resends a Ticket's mail ([ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md)). The panel's attendee row
 has two actions: "Bileti yeniden gönder" sends the Ticket's "Biletin hazır"
 mail again; "Bağlantıyı yenile" gives the Ticket a new link and QR, ends the
 old ones and sends the mail with the new link.
@@ -48,7 +48,7 @@ stays.
 
 - The old ticket page answers `404` and the old Ticket QR `410
   ticket_qr_superseded` at the door ([ticket-qr.md](ticket-qr.md)). A
-  scanner offline can still take the old QR until it syncs (ADR 0022).
+  scanner offline can still take the old QR until it syncs ([ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)).
 - The mail with the new link is queued in the same transaction, as above
   (its own `…:r<n>`, the same limit, the same `409`s, in which case nothing
   is renewed: a new link nobody is told of would lock the holder out).
@@ -60,7 +60,7 @@ stays.
   with `notificationQueued` and `resend`. A repeated `Idempotency-Key` with
   the mail answers the Ticket as it is, renewed once.
 - The holder cannot renew their own link (a later "biletimi tekrar gönder"
-  page only sends it again, ticket 14).
+  page only sends it again).
 
 ## Record
 
@@ -96,5 +96,5 @@ answers as a replay: nothing is sent. The release before reads neither.
 Matches: an organizer resends a ticket from the attendee list (Eventbrite
 "Resend tickets", Tito); a new barcode makes the old one void (Ticketmaster
 transfer, Eventbrite "reissue"). Deviation: renewing here does not move the
-Ticket to someone else (no transfer, ADR 0082); and a resend is bounded to
+Ticket to someone else (no transfer, [ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md)); and a resend is bounded to
 three an hour and six a day per Ticket.

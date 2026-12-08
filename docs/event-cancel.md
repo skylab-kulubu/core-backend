@@ -1,6 +1,6 @@
 # Cancelling an Event
 
-ADR 0066 and its 2026-10-19 addendum (e-skylab), ticket 04. A cancelled Event stays visible with `status: "cancelled"`; nobody new registers or checks in and no certificate is issued, but **nothing is deleted or closed for good**: the cancellation can always be undone (`POST …/uncancel`, below).
+How an Event is cancelled ([ADR 0066](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0066-event-status-is-stored-and-copies-start-as-drafts.md)). A cancelled Event stays visible with `status: "cancelled"`; nobody new registers or checks in and no certificate is issued, but **nothing is deleted or closed for good**: the cancellation can always be undone (`POST …/uncancel`, below).
 
 ## `POST /v1/events/{id}/cancel`
 
@@ -35,11 +35,11 @@ Who: whoever may edit the Event (`authz.Update`); DK and anyone else `403`. The 
 
 **Editing the reason:** `PATCH /v1/events/{id}` with `cancelReason` (trimmed, at most 500 characters; `null` or `""` clears it) while the Event is cancelled. On an Event that is not cancelled the field is ignored, as `status` and `active` are; the write applies it only while the Event is cancelled, in the same `UPDATE`.
 
-Publishing or unpublishing a cancelled Event is `409 event_cancelled`, as before. Deleting it is ticket 05's rule.
+Publishing or unpublishing a cancelled Event is `409 event_cancelled`, as before. Deleting it follows the draft rule ([event-drafts.md](event-drafts.md)).
 
 ## `POST /v1/events/{id}/uncancel`
 
-Undoes the cancellation, always (ADR 0066 addendum 2026-10-19, decision 2; ticket 15). Body (optional): `{"notifyTicketHolders": true}`, whether core mails who got the cancellation mail that the Event is back (the panel offers "Katılımcılara tekrar bildir", ticked by default, only while `cancelNotifiedAt` is set). Without a cancellation mail it does nothing; the undo always clears `cancelNotifiedAt`.
+Undoes the cancellation, always ([ADR 0066](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0066-event-status-is-stored-and-copies-start-as-drafts.md)). Body (optional): `{"notifyTicketHolders": true}`, whether core mails who got the cancellation mail that the Event is back (the panel offers "Katılımcılara tekrar bildir", ticked by default, only while `cancelNotifiedAt` is set). Without a cancellation mail it does nothing; the undo always clears `cancelNotifiedAt`.
 
 | Event | Answer |
 |---|---|
@@ -53,7 +53,7 @@ Nothing else is written: since the cancellation deleted and closed nothing, regi
 
 ## Mails
 
-Ticket 14 (ADR 0066 addendum 2026-10-19, decision 1). Two SkyNotify system templates, addressed by key:
+Cancelling mails the ticket holders when asked ([ADR 0066](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0066-event-status-is-stored-and-copies-start-as-drafts.md)). Two SkyNotify system templates, addressed by key:
 
 | Mail | Key (`SKYNOTIFY_EVENT_CANCELLED_TEMPLATE_KEY`, `SKYNOTIFY_EVENT_REINSTATED_TEMPLATE_KEY`; unset: the key, empty: off) | Variables |
 |---|---|---|

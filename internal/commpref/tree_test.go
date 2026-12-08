@@ -90,7 +90,7 @@ func TestMembershipFollowsTeamOf(t *testing.T) {
 func on(v bool) *bool { return &v }
 
 // Defaults: club on for a Member; own teams, the teams above them and
-// every team below those on (Y1: a WEBLAB member, by FRONT, gets BACK's
+// every team below those on (a WEBLAB member, by FRONT, gets BACK's
 // mail too); any other team off; nothing at all for someone outside
 // /UYELER.
 func TestDefaults(t *testing.T) {
@@ -107,7 +107,7 @@ func TestDefaults(t *testing.T) {
 		{Team("g-front", KindAnnouncement), true, ""},
 		{Team("g-weblab", KindNews), true, ""},
 		{Team("g-back", KindAnnouncement), true, "g-weblab"},
-		{Team("g-projex", KindAnnouncement), false, ""}, // hidden, not in it (O2)
+		{Team("g-projex", KindAnnouncement), false, ""}, // hidden, not in it
 		{Team("g-airlab", KindAnnouncement), false, ""},
 		{Team("g-drone", KindNews), false, ""},
 		{Team("g-gizli", KindNews), false, ""},
@@ -131,7 +131,7 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
-// D5: a setting on a team covers its sub-teams; the most specific one wins,
+// A setting on a team covers its sub-teams; the most specific one wins,
 // and an explicit choice above beats a default. A sub-team turned off
 // stays off while its siblings follow the parent.
 func TestInheritanceMostSpecificWins(t *testing.T) {
@@ -152,7 +152,7 @@ func TestInheritanceMostSpecificWins(t *testing.T) {
 		{Team("g-back", KindAnnouncement), true, OriginInherited, "g-weblab"},
 		{Team("g-weblab", KindAnnouncement), true, OriginExplicit, ""},
 		{Team("g-drone", KindAnnouncement), true, OriginInherited, "g-airlab"},
-		{Team("g-drone", KindNews), false, OriginDefault, ""}, // the kinds are separate (D6)
+		{Team("g-drone", KindNews), false, OriginDefault, ""}, // the kinds are separate
 		{Team("g-front", KindNews), true, OriginDefault, ""},
 		{Team("g-back", KindNews), true, OriginDefault, "g-weblab"},
 	}
@@ -243,7 +243,7 @@ func TestCategoryStringsRoundTrip(t *testing.T) {
 	}
 }
 
-// Y1: a member subscribed to their team by default gets its sub-teams too
+// A member subscribed to their team by default gets its sub-teams too
 // and may turn one off on its own; the others and the team stay on.
 func TestDefaultSubscriberTurnsOneSubTeamOff(t *testing.T) {
 	tree := testTree()
@@ -259,7 +259,7 @@ func TestDefaultSubscriberTurnsOneSubTeamOff(t *testing.T) {
 	}
 }
 
-// O2: a hidden sub-team is off for anyone not in it, whatever is chosen
+// A hidden sub-team is off for anyone not in it, whatever is chosen
 // above it (a follower's or a member's explicit choice on the parent), and
 // on by default for its own members. public_listing is inherited: a
 // sub-team without one takes the nearest team above's, and none anywhere is
