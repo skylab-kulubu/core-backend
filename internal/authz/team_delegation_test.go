@@ -335,7 +335,7 @@ func TestClassifyRole(t *testing.T) {
 		{"frontend-main", "schema:sync", RoleClassAdmin},
 		{"forms", "skyforms:*", RoleClassAdmin},
 		{"forms", "skyforms:feedback:*", RoleClassAdmin},
-		// DK's read-only Forms role (grup-yonetimi 08): every form and answer,
+		// DK's read-only Forms role: every form and answer,
 		// club-wide personal data, so an admin role (not unclassified).
 		{"forms", "skyforms:read-all", RoleClassAdmin},
 		{"skynotify", "skynotify:templates:write", RoleClassAdmin},
@@ -531,7 +531,7 @@ func TestTeamOf(t *testing.T) {
 // A Group whose name only looks like a leader subgroup's (LIDERLER-ESKI,
 // "LIDERLER " with a blank, liderler) is neither a Leader group nor a Team
 // a Leader manages: paths read by substring elsewhere could take its
-// members for Leaders (review of #235, D1). Only Privileged manages it.
+// members for Leaders. Only Privileged manages it.
 func TestManagesRefusesLeaderLookAlikes(t *testing.T) {
 	t.Parallel()
 	p := delegationOn()

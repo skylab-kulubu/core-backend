@@ -18,7 +18,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// The acceptance tests of grup-yonetimi 05, wired as main wires it: the
+// The group management acceptance tests, wired as main wires it: the
 // identity routes' service, the membership mail and the privilege notice on
 // one worker, SkyNotify answering 201.
 func TestPrivilegeNoticeThroughTheService(t *testing.T) {
@@ -112,7 +112,7 @@ func TestPrivilegeNoticeThroughTheService(t *testing.T) {
 	}
 
 	// A role taken off /UYELER (mapped there before the placement rule,
-	// rol-temizligi S5, which allows no new one): ADMIN alone, none of the
+	// which allows no new one): ADMIN alone, none of the
 	// club's members.
 	if err := dir.SetGroupClientRoles(ctx, "g-uyeler", []identity.ClientRole{{ClientID: "forms", Role: "viewer"}}); err != nil {
 		t.Fatal(err)

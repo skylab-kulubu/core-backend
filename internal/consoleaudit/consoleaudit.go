@@ -1,6 +1,6 @@
 // Package consoleaudit brings the changes made in Keycloak's own console
 // into core's Team audit record and its privilege notice
-// (docs/console-audit.md; grup-yonetimi 10, dalga 2 A6).
+// (docs/console-audit.md).
 //
 // core reads Keycloak's admin event store (GET …/admin-events,
 // view-events) every Interval, from where it stopped. Each event of a write
@@ -8,8 +8,8 @@
 // team_audit_records (via console), written once per event; a new row of a
 // Privileged Group's membership or of a Group's role mappings goes to the
 // privilege notice and the membership mail, as the same change made in the
-// panel does. Nothing is undone: the console stays the emergency door
-// (GY4), and this is its detection.
+// panel does. Nothing is undone: the console stays the emergency door,
+// and this is its detection.
 package consoleaudit
 
 import (

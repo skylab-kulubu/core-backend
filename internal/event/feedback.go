@@ -14,8 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/optional"
 )
 
-// FeedbackMode is where an Event asks for feedback (etkinlik geri bildirim
-// formu, Yusuf's decisions K1 of 2026-10-20): one form for the Event, a
+// FeedbackMode is where an Event asks for feedback: one form for the Event, a
 // form for each Session, or one form that asks about each Session.
 type FeedbackMode string
 
@@ -353,7 +352,7 @@ func (sess Session) WithFeedback(f SessionFeedback) (Session, error) {
 // transaction: the store takes a transaction-scoped advisory lock on each
 // of ids (in order) and runs check before it writes. Two writes that name
 // the same form are thus decided one after the other, the second seeing the
-// first committed (decision of the 2026-10-20 review, B1).
+// first committed.
 type formGuard struct {
 	ids   []uuid.UUID
 	check func(ctx context.Context) error

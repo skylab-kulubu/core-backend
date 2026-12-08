@@ -141,7 +141,7 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 }
 
-// D3: the Account center link names the row to show first, keeps a query
+// The Account center link names the row to show first, keeps a query
 // the setting already has, and carries no token.
 func TestAccountCenterLink(t *testing.T) {
 	config := TestConfig(testKey(), "https://api.example.test")

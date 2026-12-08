@@ -59,7 +59,7 @@ const (
 	// every News to do it. Keycloak maps it to ADMIN and YK.
 	RoleNewsApprove = "news:approve"
 	// RoleGlobalRead: every read a Privileged check stands for, and no
-	// write (grup-yonetimi GY1; Entra's Global Reader). Keycloak maps it to
+	// write (as Entra's Global Reader). Keycloak maps it to
 	// DK. The Team audit record is audit:read's alone.
 	RoleGlobalRead = "global:read"
 	// RoleURLModerator existed before: everyone's short links and form links.

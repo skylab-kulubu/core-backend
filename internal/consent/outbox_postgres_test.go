@@ -55,7 +55,7 @@ func outboxRow(t *testing.T, f *fixture) (attempts int, outcome, code string) {
 }
 
 // A pending grant's confirmation mail is written into the mail outbox with
-// the grant (sector alignment audit 2026-12, M10): while SkyNotify is down
+// the grant: while SkyNotify is down
 // it waits and is tried again under the same Idempotency-Key, and it goes
 // once SkyNotify is back. Nothing is lost to SkyNotify being down.
 func TestConfirmationMailWaitsInTheOutboxWhileSkyNotifyIsDown(t *testing.T) {

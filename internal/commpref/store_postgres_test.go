@@ -112,7 +112,7 @@ func TestStores(t *testing.T) {
 		})
 	}
 
-	// The table refuses a new row for a person being erased, and (D4) the
+	// The table refuses a new row for a person being erased, and the
 	// upsert of a row they already had: ON CONFLICT DO UPDATE runs the
 	// BEFORE INSERT trigger too. Erasure still deletes the row.
 	ctx := context.Background()

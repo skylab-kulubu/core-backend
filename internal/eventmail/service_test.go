@@ -198,8 +198,8 @@ func TestSyncForbiddenForMember(t *testing.T) {
 }
 
 // A sync writes (a SkyNotify list with the applicants on it): DK, who reads
-// the applicants (grup-yonetimi GY1), and global:read may not run one; YK
-// may (review of #244, A1).
+// the applicants, and global:read may not run one; YK
+// may.
 func TestSyncNeedsAWriteDecision(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

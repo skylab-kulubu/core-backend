@@ -167,7 +167,7 @@ func (s *service) Finalize(ctx context.Context, p authz.Principal, eventID uuid.
 	}
 	// Attendance finalization opens when the Event is published and has
 	// ended, or is undated (ADR 0066), or its last live Session has ended
-	// (K7: the organizer need not wait for the automatic one); a draft and
+	// (the organizer need not wait for the automatic one); a draft and
 	// a cancelled Event refuse it with their reason.
 	if err := ev.StatusError(); err != nil {
 		return Batch{}, fmt.Errorf("%w: %w", ErrConflict, err)

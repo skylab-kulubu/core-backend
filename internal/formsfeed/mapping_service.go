@@ -123,7 +123,7 @@ func (m *Mappings) readForm(ctx context.Context, p authz.Principal, formID uuid.
 }
 
 // FormQuestions is the questions route's answer: the form's title and
-// questions, and the mapping its identity fields suggest (Suggest, K5).
+// questions, and the mapping its identity fields suggest (Suggest).
 type FormQuestions struct {
 	Form
 	Suggestion Mapping

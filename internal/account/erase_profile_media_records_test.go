@@ -710,7 +710,7 @@ func TestEraseProfileMediaKeepsSomeoneElsesProfilePicture(t *testing.T) {
 	}
 }
 
-// A legacy upload only a Skyforms answer uses is the person's own (E1: an
+// A legacy upload only a Skyforms answer uses is the person's own (an
 // answer is a personal use), so it is purged like an Answer file.
 func TestEraseProfileMediaPurgesALegacyUploadOnlyAnAnswerUses(t *testing.T) {
 	f := newRecordsFixture(t)

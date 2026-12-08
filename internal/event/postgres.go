@@ -1282,7 +1282,7 @@ func (s *PostgresStore) Publish(ctx context.Context, id uuid.UUID, by *uuid.UUID
 		return false, nil
 	}
 	// The draft's Tickets' Notifications, queued with the publication
-	// (Yusuf, 2026-11-22, K3): every Ticket the Event has now was written
+	// every Ticket the Event has now was written
 	// while it was a draft, since a published Event becomes a draft again
 	// only without active Tickets (a cancelled one stays cancelled and is
 	// not told). A row still queued is left as it is.

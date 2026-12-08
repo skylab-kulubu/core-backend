@@ -61,8 +61,7 @@ func TestCapabilities_Privileged(t *testing.T) {
 		c := NewAuthorizer(policyIn(tc.mode)).Capabilities(tc.p)
 		want := PermissionRoles()
 		if tc.mode == RoleModeGroups {
-			// YK reads everything but is no reader: global:read is DK's
-			// (review of #244).
+			// YK reads everything but is no reader: global:read is DK's.
 			want = slices.DeleteFunc(want, func(r string) bool { return r == RoleGlobalRead })
 		}
 		if !slices.Equal(c.Permissions, want) {
@@ -70,7 +69,7 @@ func TestCapabilities_Privileged(t *testing.T) {
 		}
 		for _, key := range AppAbilities() {
 			// audit.read is the audit:read role alone, never Privileged's
-			// (S11; TestCapabilities_AuditRead); the app assignment keys
+			// (TestCapabilities_AuditRead); the app assignment keys
 			// are false while their routes are off (TestAllowAppAssignment).
 			if !c.Can[key] && key != "audit.read" && key != "apps.read" && key != "apps.assign" {
 				t.Errorf("%s: can[%s] = false", tc.mode, key)
@@ -205,7 +204,7 @@ func TestCapabilities_MatchAllow(t *testing.T) {
 }
 
 // can["audit.read"] is the audit:read role itself in every role mode: a
-// Privileged Group without it does not read the Team audit record (S11),
+// Privileged Group without it does not read the Team audit record,
 // nor does a service account that holds it.
 func TestCapabilities_AuditRead(t *testing.T) {
 	t.Parallel()
@@ -232,7 +231,7 @@ func TestCapabilities_AuditRead(t *testing.T) {
 // can["url.moderateWrite"] is the answer core gives when the caller updates
 // or deletes someone else's short link: ADMIN and YK yes, DK (a Privileged
 // reader, who still reads everyone's links) and an ordinary member no, in
-// every role mode (grup-yonetimi 08).
+// every role mode.
 func TestCapabilities_URLModerateWrite(t *testing.T) {
 	t.Parallel()
 	dkRoles := []string{RoleGlobalRead, "url:moderator", "url:access"}

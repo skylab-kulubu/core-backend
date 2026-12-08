@@ -313,8 +313,8 @@ func TestCapabilities_PrivilegedReader(t *testing.T) {
 // DK's token as production's Keycloak seeds it today: every role of the
 // contract (CORE_PRIVILEGED_NAMES=(ADMIN YK DK)), url:moderator and
 // url:access included. In every mode DK still changes nothing a Privileged
-// member or a moderator changes; only what is its own (review of #244, A2:
-// defence in depth, the code does not rely on Keycloak removing them).
+// member or a moderator changes; only what is its own (defence
+// in depth: the code does not rely on Keycloak removing them).
 func TestPrivilegedReader_WriteRolesInTheTokenChangeNothing(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []RoleMode{RoleModeGroups, RoleModeBoth, RoleModeRoles} {

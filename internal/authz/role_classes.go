@@ -20,7 +20,7 @@ import (
 // core logs and counts it (TeamDelegation). Realm roles are not classified
 // here: a realm role protects unless DelegableRealmRole lets it through
 // (everyone's roles and the Java era's area and top Team names, holding nothing;
-// they leave the groups in the role cleanup's F3, .scratch/rol-temizligi).
+// they leave the groups in the role cleanup).
 // Changing either list is Yusuf's decision (docs/team-delegation.md lists
 // both).
 
@@ -32,7 +32,7 @@ func ClassifyRealmRole(string) RoleClass { return RoleClassAdmin }
 
 // EveryonesRealmRoles are the realm roles every account holds through the
 // realm's default role (production's default-roles-e-skylab holds USER,
-// offline_access and uma_authorization: ekip-yetkileri precheck of
+// offline_access and uma_authorization, as read on
 // 2026-10-23): a Group that maps one hands nobody a role they lack, so they
 // make nobody privileged (ADR-0076) and protect no Group.
 func EveryonesRealmRoles() []string {
@@ -199,7 +199,7 @@ func AdminRoles() []RoleRef {
 		out = append(out, RoleRef{Role: role})
 	}
 	out = append(out, RoleRef{Client: "realm-management", AnyRole: true})
-	// skyforms:read-all: DK's read-only Forms role (grup-yonetimi 08), every
+	// skyforms:read-all: DK's read-only Forms role, every
 	// form and answer, so club-wide personal data.
 	for _, role := range []string{"skyforms:*", "skyforms:feedback:*", "skyforms:read-all", "skyforms:account:erase"} {
 		out = append(out, RoleRef{Client: "forms", Role: role})

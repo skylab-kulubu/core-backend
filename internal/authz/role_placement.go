@@ -19,15 +19,15 @@ import (
 //     SkyNotify's access. An admin role, or one nobody has classified, would
 //     make the Team a Protected group, so it is refused there
 //     (RolePlacementOf);
-//   - a role group, a leaf right under RolesRoot (/ROLLER/<APP>-<ROLE>,
-//     S4): one app role, handed out by adding people.
+//   - a role group, a leaf right under RolesRoot (/ROLLER/<APP>-<ROLE>):
+//     one app role, handed out by adding people.
 //
 // Anywhere else (the members' tree, an area, a Sub-team, a Sub-team's
 // Leader group, /ROLLER itself or a role group with Groups under it, a
 // Group outside these trees) a new mapping is refused; taking an existing
 // one off is always allowed.
 
-// RolesRoot is the root of the role groups (S4: /ROLLER/<APP>-<ROLE>).
+// RolesRoot is the root of the role groups (/ROLLER/<APP>-<ROLE>).
 const RolesRoot = "/ROLLER"
 
 // The reasons a placement is refused (RolePlacement).
@@ -94,7 +94,7 @@ func isTopTeam(path string, roots, leaders []string) bool {
 }
 
 // RolePlacement is "" when a client role may be mapped to the Group at path
-// (S5) whatever its class, else the reason it may not; a top Team's own
+// whatever its class, else the reason it may not; a top Team's own
 // Group answers PlacementTeam here, as it takes app roles only
 // (RolePlacementOf). hasSubgroups is whether the Group has a Group under
 // it.

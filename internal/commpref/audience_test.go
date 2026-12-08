@@ -300,7 +300,7 @@ func TestAudienceMembers(t *testing.T) {
 // A team's send: its members and its sub-teams' (the hidden PROJEX's
 // own members too, and the leaders), not a Privileged subtree inside it;
 // and its Member followers. A follower who is no Member is left out and
-// counted (Faz 1 mails Members only: SPEC §10.2, §5.8, Karar D7). A choice
+// counted (Faz 1 mails Members only). A choice
 // on a sub-team does not touch the team's own mail.
 func TestAudienceTeamWithSubTeamsAndFollowers(t *testing.T) {
 	f := newAudienceFixture(t, false)
@@ -335,8 +335,8 @@ func TestAudienceTeamWithSubTeamsAndFollowers(t *testing.T) {
 }
 
 // Whoever follows the team above gets the sub-team's mail, unless they
-// turned the sub-team off (Karar D5); a member of the team above gets it by
-// default (Y1). The person who turned the sub-team off is opted out.
+// turned the sub-team off; a member of the team above gets it by
+// default. The person who turned the sub-team off is opted out.
 func TestAudienceSubTeamInheritsFromAbove(t *testing.T) {
 	f := newAudienceFixture(t, false)
 	page := f.resolve(duyuruTo("g-front"))
@@ -454,7 +454,7 @@ func TestAudiencePrivateVisibility(t *testing.T) {
 		t.Fatalf("ekipler without teams: %v", err)
 	}
 	// With private records possible the record's visibility must be said:
-	// an absent one could open a private record to the followers (F2).
+	// an absent one could open a private record to the followers.
 	for _, req := range []AudienceRequest{duyuruTo("g-weblab"), {Type: AudienceMembers, Kind: KindNews}} {
 		if _, err := f.audience.Resolve(context.Background(), req, uuid.Nil, 0, true); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("absent visibility with private on: %v", err)

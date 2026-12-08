@@ -100,7 +100,7 @@ func TestAuthorizer_PrivilegedOnlyUnderTheRoots(t *testing.T) {
 		for _, path := range privilegedPaths {
 			p := Principal{ID: "u1", Groups: []string{path}}
 			want := mode != RoleModeRoles
-			// A DK path reads and changes nothing (grup-yonetimi GY1).
+			// A DK path reads and changes nothing.
 			write := want && PrivilegedRoot(DefaultPrivilegedReaderRoots(), path) == ""
 			if got := auth.Permitted(p, RoleGroupsManage); got != write {
 				t.Errorf("%s %s: Permitted(groups:manage) = %v, want %v", mode, path, got, write)

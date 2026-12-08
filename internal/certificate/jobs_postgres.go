@@ -72,7 +72,7 @@ func (s *PostgresStore) CreateBatch(ctx context.Context, b Batch, ticketIDs []uu
 		}
 	}
 	if b.Reason == "finalization" && b.FinalizedSource == FinalizedAuto {
-		// The publisher's mail (S6) is owed with the closing itself: it goes
+		// The publisher's mail is owed with the closing itself: it goes
 		// if and only if this commits (docs/mail-outbox.md).
 		if _, err := mailoutbox.Enqueue(ctx, tx, mailoutbox.KindCertificateAutoFinalized, b.ID); err != nil {
 			return Batch{}, err

@@ -15,7 +15,7 @@ import (
 
 const (
 	// ReminderDelay is how long after a feedback mail went its reminder
-	// goes (K4).
+	// goes.
 	ReminderDelay = 3 * 24 * time.Hour
 	// ReminderWindow bounds the reminders: one that fell due longer ago than
 	// this (core was off meanwhile) is not sent.
@@ -150,7 +150,7 @@ func (s *PostgresStore) CancelReminders(ctx context.Context, t Target, at time.T
 // ReportFormState takes Forms' word that a form opened or closed: closed
 // (open false; a deleted form too) now; open, closing at closesAt; or open
 // with no closing time. The word comes as the forms.form.updated event
-// (ADR 0071; core's core.forms consumer, RabbitMQ ticket R13, calls this),
+// (ADR 0071; core's core.forms consumer calls this),
 // not as a call from Forms. Only a feedback form's state is kept: a current
 // Event's or Session's feedback form, or a form invites went out for. From
 // its closing time on, its invites' reminders are cancelled for good (at

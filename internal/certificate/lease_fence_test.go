@@ -269,7 +269,7 @@ func (b *brokenDatabase) FailJob(ctx context.Context, jobID, leaseToken uuid.UUI
 
 // A lease that cannot be renewed and a job that cannot be put back are logged
 // with the job and the error's class: the pool's connection error names the
-// user, the database and the address (review T2).
+// user, the database and the address.
 func TestQueueLogsNoConnectionDetails(t *testing.T) {
 	for _, broken := range []brokenDatabase{{renew: true}, {batch: true, fail: true}} {
 		ctx := context.Background()

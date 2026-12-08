@@ -190,8 +190,7 @@ func TestSessionFeedbackFormOnePlace(t *testing.T) {
 	}
 }
 
-// A copied Session starts without a feedback form; its box comes along
-// (review B4).
+// A copied Session starts without a feedback form; its box comes along.
 func TestCopyResetsSessionFeedback(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-// Kind is a News kind (Karar D6): each source has a switch for each.
+// Kind is a News kind: each source has a switch for each.
 type Kind string
 
 const (
@@ -176,7 +176,7 @@ var (
 	// not follow (a hidden team outside their own teams).
 	ErrUnknownTeam = errors.New("communication preference: unknown team")
 	// ErrFollowMembersOnly is someone in no /UYELER Group turning a team
-	// on: only a Member follows (Karar D7).
+	// on: only a Member follows.
 	ErrFollowMembersOnly = errors.New("communication preference: only a Member follows a team")
 	// ErrLink is a link token that does not read.
 	ErrLink = errors.New("communication preference: invalid link")

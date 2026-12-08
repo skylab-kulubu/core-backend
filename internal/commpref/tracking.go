@@ -10,8 +10,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// Open and click tracking (hub ticket iletisim-servisi 16,
-// docs/communication-preferences.md "Tracking"): SkyNotify records whether a
+// Open and click tracking
+// (docs/communication-preferences.md "Tracking"): SkyNotify records whether a
 // person opened a mail and which link they clicked. Since 2026-11-24
 // (ADR-0074) every mail is tracked: a person's objection, a
 // non-Member and a recipient without an account no longer stop it. Only an
@@ -19,7 +19,7 @@ import (
 // brake (COMMUNICATION_TRACKING_MODE=opt_in) do.
 
 // ScopeTracking is the old tracking preference's row: one per person, on the
-// e-mail channel, with no group and no kind. Since B9 no write makes one and
+// e-mail channel, with no group and no kind. Since 2026-11-24 no write makes one and
 // no decision reads one; the rows written before are kept. It is no News
 // category: it never appears in a link, an audience or the items of a PUT.
 const ScopeTracking Scope = "tracking"
@@ -29,7 +29,7 @@ func Tracking() Category { return Category{Scope: ScopeTracking} }
 
 // TrackingMode is the operator's switch for tracking. It is no personal
 // preference: it holds for everyone alike. The names are the ones the
-// variable took before B9, kept so a deployment's value still reads.
+// variable took before 2026-11-24, kept so a deployment's value still reads.
 type TrackingMode string
 
 const (
@@ -66,7 +66,7 @@ func TrackingStartupLine(mode TrackingMode) string {
 // on reports whether the mode lets anyone be tracked.
 func (m TrackingMode) on() bool { return m != TrackingOptIn }
 
-// TrackingState is the screen's tracking field. Since B9 the Account center
+// TrackingState is the screen's tracking field. Since 2026-11-24 the Account center
 // has no switch: the field stays for one release so an older Account center
 // still reads the screen, and it tells the truth about the signed-in person
 // (an active account): tracked exactly when the mode is on, whatever their
@@ -106,7 +106,7 @@ const TrackingResolveRole = "communication-preferences:read"
 // in batches of 1000).
 const MaxTrackingSubjects = 1000
 
-// TrackingReason is why a person may not be tracked. Before B9 core also
+// TrackingReason is why a person may not be tracked. Before 2026-11-24 core also
 // said preference_off (an objection) and not_member; it no longer does.
 type TrackingReason string
 
@@ -132,7 +132,7 @@ func (a *Audience) TrackingAvailable() bool {
 }
 
 // ResolveTracking answers, for each subject in order, whether SkyNotify may
-// track mail to them (B9): an active account, and the mode on. A Member or
+// track mail to them: an active account, and the mode on. A Member or
 // not, with an objection on record or not, makes no difference. Inactive is
 // the erased subject, an account core holds as being erased or erased, or a
 // club member Keycloak has disabled (the snapshot holds the club's members
