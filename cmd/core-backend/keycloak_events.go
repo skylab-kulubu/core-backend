@@ -59,8 +59,7 @@ type keycloakHandling struct {
 
 // keycloakEvents is the core.keycloak subscription. Each event only wakes
 // something; what changes is decided on a fresh read of Keycloak, and the
-// periodic passes catch whatever event was lost (Keycloak publishes after its
-// commit, without an outbox, a deviation ADR-0071 records):
+// periodic passes catch whatever event was lost:
 //
 //   - A sign-up, a person's change of e-mail or profile, and an admin's new,
 //     changed or deleted user wake the user sync (docs/user-sync.md).
