@@ -1,8 +1,7 @@
 # News audience
 
 Who a News send (duyuru, haber) goes to, decided by core for SkyNotify
-(ADR 0067 in `skylab-kulubu/e-skylab`; sky_lab_genel
-`.scratch/duyuru-haber`, bilet 03, SPEC §5.8). SkyNotify asks with its
+([ADR 0067](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0067-news-and-announcements-are-mailed-through-skymail-and-core-picks-the-audience.md)). SkyNotify asks with its
 service account, core answers the recipients with their Primary e-mail,
 the categories they entered through and each one's own unsubscribe link,
 so SkyNotify never holds the link key and never resolves Keycloak Groups for
@@ -19,7 +18,7 @@ table.
 `POST /v1/audiences/resolve[?countOnly=true][&after=<userId>][&limit=1..500]`
 
 Only a **service account** token holding core's client role
-`audience:read` (`resource_access.core.roles`; SkyNotify's, bilet 04) is
+`audience:read` (`resource_access.core.roles`; SkyNotify's) is
 served. A person's token is refused `403 audience_service_only` whatever it
 carries; a service account without the role `403 audience_role_missing`.
 `Cache-Control: no-store` on every answer.
@@ -42,7 +41,7 @@ Body (JSON, unknown fields refused):
   subgroup (`LIDERLER`, `KOORDINATORLER`), a Privileged Group or an unknown
   one is `400 audience_team_unknown`.
 - `visibility`: the News record's. In Faz 1 an absent one is `herkes` (the
-  field's absence means public, ADR 0067 karar 3). With
+  field's absence means public, [ADR 0067](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0067-news-and-announcements-are-mailed-through-skymail-and-core-picks-the-audience.md)). With
   `NEWS_AUDIENCE_PRIVATE_VISIBILITY=on` it is **required** (`400
   audience_invalid` without it): once private records exist, a send that
   does not say its record's visibility could open a private record to the
@@ -51,14 +50,14 @@ Body (JSON, unknown fields refused):
 
 ### Faz 1: only public records
 
-ADR 0067 karar 3 opens private records in a second step. Until then
+Private records open in a second step ([ADR 0067](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0067-news-and-announcements-are-mailed-through-skymail-and-core-picks-the-audience.md)). Until then
 (`NEWS_AUDIENCE_PRIVATE_VISIBILITY` unset or `off`, the default) only
 `herkes` is accepted; `uyeler` and `ekipler` answer `400
 audience_visibility_not_enabled`. The rules below for them are built and
 tested already; the second step is setting the variable to `on`.
 
 **It is turned on only after** inscribed's per-record visibility (Fatih's
-F2) is in production **and** the leak tests (duyuru-haber bilet 21) are
+work) is in production **and** the tests that no private record leaks are
 green: before that a private record does not exist on the web, and a send
 to `uyeler` or `ekipler` would promise a privacy the record does not have.
 While it is on, startup logs a `WARNING news audience: …` line naming
@@ -130,7 +129,7 @@ sent twice. That holds for a **person**, not for an **address**: if two
 accounts share an address, the lower user id keeps it on one page, and a
 later page computed after that person turned the category off (or on a
 new snapshot) may answer the other account with the same address. SkyNotify
-checks the address too before sending a News send (bilet 06).
+checks the address too before sending a News send.
 
 ### Errors
 
@@ -158,20 +157,20 @@ checks the address too before sending a News send (bilet 06).
     Privileged root inside T (`AUTHZ_PRIVILEGED_ROOTS`) holds no team, so
     its members are not T's;
   - everyone in a team above T: the default reaches sub-teams. This is
-    Yusuf's Y1 decision (2026-10-12: a sub-team's announcement goes to the
-    team above's subscribers; Karar D5, "üst ekibe abonelik alt ekipleri
+    Yusuf's decision (2026-10-12: a sub-team's announcement goes to the
+    team above's subscribers, "üst ekibe abonelik alt ekipleri
     kapsar") and the inheritance of the preferences (#232,
     [communication-preferences.md](communication-preferences.md#values)):
     a WEBLAB member gets the News of WEBLAB's sub-team BACK unless they
     turn BACK off, so the Account center's screen and the mail agree. They
     count as members (`via: member`, reason names the team they are in);
   - **followers**: the **Members** who turned the kind on, on T or a team
-    above it (Karar D5, D7; an off row follows nothing). Faz 1 mails
-    Members only (SPEC §10.2: "Faz 1 yalnız `/UYELER` ağacına gönderir"):
+    above it (an off row follows nothing). Faz 1 mails
+    Members only (the `/UYELER` tree):
     a follower in no `/UYELER` Group (a row left from before core refused
     it, or a former Member's) is left out and counted `notMember`, and is
     not read from Keycloak. A subscriber who is no Member is Faz 2's, on a
-    Contact consent (SPEC §5.8, K8), not a preference; core refuses such
+    Contact consent, not a preference; core refuses such
     a follow ([communication-preferences.md](communication-preferences.md#a-signed-in-person)).
   - A **hidden** T (no `public_listing=true` on it or above it, O2) reaches
     its own members only: nobody above it and no follower is a candidate,
@@ -183,7 +182,7 @@ checks the address too before sending a News send (bilet 06).
 |---|---|
 | `herkes` | every candidate |
 | `uyeler` | Members only (every candidate already is one in Faz 1) |
-| `ekipler` | members (as above) who are in a `visibilityTeams` team or a team below one; every follower is `notVisible` (Karar D7: a team-only record never goes to a follower), and so is everyone else outside |
+| `ekipler` | members (as above) who are in a `visibilityTeams` team or a team below one; every follower is `notVisible` (a team-only record never goes to a follower), and so is everyone else outside |
 
 ### Filters
 
@@ -241,8 +240,8 @@ links are never logged (see their section).
 
 The route checks a service account and the role, not which client it is:
 whoever Keycloak maps `audience:read` to may call it, as with
-`consent:audience:read`. The control is the role mapping (bilet 04: only
-SkyNotify's service account). A check on the client id would add defence in
+`consent:audience:read`. The control is the role mapping (only
+SkyNotify's service account holds it). A check on the client id would add defence in
 depth; it is not done.
 
 ## Settings
@@ -250,7 +249,7 @@ depth; it is not done.
 | Variable | |
 |---|---|
 | `COMMUNICATION_PREFERENCE_KEY` (or its key ring) | required: without a key version the route answers `503 audience_unavailable` ([communication-preferences.md](communication-preferences.md#settings)) |
-| `NEWS_AUDIENCE_PRIVATE_VISIBILITY` | `off` (default): only `herkes`, an absent `visibility` is `herkes`. `on`: `uyeler` and `ekipler` too, and `visibility` is required (ADR 0067 karar 3, second step) |
+| `NEWS_AUDIENCE_PRIVATE_VISIBILITY` | `off` (default): only `herkes`, an absent `visibility` is `herkes`. `on`: `uyeler` and `ekipler` too, and `visibility` is required ([ADR 0067](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0067-news-and-announcements-are-mailed-through-skymail-and-core-picks-the-audience.md), second step) |
 
 Startup logs `news audience: on|off (private visibility true|false)`, and
 with `on` the warning above.
@@ -286,9 +285,9 @@ Deviations (all):
 
 1. **The audience service signs the unsubscribe links**, not the sender:
    in Mailchimp and Ghost the mail system itself holds the subscription
-   and the link. Here the preference lives in core (Karar D3) and SkyNotify
+   and the link. Here the preference lives in core and SkyNotify
    must not hold its key.
-2. **Default inheritance down the team tree** (Y1, D5, approved for the
+2. **Default inheritance down the team tree** (Yusuf, approved for the
    audience 2026-10-12): a team's member
    gets its sub-teams' News by default. None of the products above has a
    subscription tree; it follows the club's team tree.
@@ -307,18 +306,16 @@ Deviations (all):
 6. **A second account with the same address is skipped and counted**
    (`duplicateEmail`) instead of silently merged, so the numbers add up.
 7. **Private visibility is refused in Faz 1** although its rules are
-   built: ADR 0067 opens private records only after inscribed's
+   built: [ADR 0067](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0067-news-and-announcements-are-mailed-through-skymail-and-core-picks-the-audience.md) opens private records only after inscribed's
    per-record visibility and the leak tests.
 8. **Following is for Members only in Faz 1**: Ghost and Substack let
    anyone subscribe with an address. Here a non-Member subscriber needs a
-   Contact consent (SPEC §5.8, Faz 2), so a follow is a Member's
+   Contact consent (Faz 2), so a follow is a Member's
    preference only.
 
 ## Recipients
 
-The second question SkyNotify asks (ADR 0072 karar 3 in
-`skylab-kulubu/e-skylab`; sky_lab_genel `.scratch/abonelik-cikisi`, bilet
-01): not "who gets this News send" but, for recipients **a sender chose**
+The second question SkyNotify asks ([ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md)): not "who gets this News send" but, for recipients **a sender chose**
 (a list, a Keycloak Group, a form's respondents, an approved send), which
 of them are a person core knows, whether the mail may go to each in one
 category, and each one's unsubscribe link. SkyNotify asks it at its one
@@ -341,8 +338,8 @@ core's client role `audience:read` (SkyNotify's, already mapped by
 e-skylab-keycloak's reconcile; nothing new in Keycloak). A person's token
 is `403 recipients_resolve_service_only` whatever it carries; a service
 account without the role `403 recipients_resolve_role_missing`. It is a
-public `/v1` route (ADR 0101): SkyNotify still calls it over the Docker
-network (ADR-0016); through the public edge a request without a token is
+public `/v1` route ([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md)): SkyNotify still calls it over the Docker
+network ([ADR 0016](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0016-ingress-vs-internal-dns.md)); through the public edge a request without a token is
 `401`. 600 requests a minute per service client (`azp`) in each core
 process, past it `429 recipients_resolve_rate_limited` with `Retry-After`.
 `Cache-Control: no-store` on every answer.
@@ -380,7 +377,7 @@ Answer, one result per recipient in the order asked:
 - `matched: false` (alone): no account holds the address as a verified
   address (below), or no account (that is no service account) has the
   sub. SkyNotify treats it as an address without an account: its own
-  record and its own link (ADR 0072 karar 4).
+  record and its own link ([ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md)).
 - `unsubscribeUrl` only when `allowed`: the person's link for exactly
   this category (`Service.UnsubscribeURL(sub, email, [category])`, the
   shape the audience route answers; one-click, RFC 8058,
@@ -397,9 +394,9 @@ Answer, one result per recipient in the order asked:
 | 403 | `recipients_resolve_role_missing` | a service account without `audience:read` |
 | 404 | (bare) | through the public edge |
 | 503 | `communication_preferences_unavailable` | no link key set (`COMMUNICATION_PREFERENCE_KEY` or a newer version): no link can be signed |
-| 503 | `recipients_resolve_directory_unavailable` (`Retry-After: 30`) | the verified-address directory was never read, or is older than 15 minutes and Keycloak does not answer; or Keycloak's Group list does not answer a team category. SkyNotify then writes no send (fail closed, ADR 0072) |
+| 503 | `recipients_resolve_directory_unavailable` (`Retry-After: 30`) | the verified-address directory was never read, or is older than 15 minutes and Keycloak does not answer; or Keycloak's Group list does not answer a team category. SkyNotify then writes no send (fail closed, [ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md)) |
 
-### Matching: verified addresses (ADR-0044)
+### Matching: verified addresses ([ADR 0044](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0044-two-e-mails-per-person-either-signs-in-primary-is-chosen.md))
 
 An address is a person's when it is one of the verified identifiers the
 Keycloak login form (`sky-username-password-form`, e-skylab-keycloak
@@ -420,7 +417,7 @@ whoever owns that address. The addresses matched:
   `personalEmailVerifiedAt` reads as a moment (sky-account writes it when
   the code is confirmed).
 
-The Club e-mail (`clubEmail`, ADR-0100) is never matched: it is an alias
+The Club e-mail (`clubEmail`, [ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)) is never matched: it is an alias
 of the club's shared `info@` box, not the person's mailbox, so a mail to it
 is left to SkyNotify's own record.
 
@@ -434,8 +431,7 @@ allowed.
 ### Decision
 
 Dynamics' "nonrestrictive" model: the sender chose the list, so only the
-person's own "off" holds the mail back; a default never does (ADR 0072
-karar 3). The first that holds is the answer:
+person's own "off" holds the mail back; a default never does ([ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md)). The first that holds is the answer:
 
 | # | `reason` | When |
 |---|---|---|
@@ -483,7 +479,7 @@ whole realm in bulk and keeps them in memory:
   ambiguous. The other way round, an account deleted during the read
   moves the rows after it back by one, so the account at the next page
   boundary may be missed in that read and count as no account until the
-  next one (ADR 0072 deviation 1; unlikely: production's 186 accounts are
+  next one (an accepted lag, [ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md); unlikely: production's 186 accounts are
   read in about 0.3 s).
 - **Only a complete read replaces the directory**, at once. A read that
   fails halfway is dropped: a half directory would call people
@@ -500,7 +496,7 @@ whole realm in bulk and keeps them in memory:
 - **What is fresh.** The person's preferences and core's account state
   are read on every question. `enabled` and the address → person mapping
   come from the directory: at most 5 minutes old (15 while Keycloak does
-  not answer). Known lag (ADR 0072 deviation 1): an account opened, or an
+  not answer). Known lag (accepted, [ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md)): an account opened, or an
   address verified, in that window counts as no account; a person who had
   turned the category off in core and whose newly verified address is on
   an operator's list gets that mail, with SkyNotify's own link, which does
@@ -578,8 +574,7 @@ What matches:
 
 Deviations (all):
 
-1. **The preference is a person's, not an address's** (ADR 0072
-   deviation 1): Dynamics and HubSpot key consent by address. Here an
+1. **The preference is a person's, not an address's** ([ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md)): Dynamics and HubSpot key consent by address. Here an
    address must first be mapped to a person, and an address two accounts
    hold gets no mail.
 2. **The mapping may be 5 minutes old** (15 while Keycloak does not

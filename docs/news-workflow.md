@@ -2,15 +2,13 @@
 
 News (haber and duyuru) is written, versioned and approved in core; its
 published form lives in inscribed's `news` collection, the one place the
-sites, SkyApp and Notify read (ADR 0099 in e-skylab). A draft, and a version
+sites, SkyApp and Notify read ([ADR 0099](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0099-news-is-written-and-approved-in-core-and-core-alone-publishes-it-to-inscribed.md) in e-skylab). A draft, and a version
 waiting for a decision, never leaves core. This document covers the
-foundation (sky_lab_genel `.scratch/icerik-platformu` ticket 08: the
-records, who writes them, the Team setting, the draft routes) and the
-workflow (ticket 09: submission, the Leader's review, YK's approval, the
+foundation (the records, who writes them, the Team setting, the draft
+routes), the workflow (submission, the Leader's review, YK's approval, the
 restrictive change, the schedule, the audit routes and the notices) and the
-publisher (ticket 10: the outbox, inscribed's record, the consistency
-check). The Media purposes (ticket 11), "publish and e-mail" (ticket 12) and
-retention and erasure (ticket 18) build on it.
+publisher (the outbox, inscribed's record, the consistency check). The Media
+purposes, "publish and e-mail" and retention and erasure build on it.
 
 ## Switch
 
@@ -24,8 +22,8 @@ switch is on, as the team workspace's settings follow theirs.
 
 | Table | What |
 |---|---|
-| `news` | A News: `kind` (`haber`, `duyuru`; never changes), `owner_team_group_id` (the owner Team's Keycloak Group id; `NULL` is the club, SKY LAB), `slug` (fixed at the first approval, ticket 09), `source` (`panel`, `skyapp`, `import`, `system`), `created_by`, `revision` (the entity tag), the pointers `draft_version_id`, `pending_version_id`, `live_version_id`, inscribed's side (`published_slug`, `inscribed_version`, `inscribed_state` `none`/`live`/`archived`, `inscribed_synced_at`; only the publisher writes them), and `unpublished_*`, `archived_*`, `trashed_*`. |
-| `news_versions` | A version: `number` (1, 2, …), `state`, every field of spec §4.1 (`title` ≤ 120, `summary` ≤ 280, `body` sanitized HTML, `cover`, `gallery` ≤ 40, `attachments` ≤ 10, `links` ≤ 10, `cta`, `event_id` → `events`, `season_id` → `seasons`, `form_url`, `related_team_ids` ≤ 10, `tags` ≤ 8, `surfaces`, `publish_at`, `expires_at`, `featured_until`, `seo`, `credits`, `email`, `change_note`) and the workflow's columns (`submitted_*`, `leader_reviewed_*`, `decided_*`, `decision_note`, `self_approved`, `approved_surfaces`, `approved_email`). One draft per News; a pointer names only a version of its own News. |
+| `news` | A News: `kind` (`haber`, `duyuru`; never changes), `owner_team_group_id` (the owner Team's Keycloak Group id; `NULL` is the club, SKY LAB), `slug` (fixed at the first approval), `source` (`panel`, `skyapp`, `import`, `system`), `created_by`, `revision` (the entity tag), the pointers `draft_version_id`, `pending_version_id`, `live_version_id`, inscribed's side (`published_slug`, `inscribed_version`, `inscribed_state` `none`/`live`/`archived`, `inscribed_synced_at`; only the publisher writes them), and `unpublished_*`, `archived_*`, `trashed_*`. |
+| `news_versions` | A version: `number` (1, 2, …), `state`, every field of the version (`title` ≤ 120, `summary` ≤ 280, `body` sanitized HTML, `cover`, `gallery` ≤ 40, `attachments` ≤ 10, `links` ≤ 10, `cta`, `event_id` → `events`, `season_id` → `seasons`, `form_url`, `related_team_ids` ≤ 10, `tags` ≤ 8, `surfaces`, `publish_at`, `expires_at`, `featured_until`, `seo`, `credits`, `email`, `change_note`) and the workflow's columns (`submitted_*`, `leader_reviewed_*`, `decided_*`, `decision_note`, `self_approved`, `approved_surfaces`, `approved_email`). One draft per News; a pointer names only a version of its own News. |
 | `news_version_media` | A version's Media by role (`cover`, `gallery`, `attachment`, `body`, `og`) and place, each `media_id` a Media (foreign key). Written by the database from the version's own fields (see [Media](#media)). |
 | `news_events` | The audit record, append-only: kind, News, version, actor, basis (`leader`, `member`, `manager`, `approver`, `system`, `import`), the Team it was done for, source, surfaces, e-mail decision, `self_approved`, note, the publisher's result, the request's id, and the News's owner Team when it was written (`owner_team_group_id`: a Team's record stays readable by Team after the trash's purge). The Team "it was done for" (`actor_via_group_id`) is the Group the right came from: for a Leader the Team whose Leader group grants it (the owner Team or one above it), for a member the owner Team, none for `news:manage`. A row is never changed but to drop its person (`actor_id`, `note` to `NULL`: account erasure) and is deleted only by the retention sweep. No foreign key: a row outlives its News. |
 
@@ -76,7 +74,7 @@ left its draft or a notice is kept (`20261204120000`).
   `approval`, set once: by YK's decision (`in_review` → `approved`, with
   `decided_at`) or by a restrictive change of the live version. YK's terms
   never change after it. `news_version_publishable(version)` is what the
-  publisher's outbox (ticket 10) checks every job with.
+  publisher's outbox checks every job with.
 - **A restrictive change only narrows** (`news_versions_restricted`,
   `news_version_narrows`): the version it narrows went out (an approval,
   `live` or `superseded`); its title, summary, body, links, call to action,
@@ -115,7 +113,7 @@ paths, and from Privileged's answer (`authz.TypeNews`).
 | Another Team's Leader or member, a Sub-team's Leader on the Team above (unless a member there) | nothing | nothing: `404` |
 | `news:manage` (ADMIN, YK) | every News, the club's included | every News |
 | `news:approve` (ADMIN, YK) | nothing more: approves, returns, rejects (Transitions) | every News |
-| DK, `global:read` | nothing as DK (no approval, no management): `403 news_not_writable`. A DK member who leads a Team, or is a member of one that lets members write, writes that Team's News on that ground like anyone (ADR-0077 karar 7) | every News |
+| DK, `global:read` | nothing as DK (no approval, no management): `403 news_not_writable`. A DK member who leads a Team, or is a member of one that lets members write, writes that Team's News on that ground like anyone ([ADR 0077](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md)) | every News |
 | a service account | nothing | nothing |
 | no token | `401` | `401` |
 
@@ -123,7 +121,7 @@ A News of another Team is `404`, not `403`, to whoever may not read it. A
 Leader who stops being one writes no more at once (core forgets its
 membership reads on its own writes; a console change is seen within the
 minute). The club's News is `news:manage`'s alone. The roles `news:manage`
-and `news:approve` are core client roles mapped to ADMIN and YK (ticket 06);
+and `news:approve` are core client roles mapped to ADMIN and YK;
 until Keycloak has them, the `groups` role mode (the default) reads the
 Privileged Groups, as for every other role.
 
@@ -137,7 +135,7 @@ Privileged's (`403 protected_group`); each change is a `group.attributes`
 row of the Team audit record with its old and new value. Only `members`
 opens it; a missing or unknown value is `leaders`. Each Team has its own:
 the Team above does not open its Sub-teams. Closed again, the members'
-drafts stay; their authors read them and edit them no more (ticket 09: they
+drafts stay; their authors read them and edit them no more (they
 are not submitted; what a Leader already holds stays in their queue).
 
 ## Routes
@@ -151,7 +149,7 @@ Every route is `Cache-Control: no-store`. A News answer carries
 | `GET /v1/news?view=&state=&team=&kind=&season=&limit=&cursor=` | `{items, nextCursor}`, the latest change first, 50 a page (at most 100). `view`: `mine` (the default: the caller's own), `team` (the Teams the caller leads and those below), `review` (members' versions waiting for a Leader: the caller's Teams; every Team's for YK), `queue` (versions waiting for YK: `news:approve`, else `403 news_view_not_allowed`), `all` (YK, DK, else `403 news_view_not_allowed`). `state` is the state an answer shows: the latest version's (the draft, else the waiting one, else the live one) or `trashed`; the trash is left out otherwise. An item also carries `pendingState` (the waiting version's), by which `review` and `queue` list; `publication` (as `GET /v1/news/{id}`); `failingSince` (the record's `inscribed.failingSince`, when its publication fails); and, when a version waits, `pending`: `{id, number, state, title, surfaces, emailRequested, changeNote, submittedBy?, submittedAt?, leaderReviewedBy?, leaderReviewedAt?}` (the surfaces and the e-mail the version itself asks for, `[]` and `false` when none). The page's `people` names its items' `createdBy`, `pending.submittedBy` and `pending.leaderReviewedBy` ([People](#people)). |
 | `GET /v1/news/{id}` | the News with its `draft`, `pending` and `live` versions, `ownerTeam`, `state`, `can` (`read`, `write`, `trash`, `leaderReview`, `approve`, `manage`, the transitions' and `removeMedia`) and `people`: the record's `createdBy` and the draft's, the waiting, the live and `lastDecided`'s `createdBy`, `updatedBy`, `submittedBy`, `leaderReviewedBy`, `decidedBy` ([People](#people)). Every write and transition that answers the News carries `people` too. |
 | `PATCH /v1/news/{id}/draft` | A JSON merge patch (RFC 7396) over the draft with `If-Match`: a field left out keeps its value, `null` clears it, an object merges, a list is replaced whole. Without `If-Match` (or with `*` or a weak tag) `428 news_if_match_required`; any other tag than the current revision's `412 news_version_conflict`. `kind` and `ownerTeamId` are `422 news_kind_immutable`; an unknown field `400 invalid_body`. With no draft (the last version submitted or live) the patch starts a new draft from what that version shows (an approved one with YK's terms; its change note left behind); the live version stays live. An archived News is `409 news_archived`. Autosave writes over the one draft and writes no audit row. |
-| `POST /v1/news/{id}/trash` | A News never published and not waiting for a decision goes to the trash (`If-Match` optional): `409 news_not_trashable` otherwise, `409 news_trashed` twice. A `trashed` audit row. The trash is purged after 30 days (ticket 18); a News in it is read but not edited. |
+| `POST /v1/news/{id}/trash` | A News never published and not waiting for a decision goes to the trash (`If-Match` optional): `409 news_not_trashable` otherwise, `409 news_trashed` twice. A `trashed` audit row. The trash is purged after 30 days; a News in it is read but not edited. |
 | `GET /v1/news/{id}/preview?version=latest\|draft\|pending\|live` | The version as its readers would get it (`news.Projection`): the byline (the owner Team's code and name, "SKY LAB" for the club), the owner Team's and related Teams' codes, the slug (fixed, else what the title would get now), the surfaces with their names, the canonical address. No person, no workflow field. Whoever reads the News. |
 | `GET /v1/news/featured` | `{limit, items: [{id, kind, title, featuredUntil, publication}]}`: the News the five-at-once limit counts (featured now, or approved to be; `publication` `live` or `scheduled`), each once, the earliest end first: YK's decision screen shows "5'ten 3'ü dolu". Readers of every News (`news:approve`, `news:manage`, DK, `global:read`); others `403 news_view_not_allowed`. |
 | `GET /v1/news/surfaces` | `{items: [{key, name, url?}]}`: the whole [register](#surfaces) in its order, a surface the caller may not target included: the names the panel shows for any key. Any signed-in caller (`Cache-Control: private, max-age=300`); who may target which is the capabilities' `surfaces`. |
@@ -173,7 +171,7 @@ refused before it is read. A write's answer carries `warnings` when it took
 something out of what was sent: `news_body_images_removed` (`field: body`,
 `count`) for images the body may not show.
 
-## Checks (spec §4.1, §4.4, §5)
+## Checks
 
 - Texts: trimmed, no control characters; the limits above; `title`
   required.
@@ -201,10 +199,10 @@ something out of what was sent: `news_body_images_removed` (`field: body`,
   is history: a duyuru's end is the post's, or none, and may have passed;
   the scheduler never takes an imported News off for its end.
 - `email`: `format` `full` or `summary`; a request names every member or at
-  most 20 Teams (ticket 12 checks the audience and sends).
+  most 20 Teams (core checks the audience and sends).
 - Media (`cover`, `gallery`, `bodyImages`, `attachments`,
   `seo.ogImageMediaId`): see [Media](#media). A cover's missing `alt` is the
-  submission's refusal (`news_alt_required`, `news.AltRequired`, ticket 09),
+  submission's refusal (`news_alt_required`, `news.AltRequired`),
   not a draft's.
 
 **Body.** Cleaned when written with bluemonday to `p, br, strong, em, s,
@@ -220,12 +218,11 @@ Readers clean again.
 **Slug.** `news.Slugify`: Turkish letters in ASCII (`Çağrı Şenliği` →
 `cagri-senligi`), lower case, words joined by `-`, at most 80, `haber` for a
 title without a letter; unique with `-2`, `-3`, … against core's slugs.
-Fixed at the first approval (ticket 09).
+Fixed at the first approval.
 
 ## Media
 
-Two Media purposes (`config/media-purposes.json`, ADR-0052's 2026-12-02
-addendum), both public and attached by core:
+Two Media purposes (`config/media-purposes.json`, [ADR 0052](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0052-media-declares-a-purpose-and-the-owner-decides-reads.md)), both public and attached by core:
 
 | Purpose | What | Types | Max | How |
 |---|---|---|---|---|
@@ -276,15 +273,15 @@ exactly what they name and writes each row's Media attachment (owner
 `news_attachment`) in the same statement: whoever writes a version (the
 draft routes, the workflow, a restore) links its Media, and a version
 cannot name a Media it does not link. A Media stays while a version links
-it (ADR-0062's 2026-12-02 addendum: "bağlı sürüm durdukça"). When no
+it ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md): "bağlı sürüm durdukça"). When no
 version links it any more (the draft dropped it; the version was deleted
-by the retention sweep or the trash's purge, ticket 18) it is detached and
+by the retention sweep or the trash's purge) it is detached and
 purged 7 days later ("kaldırılan görsel 7 gün içinde"); the other purposes
 keep their 30 days. A News in the trash keeps its links until the purge
 (30 days), so its Media go at most 7 days after it. Down refuses while a
 version links a Media.
 
-**"Görseli kaldır"** (spec §10.6, migration `20261207120000`): `POST
+**"Görseli kaldır"** (migration `20261207120000`): `POST
 /v1/news/{id}/media/{mediaId}/remove` (`{note?}`, `If-Match` optional)
 takes a Media (a cover, gallery photo, body image, share image or
 attachment) off the News at once and without approval: `news:approve` or
@@ -314,7 +311,7 @@ answer gives whoever removes (`can.removeMedia`) `media`: every Media any
 version links, with its roles (`cover`, `gallery`, `body`, `og`,
 `attachment`), an older version's included.
 
-**Known limit** (spec §10.5): `news_image` is a public purpose; a draft's
+**Known limit**: `news_image` is a public purpose; a draft's
 image has an address no one can guess, but it opens before the News is
 published. Only an approved version's addresses go to inscribed (ticket
 10), and a file only once it is clean.
@@ -328,12 +325,12 @@ without News pages of its own), the Team codes that may target it
 (`ownerTeams`: a Team whose path names the code: the Team, a Team or area
 above it), or `everyone`, and among them the Teams whose own site it is
 (`defaultTeams`). The Team codes are the Site editor rule's (CONTEXT,
-ADR-0056's addendum). First list: `ana-site`, `uygulama` (everyone),
+[ADR 0056](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0056-cms-is-stock-inscribed-cms-backend-is-retired.md)). First list: `ana-site`, `uygulama` (everyone),
 `artlab` (`AIRLAB` may choose it, `ARTLAB`'s own), `yildizjam` (`GAMELAB`
 may choose it, `YILDIZJAM`'s own), `skydays` (`SKYSEC` may choose it,
 `SKYDAYS`'s own; not our site), `arge` (the `ARGE` area's own). Only
-`ana-site` has News pages today; ARTLAB's and YıldızJam's come with ticket
-23, `gecekodu` with ticket 22. A new News targets, when its author names
+`ana-site` has News pages today; ARTLAB's, YıldızJam's and `gecekodu`'s come
+later. A new News targets, when its author names
 none, the surfaces open to everyone and its Team's own sites
 (`DefaultSurfaces`): a Lab's News goes to an event's site only when chosen
 (orchestrator, 2026-12-02). The canonical address is the owner Team's own
@@ -435,7 +432,7 @@ as `lastDecided` with its note. A Media a
 transition cannot link any more is `422 news_media_invalid`, never a
 `500`. A
 Leader who stops leading writes no more; what waits for the Team stays and
-its Leaders decide (ADR 0099 karar 6). With the Team's setting closed again,
+its Leaders decide ([ADR 0099](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0099-news-is-written-and-approved-in-core-and-core-alone-publishes-it-to-inscribed.md)). With the Team's setting closed again,
 a member's draft is not submitted (`403 news_member_authoring_off`); what
 already waits for the Leader stays, and its submitter may take it back.
 
@@ -454,11 +451,11 @@ fixed at the first approval: `Slugify` of the title, unique with `-2`, `-3`,
 …; two first approvals of one title at once meet at the unique index, and
 the second takes the next (a savepoint keeps the transition).
 
-**Restrictive and expansive** (spec §7.3, `news.Classify`): a change of the
+**Restrictive and expansive** (`news.Classify`): a change of the
 live News that only narrows it (a surface off, the end brought earlier or
 set, the featuring ended or shortened, the cover, a photo, a body image or
 a file taken off, the e-mail request withdrawn) goes live without YK, and an
-approval waiting for its time drops (spec §7.4); anything else
+approval waiting for its time drops; anything else
 (a text, a link, a call to action, an image or file added or changed, a
 surface added, the end moved later or cleared, an e-mail request made or
 changed, the publication time) is a new version that waits for YK while the
@@ -511,11 +508,11 @@ reminded, dropped, restricted, unpublished, media_removed, failed) and
 
 ## Publisher
 
-Ticket 10, spec §9.1, ADR 0099 karar 4. inscribed's `news` collection is the
+Only core publishes News ([ADR 0099](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0099-news-is-written-and-approved-in-core-and-core-alone-publishes-it-to-inscribed.md)). inscribed's `news` collection is the
 one published store; core alone writes it, with its own Keycloak client
-(`core-news-publisher`, ticket 06: client credentials, `content:read`,
+(`core-news-publisher`: client credentials, `content:read`,
 `content:write`, `aud ∋ skycms`; the collection's write rule allows that
-`azp` only, ticket 07).
+`azp` only).
 
 **The outbox** (`news_publications`). Every transition that changes what
 readers get writes a job in its own transaction (`news.PostgresOutbox`):
@@ -563,7 +560,7 @@ hour, or stopped, marks the News `sync_failing_since` (the answer's
 go on, the jobs wait and drain once, in order, when it is back. Done jobs
 are kept 30 days.
 
-**The record** (spec §4.2) is the live version with YK's terms (`Terms`,
+**The record** is the live version with YK's terms (`Terms`,
 `Projection`): `title`, `summary`, `body`, `heroImage`/`heroAlt` (the
 cover's `page` address), `gallery` (`url`, `alt`, `caption`),
 `attachments` (`url`, `label`, `type`, `sizeBytes`), `links` (`href`,
@@ -577,7 +574,7 @@ without a public address is left out: a file still being scanned (the
 publisher looks again 2 minutes later, doubling, at most 12 times), one the
 scan rejected (never written), one archived or purged.
 
-**A Team renamed or moved** (ADR-0065: its code, its display name, its
+**A Team renamed or moved** ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md): its code, its display name, its
 place) gives every published News a `team_changed` job, due 90 seconds
 later (the Team reads core keeps, a minute, have the new name by then);
 one whose record reads the same costs no write. The watch sits beneath the
@@ -587,13 +584,13 @@ the switch is on.
 **Configuration.** `NEWS_INSCRIBED_URL` (inscribed's internal base with its
 `/cms` prefix, as `ACCOUNT_ERASURE_CMS_URL`), `NEWS_PUBLISHER_CLIENT_ID`
 (default `core-news-publisher`), `NEWS_PUBLISHER_CLIENT_SECRET` (an OpenBao
-reference, ADR-0049; read for every token request, rotated with the
+reference, [ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0049-secrets-live-in-openbao-and-services-hold-references.md); read for every token request, rotated with the
 others); the token comes from core's realm (`KEYCLOAK_URL`,
 `KEYCLOAK_REALM`). With `NEWS_WORKFLOW` off nothing runs. On without
 `NEWS_INSCRIBED_URL`, the jobs wait in `news_publications` (startup says
 so); a URL without the secret, or without the realm, stops startup naming
 the variable. **Order of the opening:** the collection's write rule
-narrowed to the publisher (ticket 07: `azp = core-news-publisher`) comes
+narrowed to the publisher (`azp = core-news-publisher`) comes
 before the publisher is turned on, so that no one else writes what core
 publishes; drift is the alarm if it ever happens.
 
@@ -634,11 +631,11 @@ skipped, superseded, retried, stopped, drift, recreated, missing),
 `skylab_news_consistency_checked_timestamp_seconds`,
 `skylab_news_consistency_failed`.
 
-## Notices (spec §7.5)
+## Notices
 
 Written with the transition in `news_notices` (kind, News, version,
 audience: the owner Team's Leaders, the approvers, or one person) and sent
-by the scheduler through `news.Notifier` (Notify, ADR-0070), one
+by the scheduler through `news.Notifier` (Notify, [ADR 0070](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0070-communication-is-one-service-core-says-what-and-to-whom-the-service-picks-the-channel.md)), one
 notification per batch:
 
 | Kind | Template key | To | When |
@@ -655,7 +652,7 @@ notification per batch:
 
 The templates and the
 `Notifier` (resolving a Team's Leaders and the approvers to people, sending
-by subject) are ticket 13's; until then core logs each batch and counts it
+by subject) come later; until then core logs each batch and counts it
 `unsent`. A batch Notify refuses is tried again (1 minute, doubling, at most
 an hour) and given up after a day (`failed`).
 
@@ -665,7 +662,7 @@ an hour) and given up after a day (`failed`).
   those of [Publisher](#publisher) "The record"; a field the definition
   lacks is `400` and the job retries (alarm after an hour).
 - **11 (Media, the rest):** the person mark (`personFocus`,
-  `consentConfirmed`) and the Team's media library (spec §10.6). The person
+  `consentConfirmed`) and the Team's media library. The person
   mark is checked at submission (`complete`). "Görseli kaldır" is done
   ([Media](#media)).
 - **12 (publish and e-mail):** the approved e-mail is `approved_email` of
@@ -712,7 +709,7 @@ as well); a member's own draft stays readable to them after the Team closes
 member writing, but not editable (SharePoint keeps a contributor's draft
 editable while they keep the right; here the right is gone with the
 setting); and DK as such writes nothing, while a DK member keeps their own
-Team's rights (ADR-0077 karar 7, Entra's Global Reader with a separate
+Team's rights ([ADR 0077](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0077-dk-reads-everything-and-writes-nothing.md), Entra's Global Reader with a separate
 group membership).
 
 The workflow: the live version stays while a change waits (Drupal's forward
@@ -722,9 +719,9 @@ that goes to approval again (SharePoint); featuring is bounded and ends by
 itself (SharePoint boost, at most ten there, five here); the reviewer is a
 group, any member approves (Microsoft Entra access reviews' group
 reviewers). Deviations: YK approves its own submission and the record says
-so (Contentful's admins skip the workflow instead; ADR 0099 karar 7); a
+so (Contentful's admins skip the workflow instead; [ADR 0099](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0099-news-is-written-and-approved-in-core-and-core-alone-publishes-it-to-inscribed.md)); a
 change that only narrows a published News needs no approval (SharePoint's
-page approval sends every change; ADR 0099 karar 8); YK narrows the
+page approval sends every change; [ADR 0099](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0099-news-is-written-and-approved-in-core-and-core-alone-publishes-it-to-inscribed.md)); YK narrows the
 surfaces and the e-mail at approval (Viva Amplify has no partial approval).
 
 The publisher: the transactional outbox (Chris Richardson's pattern; Azure
