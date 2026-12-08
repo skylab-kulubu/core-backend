@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,12 +16,12 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 type lockedBuffer struct {
@@ -52,7 +53,7 @@ func guestApplyApp(t *testing.T, logs *lockedBuffer, metrics *GuestApplyMetrics)
 	guest := NewGuestApply(metrics, DefaultGuestApplyLimits(), log.New(logs, "", 0))
 	h := NewTicketHandler(ticket.NewService(ticket.NewMemoryStore(), events, authz.NewAuthorizer(authz.DefaultPolicy())))
 	app := fiber.New()
-	app.Use(requestid.New())
+	app.Use(obs.NewHTTP(obs.HTTPOptions{Logger: slog.New(slog.DiscardHandler)}).Middleware())
 	route := []any{guest.HideFromEdge}
 	for _, limit := range guest.Limits() {
 		route = append(route, limit)

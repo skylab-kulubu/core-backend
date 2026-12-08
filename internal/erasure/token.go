@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // tokenRefreshMargin is how long before its expiry a cached token is dropped,
@@ -100,7 +102,7 @@ func (c *ClientCredentials) fetch(ctx context.Context) (string, time.Duration, e
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	client := c.HTTP
 	if client == nil {
-		client = &http.Client{Timeout: CommandTimeout}
+		client = &http.Client{Timeout: CommandTimeout, Transport: obs.Transport(nil)}
 	}
 	resp, err := client.Do(req)
 	if err != nil {

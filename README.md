@@ -571,6 +571,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 
 **Integration events**
 [integration-events](docs/integration-events.md) ·
+[mail-outbox](docs/mail-outbox.md) ·
 [outbox-metrics](docs/outbox-metrics.md)
 
 **Operations and CI**

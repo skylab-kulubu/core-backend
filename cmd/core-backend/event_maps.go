@@ -12,6 +12,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/mapimage"
 	"github.com/skylab-kulubu/core-backend/internal/mapregion"
 	"github.com/skylab-kulubu/core-backend/internal/media"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 )
 
 // eventMaps is the map renderer as the map worker asks it: its errors in
@@ -50,11 +51,11 @@ func startEventMaps(ctx context.Context, worker func(string, <-chan struct{}), r
 	store *media.PostgresStore, purposes media.Catalogue, budget *media.DecodeBudget, regions *mapregion.Store) *media.MapWorker {
 	tilesURL, err := mapimage.TilesURLFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	maxBytes, err := mapregion.MaxBytesFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	gotenberg, _ := render.(*certificate.Gotenberg)
 	r2, hasR2 := publicBlobs.(*media.R2)
@@ -78,7 +79,7 @@ func startEventMaps(ctx context.Context, worker func(string, <-chan struct{}), r
 		Maps: eventMaps{renderer: registry},
 	})
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	worker("event maps", mapWorker.Run(ctx, log.Printf))
 	if tilesURL != "" {

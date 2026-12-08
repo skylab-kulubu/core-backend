@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"github.com/skylab-kulubu/skykit-go/obs"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -99,9 +100,12 @@ func NewKeycloak(cfg KeycloakConfig) *Keycloak {
 	// resty's client, which gocloak sends every request through, has no
 	// timeout of its own.
 	gc.RestyClient().SetTimeout(timeout)
+	// Each call carries the request's traceparent and X-Request-Id
+	// (docs/observability.md).
+	gc.RestyClient().SetTransport(obs.Transport(gc.RestyClient().GetClient().Transport))
 	k := &Keycloak{
 		timeout:         timeout,
-		http:            &http.Client{Timeout: timeout},
+		http:            &http.Client{Timeout: timeout, Transport: obs.Transport(nil)},
 		gc:              gc,
 		adminBase:       base,
 		realm:           realm,

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // PDFTools is core's internal PDF service (pdf-tools/README.md): it reads a
@@ -351,5 +353,5 @@ func (c *PDFToolsClient) client() *http.Client {
 		return c.HTTP
 	}
 	// A job runs at most 15 s and waits at most 10 s for a worker.
-	return &http.Client{Timeout: 30 * time.Second}
+	return &http.Client{Timeout: 30 * time.Second, Transport: obs.Transport(nil)}
 }

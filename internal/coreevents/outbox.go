@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/skykit-go/events"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 const (
@@ -130,13 +131,19 @@ func Envelope(id uuid.UUID, e Event) ([]byte, error) {
 var ErrNoEvents = errors.New("coreevents: no events")
 
 // Insert writes each event to the outbox in tx, under a new id, and returns
-// the ids. The relay publishes them once tx commits.
+// the ids. The relay publishes them once tx commits. An event without a
+// TraceParent gets ctx's span's (the writer's, docs/observability.md), so the
+// trace goes on past the outbox; work without a span writes none.
 func Insert(ctx context.Context, tx pgx.Tx, list ...Event) ([]uuid.UUID, error) {
 	if len(list) == 0 {
 		return nil, ErrNoEvents
 	}
+	writer := obs.TraceParent(ctx)
 	ids := make([]uuid.UUID, 0, len(list))
 	for _, e := range list {
+		if e.TraceParent == "" {
+			e.TraceParent = writer
+		}
 		id, err := uuid.NewV7()
 		if err != nil {
 			return nil, err

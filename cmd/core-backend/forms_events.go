@@ -11,7 +11,9 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/erasure"
 	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // formsEventsEnv is the one switch of Forms' integration (Yusuf,
@@ -66,7 +68,7 @@ func newFormsClient(getenv func(string) string, base, realm string) (*formsfeed.
 	if base == "" || realm == "" || clientID == "" || strings.TrimSpace(getenv("KEYCLOAK_CLIENT_SECRET")) == "" {
 		return nil, from, nil
 	}
-	httpClient := &http.Client{Timeout: skyNotifyTimeout}
+	httpClient := &http.Client{Timeout: skyNotifyTimeout, Transport: obs.Transport(nil)}
 	return &formsfeed.Client{
 		BaseURL: address,
 		HTTP:    httpClient,
@@ -91,13 +93,13 @@ func newFormsClient(getenv func(string) string, base, realm string) (*formsfeed.
 func formsEventsRecorder(getenv func(string) string, client *formsfeed.Client, rec *formsfeed.Recorder) *formsfeed.Recorder {
 	on, err := formsEventsEnabled(getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	if !on {
 		return nil
 	}
 	if client == nil {
-		log.Fatalf("%s=true needs Forms' internal address (%s or ACCOUNT_ERASURE_FORMS_URL), KEYCLOAK_URL, KEYCLOAK_REALM, KEYCLOAK_CLIENT_ID and KEYCLOAK_CLIENT_SECRET", formsEventsEnv, formsfeed.URLEnv)
+		obslog.Fatalf("%s=true needs Forms' internal address (%s or ACCOUNT_ERASURE_FORMS_URL), KEYCLOAK_URL, KEYCLOAK_REALM, KEYCLOAK_CLIENT_ID and KEYCLOAK_CLIENT_SECRET", formsEventsEnv, formsfeed.URLEnv)
 	}
 	return rec
 }

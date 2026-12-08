@@ -114,9 +114,12 @@ func within(t *testing.T, d time.Duration, what string, fn func() error) error {
 
 // endedAtItsDeadline reports whether err says a deadline passed. gocloak turns
 // the errors of its own requests into strings, so for those the text is all
-// there is to look at.
+// there is to look at. Through obs.Transport (a RoundTripper net/http does not
+// know) the client's timeout cancels the request rather than its context: the
+// text then says "request canceled (Client.Timeout exceeded ...)".
 func endedAtItsDeadline(err error) bool {
-	return errors.Is(err, context.DeadlineExceeded) || (err != nil && strings.Contains(err.Error(), "deadline exceeded"))
+	return errors.Is(err, context.DeadlineExceeded) ||
+		(err != nil && (strings.Contains(err.Error(), "deadline exceeded") || strings.Contains(err.Error(), "Client.Timeout exceeded")))
 }
 
 func waitForTokenRequests(t *testing.T, k *slowKeycloak, n int32) {
