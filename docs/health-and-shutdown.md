@@ -95,8 +95,7 @@ Swarm Settings; durations in nanoseconds), it is:
 | Retries | 6 | a task is replaced after about a minute of failures; a database restart passes |
 | **Stop Grace Period** | **30 s** (`30000000000`) | must be over core's 25 s shutdown; Swarm's default is 10 s |
 
-The Dokploy settings are written by the hub's Swarm settings wizard
-(sky_lab_genel `.scratch/horizontal-scale`, ticket 19).
+The Dokploy settings are written by the hub's Swarm settings wizard.
 
 ## Shutdown
 

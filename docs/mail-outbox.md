@@ -1,15 +1,15 @@
 # Mail outbox
 
-The mails core used to post once, inline, telling nobody when SkyNotify did not answer, go through a durable outbox, `mail_outbox` (migration `20261207140000`; package `internal/mailoutbox`). Sector alignment audit 2026-12, M10: a mail that is owed is written in the transaction that makes it owed and is sent if and only if that transaction commits (the transactional outbox pattern); SkyNotify being down only delays it.
+The mails core used to post once, inline, telling nobody when SkyNotify did not answer, go through a durable outbox, `mail_outbox` (migration `20261207140000`; package `internal/mailoutbox`). Sector alignment audit, December 2026: a mail that is owed is written in the transaction that makes it owed and is sent if and only if that transaction commits (the transactional outbox pattern); SkyNotify being down only delays it.
 
-Commands to SkyNotify stay HTTP with an `Idempotency-Key` (ADR-0071 deviation 9: commands go over HTTP with a local outbox, events over RabbitMQ). The other mails core sends already have their own outboxes of the same shape (`certificate_mails`, `attendance_mails`, `event_status_mails` …, [outbox-metrics.md](outbox-metrics.md)).
+Commands to SkyNotify stay HTTP with an `Idempotency-Key` (commands go over HTTP with a local outbox, events over RabbitMQ; [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)). The other mails core sends already have their own outboxes of the same shape (`certificate_mails`, `attendance_mails`, `event_status_mails` …, [outbox-metrics.md](outbox-metrics.md)).
 
 ## Kinds
 
 | `kind` | Owed when | `ref_id` | Written in | Sent by |
 | --- | --- | --- | --- | --- |
 | `consent_confirmation` | a pending contact consent is recorded, or the same grant is given again and its resend is due ([contact-consents.md](contact-consents.md)) | the `contact_consents` row | the grant's transaction (`consent.Service.Grant`) | `consent.Service.DeliverMail` |
-| `certificate_auto_finalized` | an Event's attendance closes by itself (S6, [certificate-rule.md](certificate-rule.md)) | the finalization's `certificate_batches` row | the batch's transaction (`certificate.PostgresStore.CreateBatch`) | the certificate service's `DeliverMail` |
+| `certificate_auto_finalized` | an Event's attendance closes by itself ([certificate-rule.md](certificate-rule.md)) | the finalization's `certificate_batches` row | the batch's transaction (`certificate.PostgresStore.CreateBatch`) | the certificate service's `DeliverMail` |
 
 A row holds ids only: no address, name or variable. The deliverer reads them when it sends, so a row of a person erased since (their consent rows are deleted, their account gone) has nothing left to send and is settled `skipped`. One row of a kind and ref waits at a time (`mail_outbox_waiting_key`); a finalization's mail is written once ever (`mail_outbox_auto_finalized_key`).
 
