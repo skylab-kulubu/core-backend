@@ -318,9 +318,17 @@ resource) with a periodic full comparison as the safety net (Graph's delta
 query, Entra provisioning's incremental cycle and its first cycle that
 records without acting).
 
-Deviations: Keycloak's own events, `GROUP_MEMBERSHIP` included, have no
-outbox or confirms ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)): one lost is caught by the hourly
-pass.
+Keycloak's own events follow the same pattern: its provider writes each
+event to an outbox in the transaction of the change and publishes it with
+publisher confirms, retrying until the broker confirms (provider 3.6.0, in
+production since 2026-12-05; e-skylab-keycloak
+`docs/keycloak-events-to-rabbitmq.md`).
+
+Deviations: production does not publish `GROUP_MEMBERSHIP` yet
+(`KK_TO_RMQ_ADMIN_RESOURCES=USER,GROUP`), and Keycloak raises no event at
+all for some changes (a membership an identity provider mapper gives at
+sign-in, the members of a deleted Group): those reach core through the
+hourly pass.
 
 ## Rolling back
 
