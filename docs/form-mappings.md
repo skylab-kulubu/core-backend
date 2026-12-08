@@ -161,7 +161,7 @@ nobody is `no_respondent`, as before.
 ## The details
 
 The optional `phone`, `university`, `department` and `grade` questions
- fill the guest Ticket's columns a Walk-in fills
+fill the guest Ticket's columns a Walk-in fills
 ([walk-in.md](walk-in.md)): `guest_phone_number`, `guest_university`,
 `guest_department`, `guest_grade`, for the Event's statistics and the
 attendee exports. Only a **guest's** Ticket takes them, whoever names the

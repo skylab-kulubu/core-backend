@@ -260,8 +260,8 @@ type fakeTeamSettings map[string]bool
 func (f fakeTeamSettings) TeamCompetitionManage(team string) bool { return f[team] }
 
 // Who writes someone else's competitor is who manages the Event's
-// Competitions ("Ahmet Kaya olsam Yusuf İnan diye birini
-// ekleyebilirim"; and that the Competition module's rule holds here too):
+// Competitions (otherwise any member could add anyone under any name;
+// and that the Competition module's rule holds here too):
 // Privileged, the Owner team's Leaders and coordinators, a Leader of a Team
 // above, and the members while "Yarışmaları kim yönetir" says all members.
 // Editing the Event (GECEKODU's members, the Event policy) is not enough. A plain

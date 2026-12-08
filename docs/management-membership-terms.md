@@ -113,8 +113,8 @@ again at the next check.
 | Term of | Told | Rule |
 |---|---|---|
 | YK, DK (a Privileged root's tree) | the holder; every member of ADMIN's trees and of that root's tree | [ADR 0078](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0078-management-memberships-are-marked-at-season-end-and-reviewed-yearly.md) |
-| a Team's Leader group | the holder; the members of the Leader groups of the **Team above** (when the Team sits under a Team, not an area); every member of YK's trees | |
-| the day's expired list, the weekly summary | every member of ADMIN's trees | |
+| a Team's Leader group | the holder; the members of the Leader groups of the **Team above** (when the Team sits under a Team, not an area); every member of YK's trees | — |
+| the day's expired list, the weekly summary | every member of ADMIN's trees | — |
 
 Each person gets one mail per warning (one in ADMIN and YK gets one). The
 rosters are read at the run; a roster that cannot be read leaves that

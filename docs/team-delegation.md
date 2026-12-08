@@ -129,7 +129,7 @@ its name alone (`authz.ClassifyRole`):
 A composite app role is delegable only when every role it holds is too.
 The same role name on another client is another pair: `content:read` on
 the panel's `admin` client, or `skyforms:access` on the old `dotnet`
-client, is unclassified. Changing either list is a decision of its own; a new
+client, is unclassified. Either list changes only by a deliberate, separate change; a new
 role stays protected until then. Keycloak roles flow down to subgroups
 (Entra's app roles do not), so an ancestor's mapping protects the Groups
 under it.

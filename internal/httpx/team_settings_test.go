@@ -75,8 +75,8 @@ func TestTeamSettingsRetiredMembersManageCompetitors(t *testing.T) {
 	}
 }
 
-// End to end, as main wires it ("Ahmet Kaya olsam Yusuf
-// İnan diye birini ekleyebilirim"): a plain member of the Owner team enters
+// End to end, as main wires it (no member adds anyone under any name):
+// a plain member of the Owner team enters
 // and withdraws only themselves, whatever members_manage_competitors an
 // older core left on the Team; the Leader, a coordinator and YK add anyone;
 // "Yarışmaları kim yönetir: Tüm üyeler" lets the members add others too.
