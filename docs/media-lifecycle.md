@@ -23,7 +23,7 @@ video's poster or frame, a User profile, a Certificate template draft, or a
 published Certificate template version).
 Both must say unused. The legacy report counts the core links that have no
 Media attachment (see [Legacy Media](#legacy-media)); once production shows
-zero, removing the direct check is media redesign ticket 18. Database triggers also reject new
+zero, the direct check can be removed. Database triggers also reject new
 durable references and new Media attachments to inactive or purged media.
 The same worker then runs the expiry cleanup described under
 [Media attachment](#media-attachment).
@@ -73,7 +73,7 @@ for an object written without one, such as a certificate's PDF):
 - SVG keeps `image/svg+xml`, so `<img>` still renders it, but carries
   `Content-Disposition: attachment`: opening its URL downloads it instead of
   running any script a sanitizer missed (see [SVG](#svg)).
-- A video (the `video` purpose's MP4, ticket 22) keeps `video/mp4` and is
+- A video (the `video` purpose's MP4) keeps `video/mp4` and is
   served inline, with no `Content-Disposition`, at a key ending in `.mp4`
   (`videos/<uuid>.mp4`, and its faststart copy `videos/<uuid>.fs.<claim>.mp4`, see
   [Video faststart](#video-faststart)), so a `<video>` element and the
@@ -84,7 +84,7 @@ for an object written without one, such as a certificate's PDF):
 - Every other file is `application/octet-stream` with
   `Content-Disposition: attachment; filename*=…` (the Media's name, RFC 2231
   encoded), whatever type its client declared. A club file's ZIP is one of
-  them: download-only, never inline (decision D6, see
+  them: download-only, never inline (see
   [Hard ceilings](#hard-ceilings)).
 
 The policy decides only the object's metadata. The media record keeps the
@@ -107,7 +107,7 @@ after it; passes repeat a minute apart until one ends with nothing failed.
 Every step is idempotent, so the backfills are safe to interrupt and re-run.
 Upload and template publishing flag what they write themselves.
 
-Known gap: until Skyforms sends the `answer_file` purpose (stage 5), Answer
+Known gap: until Skyforms sends the `answer_file` purpose, Answer
 files are still public legacy media; tracked by the media redesign.
 `GET /v1/media/{id}` answers a caller without a token with the fields that
 render the Media only. A signed-in caller gets `uploadedBy`, `name` and
@@ -146,7 +146,7 @@ every object already stored without rewriting one
   extension, which Cloudflare caches already), so `files/<id>` is not kept
   at the edge without a purge; `--kural` widens it once the purge runs.
 
-**Purge on change** (media redesign ticket 29). The public bucket queues the
+**Purge on change**. The public bucket queues the
 CDN address (`<CDN_BASE>/<key>`) of every object it deletes, or whose serving
 metadata it replaces (`R2.PurgeCDNOnChange`), once storage has done it; an
 object already gone is queued too, since the CDN may still hold it. Every path
@@ -231,7 +231,7 @@ runs it.
 
 ## Media purpose
 
-Every Media has a Media purpose (ADR-0052), stored on the record as
+Every Media has a Media purpose ([ADR 0052](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0052-media-declares-a-purpose-and-the-owner-decides-reads.md)), stored on the record as
 `purpose` and returned in the Media JSON to signed-in callers. Media stored
 before purposes existed are `legacy`.
 
@@ -274,25 +274,25 @@ unless its product has a service client configured
   configured (`MEDIA_CLAMAV_ADDR`), and stored `scanning` until clamd finds
   it clean once one is ([Malware scan](#malware-scan)). `answer_file_large`
   is a Direct upload purpose no person may start (`service_only`), and a
-  private one Direct upload does not take yet (ticket 21, see
+  private one Direct upload does not take yet (see
   [Direct upload](#direct-upload)). `answer_file_guest` is Skyforms' own
   upload for a form that takes answers without sign-in (`service_only`),
   under the same two gates as `answer_file` (see
   [Guest Answer file](#guest-answer-file));
 - `club_file` and `video` are Direct upload purposes core attaches: an
-  Event's files and videos (decision C1, ticket 22, see
+  Event's files and videos (see
   [Event files and videos](#event-files-and-videos)). Being attachable does
   not open them: a Direct upload purpose opens only where its side names it
   in `MEDIA_DIRECT_UPLOAD_PURPOSES` (none by default; see
   [Checks](#checks)), since this file is the same on sandbox and production.
   `club_file` also needs a malware scan (`MEDIA_CLAMAV_ADDR`), and a file
   that is a ZIP is checked against clamd's limits before it is scanned
-  ([The ZIP check](#the-zip-check), ticket 23). `video` needs no scan (at
+  ([The ZIP check](#the-zip-check)). `video` needs no scan (at
   2 GiB it is larger than what clamd scans). See
   [Before Event files open](#before-event-files-open);
 - `video_frame` is no one's upload (`service_only`): core makes it itself,
   a frame of an Event video taken by the frame service, and attaches it
-  ([Video frames](#video-frames), ticket 25).
+  ([Video frames](#video-frames)).
 - `event_map` is no one's upload (`service_only`) either: core draws it
   itself, the map of an Event's place, and attaches it in the role
   `event_map`, which takes no other purpose and no legacy Media
@@ -380,12 +380,12 @@ are.
 Core refuses to start with a catalogue that breaks one:
 
 - a public purpose accepts only raster images (JPEG, PNG, WebP, GIF), SVG,
-  PDF and MP4, and ZIP only for `club_file` (decision D6): a ZIP is always
+  PDF and MP4, and ZIP only for `club_file`: a ZIP is always
   served as a download (`Content-Disposition: attachment`), never inline. A
   private purpose may name ZIP (`answer_file_large`): it never reaches the
   CDN;
 - `news_file` is a PDF that needs the malware scan, and `news_image` a
-  re-encoded raster image (ADR-0052's 2026-12-02 addendum): DOCX, PPTX,
+  re-encoded raster image ([ADR 0052](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0052-media-declares-a-purpose-and-the-owner-decides-reads.md)): DOCX, PPTX,
   XLSX and ZIP never become a public News attachment (an Office document is
   attached as a PDF);
 - only `video` accepts MP4 publicly: its MP4 is the one file served inline
@@ -491,8 +491,7 @@ limit on a 15 GiB host.
 ### Upload limits
 
 Each signed-in person has one budget for single-step uploads, shared by
-`POST /v1/media` and `POST /v1/users/me/profile-picture` (ADR-0052, media
-redesign ticket 05):
+`POST /v1/media` and `POST /v1/users/me/profile-picture` ([ADR 0052](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0052-media-declares-a-purpose-and-the-owner-decides-reads.md)):
 
 - at most 100 uploads per rolling 10 minutes;
 - at most 2048 MiB (2 GiB) of request body per rolling 24 hours.
@@ -542,7 +541,7 @@ allows only the gate's keys and commands. It is not fiber's `limiter`
 middleware either, which counts requests only: this one also counts bytes and
 gives back server failures.
 
-Direct upload is not counted here (decision Q23): the product that grants a
+Direct upload is not counted here: the product that grants a
 Direct upload limits it, and for the Direct uploads core starts itself core
 is that product, with a budget of their own (see
 [Direct upload budget](#direct-upload-budget)). A test
@@ -551,7 +550,7 @@ route stores a file sent through core without being charged.
 
 ## Direct upload
 
-Media redesign ticket 11 (ADR-0052). A purpose whose `transport` is `direct`
+Large files go straight to storage ([ADR 0052](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0052-media-declares-a-purpose-and-the-owner-decides-reads.md)). A purpose whose `transport` is `direct`
 (`club_file`, `answer_file_large`, `video`) is not sent through core: the
 browser sends the file straight to R2 as an S3 multipart upload, part by
 part, to addresses core presigns, then asks core to complete it. Core never
@@ -645,7 +644,7 @@ The start checks the purpose as a single-step upload does, in the same order
 (see [Uploading](#uploading)): the purpose exists, the caller's upload rule,
 private Media on, the transport is `direct` (`purpose_requires_single_step`
 otherwise), **this side switches the purpose on**, a private purpose (none
-yet, ticket 21), something can attach it, the malware scan gate. Then the
+yet), something can attach it, the malware scan gate. Then the
 request (name and size), the narrowed limits, the size against the
 (narrowed) maximum, and the person's
 [Direct upload budget](#direct-upload-budget). Only then does core register
@@ -661,7 +660,7 @@ configured, R2 there. The catalogue is the same file on sandbox and
 production, so what a side opens is decided here, per environment. Core
 refuses to start with a name that is not a Direct upload purpose of the
 catalogue, or with one that can never open (a private purpose, such as
-`answer_file_large`, until ticket 21), and logs the purposes switched on.
+`answer_file_large`, for now), and logs the purposes switched on.
 Single-step purposes never read it: ClamAV going live for Answer files
 opens no club file.
 
@@ -763,7 +762,7 @@ with the types that apply), the budget's `429` (below), and these:
 |---|---|---|---|
 | 400 | `purpose_requires_single_step` | `purpose` | A `single_step` purpose sent to `POST /v1/uploads`. |
 | 400 | `media_limits_too_wide` | `purpose`, `allowedTypes`, `maxBytes` | `limits` names a type the purpose does not accept or a larger maximum. |
-| 422 | `purpose_not_available` | `purpose` | Also a purpose `MEDIA_DIRECT_UPLOAD_PURPOSES` does not switch on: at the start, and at `/parts` and the completion when it was taken out since (the upload then ends and is given back). And a private purpose, until ticket 21. |
+| 422 | `purpose_not_available` | `purpose` | Also a purpose `MEDIA_DIRECT_UPLOAD_PURPOSES` does not switch on: at the start, and at `/parts` and the completion when it was taken out since (the upload then ends and is given back). And a private purpose, for now. |
 | 400 | `upload_parts_mismatch` | | The completion's parts are not the parts R2 holds. The upload stays open: `POST /v1/uploads/{id}/parts` lists them. |
 | 409 | `upload_completing` | `retryAfterSeconds`, `Retry-After` header | Another request is completing the upload (a completion, or `POST /v1/uploads/{id}/parts`). Retry: once it is done, a completion answers its Media. |
 | 503 | `upload_claim_lost` | `retryAfterSeconds`, `Retry-After` header | This completion outlived its lease (core's failure: the volume is given back). Retry: the upload may still be completed, or answer the Media another completion created; `404` means it is gone and must be started again. |
@@ -778,7 +777,7 @@ with the types that apply), the budget's `429` (below), and these:
 ### Direct upload budget
 
 Direct upload is not charged to the single-step
-[upload limits](#upload-limits) (decision Q23): the product that grants a
+[upload limits](#upload-limits): the product that grants a
 Direct upload limits it, and core is that product for the uploads it starts.
 Each signed-in person has:
 
@@ -861,7 +860,7 @@ A human step, done by an operator wizard
   origins core's API allows (the Traefik `cors.yml` on the server; it is not
   in this repo), with `AllowedHeaders` `content-type` and `ExposeHeaders`
   `ETag`, so the browser can read each part's ETag. The private bucket's
-  CORS stays empty until private Direct upload (ticket 21);
+  CORS stays empty until private Direct upload exists;
 - optionally, a Cloudflare WAF custom rule on the CDN host that blocks
   (`403`) every path starting with `/pending/`.
 
@@ -875,7 +874,7 @@ roles.
 
 ## Images and sizes
 
-Media redesign ticket 04 (ADR-0052, decisions Q13 and Q24).
+Images are re-encoded and stored in fixed sizes ([ADR 0052](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0052-media-declares-a-purpose-and-the-owner-decides-reads.md)).
 
 ### Re-encoding
 
@@ -923,7 +922,7 @@ image, polyglot payloads.
    fault while rebuilding drops the profile the same way (logged once per
    process) instead of refusing the upload.
 
-**Animations** look as uploaded (decision D2):
+**Animations** look as uploaded:
 
 - One ceiling for every animation: at most 300 frames, and at most
   256 Mi pixels across frames × canvas (a GIF's logical screen); more is
@@ -1056,7 +1055,7 @@ not re-encoded, and gets **no sizes**, neither at upload nor from the
 backfill. Sizes would cost every such upload a decode and two more writes,
 and would publish card and page copies of images nobody asked to be copied
 (Skyforms Answer files among them). A legacy Media gets sizes once the legacy
-backfill (ticket 08) gives it a purpose that has them.
+backfill gives it a purpose that has them.
 
 Two changes to the strip, both for JPEG:
 
@@ -1071,7 +1070,7 @@ Two changes to the strip, both for JPEG:
 
 ### SVG
 
-An SVG is stored as SVG (decision D1), sanitized, for the purposes that list
+An SVG is stored as SVG, sanitized, for the purposes that list
 it: `cms_image`, `event_cover` and `event_gallery` — not profile pictures, not
 Answer files (a code ceiling keeps it there). A file is an SVG when, within
 its first 64 KiB and past its prolog (a byte order mark, the XML
@@ -1169,7 +1168,7 @@ on its own.
 - `cloudflare`: a Cloudflare image transformation of the original,
   `<base>/cdn-cgi/image/width=N,height=N,fit=scale-down/<key>` (never
   enlarged). Transformations must be enabled on the base's zone; 5 000 unique
-  transformations a month are free, then $0.50 per 1 000 (Q24). Core keeps
+  transformations a month are free, then $0.50 per 1 000. Core keeps
   storing the sizes in both modes, so switching back is a configuration change
   too.
 
@@ -1193,7 +1192,7 @@ out when core does not know them.
 
 ### Sizes in Event and User responses
 
-Media redesign ticket 17. A record that shows an image answers its `card`
+A record that shows an image answers its `card`
 and `page` addresses next to its full-size address, so a list (Event cards,
 a member roster) loads the small image:
 
@@ -1324,7 +1323,7 @@ addresses) after core stops linking it. The only thing that gives one an
 expiry is the orphan switch the operator runs after reviewing the legacy report (see
 [Legacy Media](#legacy-media)). **Nor does a Media whose detach expiry is
 held**: one the legacy backfill gave a purpose, until the hold is released
-after stage 5 (see [Detach expiry hold](#detach-expiry-hold)).
+once Skyforms and the CMS attach their Media (see [Detach expiry hold](#detach-expiry-hold)).
 
 The database keeps the status in step with the Media attachments, once per
 statement that adds or removes them: a Media with a Media attachment is
@@ -1430,10 +1429,10 @@ it as `profile_picture`.
 **Transition rule for legacy Media.** A `legacy` Media fits every role but
 an Event's files, videos and video posters, as any Media could be linked
 anywhere before Media purpose. superadmin still uploads Event covers, gallery photos and
-certificate assets without a purpose until it sends one (ticket 09), and
-Skyforms and CMS until stage 5. The other rules (linkable, Team media
+certificate assets without a purpose until it sends one, and
+Skyforms and CMS until they attach their Media. The other rules (linkable, Team media
 library) apply to legacy Media too. The rule ends when purpose-less uploads
-fall to the strict rule (ticket 15). An Event's files and videos
+fall to the strict rule. An Event's files and videos
 (`event_file`, `event_video`) came after Media purpose, so no Media was ever
 linked there without one, and their purposes are sent by Direct upload (a
 club file also scanned), which a legacy upload never was: a legacy Media is
@@ -1466,8 +1465,7 @@ the backfill never touches, so that link cannot race.)
 
 ### Service attach API
 
-Another product links a Media to its own records through core (media
-redesign ticket 03). The product stores the Media id, attaches it when it
+Another product links a Media to its own records through core. The product stores the Media id, attaches it when it
 saves the record, and detaches it when the record lets it go; core keeps the
 Media while any Media attachment does.
 
@@ -1525,7 +1523,7 @@ Media attachment row itself is a link row and is deleted.
 
 Only a product's own service account: a client-credentials token of the
 product's configured Keycloak client that carries `aud` `core` and the role
-`media:attach` on the `core` client (`resource_access.core.roles`, ADR-0019).
+`media:attach` on the `core` client (`resource_access.core.roles`, [ADR 0019](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0019-one-resource-server-per-api.md)).
 
 - Core tells a service account from a person by the `client_id` claim, which
   Keycloak writes only into a client-credentials token (the `service_account`
@@ -1561,7 +1559,7 @@ Core does not set this up; it is a human step in Keycloak, done per realm
 | `cms` | `file` | `cms_file` |
 
 A `legacy` Media fits every role (the transition rule above): Skyforms and
-the CMS upload without a purpose until stage 5. Core's own roles and these
+the CMS upload without a purpose until they attach their Media. Core's own roles and these
 are one table (`rolePurposes`, `internal/media/attachment.go`), and core's
 links and the service attach API share one link check.
 
@@ -1622,10 +1620,10 @@ purge between these checks and the write is refused with
 
 ### Address lookup
 
-Media redesign ticket 28. Skyforms answers and CMS content keep the CDN
-addresses of Media uploaded before stage 5. The uuid in such an address is
+Skyforms answers and CMS content keep the CDN
+addresses of Media uploaded before they attached their Media. The uuid in such an address is
 the object's key, not the Media's id, so before a product stores the id and
-attaches the Media (stage 5) it asks core which Media each address names.
+attaches the Media it asks core which Media each address names.
 
 `POST /v1/media/lookup`, for the person the product acts for, with at most
 100 addresses:
@@ -1738,7 +1736,7 @@ docker exec -i <core container> ./core-backend media-lookup -product cms < addre
 
 - With `-product forms` or `-product cms`, a row names only a Media that
   product may link for the Media's own uploader, or already holds: what
-  stage 5 can attach. Without it, every Media an address names, core's and
+  Skyforms and the CMS can attach. Without it, every Media an address names, core's and
   other products' too, for the operator's own review.
 - No file name, person or email is written. Standard error carries the
   counts: addresses, named, named none (and how many were not core
@@ -1748,7 +1746,7 @@ docker exec -i <core container> ./core-backend media-lookup -product cms < addre
 **Stored with a full address**: a Media whose `file_url` holds an absolute
 address instead of a key (core has written keys since its first upload
 route, but nothing enforces it) is never found: an address is turned into a
-key, and such a Media has none. Before stage 5, count them in production;
+key, and such a Media has none. Before Skyforms and the CMS attach their Media, count them in production;
 the operator's lookup prints the count on every run, also with no
 addresses:
 
@@ -1756,7 +1754,7 @@ addresses:
 docker exec -i <core container> ./core-backend media-lookup < /dev/null
 ```
 
-Any found are mapped by hand (media redesign ticket 18).
+Any found are mapped by hand.
 
 **Limits**
 
@@ -1814,11 +1812,10 @@ Media next is under [Legacy Media](#legacy-media).
 
 ## Legacy Media
 
-Every Media stored before Media purpose is `legacy` (media redesign ticket
-08, decision Q19: a purpose comes from where the Media is used; a Media used
+Every Media stored before Media purpose is `legacy` (a purpose comes from where the Media is used; a Media used
 nowhere is kept 30 days, reported to the operator, then deleted). Core does four
 things with them. Only the first runs by itself; the two commands that end
-retention are for after stage 5 (ticket 18).
+retention are for after Skyforms and the CMS attach their Media.
 
 ### Purpose backfill
 
@@ -1836,7 +1833,7 @@ Media attachments, and picks:
 | Event cover and gallery (one Event or several) | `event_cover` |
 | User profile picture | `profile_picture` |
 | Certificate template draft or version asset | stays `legacy` (private purpose, below) |
-| Uses no one purpose fits: an Event photo that is also a profile picture or a certificate asset, or a core use plus another product's Media attachment | stays `legacy` (mixed use, K1) |
+| Uses no one purpose fits: an Event photo that is also a profile picture or a certificate asset, or a core use plus another product's Media attachment | stays `legacy` (mixed use) |
 
 The rule behind the table: the backfill tries core's roles in the order Event
 cover, Event gallery, profile picture, certificate asset, and takes the
@@ -1859,14 +1856,14 @@ rules](#link-rules)).
 - **Private purposes are never given.** `certificate_asset` is private: the
   purpose says the file is encrypted in the private bucket, and these blobs
   are public. Certificate template assets stay `legacy` for good: nothing
-  moves them into private storage (decision G1; see
+  moves them into private storage (see
   [Certificate assets](#certificate-assets)).
-- **Mixed uses stay legacy (decision K1).** The backfill does not pick
+- **Mixed uses stay legacy.** The backfill does not pick
   between an Event and a person's profile picture, or between core and a
   product's record. Those Media keep the legacy rules: no expiry of their
   own, fit every role, and no image variants.
 - Skyforms answers and CMS content are not backfilled here: core cannot see
-  them (stage 5). A legacy Media only another product attaches is left
+  them until they attach their Media. A legacy Media only another product attaches is left
   alone.
 
 Every step is idempotent: a Media that got a purpose is no longer listed, and
@@ -1886,8 +1883,8 @@ purposed Media.
 ### Detach expiry hold
 
 A Media the backfill gave a purpose may still be shown by CMS content through
-its address, which core cannot see until stage 5 gives CMS images their
-Media attachments. So its detach expiry is held (decision K2, column
+its address, which core cannot see until CMS images get their
+Media attachments. So its detach expiry is held (column
 `media.detach_expiry_held`, migration `20260926161000`):
 
 - Removed from its last record, it is detached with **no** expiry, as a
@@ -1896,7 +1893,7 @@ Media attachments. So its detach expiry is held (decision K2, column
 - **A product may link it as a legacy Media** (for its uploader, or once the
   product holds it), because the uses the hold protects are the products'.
   When its purpose does not fit the product's role (an Event cover becoming
-  a CMS page's `image`, the stage 5 case), the service attach gives it back
+  a CMS page's `image`, the case when the CMS attaches its Media), the service attach gives it back
   `legacy` and attaches it in one transaction: it locks the Media row for
   update first, so two attaches of one held Media queue instead of
   deadlocking, sets `legacy` (with a new `updatedAt`), keeps the hold, and
@@ -1904,19 +1901,18 @@ Media attachments. So its detach expiry is held (decision K2, column
   deadlock with it (the Detach removed the link and waits for the Media
   row; the insert waits for the removal); when PostgreSQL fails the attach,
   it is tried once more, after the Detach. Core logs one line with the
-  Media, its old purpose and the role. Its uses are now mixed, so the backfill keeps it legacy (K1). A
+  Media, its old purpose and the role. Its uses are now mixed, so the backfill keeps it legacy. A
   Media uploaded with a purpose is never given back: a product is refused as
   before.
 - Nothing else reads the hold. An archived held Media follows the archive
   window, and account erasure purges a held profile picture at once like any
   other.
 
-`core-backend media-legacy-release-hold` ends the hold, after stage 5 (ticket
-18). **It is not run yet.** Without `-apply` it only counts the held Media and
+`core-backend media-legacy-release-hold` ends the hold, once Skyforms and the CMS attach their Media. **It is not run yet.** Without `-apply` it only counts the held Media and
 those of them whose 30 days the release starts. With `-apply` it first
 records the release (table `media_legacy_hold`, the first release's time is
 kept): the backfill runs on every start and purpose-less uploads keep
-arriving until stage 6, and from then on it gives purposes without the hold,
+arriving until every product sends a purpose, and from then on it gives purposes without the hold,
 so nothing is held for ever. The backfill reads the release under a share
 lock that the release's update waits for, so a hold written before the
 release is there for it to count and clear: it counts only after recording.
@@ -1982,9 +1978,9 @@ docker exec <core container> ./core-backend media-legacy-report > legacy-media-r
 
 ### Orphan expiry switch
 
-`core-backend media-legacy-expire` starts the 30-day window (Q19) of the
+`core-backend media-legacy-expire` starts the 30-day window of the
 orphans the operator reviewed. **It is not run yet.** It must wait until Skyforms
-answers and CMS content have their Media attachments (stage 5, ticket 18):
+answers and CMS content have their Media attachments:
 until then their files are orphans here, and the switch would delete them 30
 days later.
 
@@ -2105,8 +2101,7 @@ docker exec -i <core container> ./core-backend media-legacy-answers -finalize < 
 ## Private Media
 
 Private purposes (`answer_file`, `answer_file_guest`, `certificate_asset`) are stored encrypted in a
-second, non-public R2 bucket and never get a public address (ADR-0052, media
-redesign ticket 06, decisions Q16, Q18, Q25, Q28, Q29, G1, G2). Everything
+second, non-public R2 bucket and never get a public address ([ADR 0052](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0052-media-declares-a-purpose-and-the-owner-decides-reads.md)). Everything
 here sits behind `MEDIA_PRIVATE_ENABLED`, which stays `false` in production
 until the operator wizard has run and the operator turns it on.
 
@@ -2183,7 +2178,7 @@ scanner, an Answer file is stored encrypted as above and waits `scanning`:
 the scan worker decrypts it as it streams it to clamd, and no read link is
 issued before it is clean ([Malware scan](#malware-scan)). `certificate_asset`
 needs no scan. `answer_file_large`, sent by [Direct upload](#direct-upload),
-is refused whatever the flag says until ticket 21 encrypts a large file after
+is refused whatever the flag says until private Direct upload encrypts a large file after
 its completion.
 
 An OpenBao that cannot be reached, is sealed, refuses core's identity, or has
@@ -2285,7 +2280,7 @@ proxies report it, see [`client-ip-trust.md`](client-ip-trust.md)). A failed
 open (a bad or expired token, OpenBao down, a file that fails its check) is
 not logged as an open.
 
-The access log is kept **one year** (decision G2, `media.ReadLinkRetention`).
+The access log is kept **one year** (`media.ReadLinkRetention`).
 An hourly cleanup deletes, a batch at a time, the links issued more than a
 year ago with their opens, and any open older than a year. It runs in the
 background from startup on (its first run never holds up core), with the flag
@@ -2296,7 +2291,7 @@ the access audit record, and the erasure steps do not touch them
 ([`data-lifecycle.md`](data-lifecycle.md)).
 
 With the retention sweep in apply mode (`RETENTION_SWEEP_MODE=apply`,
-ADR-0062, [`retention-sweep.md`](retention-sweep.md)) the record is kept
+[ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md), [`retention-sweep.md`](retention-sweep.md)) the record is kept
 **three years** and only the open's address goes after one: the sweep's
 `read_link_ip` rule empties `client_ip` of the opens older than a year, and
 the hourly cleanup's window becomes three years. In the other modes nothing
@@ -2326,7 +2321,7 @@ its link.
 
 Certificate assets uploaded before private Media are `legacy` and public, and
 stay so: they render as before, and their version copies stay in the public
-bucket. Nothing moves them (decision G1: the certificate feature has not been
+bucket. Nothing moves them (the certificate feature has not been
 used in production, so there is nothing to move).
 
 
@@ -2396,7 +2391,7 @@ account. Core then treats it as any private, scanned Answer file:
 
 ## Malware scan
 
-Media redesign ticket 12 (ADR-0052, decision Q17). A purpose whose catalogue
+Files that may carry malware are scanned before anyone opens them ([ADR 0052](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0052-media-declares-a-purpose-and-the-owner-decides-reads.md)). A purpose whose catalogue
 entry has `scan: true` (`answer_file`, `answer_file_guest`, `club_file` and
 `answer_file_large` today) is scanned by ClamAV before any of its Media is opened. ClamAV runs in
 its own container, reachable only on the internal network, and core talks to
@@ -2416,10 +2411,9 @@ that means:
 - `answer_file_guest` likewise, by Skyforms' service account alone (see
   [Guest Answer file](#guest-answer-file));
 - `club_file` stays refused unless `MEDIA_DIRECT_UPLOAD_PURPOSES` names it
-  (core attaches it as an Event's file, ticket 22); a file that is a ZIP is
-  checked before it is scanned ([The ZIP check](#the-zip-check), ticket
-  23). The Cloudflare `/pending/*` rule below must be in place too;
-- `answer_file_large` stays refused, since private Direct upload is ticket 21.
+  (core attaches it as an Event's file); a file that is a ZIP is
+  checked before it is scanned ([The ZIP check](#the-zip-check)). The Cloudflare `/pending/*` rule below must be in place too;
+- `answer_file_large` stays refused, since private Direct upload does not exist yet.
 
 A value that is not `host:port` stops core at startup. Core never needs clamd
 to start: a clamd that is down only keeps Media waiting. At startup core logs
@@ -2565,7 +2559,7 @@ scanned then.
 
 ### The ZIP check
 
-Media redesign ticket 23. Checked against a real clamd 1.5.4 (the fixtures
+Checked against a real clamd 1.5.4 (the fixtures
 are in `internal/zipcheck/clamav_integration_test.go`; they load a test
 signature that matches a marker anywhere, so that a marker clamd misses is
 one it did not read):
@@ -2763,7 +2757,7 @@ n + 1 archives, which clamd scans only while n + 1 is below `MaxRecursion`
 
 A private ZIP larger than the buffer is not checked yet: it would have to be
 read by ranged GETs, which a private object does not offer until private
-Direct upload (ticket 21). It is never scanned unchecked: it waits
+Direct upload exists. It is never scanned unchecked: it waits
 scanning, logged at each try (`media.ErrPrivateZIPUnchecked`), until its
 scan deadline rejects it.
 
@@ -2801,7 +2795,7 @@ therefore never left behind. A missing object counts as deleted.
 The hold sits under `pending/`, so two things cover it. The Cloudflare rule
 that answers `403` for `/pending/*` on `cdn.` refuses it even to someone who
 guessed the key. **This rule is required before any public purpose that
-needs a scan opens (`club_file`, an Event's files, ticket 22).** Both the ClamAV wizard and the
+needs a scan opens (`club_file`, an Event's files).** Both the ClamAV wizard and the
 Direct upload R2 wizard check it (a request to a `/pending/` path answers
 `403`) and report its absence as a failure. The R2 lifecycle rule deletes
 anything left there after two days (see
@@ -2902,8 +2896,8 @@ application for each side, in core's project and environment:
   with the full database loaded (measured, 1.5.4). freshclam's database test
   briefly loads a second copy, and a redeploy runs the old and the new clamd
   side by side for a few minutes. The production server has 15 GiB of RAM,
-  about 9.8 GiB available and no swap (decision S3: ClamAV if the RAM holds
-  it, and it does). The limit keeps a runaway clamd from taking core down with
+  about 9.8 GiB available and no swap (ClamAV runs on this server because the RAM holds
+  it). The limit keeps a runaway clamd from taking core down with
   it: the kernel kills ClamAV, and Swarm restarts it.
 
 The wizard waits for clamd to answer and for freshclam's first update. It
@@ -2936,7 +2930,7 @@ at run time.
 
 ## Event files and videos
 
-Media redesign ticket 22 (ADR-0052, decision C1). An Event offers two lists
+An Event's files and videos are Media core attaches ([ADR 0052](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0052-media-declares-a-purpose-and-the-owner-decides-reads.md)). An Event offers two lists
 of Media, each in the order its organizers give: its **files**
 (`club_file`: PDF or ZIP up to 1 GiB, scanned) and its **videos** (`video`:
 MP4 up to 2 GiB, served to play). Both are sent by
@@ -2946,8 +2940,8 @@ Event links them in two link tables, `event_files` and `event_videos`
 (migration `20260928160000`), whose triggers write and remove their Media
 attachments (roles `event_file` and `event_video`) as the gallery's do (see
 [Core's own links](#cores-own-links)). A video may carry a poster its
-organizers chose ([Video posters](#video-posters), ticket 24). The admin UI
-is core-frontend's (media redesign ticket 20).
+organizers chose ([Video posters](#video-posters)). The admin UI
+is core-frontend's.
 
 ### Endpoints
 
@@ -3083,7 +3077,7 @@ both lists, each video with its poster and its frame, in one more query.
 
 ### Video posters
 
-Media redesign ticket 24 (decision P1). An organizer gives a video a poster:
+An organizer gives a video a poster:
 an image uploaded for the Event, as a cover is (`POST /v1/media` with
 `purpose` `event_cover` or `event_gallery`), so it is re-encoded with its
 `card` and `page` sizes, or an SVG where those purposes take one. The video
@@ -3158,7 +3152,7 @@ and summaries carry the counts alone, never a poster.
 
 ### Video frames
 
-Media redesign ticket 25 (decision P1). A video its organizers gave no
+A video its organizers gave no
 poster shows a frame of itself instead, taken at one second. Core runs no
 ffmpeg: a small frame service does, in its own container (`cmd/media-frame`,
 image `ghcr.io/skylab-kulubu/core-backend-media-frame`), on a private
@@ -3342,7 +3336,7 @@ on the server:
   running service), so a runaway ffmpeg takes down only this container;
 - its own network: the frame service takes no token, so the network is
   what guards it. Each side has a private overlay network,
-  (ADR-0061's first step), whose only members are the frame service and that
+  ([ADR 0061](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0061-data-services-live-on-private-networks.md)'s first step), whose only members are the frame service and that
   side's core. It is not `internal` (the service reads the video from R2) and
   not attachable, so no other container can join it. The frame service is
   never on the platform's shared network (`detachDokployNetwork`): Traefik, the event
@@ -3439,7 +3433,7 @@ Attaching and listing work whatever the switch says.
   unchanged; at 2 GiB it is above what clamd scans, `media.MaxScanBytes`).
 - **`club_file`**: switch it on (`club_file,video`) once items 1 to 4 hold
   on that side, on a core that has [the ZIP check](#the-zip-check)
-  (ticket 23: core refuses a ZIP clamd cannot scan whole). ClamAV going live
+  (core refuses a ZIP clamd cannot scan whole). ClamAV going live
   for Answer files (single-step) does not open it.
 
 Item 6 is optional: `video` opens without it, and its videos then show a
@@ -3500,14 +3494,14 @@ On each side, sandbox first:
 
 ## Video faststart
 
-Media redesign ticket 13 (ADR-0052, decision Q26). An MP4 whose `moov` box
+Videos are made to play while they download ([ADR 0052](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0052-media-declares-a-purpose-and-the-owner-decides-reads.md)). An MP4 whose `moov` box
 (the index of its samples) comes after its `mdat` (the samples) plays only
 once the browser has it whole, or after a Range request to its end: cameras
 and phones write it so. Core rewrites every `video` Media into a faststart
 copy, `moov` first, without re-encoding: the samples stay byte for byte.
 
 Core does it without ffmpeg, with qt-faststart's method written in Go
-(`internal/faststart`; Q26 as updated 2026-09-29): no binary in the image,
+(`internal/faststart`; decided 2026-09-29): no binary in the image,
 no subprocess, and the video is never downloaded.
 
 ### The rewrite
@@ -3657,7 +3651,7 @@ whichever key it is.
 ## Account erasure
 
 A person's account erasure ([`account-lifecycle.md`](account-lifecycle.md))
-tells their uploads apart by Media purpose (media redesign ticket 07). The
+tells their uploads apart by Media purpose. The
 rule is one function, `personalOnErasureSQL` in
 `internal/media/account_erasure.go`, read under the purge's locks when
 `erase_profile_media` comes to each upload:
@@ -3673,7 +3667,7 @@ rule is one function, `personalOnErasureSQL` in
   it is someone's current profile picture: a picture belongs to the person it
   shows, not to its uploader, so one the erased person uploaded for someone
   else is kept like club content.
-- **Legacy** (decision E1): the person's own and purged
+- **Legacy**: the person's own and purged
   while only personal uses hold it (nothing, or a Skyforms answer); any other
   use (another product's Media attachment, one of core's own links, the
   safety net, someone's profile) makes it club content.
@@ -3690,11 +3684,10 @@ rule is one function, `personalOnErasureSQL` in
   video), so no account erasure records or purges it: it stays with its
   video ([Video frames](#video-frames)).
 
-**Known consequence of E1.** Until stage 5, when the CMS attaches the Media
-its pages use (ticket 18), a legacy image a CMS page uses only by its address,
+**Known consequence.** Until the CMS attaches the Media
+its pages use, a legacy image a CMS page uses only by its address,
 with no Media attachment, looks unused: it is purged when its uploader's
-account is erased, and the page loses the image. This was decided knowingly
-(E1).
+account is erased, and the page loses the image. This was decided knowingly.
 
 No new saga step does this; the two existing ones do:
 
@@ -3787,8 +3780,8 @@ What happens to the records when the request completes is in
   opens none. Any other Direct upload purpose is refused
   (`purpose_not_available`), and an upload started before its purpose was
   taken out ends and is given back. A name that is not a Direct upload
-  purpose of the catalogue, or a private one (`answer_file_large`, until
-  ticket 21), stops core at startup. See [Checks](#checks) and
+  purpose of the catalogue, or a private one (`answer_file_large`, for
+  now), stops core at startup. See [Checks](#checks) and
   [Before Event files open](#before-event-files-open).
 - The rest of Direct upload is fixed in code: an upload lives 12 hours, a
   part address an hour, every part but the last is 16 MiB, and a
@@ -3893,12 +3886,12 @@ variable, never its value.
 | `MEDIA_OPENBAO_ADDR` | `http://<OpenBao Swarm service>:8200` | Internal network only; an http(s) address with no path. |
 | `MEDIA_TRANSIT_MOUNT` | `transit/<side>` | |
 | `MEDIA_TRANSIT_KEY` | `media` | |
-| `MEDIA_OPENBAO_ROLE_ID` | OpenBao reference (ADR-0049) | Not secret, kept in KV. |
-| `MEDIA_OPENBAO_SECRET_ID` | OpenBao reference (ADR-0049) | Secret. |
+| `MEDIA_OPENBAO_ROLE_ID` | OpenBao reference ([ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0049-secrets-live-in-openbao-and-services-hold-references.md)) | Not secret, kept in KV. |
+| `MEDIA_OPENBAO_SECRET_ID` | OpenBao reference ([ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0049-secrets-live-in-openbao-and-services-hold-references.md)) | Secret. |
 | `R2_PRIVATE_BUCKET` | `skylab-private-<side>` | Never the public bucket (`R2_BUCKET`). |
-| `R2_PRIVATE_ACCESS_KEY` | OpenBao reference (ADR-0049) | Scoped to the private bucket; never the public bucket's `R2_ACCESS_KEY`. |
-| `R2_PRIVATE_SECRET_KEY` | OpenBao reference (ADR-0049) | |
-| `MEDIA_LINK_SIGNING_KEY` | OpenBao reference (ADR-0049) | 32 random bytes, unpadded base64url; the wizard makes it in OpenBao. Signs read links. |
+| `R2_PRIVATE_ACCESS_KEY` | OpenBao reference ([ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0049-secrets-live-in-openbao-and-services-hold-references.md)) | Scoped to the private bucket; never the public bucket's `R2_ACCESS_KEY`. |
+| `R2_PRIVATE_SECRET_KEY` | OpenBao reference ([ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0049-secrets-live-in-openbao-and-services-hold-references.md)) | |
+| `MEDIA_LINK_SIGNING_KEY` | OpenBao reference ([ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0049-secrets-live-in-openbao-and-services-hold-references.md)) | 32 random bytes, unpadded base64url; the wizard makes it in OpenBao. Signs read links. |
 | `PUBLIC_API_ORIGIN` | sandbox `https://sandbox-api.yildizskylab.com`, production `https://api.yildizskylab.com` | Where read links point. Required with the flag on, so a sandbox without it cannot hand out links to production; the sandbox must set it. |
 
 The private bucket uses core's `R2_ENDPOINT`.
