@@ -2,8 +2,7 @@
 
 Every member is shown on their teams' public pages unless they object
 (aydınlatma s6 row 4 b: the club's legitimate interest, KVKK art. 5/2-f,
-with the person's right to object; Yusuf, 2026-10-31, lawyer approved;
-ekip-yetki-devri ticket 18). Nobody disappears on a date: the transition
+with the person's right to object; Yusuf, 2026-10-31, lawyer approved). Nobody disappears on a date: the transition
 of the consent rule (2026-10-27 to 2026-10-31) is gone. The public pages
 are the two rosters core answers without a sign-in, read by SkyApp (the
 site reads neither: its Board cards are the CMS's):
@@ -113,7 +112,7 @@ erasure stay. What follows is how it worked.
 
 Every member a public roster lists who has **not decided** is told once,
 on the first day of the transition, that the pages will show only those who
-consent (ekip-yetki-devri ticket 21). Who consented stays listed and who
+consent. Who consented stays listed and who
 withdrew is hidden already, so neither is told. It is a transactional mail:
 it tells a person of a change in how their own data is published (KVKK
 art. 10), so it goes on SkyNotify's `islem` stream, reads no preference and

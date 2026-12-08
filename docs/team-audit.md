@@ -2,7 +2,7 @@
 
 Every change core makes to a Keycloak Group through its routes is written to
 `team_audit_records` (migration `20261012121000`, package
-`internal/teamaudit`, ADR 0065): who changed which Group, when, and how.
+`internal/teamaudit`, [ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)): who changed which Group, when, and how.
 Keycloak's own admin events show every such change as made by
 `service-account-core`; this record names the person.
 
@@ -47,10 +47,10 @@ Privileged's writes carry `actor_basis` `privileged`. With team delegation
 on ([team-delegation.md](team-delegation.md)), a Leader's member add and
 remove carry `leader` and, in `actor_via_group_id`, the Team whose Leader
 group grants it (the nearest one at or above the Group). A Leader's Sub-team create, code change and deletion
-(ticket 05, [team-delegation.md](team-delegation.md#team-structure)) carry
-it too. So do a Leader's `leader.add` and `leader.remove` (ticket 06,
-[team-delegation.md](team-delegation.md#leaders)) and `team.move` (ticket
-07). `team.profile` is for ticket 08.
+([team-delegation.md](team-delegation.md#team-structure)) carry
+it too. So do a Leader's `leader.add` and `leader.remove`
+([team-delegation.md](team-delegation.md#leaders)) and `team.move`.
+`team.profile` is reserved for a later change.
 Reads are not recorded. A change made in Keycloak's own console is recorded
 once `KEYCLOAK_CONSOLE_AUDIT` is on: core reads it back from Keycloak's admin
 events, within a minute, as a finished row with `via` `console` and basis
@@ -123,7 +123,7 @@ already be out of date.
 Adding a person who is not YTÜ-linked (`users.ytu_linked`, CONTEXT
 "YTÜ-linked"; a person core has no account of is not) to a Privileged root
 or a Group under one (`AUTHZ_PRIVILEGED_ROOTS`) is **never refused**: a
-graduate on the board may have no YTÜ account any more (GY9). The panel
+graduate on the board may have no YTÜ account any more. The panel
 warns instead, and the row keeps what the caller confirmed:
 
 - `POST /v1/groups/:groupId/members` takes an optional `unverifiedAck`
@@ -185,7 +185,7 @@ A row changes once: a database trigger lets only a `pending` row turn into
 its outcome (and a create get its Group id); nothing else updates a row.
 
 `denied` rows (a write that delegation refuses) are written by
-`teamaudit.Writer.Deny` from the delegated member routes (ticket 04), one
+`teamaudit.Writer.Deny` from the delegated member routes, one
 per refused write, with the refusal's code: `forbidden`, `protected_group`,
 `leader_group_needs_parent`, `group_limit`, `group_tree_mismatch`,
 `team_code_not_unique`, `team_code_privileged_only` (a Leader's code change
@@ -200,12 +200,12 @@ be written is logged and the request is still refused.
 ## Who sees it
 
 Only the `audit:read` role of core's client reads the record. Keycloak maps
-it to the ADMIN, YK and DK roots (ticket 09; DK since grup-yonetimi GY1,
-which replaced S11's "not DK": DK reads and changes nothing,
+it to the ADMIN, YK and DK roots (DK since 2026-10-12, before
+which DK could not read it: DK reads and changes nothing,
 [authz-roles.md](authz-roles.md#privileged-readers-dk)). The role is read
 directly in every authorization mode (`authz.TypeTeamAudit`): a Privileged
 Group without it does not see the record, nor does `global:read`, nor does a
-service account, nor do Leaders, not even their own Teams' history (S7, first
+service account, nor do Leaders, not even their own Teams' history (in this first
 release). `can["audit.read"]` in `GET /v1/users/me/capabilities` is this same
 decision. Team delegation's switch (`TEAM_DELEGATION`) does not change it:
 the record is read whether delegation is on or off.
@@ -217,7 +217,7 @@ for a caller who also holds `audit:read`
 
 ### `GET /v1/team-audit-records`
 
-The record's reading route (ticket 10, SPEC §8). Every filter is optional
+The record's reading route. Every filter is optional
 and they combine:
 
 | Query | Meaning |
@@ -263,7 +263,7 @@ Names are read from core's `users` when the page is built: a person whose
 account is erased, blocked or marked for deletion shows as "Silinmiş
 kullanıcı", a subject core holds no row of as an empty `displayName`. The
 answer holds nothing else of a person: no address, no number, no username
-(SPEC §6.4 is the delegated member list's, not this route's).
+(the delegated member list shows more; that is another route).
 
 Every read, a refused or malformed one too, is one JSON log line:
 `{"event":"team_audit_read","actor":"<sub>","client":"<azp>","filters":["groupId","action",...],"outcome":"ok|forbidden|invalid|error","rows":N}`.
@@ -272,7 +272,7 @@ themselves are not rows of the record.
 
 ## Retention and account erasure
 
-- **Three years** (S6), after which the retention sweep's `team_audit_age`
+- **Three years**, after which the retention sweep's `team_audit_age`
   rule deletes the row, whatever its outcome
   ([`retention-sweep.md`](retention-sweep.md)). The sweep runs once a day,
   and only when `RETENTION_SWEEP_MODE` is `dry-run` (counts) or `apply`
@@ -287,6 +287,6 @@ themselves are not rows of the record.
 
 Legitimate interest (KVKK art. 5/2-f): being able to account for
 administrative changes to teams and roles and to look into their misuse. The
-period follows ADR-0062's access-record precedent (three years). The
-privacy notice and ADR-0062's retention table get a line for this record
-(ADR 0065, consequences).
+period follows [ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)'s access-record precedent (three years). The
+privacy notice and [ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)'s retention table get a line for this record
+([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md), consequences).

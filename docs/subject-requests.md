@@ -1,6 +1,6 @@
 # KVKK md. 11 data subject requests
 
-The board (YK) keeps the register of the requests people make about their personal data (KVKK md. 11) in core: each request that reaches `info@yildizskylab.com`, the post or a hand is recorded in the admin panel ("KVKK başvuruları"), with when and how it was answered. The answer is due within 30 days (KVKK md. 13/2; Kurul's Veri Sorumlusuna Başvuru Usul ve Esasları Hakkında Tebliğ md. 6), and the register is what proves it. Decision: Yusuf, 2026-10-27 (hub `.scratch/kvkk-basvuru-kaydi`); the procedure is the hub's `notes/hukuki/yk-info-kutusu-yordami-20261027.md`.
+The board (YK) keeps the register of the requests people make about their personal data (KVKK md. 11) in core: each request that reaches `info@yildizskylab.com`, the post or a hand is recorded in the admin panel ("KVKK başvuruları"), with when and how it was answered. The answer is due within 30 days (KVKK md. 13/2; Kurul's Veri Sorumlusuna Başvuru Usul ve Esasları Hakkında Tebliğ md. 6), and the register is what proves it. Decision: Yusuf, 2026-10-27; the procedure is the hub's `notes/hukuki/yk-info-kutusu-yordami-20261027.md`.
 
 ## What a request holds
 
@@ -44,7 +44,7 @@ The panel shows `can["subjectRequest.manage"]` of `GET /v1/users/me/capabilities
 
 ## Retention
 
-Three years after the request was answered or rejected (ADR-0062, "KVKK md. 11 başvuruları ve yazışmaları"), the retention sweep's `subject_requests_age` rule deletes it with its trail ([retention-sweep.md](retention-sweep.md)). An open request is never deleted by it; the badge keeps it in sight. Account erasure keeps the request: the proof of the answer is a legal obligation, and it may itself be the erasure request.
+Three years after the request was answered or rejected ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md), "KVKK md. 11 başvuruları ve yazışmaları"), the retention sweep's `subject_requests_age` rule deletes it with its trail ([retention-sweep.md](retention-sweep.md)). An open request is never deleted by it; the badge keeps it in sight. Account erasure keeps the request: the proof of the answer is a legal obligation, and it may itself be the erasure request.
 
 ## Keycloak
 

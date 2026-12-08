@@ -1,6 +1,6 @@
 # Team structure report
 
-`core-backend team-structure-report` reads the realm's Group tree and core's own records once, before team delegation is switched on (`TEAM_DELEGATION=on`, [team-delegation.md](team-delegation.md)), and lists what delegation would get wrong (sky_lab_genel `.scratch/ekip-yetki-devri`, ticket 03; SPEC §11). With `-seed-retired` it also writes to `retired_team_codes` the Team codes that are named somewhere but held by no Group ([team-codes.md](team-codes.md#retired-codes)), which is a condition for switching delegation on (review of #227, Y2).
+`core-backend team-structure-report` reads the realm's Group tree and core's own records once, before team delegation is switched on (`TEAM_DELEGATION=on`, [team-delegation.md](team-delegation.md)), and lists what delegation would get wrong. With `-seed-retired` it also writes to `retired_team_codes` the Team codes that are named somewhere but held by no Group ([team-codes.md](team-codes.md#retired-codes)), which is a condition for switching delegation on (review of #227, Y2).
 
 It prints Group paths, Group ids, Team codes, role names and counts, never a person: section (a) counts members, it does not list them.
 
@@ -25,7 +25,7 @@ Keycloak reads (all `GET`, the service account's `query-groups`, `view-users`, `
 
 | | What | Why it matters |
 |---|---|---|
-| (a) | Groups named like a Privileged root's last segment (`ADMIN`, `YK`, `DK`) outside the roots, with direct member counts | Their members are not Privileged since ticket 01: rename them or map their roles (SPEC S12) |
+| (a) | Groups named like a Privileged root's last segment (`ADMIN`, `YK`, `DK`) outside the roots, with direct member counts | Their members are not Privileged since only the roots' paths count ([authz-roles.md](authz-roles.md)): rename them or map their roles |
 | (b) | `LIDERLER`/`KOORDINATORLER` not right under a Team, or with Groups under them | Not a Leader group: no Leader is made by it |
 | (b') | Names that, trimmed and in capitals, start like a Leader group's but are not one (`LIDERLER-ESKI`, `liderler`) | Only Privileged manages them and what is under them |
 | (c) | Codes more than one Group holds, case and blanks aside (Leader groups and the Privileged roots aside) | A Leader could add someone to the other team's Group of the same name (`ownerLevels` matches by name). Delegation gate |
@@ -34,7 +34,7 @@ Keycloak reads (all `GET`, the service account's `query-groups`, `view-users`, `
 | (f) | Teams more levels below their top Team than `TEAM_SUBTEAM_DEPTH_LIMIT`, or with a longer path than `TEAM_PATH_LENGTH_LIMIT` | Moves and creates there are refused (`depth_limit`) |
 | (g) | Top Teams without a Leader group | Delegation gives nobody their management; a Sub-team without one is managed by the Leaders above |
 | (i) | Names with a `/` | The token carries the path unescaped: a Group `YK/BASKAN` under `/UYELER` reads as `/UYELER/YK/BASKAN`, marked when that is under a Privileged root or another Group's path. Delegation gate |
-| (j) | The direct client role mappings of the members' tree, every area, every Team and every Sub-team's Leader group (top Teams' Leader groups aside), each with its class (`authz.ClassifyRole`: app, admin, unclassified); an app role that holds a protecting role as a composite says which. `!` marks admin, unclassified and such composites | Before delegation the list is clean or Yusuf leaves each `!` row knowingly (`cms:access`/`content:write` on a Site client, `client:admin`: ADR 0065 annex). Realm roles are in (e) |
+| (j) | The direct client role mappings of the members' tree, every area, every Team and every Sub-team's Leader group (top Teams' Leader groups aside), each with its class (`authz.ClassifyRole`: app, admin, unclassified); an app role that holds a protecting role as a composite says which. `!` marks admin, unclassified and such composites | Before delegation the list is clean or Yusuf leaves each `!` row knowingly (`cms:access`/`content:write` on a Site client, `client:admin`: [ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md) annex). Realm roles are in (e) |
 | (h) | Codes core's records (and the `-codes` lists) name that no Group holds, compared without case and blanks, each with what names it (`core:event`, `core:certificate`, `core:certificate_template`, `core:certificate_template_binding`, or the list's source) and whether it is retired already | `-seed-retired` writes the ones to retire; list lines that are no code are shown as skipped |
 
 The last lines are the delegation gate, `(c) n, (i) n` (both 0 or every row decided), and what the seed did.

@@ -6,7 +6,7 @@ how many rows wait, how long the oldest has been due, and every delivery a
 worker gave up on. A transactional outbox keeps trying until it succeeds or
 gives up by design; these families make both the wait and the giving up
 visible before and when they happen (RabbitMQ conformance audit,
-2026-12-04, S8). Code: `internal/outbox`.
+2026-12-04). Code: `internal/outbox`.
 
 Each outbox's own counters and backlog gauges (in its own document) stay as
 they are; these families are added beside them.
@@ -107,8 +107,8 @@ waiting and counts as pending until its kind is on again.
 
 ## Not covered
 
-- `communication_tracking_withdrawals`: no worker since B9
-  (docs/communication-preferences.md); core queues none and delivers none.
+- `communication_tracking_withdrawals`: no worker since every mail is tracked (2026-11-24,
+  docs/communication-preferences.md); core queues none and delivers none.
 - `account_deletion_outbox`: nothing publishes it.
 - `account_deletion_requests`: the erasure saga, with its own watchdog
   (`skylab_account_erasure_*`, docs/account-lifecycle.md).

@@ -1,6 +1,6 @@
 # The new Ticket's Notification (`event.ticket-created`)
 
-iletişim-servisi 06; ADR 0070 (core says what happened and to whom, SkyNotify
+iletişim-servisi 06; [ADR 0070](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0070-communication-is-one-service-core-says-what-and-to-whom-the-service-picks-the-channel.md) (core says what happened and to whom, SkyNotify
 says by which channel and with which text). A person whose Ticket was just
 written is told that it is there: by the in-app inbox and by e-mail, as
 SkyNotify's Notification type `event.ticket-created` says. Until this release
@@ -27,13 +27,13 @@ are dropped. A draft's Tickets are told of later only if the organizer asks
 when publishing it (below). A Walk-in at the door
 ([walk-in.md](walk-in.md)) writes a guest Ticket and is told as Guest apply
 is: the person needs the Ticket for the Sessions' attendance QR and their
-certificate (Yusuf, 2026-11-26; ADR 0093).
+certificate (Yusuf, 2026-11-26; [ADR 0093](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0093-door-staff-register-a-walk-in-at-the-door-and-the-ticket-mail-goes.md)).
 
 ## Publishing a draft
 
 The worker drops a draft's row at its first pass, so a Ticket written while
 the Event was a draft would never be told of. The publish dialog asks (Yusuf,
-2026-11-22, K3): `POST /v1/events/{id}/publish` with
+2026-11-22): `POST /v1/events/{id}/publish` with
 `{"notifyTicketHolders": true}` queues a `ticket_notifications` row for each
 of the Event's Tickets in the transaction that publishes it (a row still
 queued stays as it is; [event-drafts.md](event-drafts.md#publish-and-unpublish)).
@@ -94,7 +94,7 @@ Ticket insert ──(same statement)──▶ ticket_notifications ──▶ wor
   variable is always sent, since SkyNotify renders the inbox text with
   `missingkey=error`. `EventId` fills the inbox
   item's link (`/events/{{.EventId}}` in SkyNotify's type text).
-- **The Ticket's own three** (ADR 0082; bilet-qr-ve-pdf ticket 04), while
+- **The Ticket's own three** ([ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md)), while
   `TICKET_PAGE_URL` is set ([ticket-page.md](ticket-page.md)), to a member
   and a guest alike:
   - `TicketUrl`: the Ticket's page, the "Biletini aç" button. The link is a
@@ -122,8 +122,8 @@ Ticket insert ──(same statement)──▶ ticket_notifications ──▶ wor
 
 ## The PDF ticket with the mail (`TICKET_PDF_ATTACHMENT`)
 
-bilet-qr-ve-pdf ticket 09; ADR 0082 decision 6; SkyNotify README "Posta eki"
-(skynotify-backend #136). While `TICKET_PDF_ATTACHMENT=on` the worker draws
+The ticket may go with its mail as a PDF ([ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md); SkyNotify README "Posta eki",
+skynotify-backend #136). While `TICKET_PDF_ATTACHMENT=on` the worker draws
 the Ticket's PDF ([ticket-page.md](ticket-page.md), the one
 `GET /v1/public/tickets/<key>/pdf` gives) just before each send, and it goes
 with the e-mail as a Mail attachment, to a member and a guest alike:
@@ -174,7 +174,7 @@ Turning it on: SkyNotify with attachment support in production (#136, the
 and a redeploy. The startup line then ends `…, PDF attachment on` (`…, PDF
 attachment off` while it is off; `TICKET_PDF_ATTACHMENT is on but there is
 no Gotenberg` without a renderer). The first week after, look at the bounce
-count of the ticket mail (ADR 0073 report).
+count of the ticket mail ([ADR 0073](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0073-skymail-reads-bounces-from-its-own-sender-mailboxes-and-one-permanent-failure-suppresses.md) report).
 
 Rollback: `TICKET_PDF_ATTACHMENT=off` (or unset) and a redeploy: the mail
 goes without the file, as before. Nothing is stored, nothing to migrate; the
