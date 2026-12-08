@@ -269,7 +269,8 @@ handled, and `core.keycloak`'s events only wake a fresh read.
 The publisher sets it from the request that caused the event (Forms: .NET's
 `Activity.Current` when its id is W3C), and leaves it out in background work;
 `tracestate` is not used. Keycloak's events (`core.keycloak`) do not carry it:
-Keycloak publishes after its commit, outside the request. Passing it on as a `traceparent`
+Keycloak's relay publishes them in the background after the commit, outside
+the request. Passing it on as a `traceparent`
 header when a handler calls another service is not done yet.
 
 ## `core.keycloak`: Keycloak's events
@@ -319,9 +320,14 @@ and auth details are dropped when the provider still sends them, and fields
 it does not know are ignored.
 
 An event only wakes something: what changes is decided on a fresh read of
-Keycloak, the order of events does not matter, and an event that was lost
-(Keycloak publishes after its commit, without an outbox; [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)) is
-caught by the periodic passes, which stay. The handler:
+Keycloak, and the order of events does not matter. Keycloak does not lose
+them: its provider writes each event to an outbox in the transaction of the
+change and publishes it with publisher confirms, retrying until the broker
+confirms (provider 3.6.0, in production since 2026-12-05). A retry can hand
+the same event over twice with the same id; `consumed_events` drops the
+second. The periodic passes stay, for the changes Keycloak raises no event
+about and, in production, for Group memberships: `GROUP_MEMBERSHIP` is not
+published there yet (`KK_TO_RMQ_ADMIN_RESOURCES=USER,GROUP`). The handler:
 
 - **Wakes the user sync** ([user-sync.md](user-sync.md)) on the user events
   above and an admin's `USER` `CREATE`, `UPDATE` or `DELETE`: it reads
@@ -356,7 +362,8 @@ caught by the periodic passes, which stay. The handler:
   `EVENTS_PUBLISH_ENABLED=true` ([core-events.md](core-events.md)): the
   person of a user event above, of an admin's `USER` event and of an admin
   `GROUP_MEMBERSHIP` event (a person added to or removed from a Group;
-  the provider publishes it and ops bind
+  the provider publishes it once `KK_TO_RMQ_ADMIN_RESOURCES` includes it,
+  not yet in production, and ops bind
   `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.*`), in the event's
   transaction; a `GROUP DELETE` brings the hourly pass forward.
 
