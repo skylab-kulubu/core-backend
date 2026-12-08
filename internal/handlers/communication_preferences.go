@@ -10,6 +10,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 )
 
 // CommunicationPreferenceHandler serves the Announcement preference
@@ -31,7 +32,7 @@ func communicationPreferenceError(c fiber.Ctx, err error) error {
 	case errors.Is(err, commpref.ErrDisabled):
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "communication_preferences_unavailable")
 	case errors.Is(err, commpref.ErrTeamsUnavailable):
-		log.Printf("communication preferences: %v", err)
+		obslog.Printf(c.Context(), log.Default(), "communication preferences: %v", err)
 		c.Set(fiber.HeaderRetryAfter, "30")
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "communication_preference_teams_unavailable")
 	case errors.Is(err, commpref.ErrUnknownTeam):
@@ -43,7 +44,7 @@ func communicationPreferenceError(c fiber.Ctx, err error) error {
 	case errors.Is(err, commpref.ErrSubjectInactive):
 		return problemCode(c, fiber.StatusForbidden, "Forbidden", "communication_preference_subject_inactive")
 	}
-	log.Printf("communication preferences: %v", err)
+	obslog.Printf(c.Context(), log.Default(), "communication preferences: %v", err)
 	return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
 }
 
@@ -358,7 +359,7 @@ func (h *CommunicationPreferenceHandler) Unsubscribe(c fiber.Ctx) error {
 		case errors.Is(err, commpref.ErrLink):
 			return c.Status(fiber.StatusBadRequest).SendString("invalid link")
 		}
-		log.Printf("communication preferences: one-click unsubscribe: %v", err)
+		obslog.Printf(c.Context(), log.Default(), "communication preferences: one-click unsubscribe: %v", err)
 		return c.Status(fiber.StatusInternalServerError).SendString("error")
 	}
 	if err != nil {
@@ -390,7 +391,7 @@ func unsubscribeErrorPage(c fiber.Ctx, err error) error {
 			Title: "Bağlantı geçersiz", Lines: []string{"Bu bağlantı geçersiz. E-postadaki bağlantıyı eksiksiz açtığından emin ol."},
 		})
 	}
-	log.Printf("communication preferences: unsubscribe: %v", err)
+	obslog.Printf(c.Context(), log.Default(), "communication preferences: unsubscribe: %v", err)
 	return renderPage(c, fiber.StatusInternalServerError, page{
 		Title: "Bir sorun oldu", Lines: []string{"İşlem tamamlanamadı. Lütfen biraz sonra yeniden dene."},
 	})

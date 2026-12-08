@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -50,6 +51,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/mapregion"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/media/readlinksubject"
@@ -58,6 +60,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/memlimit"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/news"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
@@ -79,6 +82,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 	"github.com/skylab-kulubu/core-backend/internal/usersync"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 func main() {
@@ -148,6 +152,18 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == instagramImportCommandName {
 		os.Exit(runInstagramImport(os.Args[2:], os.Getenv, os.Stdout))
 	}
+	// The observability contract (docs/observability.md): one JSON object
+	// per log line on stdout (slog, and the log package's lines through
+	// obslog's bridge), and OpenTelemetry tracing from the OTEL_*
+	// variables; without OTEL_EXPORTER_OTLP_ENDPOINT no span leaves the
+	// process. Before anything logs.
+	logHandler := obs.NewLogHandler(os.Stdout, obs.LogOptions{Service: serviceName})
+	slog.SetDefault(slog.New(logHandler))
+	obslog.Install(logHandler)
+	shutdownTracing, err := obs.Setup(context.Background(), obs.Config{ServiceName: serviceName})
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// A soft memory limit under the container's, so the collector works
 	// harder near it instead of the kernel killing core
 	// (docs/memory-limit.md). Set first: startup allocates too.
@@ -155,14 +171,14 @@ func main() {
 	log.Printf("memory limit: %s", memory)
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
-		log.Fatal("DATABASE_URL is required")
+		obslog.Fatal("DATABASE_URL is required")
 	}
 	// A proxy list that cannot be read stops startup: continuing would either
 	// believe a header any caller can write or stop believing the real proxy,
 	// and both are silent until someone reads the recorded addresses.
 	trustedProxies, err := clientip.RangesFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	log.Printf("trusted proxy ranges: %s", trustedProxies)
 
@@ -195,11 +211,11 @@ func main() {
 
 	pool, err := pgxpool.New(context.Background(), databaseURL)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	defer pool.Close()
 	if err := migrate.Apply(context.Background(), pool); err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	// GET /v1/ready and the container's health check (internal/health):
 	// the database answers, on a connection of readiness's own, and the
@@ -207,7 +223,7 @@ func main() {
 	// only after this point.
 	readinessDatabase, err := openReadinessDatabase(databaseURL)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	defer readinessDatabase.Close()
 	readiness := health.NewReadiness(readinessDatabase, health.Options{Logf: log.Printf})
@@ -217,7 +233,7 @@ func main() {
 	// nothing until the mode is switched.
 	roleMode, err := authz.ParseRoleMode(os.Getenv(authz.RoleModeEnv))
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	log.Printf("authz role mode: %s (%s)", roleMode, authz.RoleModeEnv)
 	// The Group paths whose members, and their subgroups', are Privileged
@@ -225,14 +241,14 @@ func main() {
 	// read stops startup.
 	privilegedRoots, err := authz.PrivilegedRootsFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	log.Printf("authz privileged roots: %s (%s)", strings.Join(privilegedRoots, ", "), authz.PrivilegedRootsEnv)
 	// The Privileged roots whose members only read (docs/authz-roles.md,
 	// grup-yonetimi GY1): DK's unless set; "none" lets them write again.
 	privilegedReaderRoots, err := authz.PrivilegedReaderRootsFromEnv(os.Getenv, privilegedRoots)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	log.Printf("authz privileged reader roots: %s (%s)", strings.Join(privilegedReaderRoots, ", "), authz.PrivilegedReaderRootsEnv)
 	// Whether Leaders manage their Teams through core
@@ -240,18 +256,18 @@ func main() {
 	// stops startup.
 	teamDelegation, err := authz.ParseTeamDelegation(os.Getenv(authz.TeamDelegationEnv))
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	teamDelegationOptions, err := identity.TeamDelegationOptionsFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	log.Printf("team delegation: %s (%s)", map[bool]string{false: "off", true: "on"}[teamDelegation], authz.TeamDelegationEnv)
 	// Whether Leaders change a Sub-team's code too: off unless set, so
 	// only Privileged does (docs/team-delegation.md "Team structure").
 	leaderTeamCodes, err := authz.ParseLeaderTeamCodes(os.Getenv(authz.LeaderTeamCodesEnv))
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	log.Printf("team delegation leader codes: %s (%s)", map[bool]string{false: "off", true: "on"}[leaderTeamCodes], authz.LeaderTeamCodesEnv)
 	// The panel's app assignments (docs/app-assignments.md): off unless
@@ -259,11 +275,11 @@ func main() {
 	// anything but app roles, stops startup.
 	appAssignments, err := authz.ParseAppAssignments(os.Getenv(authz.AppAssignmentsEnv))
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	apps, err := authz.LoadApps()
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	log.Printf("app assignments: %s (%s), %d apps", map[bool]string{false: "off", true: "on"}[appAssignments], authz.AppAssignmentsEnv, len(apps))
 	// The team workspace (TEAM_WORKSPACE, docs/team-workspace.md, ADR
@@ -271,7 +287,7 @@ func main() {
 	// need team delegation; a value core cannot read stops startup.
 	workspaceConfig, err := workspace.ConfigFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	// News (NEWS_WORKFLOW, docs/news-workflow.md, ADR 0099): off unless
 	// set. Its Leaders are Team managers, so on needs team delegation; a
@@ -279,22 +295,22 @@ func main() {
 	// startup.
 	newsMode, err := news.ModeFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	newsSurfaces, err := news.LoadSurfaces()
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	// The sandbox's sites live elsewhere (NEWS_SURFACE_ROOTS): the
 	// canonical addresses the publisher writes follow them.
 	if newsSurfaces, err = newsSurfaces.WithRoots(os.Getenv(news.SurfaceRootsEnv)); err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	// The apps launcher's catalogue (docs/shell.md): one that does not
 	// read stops startup.
 	shellCatalogue, err := shell.LoadCatalogue()
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	authzPolicy := authz.DefaultPolicy()
 	authzPolicy.RoleMode = roleMode
@@ -323,18 +339,18 @@ func main() {
 	// upload later.
 	mediaPurposes, err := media.LoadCatalogue()
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	blobs, cdnBase, err := media.BlobAndCDN(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	// Every Media address core builds without a base of its own (Event
 	// resources, team rosters) uses the configured one too.
 	media.UsePublicBase(cdnBase)
 	imageAddressMode, err := media.ImageAddressModeFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	// And their image sizes (media.ConfiguredAddresses) point where the
 	// Media's own do.
@@ -346,7 +362,7 @@ func main() {
 	// is down never stops core.
 	privateConfig, err := media.PrivateConfigFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	var privateStorage *media.PrivateStorage
 	var privateMedia *media.PrivateMedia
@@ -368,7 +384,7 @@ func main() {
 	blobs = media.Buckets{Public: publicBlobs, Private: privateStorage}
 	mediaPurgeConfig, err := media.BlobPurgeConfigFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	// The periodic destruction run (RETENTION_SWEEP_MODE, ADR-0062,
 	// docs/retention-sweep.md): off unless set. Its mode also decides the
@@ -376,22 +392,22 @@ func main() {
 	// Media access log, which only apply makes longer.
 	retentionConfig, err := retention.ConfigFromEnv(os.Getenv, mediaPurgeConfig.RecoveryWindow)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	uploadStagingConfig, err := media.UploadStagingConfigFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	uploadLimits, err := media.UploadLimitsFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	// Direct upload has its own budget, apart from single-step uploads
 	// (decision Q23). It needs R2's multipart upload; a core without R2
 	// answers it with 503 direct_upload_unavailable.
 	directUploadLimits, err := media.DirectUploadLimitsFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	directUploads := media.DirectUploadConfig{Limiter: media.NewDirectUploadLimiter(directUploadLimits, time.Now)}
 	if r2, ok := publicBlobs.(*media.R2); ok {
@@ -402,14 +418,14 @@ func main() {
 	// What this side opens by Direct upload: the catalogue is the same file
 	// on sandbox and production, so each side switches its purposes on.
 	if directUploads.Purposes, err = media.DirectUploadPurposesFromEnv(os.Getenv, mediaPurposes); err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	log.Printf("media direct upload purposes switched on: %v (MEDIA_DIRECT_UPLOAD_PURPOSES)", directUploads.Purposes)
 	// The products whose service accounts may attach Media; a product
 	// without one keeps its purposes closed.
 	serviceClients, err := authz.ServiceClientsFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	log.Printf("media service attach: products with a service client: %v", serviceClients.Products())
 	// CDN cache purge (MEDIA_CDN_PURGE_*, docs/media-lifecycle.md): every
@@ -427,7 +443,7 @@ func main() {
 	// scanning).
 	scanConfig, err := media.ScanConfigFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	var mediaScans media.ScanQueue
 	if scanConfig.Enabled() {
@@ -440,7 +456,7 @@ func main() {
 			Limits: scanConfig.Limits,
 		})
 		if err != nil {
-			log.Fatal(err)
+			obslog.Fatal(err)
 		}
 		// Before the startup line below, which the ClamAV wizard reads as
 		// the last line starting "media scan: ". The wizard also reads this
@@ -461,7 +477,7 @@ func main() {
 	if r2, ok := publicBlobs.(*media.R2); ok {
 		faststartWorker, err := media.NewFaststartWorker(media.FaststartWorkerConfig{Store: mediaStore, Storage: r2})
 		if err != nil {
-			log.Fatal(err)
+			obslog.Fatal(err)
 		}
 		worker("media faststart", faststartWorker.Run(workers, log.Printf))
 		directUploads.Faststart = faststartWorker
@@ -479,7 +495,7 @@ func main() {
 	// together they hold at most its slots of decoded images in memory.
 	decodeConfig, err := media.DecodeBudgetConfigFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	decodeBudget := media.NewDecodeBudget(decodeConfig)
 	log.Printf("media decode budget: %s", decodeBudget)
@@ -496,18 +512,18 @@ func main() {
 	// none.
 	frameAddr, err := media.FrameAddrFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	if r2, ok := publicBlobs.(*media.R2); ok && frameAddr != "" {
 		frameClient, err := mediaframe.NewClient(frameAddr)
 		if err != nil {
-			log.Fatal(err)
+			obslog.Fatal(err)
 		}
 		frameWorker, err := media.NewFrameWorker(media.FrameWorkerConfig{
 			Store: mediaStore, Storage: r2, Frames: frameClient, Catalogue: mediaPurposes, DecodeBudget: decodeBudget,
 		})
 		if err != nil {
-			log.Fatal(err)
+			obslog.Fatal(err)
 		}
 		worker("media frames", frameWorker.Run(workers, log.Printf))
 		log.Printf("media frames: on (frame service at %s)", frameAddr)
@@ -558,10 +574,10 @@ func main() {
 	if keycloakConfigured {
 		keycloakConfig, missing, err := keycloakFromEnv(os.Getenv)
 		if len(missing) > 0 {
-			log.Fatalf("%s required with KEYCLOAK_URL", strings.Join(missing, ", "))
+			obslog.Fatalf("%s required with KEYCLOAK_URL", strings.Join(missing, ", "))
 		}
 		if err != nil {
-			log.Fatal(err)
+			obslog.Fatal(err)
 		}
 		if keycloakConfig.AdminURL != "" {
 			log.Printf("keycloak admin REST: KEYCLOAK_ADMIN_URL %s (tokens are still verified against KEYCLOAK_URL's issuer)", keycloakConfig.AdminURL)
@@ -605,7 +621,7 @@ func main() {
 	// cannot read stops startup.
 	directUserRoles, err := identity.DirectUserRolesFromEnv()
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	log.Printf("direct user roles: %s (%s)", map[bool]string{false: "off", true: "on"}[directUserRoles], identity.DirectUserRolesEnv)
 	// Whether a member without users:read may find Forms' seat holders
@@ -614,7 +630,7 @@ func main() {
 	// startup.
 	memberSeatSearch, err := identity.MemberSeatSearchFromEnv()
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	log.Printf("members' seat search: %s (%s)", map[bool]string{false: "off", true: "on"}[memberSeatSearch], identity.MemberSeatSearchEnv)
 	if privateMedia != nil {
@@ -644,7 +660,7 @@ func main() {
 	// A hint for the admin panel, never an authorization.
 	cmsSites, err := editablesites.SitesFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	var editableSites *editablesites.Sites
 	switch {
@@ -668,7 +684,7 @@ func main() {
 	base, realm := keycloakRealmFromEnv(os.Getenv)
 	jwksURL, issuer := tokenVerificationFromEnv(os.Getenv)
 	if jwksURL != "" && issuer == "" {
-		log.Fatal("cannot derive JWT issuer; set KEYCLOAK_URL and KEYCLOAK_REALM")
+		obslog.Fatal("cannot derive JWT issuer; set KEYCLOAK_URL and KEYCLOAK_REALM")
 	}
 	if jwksURL != "" && issuer != "" {
 		v := authn.NewJWKS(jwksURL)
@@ -703,7 +719,7 @@ func main() {
 
 	gateConfig, err := accessgate.ConfigFromEnv(os.Getenv, issuer)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	var gate *accessgate.RedisGate
 	var gateClose []closing
@@ -712,7 +728,7 @@ func main() {
 	if gateConfig.Mode == accessgate.ModeEnforce {
 		redisClient, err := accessgate.NewRedisClient(gateConfig)
 		if err != nil {
-			log.Fatal(err)
+			obslog.Fatal(err)
 		}
 		defer redisClient.Close()
 		gateClose = []closing{{name: "the access gate's Redis client", close: func() { _ = redisClient.Close() }}}
@@ -733,7 +749,7 @@ func main() {
 				waitStopped(workersStopped, time.Now().Add(shutdownTimeout), log.Printf)
 				return
 			}
-			log.Fatal(err)
+			obslog.Fatal(err)
 		}
 		cancelBootstrap()
 		account.MaintainAccessProjection(workers, accessProjector, reconciler, time.Minute, func(err error) {
@@ -746,7 +762,7 @@ func main() {
 	// erasure step still deletes a person's rows by account and address.
 	consentConfig, err := consent.ConfigFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	consents := consent.NewService(pool, consentConfig, nil)
 	if keycloakConfigured {
@@ -778,7 +794,7 @@ func main() {
 	// removed once a day.
 	communicationPreferenceConfig, err := commpref.ConfigFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	communicationPreferenceStore := commpref.NewPostgresStore(pool)
 	communicationPreferences := commpref.NewService(communicationPreferenceConfig, communicationPreferenceStore, dir, privilegedRoots)
@@ -789,7 +805,7 @@ func main() {
 	// COMMUNICATION_TRACKING_WITHDRAWAL_URL is not read.
 	trackingMode, err := commpref.TrackingModeFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	communicationPreferences.SetTrackingMode(trackingMode)
 	log.Print(commpref.TrackingStartupLine(trackingMode))
@@ -798,7 +814,7 @@ func main() {
 	// person's rows.
 	appPreferenceConfig, err := apppref.ConfigFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	appPreferences := apppref.NewService(appPreferenceConfig, apppref.NewPostgresStore(pool))
 	// The daily deleted people cleanup takes their App preferences too.
@@ -816,7 +832,7 @@ func main() {
 	// NEWS_AUDIENCE_PRIVATE_VISIBILITY=on (ADR 0067 karar 3, second step).
 	privateVisibility, err := commpref.PrivateVisibilityFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	var newsAudience *commpref.Audience
 	if audienceDirectory, ok := dir.(commpref.AudienceDirectory); ok {
@@ -831,7 +847,7 @@ func main() {
 	// addresses are read from Keycloak in bulk on demand, never per address.
 	ytuIdentityProvider, err := commpref.YTUIdentityProviderFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	var recipients *commpref.Recipients
 	if addressDirectory, ok := dir.(commpref.AddressDirectory); ok {
@@ -874,7 +890,7 @@ func main() {
 	// cannot withdraw.
 	walletConfig, err := skypass.GoogleWalletConfigFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	var walletAPI skypass.GoogleWalletAPI
 	if walletConfig.Enabled {
@@ -887,18 +903,18 @@ func main() {
 
 	workerEnabled, erasureConfig, err := accountErasureStartup(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	if err := validateAccountErasureGate(workerEnabled, gateConfig.Mode); err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	selfDeletionConfig, err := accountSelfDeletionConfig(os.Getenv, workerEnabled)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	selfDeletion, err := account.NewSelfDeletion(users, accessProjector, selfDeletionConfig)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	var erasureGauges *account.ErasureGauges
 	if workerEnabled {
@@ -931,7 +947,7 @@ func main() {
 		deletionNotices, err := accountDeletionNotices(os.LookupEnv, users,
 			newSkyNotify(base, realm, os.Getenv("KEYCLOAK_CLIENT_ID"), os.Getenv("KEYCLOAK_CLIENT_SECRET"), os.Getenv("SKYNOTIFY_URL"), skyNotifyTimeout))
 		if err != nil {
-			log.Fatal(err)
+			obslog.Fatal(err)
 		}
 		log.Printf("account deletion notices: %s", deletionNotices)
 		worker("account erasure worker", account.Maintain(
@@ -970,14 +986,14 @@ func main() {
 		if raw := os.Getenv("SKYNOTIFY_WELCOME_TEMPLATE_ID"); raw != "" {
 			tid, err := uuid.Parse(raw)
 			if err != nil {
-				log.Fatal("SKYNOTIFY_WELCOME_TEMPLATE_ID must be a UUID")
+				obslog.Fatal("SKYNOTIFY_WELCOME_TEMPLATE_ID must be a UUID")
 			}
 			sky.TemplateID = tid
 		}
 		if raw := os.Getenv("SKYNOTIFY_CERTIFICATE_TEMPLATE_ID"); raw != "" {
 			tid, err := uuid.Parse(raw)
 			if err != nil {
-				log.Fatal("SKYNOTIFY_CERTIFICATE_TEMPLATE_ID must be a UUID")
+				obslog.Fatal("SKYNOTIFY_CERTIFICATE_TEMPLATE_ID must be a UUID")
 			}
 			sky.CertificateTemplateID = tid
 		}
@@ -999,7 +1015,7 @@ func main() {
 	// replicas (a database advisory lock).
 	userSyncConfig, err := usersync.ConfigFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	var userSync httpx.UserSync
 	switch {
@@ -1036,20 +1052,20 @@ func main() {
 	// A member's feedback mail as a Notification (inbox and e-mail), ticket 13.
 	feedbackNotification, err := feedbackNotificationOn(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	worker("feedback mail", startFeedbackMail(workers, feedbackNotification, feedbackInvites, tickets, users, events, sky, log.Printf))
 	// The new Ticket's Notification (docs/ticket-created-notification.md):
 	// SkyNotify tells the holder by inbox and e-mail.
 	ticketNotificationOn, err := ticketCreatedNotificationOn(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	// The ticket page (docs/ticket-page.md): TICKET_PAGE_URL unset makes no
 	// link; the public routes answer either way.
 	ticketPageConfig, err := ticket.PageConfigFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	if ticketPageConfig.URL == "" {
 		log.Printf("ticket page: no link (%s unset)", ticket.PageURLEnv)
@@ -1060,25 +1076,25 @@ func main() {
 	// SkyNotify tells its Ticket holders by inbox and e-mail.
 	eventUpdatedOn, err := eventUpdatedNotificationOn(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	// Its other details, when the editor says to tell (event.changed).
 	eventChangedOn, err := eventChangedNotificationOn(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	worker("event updated notification", startEventUpdatedNotification(workers, eventUpdatedOn, eventChangedOn, events, eventupdatenotify.NewPostgresQueue(pool), tickets, users, sky, ticketPageConfig, log.Printf))
 	// A person added to an Event's door staff (docs/door-staff-mail.md).
 	doorStaffMail, err := doorStaffMailOn(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	worker("door staff mail", startDoorStaffMail(workers, doorStaffMail, events, doorstaffmail.NewPostgresQueue(pool), users, sky, strings.TrimSpace(os.Getenv("PANEL_URL")), log.Printf))
 	// A team or person added to, or removed from, an Event's Co-organizers
 	// (docs/co-organizers.md#mails).
 	coOrganizerMail, err := coOrganizerMailOn(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	worker("co-organizer mail", startCoOrganizerMail(workers, coOrganizerMail, events, coorganizermail.NewPostgresQueue(pool), users,
 		coorganizermail.DirectoryLeaders{Teams: teamTree, Directory: dir, LeaderSubgroups: authzPolicy.LeaderSubgroups},
@@ -1091,22 +1107,22 @@ func main() {
 
 	passKey, err := loadSkyPassKey(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 
 	doorQR, err := doorQRGate(os.Getenv, passKey)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	doorQRLimits, err := handlers.DoorQRLimitsFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	log.Printf("guest check-in failures: %d per address, %d per address and e-mail a minute",
 		doorQRLimits.GuestFailuresPerClient, doorQRLimits.GuestFailuresPerEmail)
 	ticketQR, err := ticketQRSigner(os.Getenv, passKey)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	doorScans := &ticket.DoorScanMetrics{}
 	// The Team audit record (docs/team-audit.md): Group writes, and the
@@ -1129,7 +1145,7 @@ func main() {
 	// page's PDF, drawn by the worker just before each send.
 	ticketPDFAttachment, err := ticketPDFAttachmentOn(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	var ticketMailPDF ticketnotify.PDFs
 	switch {
@@ -1141,7 +1157,7 @@ func main() {
 	// The waiting list's mails (docs/event-capacity.md), on the same queue.
 	ticketStatusMail, err := ticketStatusMailOn(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	worker("ticket notification", startTicketCreatedNotification(workers, ticketNotificationOn, ticketStatusMail, tickets, ticketnotify.NewPostgresQueue(pool), events, users, sky,
 		ticketPageConfig, os.Getenv("PUBLIC_API_ORIGIN"), ticketMailPDF, log.Printf))
@@ -1149,7 +1165,7 @@ func main() {
 	// SkyNotify tells its Ticket holders by inbox and e-mail.
 	eventReminder, err := eventReminderFromEnv(os.Getenv, os.LookupEnv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	worker("event reminder", startEventReminder(workers, eventReminder, eventreminder.NewPostgresQueue(pool), events, tickets, users, sky,
 		ticketPageConfig, os.Getenv("PUBLIC_API_ORIGIN"), log.Printf))
@@ -1157,7 +1173,7 @@ func main() {
 	// first entry, "katılımın alındı" on each Session Check-in.
 	attendanceMail, err := attendanceMailFromEnv(os.Getenv, os.LookupEnv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	worker("attendance mail", startAttendanceMail(workers, attendanceMail, tickets, attendancemail.NewPostgresQueue(pool), events, users, sky, log.Printf))
 	var eventMapMetrics interface{ Prometheus() string }
@@ -1169,7 +1185,7 @@ func main() {
 	// read from storage just before each send.
 	certificatePDFAttachment, err := certificatePDFAttachmentOn(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	if certificatePDFAttachment {
 		log.Printf("certificate mail: PDF attachment on")
@@ -1230,6 +1246,17 @@ func main() {
 	worker("certificate auto finalize", certificate.MaintainAutoFinalize(workers, certSvc, time.Minute, func(err error) {
 		log.Printf("certificate auto finalize: %v", err)
 	}))
+	// The mail outbox (docs/mail-outbox.md): the contact consent's confirm
+	// link and the auto-finalized mail are written in the transaction that
+	// makes them owed and sent from here under an Idempotency-Key, retried
+	// while SkyNotify is down. A grant that wrote one kicks the worker.
+	mailDeliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{mailoutbox.KindConsentConfirmation: consents}
+	if d, ok := certSvc.(mailoutbox.Deliverer); ok {
+		mailDeliverers[mailoutbox.KindCertificateAutoFinalized] = d
+	}
+	mailWorker := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(pool), mailDeliverers, log.Printf)
+	consents.SetKick(mailWorker.Kick)
+	worker("mail outbox", mailWorker.Run(workers, mailoutbox.DefaultInterval))
 	certificateMetrics, _ := certSvc.(interface{ Prometheus() string })
 	var lists mail.Lists
 	mailSnapshots := eventmail.NewPostgresSnapshotStore(pool)
@@ -1321,7 +1348,7 @@ func main() {
 	// unrecorded: core does not start.
 	raffleAudit, ok := ticketSvc.(ticket.EventAuditor)
 	if !ok {
-		log.Fatal("raffles: the ticket service opens no event audit rows")
+		obslog.Fatal("raffles: the ticket service opens no event audit rows")
 	}
 	raffles := &raffle.Service{
 		Store: raffle.NewPostgres(pool), Events: events, Authz: az, Attendance: certs, Audit: raffleAudit,
@@ -1381,7 +1408,7 @@ func main() {
 		Events: events, Store: dashboardStore, Home: dashboardStore, Seasons: seasons, Authz: az, Directory: dir,
 	})
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	// The Group writes of the identity routes go through the Team audit
 	// record (docs/team-audit.md): no row, no change. Beneath it, while
@@ -1425,10 +1452,10 @@ func main() {
 		rules: membershipterm.Rules{PrivilegedRoots: privilegedRoots, LeaderSubgroups: authzPolicy.LeaderSubgroups},
 	}, worker, log.Printf)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	if workspaceConfig.Enabled() && !delegation.On() {
-		log.Fatalf("%s=%s needs %s=on: the workspace's Leaders are Team managers", workspace.ModeEnv, workspaceConfig.Mode, authz.TeamDelegationEnv)
+		obslog.Fatalf("%s=%s needs %s=on: the workspace's Leaders are Team managers", workspace.ModeEnv, workspaceConfig.Mode, authz.TeamDelegationEnv)
 	}
 	log.Printf("team workspace: %s (%s)", workspaceConfig, workspace.ModeEnv)
 	var workspaceSvc *workspace.Service
@@ -1439,14 +1466,14 @@ func main() {
 			Files: &workspace.SubmissionFiles{Store: mediaStore, Linker: media.NewLinker(mediaStore), Links: mediaSvc},
 		})
 		if err != nil {
-			log.Fatal(err)
+			obslog.Fatal(err)
 		}
 		if workspaceConfig.Enabled() {
 			worker("team workspace series", workspaceSvc.Maintain(workers, workspace.JobInterval))
 		}
 	}
 	if newsMode == news.ModeOn && !delegation.On() {
-		log.Fatalf("%s=%s needs %s=on: the News's Leaders are Team managers", news.ModeEnv, newsMode, authz.TeamDelegationEnv)
+		obslog.Fatalf("%s=%s needs %s=on: the News's Leaders are Team managers", news.ModeEnv, newsMode, authz.TeamDelegationEnv)
 	}
 	log.Printf("news workflow: %s (%s), %d surfaces", newsMode, news.ModeEnv, len(newsSurfaces))
 	var newsSvc *news.Service
@@ -1454,7 +1481,7 @@ func main() {
 		newsStore := news.NewPostgresStore(pool)
 		newsInscribed, err := newsPublisher(os.Getenv, newsMode)
 		if err != nil {
-			log.Fatal(err)
+			obslog.Fatal(err)
 		}
 		newsSvc, err = news.NewService(news.Options{
 			Mode: newsMode, Store: newsStore, Dir: delegation, Authz: az,
@@ -1474,7 +1501,7 @@ func main() {
 			Names: news.AccountNames{Accounts: users},
 		})
 		if err != nil {
-			log.Fatal(err)
+			obslog.Fatal(err)
 		}
 		newsAuthors.svc = newsSvc
 		newsTeams.news = newsSvc
@@ -1516,7 +1543,7 @@ func main() {
 	// told as the panel's are, the management terms included.
 	consoleAudit, err := consoleAuditFromEnv(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	consoleAuditMetrics, consoleAuditStopped := startConsoleAudit(workers, consoleAudit, dir, pool, teamAudit,
 		teamMembership, managementTermsNotifier(terms), groupRolesNotice, log.Printf)
@@ -1532,7 +1559,7 @@ func main() {
 	// the mails ship with them.
 	coOrganizersWrite, err := coOrganizersWriteOn(os.Getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	log.Printf("event co-organizers: writes %s (EVENT_CO_ORGANIZERS_WRITE)", map[bool]string{false: "off", true: "on"}[coOrganizersWrite])
 	// The apps launcher of every product's header (docs/shell.md): the
@@ -1555,9 +1582,10 @@ func main() {
 		log.Print("apps launcher: Keycloak is not configured: only the apps everyone opens are answered")
 	}
 	app := httpx.New(httpx.Deps{
-		Users:        user.NewService(users, dir),
-		Identity:     identityService,
-		UserAccounts: userAccounts,
+		Observability: obs.NewHTTP(obs.HTTPOptions{}),
+		Users:         user.NewService(users, dir),
+		Identity:      identityService,
+		UserAccounts:  userAccounts,
 		Events: event.NewServiceWithOptions(events, az, event.ServiceOptions{
 			PublicBase:       cdnBase,
 			ImageAddressMode: imageAddressMode,
@@ -1654,23 +1682,27 @@ func main() {
 	}
 	ln, err := net.Listen("tcp4", ":"+addr)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
-	// Shutdown waits on the confirmation mails of contact consents too:
-	// each goes after its request was answered, its row already saying it
-	// was sent. Idle is asked after the requests have drained.
 	if err := serve(signals, app, ln, shutdownPlan{
 		Readiness:   readiness,
 		HTTPDrain:   httpDrainTimeout,
 		Total:       shutdownTimeout,
 		StopWorkers: stopWorkers,
-		Wait:        append(workersStopped, stopping{name: "contact consent confirmation mails", done: consents.Idle}),
+		Wait:        workersStopped,
 		Close: append(gateClose,
+			closing{name: "tracing", close: func() {
+				flush, cancel := context.WithTimeout(context.Background(), tracingFlushTimeout)
+				defer cancel()
+				if err := shutdownTracing(flush); err != nil {
+					log.Printf("shutdown: tracing: %v", err)
+				}
+			}},
 			closing{name: "the readiness database pool", close: readinessDatabase.Close},
 			closing{name: "the database pool", close: pool.Close}),
 		Logf: log.Printf,
 	}); err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	// serve closed what it could within the budget. A close still waiting
 	// (a pool with a connection in use) must not hold the process past
@@ -1694,7 +1726,7 @@ func sudoIntrospection(getenv func(string) string, issuer string) (authn.Introsp
 		URL:          issuer + "/protocol/openid-connect/token/introspect",
 		ClientID:     clientID,
 		ClientSecret: clientSecret,
-		HTTP:         &http.Client{Timeout: authn.DefaultIntrospectionTimeout},
+		HTTP:         &http.Client{Timeout: authn.DefaultIntrospectionTimeout, Transport: obs.Transport(nil)},
 		Timeout:      authn.DefaultIntrospectionTimeout,
 	}, true
 }
@@ -1840,7 +1872,7 @@ func newSkyNotify(base, realm, clientID, clientSecret, skyNotifyURL string, time
 	if missing && mail.MarkURLMissing() {
 		log.Print(mail.URLMissingLine)
 	}
-	client := &http.Client{Timeout: timeout}
+	client := &http.Client{Timeout: timeout, Transport: obs.Transport(nil)}
 	return &mail.SkyNotify{
 		BaseURL:    origin,
 		URLMissing: missing,
@@ -1980,7 +2012,7 @@ func newsPublisher(getenv func(string) string, mode news.Mode) (news.Inscribed, 
 	if !ok {
 		return nil, fmt.Errorf("%s needs KEYCLOAK_URL and KEYCLOAK_REALM: the publisher's token comes from core's realm", news.InscribedURLEnv)
 	}
-	client := &http.Client{Timeout: news.CallTimeout}
+	client := &http.Client{Timeout: news.CallTimeout, Transport: obs.Transport(nil)}
 	log.Printf("news publisher: on (%s, client %s)", news.InscribedURLEnv, config.ClientID)
 	return &news.HTTPInscribed{BaseURL: config.BaseURL, HTTP: client,
 		Tokens: &erasure.ClientCredentials{TokenURL: tokenURL, ClientID: config.ClientID, HTTP: client, Secret: config.Secret}}, nil

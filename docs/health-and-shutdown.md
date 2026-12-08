@@ -107,8 +107,8 @@ On SIGTERM (Docker's stop; SIGINT too, a second one kills at once) core:
    request in flight with `Connection: close`, and waits up to **20 s** for
    them; a request still open then is cut off (a single-step upload on a slow
    link can be);
-3. stops the background workers and waits for them, and for the contact
-   consent confirmation mails going, until **25 s** after the signal;
+3. stops the background workers and waits for them, until **25 s** after
+   the signal;
 4. closes the access gate's Redis client and the database pools, still within
    the 25 s, and exits.
 
@@ -130,11 +130,10 @@ taken up again, as after a crash. The other loops (backfills, the hourly
 retention deletes, the access projection, the erasure watchdog) are idempotent
 and only stopped.
 
-A contact consent's confirmation mail goes after the request that recorded it
-was answered, while its row already says it was sent; shutdown waits for it.
-A mail cut off all the same (SkyNotify slower than the deadline) leaves the grant
-pending, and the person's next request mails it again after
-`ConfirmationResend` (docs/contact-consents.md).
+A contact consent's confirmation mail and the auto-finalized mail wait in the
+mail outbox ([mail-outbox.md](mail-outbox.md)): a send the shutdown cuts short
+keeps its row, which another replica (or this one after its restart) takes up
+once its lease runs out, under the same Idempotency-Key.
 
 A stop signal during startup is acted on once startup is through (the
 migrations are not cut off halfway); during the access gate's reconciliation

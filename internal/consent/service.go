@@ -7,21 +7,21 @@ import (
 	"log"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 )
 
-// Mailer sends the confirmation mail of a pending grant through SkyNotify.
-// Sending is best effort: a mail that does not go leaves the grant pending.
-// The mail greets nobody by name: whoever typed the address may have typed
-// any name with it.
+// Mailer sends the confirmation mail of a pending grant through SkyNotify
+// (*mail.SkyNotify), under the mail outbox row's Idempotency-Key, and says
+// what SkyNotify answered (docs/mail-outbox.md). The mail greets nobody by
+// name: whoever typed the address may have typed any name with it.
 type Mailer interface {
-	ConsentConfirmation(ctx context.Context, templateKey, recipient string, vars map[string]string)
+	ConsentConfirmationMail(ctx context.Context, idempotencyKey, templateKey, recipient string, vars map[string]string) error
 }
 
 // AddressSource reads a person's addresses: what Keycloak holds (Primary,
@@ -53,17 +53,9 @@ type Service struct {
 	// alone.
 	holders PersonalEmailHolders
 	now     func() time.Time
-	// mailTimeout bounds a confirmation mail, which is sent after the
-	// request that asked for it has been answered.
-	mailTimeout time.Duration
-	// async runs a confirmation mail; tests replace it to wait for it.
-	async func(func())
-
-	// sending counts the confirmation mails going; idle closes when it
-	// comes back to zero (Idle).
-	mu      sync.Mutex
-	sending int
-	idle    chan struct{}
+	// kick tells the mail outbox's worker a confirmation mail was written
+	// (mailoutbox.Worker.Kick); nil leaves it to the worker's next tick.
+	kick func()
 }
 
 // NewService builds the consent service. mail may be nil: pending grants
@@ -71,9 +63,7 @@ type Service struct {
 func NewService(pool *pgxpool.Pool, config Config, mail Mailer) *Service {
 	return &Service{
 		pool: pool, config: config, mail: mail,
-		now:         func() time.Time { return time.Now().UTC() },
-		mailTimeout: 20 * time.Second,
-		async:       func(fn func()) { go fn() },
+		now: func() time.Time { return time.Now().UTC() },
 	}
 }
 
@@ -99,8 +89,10 @@ func (s *Service) SetAddresses(addresses AddressSource) { s.addresses = addresse
 // reaches the person's own grant too. Without it core's row alone.
 func (s *Service) SetPersonalEmailHolders(holders PersonalEmailHolders) { s.holders = holders }
 
-// SetAsync replaces how a confirmation mail is run (tests).
-func (s *Service) SetAsync(async func(func())) { s.async = async }
+// SetKick sets what a grant that wrote a confirmation mail calls after its
+// commit: the mail outbox worker's Kick, so the mail goes at once rather
+// than at the worker's next tick (tests deliver it there and then).
+func (s *Service) SetKick(kick func()) { s.kick = kick }
 
 // ServiceSource is the source a service client speaks for, if any.
 func (s *Service) ServiceSource(client string) (Source, bool) {
@@ -206,8 +198,8 @@ func (s *Service) Grant(ctx context.Context, g Grant) (GrantResult, error) {
 		if err != nil {
 			return GrantResult{}, err
 		}
-		if mail {
-			s.sendConfirmation(result.ID, g)
+		if mail && s.kick != nil {
+			s.kick()
 		}
 		return result, nil
 	}
@@ -263,6 +255,9 @@ func (s *Service) grantOnce(ctx context.Context, g Grant, verified bool) (GrantR
 				WHERE id = $1`, id, now); err != nil {
 				return GrantResult{}, false, err
 			}
+			if mail, err = s.queueConfirmation(ctx, tx, id); err != nil {
+				return GrantResult{}, false, err
+			}
 		}
 		return GrantResult{ID: id, Status: StatusPending}, mail, tx.Commit(ctx)
 	}
@@ -299,76 +294,91 @@ func (s *Service) grantOnce(ctx context.Context, g Grant, verified bool) (GrantR
 	); err != nil {
 		return GrantResult{}, false, err
 	}
+	mail := false
+	if confirmed == nil {
+		if mail, err = s.queueConfirmation(ctx, tx, id); err != nil {
+			return GrantResult{}, false, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return GrantResult{}, false, err
 	}
 	if confirmed != nil {
 		return GrantResult{ID: id, Status: StatusActive, Created: true}, false, nil
 	}
-	return GrantResult{ID: id, Status: StatusPending, Created: true}, true, nil
+	return GrantResult{ID: id, Status: StatusPending, Created: true}, mail, nil
 }
 
-// sendConfirmation mails the confirm link of a pending grant, after the
-// request that recorded it. It names nobody: no name travels with it.
-func (s *Service) sendConfirmation(id uuid.UUID, g Grant) {
+// queueConfirmation writes the confirmation mail of pending grant id into
+// the mail outbox in tx (docs/mail-outbox.md): it goes if and only if the
+// grant's transaction commits, and SkyNotify being down only delays it.
+// Without a mailer or template key nothing is written and the grant waits,
+// as it always has: false.
+func (s *Service) queueConfirmation(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, error) {
 	if s.mail == nil || s.config.ConfirmTemplateKey == "" {
 		log.Printf("contact consent: confirmation mail not sent (SkyNotify or %s not configured); the grant stays pending", ConfirmTemplateKeyEnv)
-		return
+		return false, nil
 	}
-	now := s.now()
+	// A mail of the grant still waiting carries the new link: one at a time.
+	written, err := mailoutbox.Enqueue(ctx, tx, mailoutbox.KindConsentConfirmation, id)
+	return written, err
+}
+
+var _ mailoutbox.Deliverer = (*Service)(nil)
+
+// DeliverMail sends the confirmation mail of grant id under key: the mail
+// outbox's worker calls it (mailoutbox.Deliverer). The address and the link
+// are read now, so a grant confirmed, ended or erased since gets nothing
+// (mailoutbox.ErrNothingToSend). The link works until PendingTTL after the
+// mail was asked for (confirmation_sent_at): every try sends the same body.
+func (s *Service) DeliverMail(ctx context.Context, id uuid.UUID, key string) error {
+	if s.mail == nil || s.config.ConfirmTemplateKey == "" {
+		return mailoutbox.ErrUnconfigured
+	}
+	var (
+		purpose   Purpose
+		email     *string
+		confirmed *time.Time
+		ended     *time.Time
+		sentAt    *time.Time
+	)
+	err := s.pool.QueryRow(ctx, `
+		SELECT purpose, email, confirmed_at, ended_at, confirmation_sent_at FROM contact_consents WHERE id = $1`, id).
+		Scan(&purpose, &email, &confirmed, &ended, &sentAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return mailoutbox.ErrNothingToSend
+	}
+	if err != nil {
+		return err
+	}
+	if email == nil || strings.TrimSpace(*email) == "" || confirmed != nil || ended != nil || sentAt == nil {
+		return mailoutbox.ErrNothingToSend
+	}
+	expires := sentAt.UTC().Add(PendingTTL)
+	if !s.now().Before(expires) {
+		return mailoutbox.ErrNothingToSend
+	}
 	vars := map[string]string{
-		"confirmUrl":  s.config.confirmURL(id, now.Add(PendingTTL)),
+		"confirmUrl":  s.config.confirmURL(id, expires),
 		"withdrawUrl": s.config.WithdrawURL(id),
-		"purpose":     string(g.Purpose),
+		"purpose":     string(purpose),
 	}
-	recipient, template := g.Email, s.config.ConfirmTemplateKey
-	s.mu.Lock()
-	s.sending++
-	s.mu.Unlock()
-	s.async(func() {
-		defer s.sent()
-		ctx, cancel := context.WithTimeout(context.Background(), s.mailTimeout)
-		defer cancel()
-		s.mail.ConsentConfirmation(ctx, template, recipient, vars)
-	})
+	return s.mail.ConsentConfirmationMail(ctx, key, s.config.ConfirmTemplateKey, *email, vars)
 }
 
-func (s *Service) sent() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.sending--
-	if s.sending == 0 && s.idle != nil {
-		close(s.idle)
-		s.idle = nil
+// DeliverPendingMails sends the confirmation mails waiting in the mail
+// outbox now, in this process (tests; the worker does it in production).
+func (s *Service) DeliverPendingMails(ctx context.Context) (int, error) {
+	worker := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(s.pool), map[mailoutbox.Kind]mailoutbox.Deliverer{mailoutbox.KindConsentConfirmation: s}, nil)
+	total := 0
+	for {
+		n, err := worker.Pass(ctx, mailoutbox.Batch)
+		total += n
+		if err != nil || n < mailoutbox.Batch {
+			return total, err
+		}
 	}
 }
-
-// Idle closes when no confirmation mail is going. The grant's row says
-// the mail was sent before it goes (the request is answered first), so
-// shutdown waits on Idle after the last request was answered: a mail that
-// is going is not cut off with the process. A mail cut off all the same
-// (SkyNotify slower than the shutdown deadline) leaves the grant pending; the
-// person's next request mails it again after ConfirmationResend.
-func (s *Service) Idle() <-chan struct{} {
-	if s == nil {
-		return closedChannel
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.sending == 0 {
-		return closedChannel
-	}
-	if s.idle == nil {
-		s.idle = make(chan struct{})
-	}
-	return s.idle
-}
-
-var closedChannel = func() chan struct{} {
-	c := make(chan struct{})
-	close(c)
-	return c
-}()
 
 // ErrDisabled is any consent operation while KeyEnv is unset.
 var ErrDisabled = errors.New("contact consent: off (" + KeyEnv + " is not set)")

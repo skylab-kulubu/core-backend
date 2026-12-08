@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 )
 
 // The club membership question (docs/club-members.md): SkyMail's service
@@ -72,11 +73,11 @@ func clubMembersError(c fiber.Ctx, err error) error {
 	case errors.Is(err, identity.ErrClubMembersUnavailable):
 		// The error names what failed (a person read carries no Keycloak
 		// text, which can quote the subject), never a person.
-		log.Printf("club members: %v", err)
+		obslog.Printf(c.Context(), log.Default(), "club members: %v", err)
 		c.Set(fiber.HeaderRetryAfter, "30")
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "members_directory_unavailable")
 	}
-	log.Printf("club members: %v", err)
+	obslog.Printf(c.Context(), log.Default(), "club members: %v", err)
 	return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
 }
 
@@ -215,7 +216,7 @@ func (h *ClubMembersHandler) Resolve(c fiber.Ctx) error {
 		}
 	}
 	// Counts only: never a subject or a name.
-	log.Printf(`{"event":"members_resolve","client":%q,"asked":%d,"found":%d,"erasing":%d,"member":%d,"yk":%d,"disabled":%d}`,
+	obslog.Printf(c.Context(), log.Default(), `{"event":"members_resolve","client":%q,"asked":%d,"found":%d,"erasing":%d,"member":%d,"yk":%d,"disabled":%d}`,
 		ident.Client, len(statuses), found, erasingCount, members, yk, disabled)
 	return c.JSON(fiber.Map{"results": results})
 }
@@ -293,7 +294,7 @@ func (h *ClubMembersHandler) YK(c fiber.Ctx) error {
 		nextSub = &s
 	}
 	// Counts only: never a subject or a name.
-	log.Printf(`{"event":"members_yk","client":%q,"listed":%d,"more":%t}`, ident.Client, len(rows), nextSub != nil)
+	obslog.Printf(c.Context(), log.Default(), `{"event":"members_yk","client":%q,"listed":%d,"more":%t}`, ident.Client, len(rows), nextSub != nil)
 	return c.JSON(fiber.Map{"members": rows, "next": nextSub})
 }
 
@@ -363,7 +364,7 @@ func (h *ClubMembersHandler) Search(c fiber.Ctx) error {
 		rows = append(rows, searchMemberRow{Sub: s.Sub.String(), FirstName: s.FirstName, LastName: s.LastName, YK: s.YK, SchoolEmail: s.SchoolEmail})
 	}
 	// Counts only: never the search, a subject or a name.
-	log.Printf(`{"event":"members_search","client":%q,"listed":%d}`, ident.Client, len(rows))
+	obslog.Printf(c.Context(), log.Default(), `{"event":"members_search","client":%q,"listed":%d}`, ident.Client, len(rows))
 	return c.JSON(clubMembersSearchResult{Members: rows})
 }
 

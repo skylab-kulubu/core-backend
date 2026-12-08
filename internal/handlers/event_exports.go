@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/attendeeexport"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // The attendee export (docs/attendee-export.md):
@@ -117,8 +118,8 @@ func (h *ExportHandler) Export(c fiber.Ctx) error {
 			Format        string `json:"format"`
 			Selected      bool   `json:"selected"`
 			Rows          int    `json:"rows"`
-		}{"attendees_exported", requestid.FromContext(c), eventID.String(), req.Report, req.Format, req.Selected, file.Rows}); err == nil {
-			h.logger.Print(string(line))
+		}{"attendees_exported", obs.RequestID(c), eventID.String(), req.Report, req.Format, req.Selected, file.Rows}); err == nil {
+			obslog.Print(c.Context(), h.logger, string(line))
 		}
 	}
 	c.Set(fiber.HeaderContentType, file.ContentType)

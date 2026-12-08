@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 const (
@@ -206,7 +207,7 @@ func (c *Client) deferred(status int, reason, retryAfter string) error {
 var directTransport = func() http.RoundTripper {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	return transport
+	return obs.Transport(transport)
 }()
 
 func (c *Client) httpClient() *http.Client {

@@ -2651,6 +2651,13 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		  AND EXISTS (
 			SELECT 1 FROM pg_proc WHERE proname = 'sync_news_version_media' AND prosrc LIKE '%news_media_removals%'
 		  )`,
+	// The mail outbox (docs/mail-outbox.md): the table and the index a
+	// waiting row is unique by.
+	20261207140000: `
+		SELECT 1
+		WHERE to_regclass('public.mail_outbox') IS NOT NULL
+		  AND to_regclass('public.mail_outbox_waiting_key') IS NOT NULL
+		  AND to_regclass('public.mail_outbox_auto_finalized_key') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
