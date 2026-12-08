@@ -27,7 +27,7 @@ func (r *publishRecorder) Publish(ctx context.Context, id uuid.UUID, by *uuid.UU
 }
 
 // POST /v1/events/{id}/publish takes notifyTickets from the body's
-// notifyTicketHolders (K3, 2026-11-22): no body, or a body without it, asks
+// notifyTicketHolders: no body, or a body without it, asks
 // for no mail (sky-app); a malformed body is 400.
 func TestPublishPassesNotifyTicketHolders(t *testing.T) {
 	t.Parallel()

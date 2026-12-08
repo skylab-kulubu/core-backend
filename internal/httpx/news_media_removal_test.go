@@ -13,7 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/news"
 )
 
-// "Görseli kaldır" (docs/news-workflow.md "Media", ticket 11): YK takes a
+// "Görseli kaldır" (docs/news-workflow.md "Media"): YK takes a
 // Media off a live News at once, without approval. The live version is read
 // without it (its record is written again), the body's img leaves what
 // readers get, the links go and the Media detaches for its 7 days, and it

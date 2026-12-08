@@ -95,7 +95,7 @@ func TestKeycloakAppRoleWritesTouchOneRole(t *testing.T) {
 
 // RoleProtection opens the role's composites as GroupProtection does: an
 // app role that holds an admin role (its own app's or another's) is
-// protected; one that holds app roles only, or none, is not (T1).
+// protected; one that holds app roles only, or none, is not.
 func TestKeycloakRoleProtection(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

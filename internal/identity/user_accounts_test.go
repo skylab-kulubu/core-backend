@@ -800,9 +800,9 @@ func TestForbiddenRefusalIsOneRowAcrossPeople(t *testing.T) {
 }
 
 // The club's domain (yildizskylab.com and its subdomains) holds the Club
-// e-mail, an alias of the shared info@ box (ADR-0100, 2026-12-03 addendum):
+// e-mail, an alias of the shared info@ box (ADR-0100):
 // the person card never puts, proves or makes primary an address there
-// (ADR-0083 decision 7). A domain that merely ends in the same letters is
+// (ADR-0083). A domain that merely ends in the same letters is
 // another domain.
 func TestClubDomainIsNoPersonalOrPrimaryEmail(t *testing.T) {
 	f := newAccountsFixture(t)
@@ -865,7 +865,7 @@ func TestClubDomainIsNoPersonalOrPrimaryEmail(t *testing.T) {
 
 // Another account's Club e-mail is that account's address: the person card
 // does not give it to someone else as their Personal e-mail, nor take it in
-// as an old primary's Personal e-mail (K8). Keycloak's validator keeps the
+// as an old primary's Personal e-mail. Keycloak's validator keeps the
 // Club e-mail on the club's domain; the ownership search does not rely on it.
 func TestAnotherAccountsClubEmailIsTaken(t *testing.T) {
 	f := newAccountsFixture(t)

@@ -856,7 +856,7 @@ func (f imageSizesFixture) setFrame(t *testing.T, eventID, videoID, frameID uuid
 }
 
 // A video its organizers gave no poster answers the frame core took of it
-// (media redesign ticket 25), in the poster's shape with source "frame",
+// in the poster's shape with source "frame",
 // read in the query that reads the videos. An uploaded poster wins
 // (source "uploaded") while it can be served; clearing it, or it no longer
 // being servable, falls back to the frame, which stayed on the video. A

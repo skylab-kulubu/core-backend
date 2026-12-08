@@ -54,7 +54,7 @@ type auditFixture struct {
 	dir                 *identity.Memory
 	uyeler, weblab, agc identity.Group
 	// leaders is WEBLAB's Leader group: the role mapping write's target
-	// (a top Team's Leader group takes roles, rol-temizligi S5).
+	// (a top Team's Leader group takes roles).
 	leaders               identity.Group
 	member, sub, newcomer uuid.UUID
 }
@@ -238,7 +238,7 @@ func TestGroupWriteWithoutAnActorIsRefused(t *testing.T) {
 }
 
 // A write Keycloak refuses finishes its row as failed with the code; one
-// authorization refuses writes no row (ticket 04 writes denied rows).
+// authorization refuses writes no row.
 func TestFailedAndForbiddenGroupWrites(t *testing.T) {
 	t.Parallel()
 	f := auditTree()

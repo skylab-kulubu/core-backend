@@ -75,18 +75,18 @@ type newsEnv struct {
 	season     uuid.UUID
 	clock      sync.Mutex
 	ticks      int
-	// shift moves the clock ahead (the workflow's scheduler, ticket 09).
+	// shift moves the clock ahead (the workflow's scheduler).
 	shift time.Duration
-	// outbox records the publisher's jobs (ticket 10's interface).
+	// outbox records the publisher's jobs.
 	outbox newsOutbox
 	// down makes the News decisions' Keycloak reads fail.
 	down atomic.Bool
 	// mediaStore, r2 and scans are core's Media on the env's database, a
-	// fake S3 and a fake clamd: News images and files (ticket 11).
+	// fake S3 and a fake clamd: News images and files.
 	mediaStore *media.PostgresStore
 	r2         *media.R2
 	scans      *media.ScanWorker
-	// inscribed is the publisher's (ticket 10): nil, no publisher.
+	// inscribed is the publisher's: nil, no publisher.
 	inscribed news.Inscribed
 	// logf takes the lines of the next service made (nil: t.Logf).
 	logf func(string, ...any)
@@ -133,8 +133,7 @@ func newNewsEnv(t *testing.T, mode news.Mode) *newsEnv {
 	return newNewsEnvWith(t, mode, nil)
 }
 
-// newNewsEnvWith is newNewsEnv whose service publishes to inscribed
-// (ticket 10).
+// newNewsEnvWith is newNewsEnv whose service publishes to inscribed.
 func newNewsEnvWith(t *testing.T, mode news.Mode, inscribed news.Inscribed) *newsEnv {
 	t.Helper()
 	pool := testpostgres.Start(t)
@@ -159,7 +158,7 @@ func newNewsEnvWith(t *testing.T, mode news.Mode, inscribed news.Inscribed) *new
 		e.ids[g.Path] = g.ID
 		e.dir.PutGroup(g)
 	}
-	// Postgres: a Media's uploader is an account row (ticket 11).
+	// Postgres: a Media's uploader is an account row.
 	users := user.NewPostgresStore(pool)
 	for name, paths := range map[string][]string{
 		"leader":    {newsAirlab + "/LIDERLER"},
@@ -171,7 +170,7 @@ func newNewsEnvWith(t *testing.T, mode news.Mode, inscribed news.Inscribed) *new
 		"outsider":  {"/UYELER/ARGE/WEBLAB"},
 		"yk":        {"/UYELER/YK"},
 		// DK's member who leads AIRLAB writes its News as its Leader
-		// (ADR-0077 karar 7); dkOnly is DK alone and writes nothing.
+		// (ADR-0077); dkOnly is DK alone and writes nothing.
 		"dk":     {"/UYELER/DK", newsAirlab + "/LIDERLER"},
 		"dkOnly": {"/UYELER/DK"},
 		"admin":  {"/ADMIN"},
@@ -366,7 +365,7 @@ func TestNewsOffServesNothing(t *testing.T) {
 	}
 }
 
-// Who writes and who reads (spec §6.1, ADR 0099 karar 6): the owner Team's
+// Who writes and who reads (spec §6.1, ADR 0099): the owner Team's
 // Leaders and coordinators, a Leader of a Team above, news:manage (YK,
 // ADMIN); not a member while the Team keeps it to its Leaders, not a
 // Sub-team's Leader on the Team above, not another Team's Leader, never
@@ -452,7 +451,7 @@ func TestNewsAuthorizationMatrix(t *testing.T) {
 	wantStatus(t, "a bad id", e.send("yk", fiber.MethodGet, "/v1/news/not-an-id", "").rawResponse, 400, "invalid_id")
 }
 
-// "Haber yazabilenler" (ADR 0099 karar 6, ADR-0065's exception): the
+// "Haber yazabilenler" (ADR 0099, an exception to ADR-0065): the
 // Team's Leader and a Leader above open it to the members and close it, a
 // member may not, a protected Group is Privileged's; each change is a
 // group.attributes row. Open, a member writes and edits their own drafts
@@ -706,7 +705,7 @@ func TestNewsTrashAndLists(t *testing.T) {
 		t.Errorf("audit %+v", ev)
 	}
 
-	// A News someone published (ticket 10 writes it) never goes to the trash.
+	// A News someone published (the publisher writes it) never goes to the trash.
 	if _, err := e.pool.Exec(context.Background(), `UPDATE news SET published_slug = 'kulup', inscribed_state = 'live' WHERE id = $1`, club); err != nil {
 		t.Fatal(err)
 	}

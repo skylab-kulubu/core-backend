@@ -35,7 +35,7 @@ func uyeler() *identity.Memory {
 }
 
 // A role mapping write tells what it added and removed, once; a write that
-// changes nothing tells nothing (grup-yonetimi 05).
+// changes nothing tells nothing.
 func TestSetGroupClientRolesReportsTheChange(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

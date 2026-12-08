@@ -16,7 +16,7 @@ type systemRemover interface {
 	RemoveMemberAsSystem(ctx context.Context, client, groupRef string, userID uuid.UUID) error
 }
 
-// The management term job's removal (ADR-0078 karar 3, 2026-11-24): no
+// The management term job's removal (ADR-0078): no
 // person decides, so nothing is authorized; the row is the system's, with
 // the job as its client; the notifiers hear of it with no actor; only a
 // direct membership is removed.

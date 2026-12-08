@@ -11,7 +11,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 )
 
-// Copying an Event: POST /v1/events/{id}/copy (ADR 0066, ticket 06).
+// Copying an Event: POST /v1/events/{id}/copy (ADR 0066).
 func TestEventCopyEndpoint(t *testing.T) {
 	t.Parallel()
 	e := newDraftEnv(t)
@@ -61,7 +61,7 @@ func TestEventCopyEndpoint(t *testing.T) {
 	}
 }
 
-// Into another Owner team (ticket 16): both teams' rights.
+// Into another Owner team: both teams' rights.
 func TestEventCopyIntoAnotherTeam(t *testing.T) {
 	t.Parallel()
 	e := newDraftEnv(t)

@@ -19,8 +19,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// The panel's app assignments (docs/app-assignments.md, ekip-yetkileri
-// ticket 15): Entra's Enterprise apps → "Users and groups".
+// The panel's app assignments (docs/app-assignments.md):
+// Entra's Enterprise apps → "Users and groups".
 
 var appGroups = []identity.Group{
 	{Name: "ADMIN", Path: "/ADMIN"},
@@ -242,7 +242,7 @@ func TestAppAssignmentsYKAndADMINAssignAndRemove(t *testing.T) {
 		audit[3].Role != "skyforms:access" || audit[3].Path != "/UYELER/ARGE/WEBLAB" {
 		t.Fatalf("audit %s", got.body)
 	}
-	// No free text is kept or shown (T2): a client's old note field is
+	// No free text is kept or shown: a client's old note field is
 	// ignored.
 	if strings.Contains(string(got.body), `"note"`) || strings.Contains(string(got.body), "ekip talebi") {
 		t.Errorf("a note reached the audit record: %s", got.body)
@@ -332,7 +332,7 @@ func TestAppAssignmentsRefusals(t *testing.T) {
 		wantStatus(t, tc.name, e.send(yk, fiber.MethodPost, "/v1/apps/"+tc.client+"/assignments", tc.body), tc.status, "")
 	}
 
-	// The old way stays shut: no role on a person directly (K1).
+	// The old way stays shut: no role on a person directly.
 	wantStatus(t, "old direct role", e.send(yk, fiber.MethodPost, "/v1/users/"+e.people["mobMember"].String()+"/client-roles", `{"clientId":"forms","role":"skyforms:access"}`),
 		fiber.StatusForbidden, identity.CodeDirectRoleNotAllowed)
 	if e.userMaps("mobMember", formsSeat) {
@@ -377,7 +377,7 @@ func TestAppAssignmentsCodeRowsAreLocked(t *testing.T) {
 }
 
 // A person given Forms' seat from the panel is found by Forms' people
-// picker at once: the write drops the seat search's minute (ticket 04).
+// picker at once: the write drops the seat search's minute.
 func TestAppAssignmentDropsTheSeatSearchCache(t *testing.T) {
 	t.Parallel()
 	e := newAppsEnv(t, true)
@@ -462,8 +462,8 @@ func TestAppAssignmentsAuditUnavailable(t *testing.T) {
 
 // An app role that holds, as a composite at any depth, an admin role (its
 // own app's or another's) or a role nobody has classified is refused with
-// a denied row, to a Group and to a person (K1); one that holds app roles
-// only is assigned (ticket 15, T1).
+// a denied row, to a Group and to a person; one that holds app roles
+// only is assigned.
 func TestAppAssignmentsRefuseACompositeAdminRole(t *testing.T) {
 	t.Parallel()
 	e := newAppsEnv(t, true)
@@ -536,7 +536,7 @@ func TestAppAssignmentsAPersonBeingErased(t *testing.T) {
 // With the app assignments on, the old Group role mapping write changes no
 // app role of a Team, a Sub-team or a Leader group (409 role_placement
 // use_app_assignments): adding one or taking one off. Their other roles and
-// the code's places stay on it. Off, it writes them as before (T3).
+// the code's places stay on it. Off, it writes them as before.
 func TestAppAssignmentsOldGroupRolesRoute(t *testing.T) {
 	t.Parallel()
 	put := func(e *delegationEnv, path, body string) rawResponse {
@@ -587,7 +587,7 @@ func TestAppAssignmentsOldGroupRolesRoute(t *testing.T) {
 }
 
 // The list keeps a Group's counts for a minute: a second opening walks no
-// subtree; an assignment drops them (T4).
+// subtree; an assignment drops them.
 func TestAppAssignmentListKeepsTheCounts(t *testing.T) {
 	t.Parallel()
 	e := newAppsEnv(t, true)

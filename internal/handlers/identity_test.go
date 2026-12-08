@@ -277,7 +277,7 @@ func TestUserCardAndGroupRolesHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A role is not given to a person directly (rol-temizligi K1): the
+	// A role is not given to a person directly: the
 	// card still shows one given before.
 	if b, _ := io.ReadAll(resp.Body); resp.StatusCode != fiber.StatusForbidden || !strings.Contains(string(b), `"code":"direct_role_not_allowed"`) {
 		t.Fatalf("extra status %d body %s", resp.StatusCode, b)
@@ -515,7 +515,7 @@ func TestListClientRolesHTTP(t *testing.T) {
 	}
 }
 
-// ekip-yetkileri ticket 04: a member without users:read finds Forms' seat
+// A member without users:read finds Forms' seat
 // holders through the same route and answer shape (a plain array), masked;
 // a short query is an empty array, someone who is no member is 403, and
 // the 31st search in a minute 429 with Retry-After.

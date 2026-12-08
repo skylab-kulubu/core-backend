@@ -14,7 +14,7 @@ import (
 // public_leaders=true) and everyone it lists before the team page rule
 // looks at consents: the people the transition still shows in full when
 // they have not decided (docs/team-page-consent.md). The team page notice
-// (ekip-yetki-devri 21) reads them.
+// reads them.
 type TeamPageListing struct {
 	Team Group
 	// Board is the Board's own roster: a person without the consent stays

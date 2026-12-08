@@ -40,7 +40,7 @@ func deleteRefused(status int, code, detail string) error {
 // the whole subtree is empty: no member (its Leader groups' included), no role mapping, no
 // code core's records name. A Leader (delegation on) deletes so a Sub-team
 // they manage strictly (authz.Policy.ManagesStrict: never their own Team,
-// never a top Team) (ADR 0065 ticket 05).
+// never a top Team) (ADR 0065).
 func (s *service) DeleteGroup(ctx context.Context, p authz.Principal, groupID string) error {
 	if err := s.allow(p, authz.TypeGroup, authz.Delete); err != nil {
 		return s.delegatedDeleteGroup(ctx, p, groupID)
@@ -203,7 +203,7 @@ func (s *service) checkGroupDelete(ctx context.Context, original Group, records 
 		return Group{}, nil, deleteRefused(http.StatusForbidden, "group_delete_protected", "Remove the Group's role mappings before deleting it.")
 	}
 	// A Team goes with the Groups under it only with Team delegation on;
-	// off, every Group is an empty leaf, as before ADR 0065 ticket 05.
+	// off, every Group is an empty leaf, as before Team delegation.
 	if !s.isTeam(g.Path) || !s.delegation.On() {
 		children, err := s.dir.Subgroups(ctx, g.ID)
 		if err != nil {

@@ -58,8 +58,7 @@ func leaveLeaders(t *testing.T, m *identity.Memory, leader uuid.UUID) {
 
 // A managed-Teams read that began before Forget and ends after it answers
 // the requests that waited for it, but its answer is not kept, and a
-// request after Forget starts a read of its own instead of joining it
-// (review of #332, D1).
+// request after Forget starts a read of its own instead of joining it.
 func TestManagedTeamsReadAcrossForgetIsNotKept(t *testing.T) {
 	t.Parallel()
 	for _, forget := range []string{"Forget", "ForgetAll"} {
@@ -116,7 +115,7 @@ func TestManagedTeamsReadAcrossForgetIsNotKept(t *testing.T) {
 
 // A Leader's tree read that began before ForgetAll and ends after it is not
 // kept, and neither are the Leader groups it read: the next tree reads
-// Keycloak again (review of #332, D1).
+// Keycloak again.
 func TestTreeReadAcrossForgetAllIsNotKept(t *testing.T) {
 	t.Parallel()
 	m, leader, _ := delegationRealm(t)
