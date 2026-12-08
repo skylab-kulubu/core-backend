@@ -41,7 +41,7 @@ connected.
 | `EVENTS_FORMS_ENABLED` | `false` | The one switch of Forms' integration: `true` reads `core.forms` too, while `EVENTS_ENABLED=true`, and runs the pulls from Forms ([form-pulls.md](form-pulls.md)) either way. Off, its events wait in the queue and nothing is pulled. Any other value stops core. On, it needs `FORMS_INTERNAL_URL` and core's service account (below), else core stops naming what is missing. |
 | `FORMS_INTERNAL_URL` | `ACCOUNT_ERASURE_FORMS_URL` | Forms' address on the internal network, for the single answer read of `core.forms` and the pulls ([form-pulls.md](form-pulls.md)). Unset: the Erasure command's Forms address. |
 
-`EVENTS_FORMS_ENABLED` is a switch of its own (Yusuf, 2026-11-24; the plan
+`EVENTS_FORMS_ENABLED` is a switch of its own (the plan
 had proposed no new variable): production runs `EVENTS_ENABLED=true` for
 `core.keycloak` since 2026-11-22, and a release that reads `core.forms`
 must not open Forms' events by itself. Ops turns it on, same image, once

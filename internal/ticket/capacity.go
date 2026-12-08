@@ -28,7 +28,7 @@ func (e *EventFullError) Is(target error) bool { return target == ErrEventFull }
 // Admission is how a Ticket's write meets its Event's capacity.
 type Admission struct {
 	// Over writes the Ticket active past the capacity: an operator adding a
-	// person from the panel (Yusuf, 2026-11-24), who is told so
+	// person from the panel, who is told so
 	// (Ticket.OverCapacity).
 	Over bool
 	// Waitlist puts the Ticket on the waiting list when the Event is full

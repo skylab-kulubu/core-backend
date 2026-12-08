@@ -17,8 +17,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticket/theme"
 )
 
-// ClubName is how the ticket names the club, everywhere (Yusuf,
-// 2026-11-22): organizer.ClubName, the one place core keeps it.
+// ClubName is how the ticket names the club, everywhere:
+// organizer.ClubName, the one place core keeps it.
 const ClubName = organizer.ClubName
 
 // KVKKLink is the club's personal data notice ("KVKK Metni"), as the club
@@ -54,7 +54,7 @@ type Document struct {
 	Description string
 	// TicketNote is the organizer's announcement (docs/ticket-note.md), as
 	// the ticket mails carry it: a compact section before the place's (the
-	// note before the map, Yusuf 2026-11-26), never split, with its text and
+	// note before the map), never split, with its text and
 	// for its first WhatsApp (else https) address a small QR with a link
 	// under it, as the place's directions. "" draws no section.
 	TicketNote string
@@ -98,8 +98,8 @@ type ProgramSession struct {
 // takes the page's width, two days side by side half of it each.
 var NoteRunes = map[int]int{1: 96, 2: 44}
 
-// ProgramColumns is how many days stand side by side, at most: two (Yusuf,
-// 2026-11-22: three looked crowded). A third day starts a new row, under
+// ProgramColumns is how many days stand side by side, at most: two
+// (three looked crowded). A third day starts a new row, under
 // the first.
 const ProgramColumns = 2
 
@@ -322,8 +322,7 @@ func RenderHTML(d Document) (document, header string, err error) {
 		Description: strings.TrimSpace(d.Description),
 	}
 	firstLabel, first, secondLabel, second := When(d.Start, d.End)
-	// The club's boards' Events (and ADMIN's, or none's) are the club's
-	// (Yusuf, 2026-11-23).
+	// The club's boards' Events (and ADMIN's, or none's) are the club's.
 	organizedBy := organizer.Name(d.OwnerTeam)
 	venue := strings.TrimSpace(d.Venue)
 	if venue == "" {

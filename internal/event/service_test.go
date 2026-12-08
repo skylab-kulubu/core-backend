@@ -314,8 +314,8 @@ func TestService_PrivilegedAssignsDoorStaff(t *testing.T) {
 	}
 }
 
-// Door staff are assigned by Privileged and the Owner team's Leaders (Yusuf
-// S3, 2026-11-25): a member who edits the Event (GECEKODU) does not.
+// Door staff are assigned by Privileged and the Owner team's Leaders
+// (S3): a member who edits the Event (GECEKODU) does not.
 func TestService_MemberCannotAssignDoorStaff(t *testing.T) {
 	t.Parallel()
 	_, svc := setup(t)
@@ -428,8 +428,7 @@ func TestService_PublicMediaURLsDoNotRewriteStore(t *testing.T) {
 	}
 }
 
-// The Owner team's Leader assigns door staff on its Event (Yusuf S3,
-// 2026-11-25).
+// The Owner team's Leader assigns door staff on its Event (S3).
 func TestService_OwnerLeaderAssignsDoorStaff(t *testing.T) {
 	t.Parallel()
 	_, svc := setup(t)

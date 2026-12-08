@@ -225,7 +225,7 @@ func TestMemberGetsOneNotificationBySubject(t *testing.T) {
 
 // The mail's "Düzenleyen" row is the organizer as the club shows it: an
 // Event of the Board (YK), DK or ADMIN says the club's name, which the
-// OwnerTeam variable carries (Yusuf, 2026-11-23; SkyNotify's template reads
+// OwnerTeam variable carries (SkyNotify's template reads
 // only that variable).
 func TestClubEventMailNamesTheClub(t *testing.T) {
 	for _, team := range []string{"YK", "DK", "ADMIN", ""} {

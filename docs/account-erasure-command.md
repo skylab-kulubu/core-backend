@@ -117,7 +117,7 @@ Rules shared by all three services:
 
 ## 9. CMS (inscribed)
 
-The CMS is stock inscribed (ADR-0056) in `Auth__Mode=External`. It keeps no accounts, sessions, addresses or request logs. The one personal datum it holds is the editor's Keycloak `sub` in `UpdatedBy` of `content_blocks`, `collection_items` and `collection_definitions` (account-erasure spec §3.2). The endpoint Fatih adds to inscribed follows this contract with these differences:
+The CMS is stock inscribed (ADR-0056) in `Auth__Mode=External`. It keeps no accounts, sessions, addresses or request logs. The one personal datum it holds is the editor's Keycloak `sub` in `UpdatedBy` of `content_blocks`, `collection_items` and `collection_definitions` (account-erasure spec §3.2). The endpoint inscribed adds follows this contract with these differences:
 
 - **Path:** `ACCOUNT_ERASURE_CMS_URL` may end in a path prefix, for example `http://<inscribed>:5000/cms`; core appends `/internal/v1/account-erasures/{request_id}` to it.
 - **Work:** one transaction replaces `UpdatedBy = subject_id` in the three tables with `00000000-0000-4000-8000-000000000000`, archived rows included, without changing `Version` or `UpdatedAt`. `emails` is accepted and not used. Content (`Data`, News `author` and `body`) and Redis drafts are left alone; the drafts expire within 7 days.
@@ -130,7 +130,7 @@ The CMS is stock inscribed (ADR-0056) in `Auth__Mode=External`. It keeps no acco
 
 ## 10. Forms
 
-Forms follows this contract in full, with these exceptions (Fatih's reviews of forms-backend#23, 2026-10-06 and 2026-10-09):
+Forms follows this contract in full, with these exceptions (agreed in the reviews of forms-backend#23):
 
 - **Idempotency:** as for the CMS (§9), the work is idempotent by nature, so Forms keeps no receipt table and takes no advisory lock. The work and its counts commit in one transaction. A repeat answers `200` with the counts of that run, which are `0` once the first run has committed. If the first `200` is lost (core gave up after 15 seconds, while Forms finished within its own 90-second budget), core's proof records the repeat's zeros: for Forms, the counts in the proof are a lower bound, not an exact count.
 - **Share links:** response share links live for at most one hour, so Forms does not search Redis for the ones the person created; they expire on their own (§8 exception). Response and form drafts live for up to 7 days and are still deleted, before the transaction.

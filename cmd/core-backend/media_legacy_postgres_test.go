@@ -13,7 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// The commands as Yusuf runs them: the report from core's database, then
+// The commands as the operator runs them: the report from core's database, then
 // the reviewed report fed back to the switch, which only counts without
 // -apply.
 func TestPostgresMediaLegacyCommandsReadCoresDatabase(t *testing.T) {

@@ -37,7 +37,7 @@ const (
 	// NamespaceURL names the plan's UUIDv5 namespace (uuid5(NAMESPACE_URL,
 	// NamespaceURL)); an Event's id is uuid5(namespace, "event:" + key).
 	NamespaceURL = "https://yildizskylab.com/ns/instagram-import"
-	// OwnerTeam is every imported Event's Owner team (Yusuf, 2026-12-02):
+	// OwnerTeam is every imported Event's Owner team:
 	// the club's own account posts for the whole club.
 	OwnerTeam = "YK"
 	// MaxImageBytes is the Event image purposes' limit (10 MiB).

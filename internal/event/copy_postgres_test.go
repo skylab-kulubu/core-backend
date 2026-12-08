@@ -198,7 +198,7 @@ func TestPostgresCopySkips(t *testing.T) {
 	in := copyIn("Kopya", "2027-03-13T19:00:00+03:00")
 	in.IncludeDoorStaff, in.IncludeCompetitions = true, true
 	// A WEBLAB Leader binds templates, manages Competitions and assigns
-	// door staff (Yusuf S3, 2026-11-25; docs/co-organizers.md).
+	// door staff (S3; docs/co-organizers.md).
 	got, _, err := d.svc.Copy(ctx, leader, d.source.ID, in)
 	if err != nil || len(got.Skipped) != 0 {
 		t.Fatalf("leader: %v %v", got.Skipped, err)

@@ -84,8 +84,8 @@ Body (optional): `{"reason": "…", "notify": true}`; `reason` at most 500
 characters (`400 cancel_reason_too_long` with `max` over), `notify` whether the holder is told (default
 `false`).
 
-- **Who:** the Ticket's holder (below), or exactly who may edit the Event
-  (Yusuf, 2026-11-24): Privileged
+- **Who:** the Ticket's holder (below), or exactly who may edit the Event:
+  Privileged
   `event:manage` (ADMIN, YK), the owning team's Leaders (and those of a Team
   above it), and the members of a team whose members edit its Events by the
   Event policy (GECEKODU), on that team's Events only. DK reads only
@@ -111,7 +111,7 @@ characters (`400 cancel_reason_too_long` with `max` over), `notify` whether the 
 
 ## The holder's own cancellation
 
-Yusuf, 2026-11-24. A
+Since 2026-11-24, a
 member cancels their own Ticket on the same route,
 `POST /v1/tickets/{id}/cancel` (sky-app, Hesap Merkezi); a guest from the
 ticket page with its key, `POST /v1/public/tickets/{key}/cancel`

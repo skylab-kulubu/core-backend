@@ -117,7 +117,7 @@ type membersManage map[string]bool
 
 func (m membersManage) TeamCompetitionManage(team string) bool { return m[team] }
 
-// With WEBLAB's setting on (Yusuf, 2026-10-12 and 2026-10-31; KARAR §2.4,
+// With WEBLAB's setting on (KARAR §2.4,
 // A4): WEBLAB's members, its Sub-teams' members too, manage its
 // Competitions but do not archive or restore them; a member of the Team
 // above, a sibling Team's member or Leader, and anybody on a Team whose

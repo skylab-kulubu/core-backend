@@ -146,7 +146,7 @@ func TestCapabilities_OwnerTeamMember(t *testing.T) {
 	})
 	gecekodu := scopeFor(c, "GECEKODU")
 	// GECEKODU's members edit its Events, but write no one else's
-	// competitor: that is who manages its Competitions (Yusuf, 2026-11-23).
+	// competitor: that is who manages its Competitions.
 	want := []string{
 		"certificate.issue", "certificate.read", "competitor.read",
 		"event.create", "event.update", "ticket.read",

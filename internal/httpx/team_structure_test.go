@@ -410,7 +410,7 @@ func TestTeamDeleteSubtreeGuards(t *testing.T) {
 }
 
 // By default (TEAM_DELEGATION_LEADER_CODES off) only Privileged changes a
-// Team's code (Yusuf, 2026-10-31): a Leader who manages the Sub-team
+// Team's code: a Leader who manages the Sub-team
 // strictly is refused 403 team_code_privileged_only with a denied team.code
 // row naming the Team they acted for, nothing renamed or retired; YK changes
 // the same Sub-team's code. Leaders still open and delete Sub-teams.

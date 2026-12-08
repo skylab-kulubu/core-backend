@@ -14,8 +14,8 @@ import (
 
 // A certificate of the Board's (YK), DK's or ADMIN's Event is the club's:
 // the PDF's heading, the mail's "Düzenleyen" (OwnerTeam) and the verify
-// and mine answers' organizerName say the club's name, and ownerTeam stays
-// (Yusuf, 2026-11-23). Another team's says its code (and Turkish name,
+// and mine answers' organizerName say the club's name, and ownerTeam stays.
+// Another team's says its code (and Turkish name,
 // TestCertificateHeadingNamesTheTeam).
 func TestCertificateOrganizer(t *testing.T) {
 	t.Parallel()

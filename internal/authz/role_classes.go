@@ -21,7 +21,7 @@ import (
 // here: a realm role protects unless DelegableRealmRole lets it through
 // (everyone's roles and the Java era's area and top Team names, holding nothing;
 // they leave the groups in the role cleanup).
-// Changing either list is Yusuf's decision (docs/team-delegation.md lists
+// Changing either list is a decision of its own (docs/team-delegation.md lists
 // both).
 
 // ClassifyRealmRole is the class of a realm role for a caller that names a

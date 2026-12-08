@@ -1,8 +1,8 @@
 # Privilege notice (role mappings and Privileged Group membership)
 
 When management rights are given or taken through core, the people who
-watch over them hear of it by mail (grup-yonetimi 05; Yusuf, 2026-10-12:
-"UYELER'e mail gitmemeli; sektördeki gibi"). Two rules:
+watch over them hear of it by mail (grup-yonetimi 05: no mail goes to
+all of UYELER, as across the industry). Two rules:
 
 | Change | Route | Told | Not told |
 | --- | --- | --- | --- |

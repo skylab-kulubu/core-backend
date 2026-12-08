@@ -56,7 +56,7 @@ tiles ([event-map.md](event-map.md)): `mapImageUrl`, `mapAttribution` and
 ## Places used before
 
 `GET /v1/events/places?ownerTeam=WEBLAB&limit=20` lists the places Events
-were held at, for the panel's place field (Yusuf, 2026-11-22: offered from
+were held at, for the panel's place field (offered from
 past Events, no separate list of saved places):
 
 ```json

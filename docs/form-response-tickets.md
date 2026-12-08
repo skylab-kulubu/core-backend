@@ -77,7 +77,7 @@ Check-in by then. The organizer adds a late person from the panel. An Event
 without dates never ends. Feedback forms, answered after the Event, are
 apart and write no Ticket anyway.
 
-**Closing applying does not refuse a report** (Yusuf, 2026-10-20). An answer
+**Closing applying does not refuse a report**. An answer
 sent in time and approved after the organizer closed applying, or reported
 late by Forms, still earns its Ticket, as an approved application does on
 Luma or Eventbrite. Only a report that says when the answer was sent, with
@@ -100,7 +100,7 @@ guest; an operator corrects names from the Event hub.
 
 A pending answer writes nothing until Forms reports it accepted, so a form
 that needs review tickets on approval. A declined answer writes nothing and
-**cancels nothing** (Yusuf, 2026-11-25; before that change a decline
+**cancels nothing** (before that change a decline
 cancelled the Ticket): it marks the Tickets **the same answer** earned, and
 the panel shows "Forms'ta reddedildi" with a one-click cancel (the
 operator's cancellation, [ticket-cancellation.md](ticket-cancellation.md)).

@@ -1,6 +1,6 @@
 # A person's account from the person card
 
-The admin panel's person card reads and changes the person's Keycloak account through core (Yusuf, 2026-11-22: "Keycloak'taki tüm özellikleri burdan da yönetebilmeliyiz"). Keycloak stays the identity store; core calls its Admin REST with `service-account-core` ([keycloak-admin-permissions.md](keycloak-admin-permissions.md)). Code: `internal/identity/user_accounts*.go`, `internal/handlers/user_accounts.go`.
+The admin panel's person card reads and changes the person's Keycloak account through core ("Keycloak'taki tüm özellikleri burdan da yönetebilmeliyiz"). Keycloak stays the identity store; core calls its Admin REST with `service-account-core` ([keycloak-admin-permissions.md](keycloak-admin-permissions.md)). Code: `internal/identity/user_accounts*.go`, `internal/handlers/user_accounts.go`.
 
 ## Who
 

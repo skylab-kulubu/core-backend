@@ -8,9 +8,8 @@ import (
 	"sync"
 )
 
-// ARTLAB's theme: the club's AI summit (8. ARTLAB, 2026-11-27). The board
-// chose variant B (Yusuf, 2026-11-26; notes/ekran/2026-11-26/
-// artlab-pdf-varyasyon/B.png): the whole page dark, the poster's orange and
+// ARTLAB's theme: the club's AI summit (8. ARTLAB, 2026-11-27). It is
+// variant B of the drafts: the whole page dark, the poster's orange and
 // electric blue, headings in Exo 2. The QR stays black on white, in a white
 // box with 2 mm more white around it, at the size and in the cell it has in
 // every theme. Everything ARTLAB draws is in this file: another variant is

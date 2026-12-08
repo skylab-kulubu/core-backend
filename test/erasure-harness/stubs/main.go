@@ -5,7 +5,7 @@
 //	             (docs/account-erasure-command.md) exactly: core-erasure token checks, the
 //	             subject's account-access marker, the receipt, the advisory lock and the
 //	             PII-free logs. It also serves one protected and one anonymous route for the
-//	             old-JWT scenario. The real Forms endpoint is Fatih's; this stub is
+//	             old-JWT scenario. The real Forms endpoint is forms-backend's; this stub is
 //	             replaced by the real image when it ships.
 //	-mode proxy  A transparent reverse proxy that can hold a response for a while, so a
 //	             scenario can kill core after a service committed its erasure and before core

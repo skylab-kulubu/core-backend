@@ -57,8 +57,8 @@ p.line{margin:8px 0 0;max-width:34ch;font-size:15px;line-height:1.5;color:var(--
 @media (prefers-reduced-motion: reduce){.scene *{animation:none!important}}
 `
 
-// The two scenes are skyl.app's own (2026-11-24, chosen by Yusuf from the
-// drafts in notes/ekran/2026-11-24/skyl-app-hata in the hub), in the line
+// The two scenes are skyl.app's own (2026-11-24, chosen from the
+// drafts of the error page), in the line
 // language of the error page prototype v5: a short link is mostly opened
 // from a poster's QR. 404: a faculty notice board, a SKY LAB poster half torn
 // away, its QR's corner on the floor. 410: the same board, a new SKYDAYS

@@ -56,8 +56,8 @@ Private records open in a second step ([ADR 0067](https://github.com/skylab-kulu
 audience_visibility_not_enabled`. The rules below for them are built and
 tested already; the second step is setting the variable to `on`.
 
-**It is turned on only after** inscribed's per-record visibility (Fatih's
-work) is in production **and** the tests that no private record leaks are
+**It is turned on only after** inscribed's per-record visibility
+is in production **and** the tests that no private record leaks are
 green: before that a private record does not exist on the web, and a send
 to `uyeler` or `ekipler` would promise a privacy the record does not have.
 While it is on, startup logs a `WARNING news audience: …` line naming
@@ -157,7 +157,7 @@ checks the address too before sending a News send.
     Privileged root inside T (`AUTHZ_PRIVILEGED_ROOTS`) holds no team, so
     its members are not T's;
   - everyone in a team above T: the default reaches sub-teams. This is
-    Yusuf's decision (2026-10-12: a sub-team's announcement goes to the
+    the rule (a sub-team's announcement goes to the
     team above's subscribers, "üst ekibe abonelik alt ekipleri
     kapsar") and the inheritance of the preferences (#232,
     [communication-preferences.md](communication-preferences.md#values)):
@@ -287,7 +287,7 @@ Deviations (all):
    in Mailchimp and Ghost the mail system itself holds the subscription
    and the link. Here the preference lives in core and SkyNotify
    must not hold its key.
-2. **Default inheritance down the team tree** (Yusuf, approved for the
+2. **Default inheritance down the team tree** (approved for the
    audience 2026-10-12): a team's member
    gets its sub-teams' News by default. None of the products above has a
    subscription tree; it follows the club's team tree.
@@ -443,7 +443,7 @@ person's own "off" holds the mail back; a default never does ([ADR 0072](https:/
 Every default counts as on (`Tree.ResolveChosen`, the same value
 computation as the screen and the audience with its defaults turned on,
 no second copy of the inheritance): club-wide mail for someone who is no
-Member (a guest, a Place user on an operator's list; Yusuf, 2026-10-21),
+Member (a guest, a Place user on an operator's list),
 a team nobody follows, and a hidden team the person is not in. O2 ("a
 hidden team reaches its own members only") decides whom a News send
 reaches by default; here it is a default like the others. An explicit

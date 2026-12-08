@@ -26,7 +26,7 @@ func (s *service) statusStore() (StatusStore, error) {
 }
 
 // ticketOperator reports whether p may cancel and restore ev's Tickets:
-// exactly who may edit the Event (Yusuf, 2026-11-24): Privileged
+// exactly who may edit the Event: Privileged
 // event:manage, the owning team's Leaders, and the members of a team whose
 // members edit its Events (GECEKODU). A Privileged reader (DK) and an
 // ordinary member may not.

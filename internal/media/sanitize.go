@@ -21,8 +21,7 @@ const (
 	// MaxUploadBytes is the largest file a single-step upload carries, of
 	// any purpose: the HTTP server's body limit is set from it, and no
 	// single-step purpose may allow more (ErrCeilingSize). It is the Answer
-	// files' maximum, 50 MiB (answer_file, answer_file_guest; Yusuf and
-	// Fatih, 2026-10-07).
+	// files' maximum, 50 MiB (answer_file, answer_file_guest).
 	MaxUploadBytes = 50 * 1024 * 1024
 )
 

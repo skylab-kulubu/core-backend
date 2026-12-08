@@ -85,7 +85,7 @@ tool's shortcut: delegated, it is 403.
 
 ### Role classes
 
-Roles are classed as in Microsoft Entra (Yusuf, 2026-10-12; [ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)). A client role is classed by its **(client, role) pair**, never by
+Roles are classed as in Microsoft Entra ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)). A client role is classed by its **(client, role) pair**, never by
 its name alone (`authz.ClassifyRole`):
 
 - **App roles** (Entra's app roles): what they grant is bound to the
@@ -129,7 +129,7 @@ its name alone (`authz.ClassifyRole`):
 A composite app role is delegable only when every role it holds is too.
 The same role name on another client is another pair: `content:read` on
 the panel's `admin` client, or `skyforms:access` on the old `dotnet`
-client, is unclassified. Changing either list is Yusuf's decision; a new
+client, is unclassified. Changing either list is a decision of its own; a new
 role stays protected until then. Keycloak roles flow down to subgroups
 (Entra's app roles do not), so an ancestor's mapping protects the Groups
 under it.
@@ -221,14 +221,13 @@ row, as every delegated write. The panel reads the values from the Group's
 attributes (`GET /v1/groups/{id}`).
 
 - **Retired: `membersManageCompetitors`** (`members_manage_competitors`,
-  Yusuf 2026-10-25, retired 2026-11-23: "Ahmet Kaya olsam Yusuf İnan diye
-  birini ekleyebilirim"). It let every member of the Owner team add, edit
+  retired 2026-11-23: any member could add anyone under any name). It let every member of the Owner team add, edit
   and remove anyone as a competitor, on by default. core no longer reads it
   and the route takes it no more (`400`); a value an older core wrote stays
   on the Group, unread and harmless, until someone removes it (Privileged,
   as any other attribute). Who writes someone else's competitor now is who
   manages the Event's Competitions, the Competition module's rule
-  ([competitions.md](competitions.md) "Who"; Yusuf 2026-11-23): Privileged
+  ([competitions.md](competitions.md) "Who"): Privileged
   (`competitor:manage`, the old name of `competition:manage`), the Owner
   team's Leaders and coordinators and a Leader of a Team above, and the
   members while `competitionManagers` is `members`. Editing the Event is
@@ -243,8 +242,7 @@ attributes (`GET /v1/groups/{id}`).
   Competition ledger's `own_entrant`). Members still read the competitors.
   The capabilities' `competitor.create/update/delete` say the same.
 - `competitionManagers` (`team_competition_manage`, "Yarışmaları kim
-  yönetir"; Yusuf 2026-10-12, and 2026-10-31 that the Team's own Leader
-  turns it on): who manages the Team's Events' Competitions. `leaders`, the
+  yönetir"; the Team's own Leader turns it on): who manages the Team's Events' Competitions. `leaders`, the
   default, is the organizers: the Team's Leaders, Leaders of a Team above
   and Privileged. `members` lets all the Owner team's members, its
   Sub-teams' members included, manage them too, except archiving and
@@ -283,7 +281,7 @@ attributes (`GET /v1/groups/{id}`).
 
 ## Role rules
 
-The role cleanup (Yusuf, 2026-10-12: "Microsoft gibi"): access comes through Groups, and a role is mapped only where the rule allows it. These hold for every caller, Privileged included.
+The role cleanup ("Microsoft gibi"): access comes through Groups, and a role is mapped only where the rule allows it. These hold for every caller, Privileged included.
 
 - **No direct role on a person.** `POST /v1/users/{id}/client-roles` for a person answers `403 direct_role_not_allowed`, with a `detail`. A client's service account (Keycloak's `serviceAccountClientId`) still takes one. `DELETE /v1/users/{id}/client-roles` stays: the direct roles given before are taken off (F2). Switch: `DIRECT_USER_ROLES=off|on`, `off` when unset (refused); any other value stops startup; `on` gives the route back as it was, as the way back.
 - **Role placement.** `PUT /v1/groups/{id}/client-roles` adds a client role only to:
@@ -439,8 +437,7 @@ its code; a change is a `team.create`, `team.code` or `team.delete` row.
   written as `display_name_tr`/`display_name_en` in the same Keycloak write.
   Answers `201` with the Group.
 - **Change a code**: `PUT /v1/groups/{id}/code` `{code}`, a Team only
-  (`400` otherwise). **Only Privileged (YK) by default** (Yusuf,
-  2026-10-31): a code is the key the CMS, the sites, Forms' template match
+  (`400` otherwise). **Only Privileged (YK) by default**: a code is the key the CMS, the sites, Forms' template match
   and door scanning hold (the table in [team-codes.md](team-codes.md#when-a-path-or-a-code-changes)),
   so a Leader who manages the Sub-team strictly gets
   `403 team_code_privileged_only` (a `denied` `team.code` row with

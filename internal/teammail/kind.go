@@ -8,7 +8,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 )
 
-// Kind is which membership mail a change gets (Yusuf, 2026-10-12: every
+// Kind is which membership mail a change gets (every
 // Group's membership is mailed); each kind has its own SkyNotify template.
 type Kind = mail.MembershipKind
 
@@ -62,7 +62,7 @@ func privilegedRole(path string, privilegedRoots []string) string {
 	return "privileged"
 }
 
-// groupName is how a mail names a Group (Yusuf, 2026-10-09): its code (the
+// groupName is how a mail names a Group: its code (the
 // Group's name) and its Turkish display name (display_name_tr), "WEBLAB ·
 // Web Geliştirme". Without a Turkish name, or one that is the code itself,
 // the code alone.

@@ -22,7 +22,7 @@ type TeamTree interface {
 
 // TeamAttrCompetitionManage is the Team attribute by which the Team's
 // Leader lets all its members manage its Events' Competitions ("Yarışmaları
-// kim yönetir": Tüm üyeler; Yusuf, 2026-10-12 and 2026-10-31): "true" opens
+// kim yönetir": Tüm üyeler): "true" opens
 // them to the members; anything else, or none, keeps them to the Leaders.
 // Unlike the attributes that stay Privileged's (team_door_scan) it widens
 // and the Team's manager still writes it (ADR-0065 exception, ADR-0068).

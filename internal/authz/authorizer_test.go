@@ -397,8 +397,8 @@ func allowCases() []allowCase {
 			want: true,
 		},
 		{
-			// The Owner team's Leader assigns door staff (Yusuf S3,
-			// 2026-11-25; docs/co-organizers.md); a member does not.
+			// The Owner team's Leader assigns door staff (S3,
+			// docs/co-organizers.md); a member does not.
 			name: "leader assigns door staff",
 			p:    Principal{ID: "u1", Groups: []string{"/UYELER/ARGE/WEBLAB/LIDERLER"}},
 			r:    Resource{Type: TypeEvent, OwnerTeam: "WEBLAB"},

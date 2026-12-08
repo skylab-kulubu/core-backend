@@ -171,7 +171,7 @@ func TestPublicLeadersFollowTheTeamPageRule(t *testing.T) {
 
 // On the Board's own roster a Board member who objects is named (first and
 // last name), nothing more: no picture, school, LinkedIn or leader flag (s6
-// row 4 a; Yusuf, 2026-10-27). Without an objection they are shown in full.
+// row 4 a). Without an objection they are shown in full.
 func TestBoardRosterNamesBoardMembersWhoObject(t *testing.T) {
 	t.Parallel()
 	f := newTeamPageFixture(t)

@@ -9,7 +9,7 @@ into certificates ([ADR 0039](https://github.com/skylab-kulubu/e-skylab/blob/mai
 
 The door QR closes that: a short-lived token, signed by core, shown on a
 screen at the door. Scanning it is the proof that the guest is at the door.
-Decision: Yusuf, 2026-10-03 (`core-internal-auth` spec, question 3).
+Source: the `core-internal-auth` spec, question 3.
 
 Members' own check-in (`POST /v1/sessions/{id}/check-in/me`, with their
 token) had the same hole: the Session QR was a static image of the
@@ -106,7 +106,7 @@ sky-app):
   member's is 404 without `registrationUrl` (the member was not looked
   for, so "register" could be wrong).
 
-Accepted risks (Yusuf's decision, the guest path's own): someone
+Accepted risks (the guest path's own): someone
 in the room, holding a fresh token, can type another person's school or
 account e-mail and check them in; and 201/409 against 404 tells them whether
 that address holds a Ticket of this Event. The token proves presence; the
@@ -176,7 +176,7 @@ Any other value stops core at start-up, so a typo cannot reopen the route.
 
 ## Static attendance QR
 
-The fallback when no screen can refresh (Yusuf, 2026-11-26, for ARTLAB): if
+The fallback when no screen can refresh (for ARTLAB): if
 the projector or OBS cannot show the rotating QR, each Session's one fixed
 QR is shown or printed instead, and people scan it with their phone's camera
 as they would the rotating one. It opens the same guest page
@@ -192,7 +192,7 @@ unchanged.
 - The answer has `use: "static"`, `maxUses: 0` (no cap),
   `refreshAfterSeconds: 0` (never renewed), and `validFrom` / `validUntil`:
   the window in which it checks anyone in. `expiresAt` is `validUntil`.
-- **Window: the rotating QR's own** (Yusuf, 2026-11-26): from
+- **Window: the rotating QR's own**: from
   `DOOR_QR_SESSION_GRACE` (12 h) before the Session starts until 12 h after
   it ends, applied at check-in against the Session's current times (`403
   session_closed` outside it). Moving the Session moves the window; the

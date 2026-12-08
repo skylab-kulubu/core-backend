@@ -12,8 +12,8 @@ import (
 )
 
 // An Event of the Board (YK), DK or ADMIN is organized by the club: its
-// answers say the club's name in organizerName, and keep ownerTeam (Yusuf,
-// 2026-11-23). Any other team's Event says its code.
+// answers say the club's name in organizerName, and keep ownerTeam. Any
+// other team's Event says its code.
 func TestService_OrganizerName(t *testing.T) {
 	t.Parallel()
 	_, svc := setup(t)

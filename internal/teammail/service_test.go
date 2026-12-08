@@ -127,7 +127,7 @@ func (f *fixture) change(t *testing.T, path string, added bool, actor string) {
 	})
 }
 
-// Every Group's membership is mailed (Yusuf, 2026-10-12): teams, the
+// Every Group's membership is mailed: teams, the
 // Privileged Groups and every other Group.
 func TestServiceNotifiesEveryGroup(t *testing.T) {
 	t.Parallel()

@@ -24,7 +24,7 @@ func ParseTeamDelegation(raw string) (bool, error) {
 
 // LeaderTeamCodesEnv lets Leaders change a Sub-team's code (PUT
 // /v1/groups/{id}/code) with team delegation on: off (the default) or on.
-// Off, only Privileged changes a Team's code (Yusuf, 2026-10-31): a code is
+// Off, only Privileged changes a Team's code: a code is
 // the key other systems hold (docs/team-codes.md), so its change stays
 // YK's for now. This is the one place that opens it to Leaders.
 const LeaderTeamCodesEnv = "TEAM_DELEGATION_LEADER_CODES"

@@ -1,6 +1,6 @@
 # A person added to the door staff (`event.door-staff-added`)
 
-etkinlik-bildirim-secenekleri (c); Yusuf, 2026-11-25: a person added to an
+etkinlik-bildirim-secenekleri (c): a person added to an
 Event's door staff is always told, nobody is asked. [ADR 0070](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0070-communication-is-one-service-core-says-what-and-to-whom-the-service-picks-the-channel.md): core says what
 happened and to whom; SkyNotify picks the channels (inbox and e-mail) and the
 text. Off until `DOOR_STAFF_MAIL=on`.
