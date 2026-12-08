@@ -38,12 +38,12 @@ type FormResponse struct {
 	Guest *GuestInfo
 	// SubmittedAt is when the forms service first took the answer, when it
 	// says: an answer sent after its Event closed applying earns no Ticket.
-	// Without it closing applying refuses no answer (ticket 12); a time to
+	// Without it closing applying refuses no answer; a time to
 	// come counts as now.
 	SubmittedAt *time.Time
 	// Invite is the feedback invite's code the answer came with (the
 	// ?davet= of the mail's link), when Forms reports it: it marks that
-	// invite answered (etkinlik geri bildirim formu, ticket 04).
+	// invite answered.
 	Invite string
 	// GuestEvents, when set, are the only Events the answer may write on:
 	// those whose form mapping built Guest (docs/form-mappings.md). An
@@ -92,7 +92,7 @@ const (
 	// it, closed to applications.
 	FormResponseRecorded FormResponseOutcome = "recorded"
 	// FormResponseEventCancelled is an answer to a form whose every Event
-	// is cancelled (ticket 04): no Ticket is written. The forms service is
+	// is cancelled: no Ticket is written. The forms service is
 	// told so in the answer, still a 2xx, so that it does not send the
 	// report again.
 	FormResponseEventCancelled FormResponseOutcome = "event_cancelled"
@@ -102,7 +102,7 @@ const (
 	// 12): no Ticket is written; a 2xx too.
 	FormResponseRegistrationClosed FormResponseOutcome = "registration_closed"
 	// FormResponseEventEnded is an answer to a form whose every Event left
-	// (not cancelled) has ended (ADR 0069, addendum of 2026-11-22): an ended
+	// (not cancelled) has ended (ADR 0069): an ended
 	// Event takes no new application, so no Ticket is written; a 2xx too.
 	FormResponseEventEnded FormResponseOutcome = "event_ended"
 	// FormResponseFeedback is an answer to a feedback form, an Event's or a
@@ -117,8 +117,8 @@ const (
 	// its form full with the waiting list off: no Ticket, a 2xx too.
 	FormResponseEventFull FormResponseOutcome = "event_full"
 	// FormResponseCancelled was a declined answer that cancelled the
-	// Tickets it had written (kontenjan-iptal-hatirlatma 05). Since K6
-	// (Yusuf, 2026-11-25) a decline cancels nothing; the outcome stays
+	// Tickets it had written. Since
+	// 2026-11-25 a decline cancels nothing; the outcome stays
 	// named for the logs and metrics read before.
 	FormResponseCancelled FormResponseOutcome = "cancelled"
 	// FormResponseMappedGuest is an answer that named nobody and wrote (or
@@ -131,7 +131,7 @@ const (
 	// not an address, or no first and last name. No Ticket; a 204.
 	FormResponseMappingIncomplete FormResponseOutcome = "mapping_incomplete"
 	// FormResponseFormsRejected is a declined answer that marked the
-	// Tickets it had written (Ticket.FormsRejectedAt; K6): the panel warns
+	// Tickets it had written (Ticket.FormsRejectedAt): the panel warns
 	// and offers to cancel them. A 204 still.
 	FormResponseFormsRejected FormResponseOutcome = "forms_rejected"
 )
@@ -142,15 +142,15 @@ type FormResponseResult struct {
 	// TicketsWritten counts the new Tickets: not the ones already there.
 	TicketsWritten int
 	// TicketsCancelled counts the Tickets a declined answer cancelled:
-	// none since K6.
+	// none since 2026-11-25.
 	TicketsCancelled int
 	// TicketsMarked counts the Tickets a declined answer marked rejected in
-	// Forms (K6).
+	// Forms.
 	TicketsMarked int
 	// ListingEvents counts the current Events that list the form as an
 	// application or extra form, whatever their status: more than one is a
-	// form shared before the one-place rule (ADR 0069, addendum of
-	// 2026-11-22), which the log line shows.
+	// form shared before the one-place rule (ADR 0069),
+	// which the log line shows.
 	ListingEvents int
 }
 
@@ -344,8 +344,8 @@ func (s *service) admitFormAnswer(ctx context.Context, eventID uuid.UUID, userID
 	return applied.Ticket, err == nil && applied.Result == GuestCreated, err
 }
 
-// declineFormResponse marks what a declined answer had earned (Yusuf, K6
-// 2026-11-25; before it, kontenjan-iptal-hatirlatma 05 cancelled it): the
+// declineFormResponse marks what a declined answer had earned (since
+// 2026-11-25; before, a decline cancelled it): the
 // Tickets the same answer wrote or reopened, or the holder's newest
 // accepted answer was kept on (tickets.form_response_id), on the Events
 // that list the form and have not ended, active or waitlisted. Each gets
@@ -452,7 +452,7 @@ func listingForm(events []event.Event, formID uuid.UUID) []event.Event {
 }
 
 // notCancelled leaves out the cancelled Events: an answer to their form
-// writes them no Ticket (ticket 04).
+// writes them no Ticket.
 func notCancelled(listing []event.Event) []event.Event {
 	out := listing[:0:0]
 	for _, ev := range listing {
@@ -464,8 +464,8 @@ func notCancelled(listing []event.Event) []event.Event {
 }
 
 // notEnded leaves out the Events that have ended at now (event.EndedAt):
-// an ended Event takes no new application from its forms (ADR 0069,
-// addendum of 2026-11-22; feedback forms, answered after the Event, are
+// an ended Event takes no new application from its forms (ADR 0069;
+// feedback forms, answered after the Event, are
 // apart and write no Ticket). An answer approved after the end earns no
 // Ticket either: the door and the certificates need a Check-in by then. An
 // Event without dates never ends. A draft is judged by its dates too.

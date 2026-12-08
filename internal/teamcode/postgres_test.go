@@ -354,7 +354,7 @@ func TestPostgresLedgerUnavailable(t *testing.T) {
 	}
 }
 
-// Through the service with the database (ADR 0065 ticket 05): a Team whose
+// Through the service with the database (ADR 0065): a Team whose
 // code an Event names keeps it (code_in_use, naming the kind), a Team whose
 // Sub-team's code an Event names is not deleted, and a deletion retires the
 // codes of the Team and of every Sub-team under it.

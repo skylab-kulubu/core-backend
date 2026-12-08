@@ -17,7 +17,7 @@ import (
 const ClubAuthor = "SKY LAB"
 
 // Projection is a version as the readers would get it: what the
-// publisher maps to inscribed's news record (ticket 10, spec §4.2). It
+// publisher maps to inscribed's news record (spec §4.2). It
 // names no person and carries none of the workflow's fields: the author
 // is the owner Team's name, never someone's.
 type Projection struct {
@@ -198,7 +198,7 @@ func (s *Service) canonical(owner *identity.WorkspaceGroup, kind string, targets
 }
 
 // candidateSlug is the slug title would get now: Slugify, made unique with
-// -2, -3, … against the slugs core keeps (ticket 09 fixes it).
+// -2, -3, … against the slugs core keeps (the workflow fixes it at the first approval).
 func (s *Service) candidateSlug(ctx context.Context, title string) (string, error) {
 	base := Slugify(title)
 	slug := base

@@ -19,7 +19,7 @@ import (
 )
 
 // erasedPerson is a person with one upload of each kind account erasure
-// tells apart (media redesign ticket 07), in a database with private Media
+// tells apart, in a database with private Media
 // on, and their deletion request.
 type erasedPerson struct {
 	privateDatabase

@@ -11,7 +11,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
 )
 
-// The publisher (spec §9.1, ADR 0099 karar 4; docs/news-workflow.md
+// The publisher (spec §9.1, ADR 0099; docs/news-workflow.md
 // "Publisher"): it takes the outbox's jobs and makes inscribed's record of
 // each News what core says it is now: the live version written whole with
 // inscribed's version check, or taken off (archived). Every core runs it;

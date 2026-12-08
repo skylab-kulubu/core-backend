@@ -24,7 +24,7 @@ const ClubName = organizer.ClubName
 // KVKKLink is the club's personal data notice ("KVKK Metni"), as the club
 // site's footer links it: the footnote's one address. The ticket page's
 // own link is never printed: its key also matches the holder at the door's
-// attendance page (ADR 0082, decision 12), and a printed or forwarded PDF
+// attendance page (ADR 0082), and a printed or forwarded PDF
 // must not carry it.
 const KVKKLink = "skyl.app/kvkk-metni"
 

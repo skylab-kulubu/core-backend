@@ -16,7 +16,7 @@ var (
 	// catalogue names it, ZIP (ErrCeilingZIP).
 	ErrCeilingPublicType = errors.New("media purpose catalogue: a public purpose accepts only raster images, SVG, PDF, MP4 and, for club files, ZIP")
 	// ErrCeilingZIP: only club files (zipPurposes) accept ZIP publicly
-	// (decision D6). A ZIP is download-only: the serving policy stores it
+	// A ZIP is download-only: the serving policy stores it
 	// as application/octet-stream with Content-Disposition: attachment
 	// (ServingMetadata), never inline. A private purpose may name ZIP: it
 	// never reaches the CDN.
@@ -91,8 +91,8 @@ var (
 	// to a person would let one set what core shows as a video's frame.
 	ErrCeilingVideoFrame = errors.New("media purpose catalogue: a video frame is a public raster image core makes and attaches, which no person uploads")
 	// ErrCeilingNewsFile: a News attachment (news_file) is a PDF that is
-	// opened only once the malware scan finds it clean (ADR-0052's
-	// 2026-12-02 addendum). An Office document or a ZIP never reaches a
+	// opened only once the malware scan finds it clean
+	// (ADR-0052). An Office document or a ZIP never reaches a
 	// News's public page: the public ceilings above refuse them anyway,
 	// and this one keeps the purpose to PDF even if they are widened for
 	// another purpose.

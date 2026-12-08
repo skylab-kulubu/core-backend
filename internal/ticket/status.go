@@ -55,7 +55,7 @@ type FormResponseStore interface {
 }
 
 // FormsRejectionStore keeps Forms' decline of a Ticket's answer as a mark
-// instead of a cancellation (Yusuf, K6 2026-11-25; PostgresStore,
+// instead of a cancellation (since 2026-11-25; PostgresStore,
 // MemoryStore).
 type FormsRejectionStore interface {
 	// MarkFormsRejected marks the Ticket declined in Forms at at (its
@@ -81,7 +81,7 @@ type FormsRejectionStore interface {
 }
 
 // FormsStatusOf is a Ticket's Ticket.FormsStatus: "" for a Ticket no forms
-// answer wrote, declined when Forms declined it (K6), else the answer's
+// answer wrote, declined when Forms declined it, else the answer's
 // status as kept (tickets.form_response_status), accepted for an answer
 // kept before that column.
 func FormsStatusOf(fromForm bool, status *string, rejectedAt *time.Time) string {
@@ -132,7 +132,7 @@ func CancelBlocked(ctx context.Context, tickets Store, id uuid.UUID) (bool, erro
 }
 
 // HolderCancellable reports whether t's holder may cancel it themselves at
-// now (kontenjan-iptal-hatirlatma 03; Yusuf, 2026-11-24): an active Ticket
+// now: an active Ticket
 // until its Event starts, a waitlisted one (leaving the list) until the
 // Event ends. Never a cancelled Ticket, nor one of a cancelled Event. An
 // undated Event never starts.

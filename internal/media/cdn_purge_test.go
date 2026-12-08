@@ -587,7 +587,7 @@ func TestR2_SetMetadataQueuesTheKeyForACDNPurge(t *testing.T) {
 
 // A public key is written once, so a write needs no purge, but for an
 // image's size: the size backfill writes it again when it runs again
-// (ticket 17). A size written over one already stored is queued.
+// A size written over one already stored is queued.
 func TestR2_PutQueuesAPurgeOnlyWhenItOverwritesASize(t *testing.T) {
 	t.Parallel()
 	r2, bucket := multipartR2(t)

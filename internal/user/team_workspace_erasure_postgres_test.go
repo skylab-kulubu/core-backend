@@ -11,8 +11,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// Account erasure in the team workspace (docs/team-workspace.md, ADR 0096
-// karar 15): the person's absence notices and wrong code records go; their
+// Account erasure in the team workspace (docs/team-workspace.md, ADR
+// 0096): the person's absence notices and wrong code records go; their
 // attendance rows stay as counts without them; every record they wrote
 // forgets them. Another person's rows stay as they are.
 func TestAnonymizationEmptiesTheTeamWorkspace(t *testing.T) {
@@ -77,7 +77,7 @@ func TestAnonymizationEmptiesTheTeamWorkspace(t *testing.T) {
 	}
 }
 
-// Account erasure in team tasks (ADR 0096 karar 15): the person's
+// Account erasure in team tasks (ADR 0096): the person's
 // submissions (with their files' links: the Media are detached), the
 // conversation under their assignment, every entry they wrote elsewhere
 // and their naming in a task go; their assignment stays as a count

@@ -31,14 +31,14 @@ const (
 	// ReadLinkIPPeriod: the address of an open of a private Media's read
 	// link, one year; the record stays three (ReadLinkRecordRetention).
 	ReadLinkIPPeriod = 365 * day
-	// TeamAuditPeriod: a row of the Team audit record, three years (S6,
-	// docs/team-audit.md); the row goes.
+	// TeamAuditPeriod: a row of the Team audit record, three years
+	// (docs/team-audit.md); the row goes.
 	TeamAuditPeriod = teamaudit.Retention
 	// FeedbackInvitePeriod: a feedback invite, 90 days after it was sent
 	// (docs/event-feedback.md); the row goes, its target's counts stay.
 	FeedbackInvitePeriod = 90 * day
 	// FeedbackMailPeriod: a feedback mail of the queue (which Ticket was
-	// mailed which feedback form, ticket 06), 90 days after it was done with
+	// mailed which feedback form), 90 days after it was done with
 	// (or queued, when it never was), as the invites; the row goes with its
 	// items.
 	FeedbackMailPeriod = 90 * day
@@ -77,15 +77,15 @@ const (
 	DoorUndoPeriod = 3 * 365 * day
 	// TeamAbsenceNoticePeriod: a member's absence notice before a team
 	// meeting (team_absence_notices, docs/team-workspace.md), 30 days after
-	// the meeting (ADR 0096 karar 15; ADR-0062's addendum of 2026-12-01);
+	// the meeting (ADR 0096, ADR-0062);
 	// the row goes, the attendance it made stays.
 	TeamAbsenceNoticePeriod = 30 * day
 	// TeamAttendanceChangePeriod: a manager's change of a team meeting's
 	// attendance row (team_meeting_attendance_changes), a year after it.
 	TeamAttendanceChangePeriod = 365 * day
 	// TeamAttendancePeopleSlack: a person's team meeting attendance loses
-	// the person once two Seasons after the meeting's have ended (ADR 0096
-	// karar 15); the rule's cutoff is a day past that Season's last day.
+	// the person once two Seasons after the meeting's have ended (ADR 0096);
+	// the rule's cutoff is a day past that Season's last day.
 	TeamAttendancePeopleSlack = day
 	// TeamCheckinFailurePeriod: a wrong team meeting code a person entered
 	// (team_checkin_failures), a day after it. The check-in counts the last
@@ -94,12 +94,12 @@ const (
 	TeamCheckinFailurePeriod = day
 	// TeamTaskFilePeriod: a team task submission's files, links and text
 	// (team_task_submission_files, team_task_submissions), a year after
-	// the task's Season ended (ADR 0096 karar 15; a task without a Season,
+	// the task's Season ended (ADR 0096; a task without a Season,
 	// a year after its due). The version, its time and its lateness stay.
 	TeamTaskFilePeriod = 365 * day
 	// TeamTaskPeopleSlack: a person's task assignment loses the person, and
 	// the conversation under it and the task's named people go, once two
-	// Seasons after the task's have ended (ADR 0096 karar 15); the cutoff
+	// Seasons after the task's have ended (ADR 0096); the cutoff
 	// is a day past that Season's last day, as for the attendance.
 	TeamTaskPeopleSlack = day
 )
@@ -333,9 +333,8 @@ func teamAuditRules() []Rule {
 	}}
 }
 
-// feedbackRules delete the feedback invites 90 days after they were sent
-// (etkinlik geri bildirim formu, ticket 04), and the feedback mails 90 days
-// after they were done with (ticket 06): the reminder went at three days;
+// feedbackRules delete the feedback invites 90 days after they were sent,
+// and the feedback mails 90 days after they were done with: the reminder went at three days;
 // what stays is the targets' counts.
 func trackingRules() []Rule {
 	return []Rule{{
@@ -359,7 +358,7 @@ func subjectRequestRules() []Rule {
 }
 
 // managementTermRules delete a management membership term three years after
-// its membership ended (grup-yonetimi 11; Yusuf, 2026-10-31). The anchor is
+// its membership ended. The anchor is
 // ended_at, when the person left the Group (removed through core, or found
 // gone from Keycloak), not the term's planned end or its expiry mark: an
 // expired term whose holder is still in the Group is open and is never
@@ -426,7 +425,7 @@ func doorUndoRules() []Rule {
 }
 
 // teamWorkspaceRules are the team workspace's (docs/team-workspace.md, ADR
-// 0096 karar 15 and ADR-0062's addendum of 2026-12-01):
+// 0096 and ADR-0062):
 //   - team_absence_notes: a member's absence notice goes 30 days after its
 //     meeting's start; the status it made (Excused) stays.
 //   - team_attendance_changes_age: a manager's change of an attendance row
@@ -488,7 +487,7 @@ func teamTaskContentEnd(assignment string) string {
 }
 
 // teamTaskRules are the team tasks' (docs/team-workspace.md "Tasks", ADR
-// 0096 karar 15 and ADR-0062's addendum):
+// 0096 and ADR-0062):
 //   - team_task_files: a submission's file links go a year after the
 //     task's Season ended (a task without a Season: its due); the Media
 //     each one held is detached and purged as any detached Media.

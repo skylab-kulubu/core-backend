@@ -48,7 +48,7 @@ func TestSanitizeBody(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	// No image source: every image goes (before ticket 11).
+	// No image source: every image goes.
 	if got := SanitizeBody(`<img src="`+own+`" alt="a">`, nil); got != "" {
 		t.Errorf("no images allowed: %q", got)
 	}
@@ -148,7 +148,7 @@ func TestSurfaces(t *testing.T) {
 		t.Errorf("AIRLAB's own sites: %s", got)
 	}
 	// SkyDays' site is not ours; AR-GE's, ARTLAB's and YıldızJam's have no
-	// News pages yet (ticket 23): none is ever canonical.
+	// News pages yet: none is ever canonical.
 	for _, key := range []string{"skydays", "arge", "uygulama", "artlab", "yildizjam"} {
 		if x, _ := surfaces.Get(key); x.URL != "" || len(x.Paths) != 0 {
 			t.Errorf("%s has pages: %+v", key, x)

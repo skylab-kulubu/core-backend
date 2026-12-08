@@ -15,15 +15,15 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 )
 
-// Direct upload (media redesign ticket 11, ADR-0052): a large file goes from
+// Direct upload (ADR-0052): a large file goes from
 // the browser straight to storage as an S3 multipart upload under
 // pending/<id>, through part addresses core presigns; core then checks the
 // parts, the size and the file's first bytes, copies it to its final key
 // with the metadata the serving policy writes, and creates the Media. A
 // file whose purpose needs a malware scan is copied instead to a key under
 // pending/scan/ only core knows, as an opaque download, and its Media waits
-// scanning: the scan worker copies it to its served key once clean
-// (ticket 12). See "Direct upload" in docs/media-lifecycle.md.
+// scanning: the scan worker copies it to its served key once clean.
+// See "Direct upload" in docs/media-lifecycle.md.
 
 const (
 	// DirectUploadTTL is how long a Direct upload may take from its start
@@ -75,7 +75,7 @@ var (
 	// ErrSingleStepOnly refuses a single-step purpose sent to Direct upload.
 	ErrSingleStepOnly = fmt.Errorf("media: the purpose uploads through POST /v1/media: %w", ErrInvalid)
 	// ErrDirectUploadPrivate refuses a private purpose by Direct upload
-	// until its encryption after completion exists (ticket 21). errors.Is
+	// until its encryption after completion exists. errors.Is
 	// matches ErrPurposeNotAvailable.
 	ErrDirectUploadPrivate = fmt.Errorf("media: a private purpose cannot be sent by Direct upload yet: %w", ErrPurposeNotAvailable)
 	// ErrDirectUploadSwitchedOff refuses a Direct upload purpose this side
@@ -152,8 +152,8 @@ type DirectUploadConfig struct {
 // DirectUploadPurposesFromEnv reads MEDIA_DIRECT_UPLOAD_PURPOSES: the Direct
 // upload purposes this side opens, separated by commas (club_file,video).
 // Unset or empty opens none. A name that is not a Direct upload purpose of
-// the catalogue, or one that can never open (a private purpose, until
-// ticket 21), is an error: core refuses to start with it.
+// the catalogue, or one that can never open (a private purpose, for
+// now), is an error: core refuses to start with it.
 func DirectUploadPurposesFromEnv(getenv func(string) string, catalogue Catalogue) ([]string, error) {
 	var out []string
 	for _, name := range strings.Split(getenv("MEDIA_DIRECT_UPLOAD_PURPOSES"), ",") {

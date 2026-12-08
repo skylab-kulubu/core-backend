@@ -1,7 +1,7 @@
 // Package mailoutbox is core's outbox for the mails that used to be posted
-// once, inline, with nothing told back (docs/mail-outbox.md; sector
-// alignment audit 2026-12, M10): the contact consent's confirm link and the
-// "attendance closed by itself" mail to an Event's publisher.
+// once, inline, with nothing told back (docs/mail-outbox.md): the contact
+// consent's confirm link and the "attendance closed by itself" mail to an
+// Event's publisher.
 //
 // A mail is written in the transaction that makes it owed (Enqueue): it is
 // sent if and only if that transaction commits. A worker (Worker) claims due
@@ -39,7 +39,7 @@ const (
 	// (docs/contact-consents.md); the row's ref is the consent's id.
 	KindConsentConfirmation Kind = "consent_confirmation"
 	// KindCertificateAutoFinalized tells an Event's publisher that its
-	// attendance closed by itself (docs/certificate-rule.md, S6); the row's
+	// attendance closed by itself (docs/certificate-rule.md); the row's
 	// ref is the finalization's batch id.
 	KindCertificateAutoFinalized Kind = "certificate_auto_finalized"
 )

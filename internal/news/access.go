@@ -22,7 +22,7 @@ type Directory interface {
 
 // Access is what the caller may do with one News (spec §6.1). It is the
 // one decision every route asks (the team workspace's pattern): the
-// workflow (ticket 09) reads LeaderReview and Approve from it too.
+// workflow reads LeaderReview and Approve from it too.
 type Access struct {
 	// Read: the News's Leaders (of its owner Team or a Team above it), its
 	// author while a member of the owner Team, news:manage, news:approve,
@@ -32,7 +32,7 @@ type Access struct {
 	// owner Team's Leaders and those above them, news:manage, and the
 	// author while the Team lets its members write. DK writes as nothing
 	// more than that: a DK member who leads a Team writes its News as its
-	// Leader (ADR-0077 karar 7), never as DK.
+	// Leader (ADR-0077), never as DK.
 	Write bool `json:"write"`
 	// Basis is what Write rests on: BasisManager, BasisLeader or
 	// BasisMember; "" without Write.
@@ -44,11 +44,11 @@ type Access struct {
 	// MemberAuthoringOff: the caller is the author, a member of the owner
 	// Team, and would write if the Team let its members write.
 	MemberAuthoringOff bool `json:"-"`
-	// LeaderReview: deciding a member's version as the Team's Leader
-	// (ticket 09): the owner Team's Leaders and those above them,
+	// LeaderReview: deciding a member's version as the Team's Leader:
+	// the owner Team's Leaders and those above them,
 	// news:manage and news:approve.
 	LeaderReview bool `json:"leaderReview"`
-	// Approve: YK's decision (news:approve, ticket 09).
+	// Approve: YK's decision (news:approve).
 	Approve bool `json:"approve"`
 	// Manage: news:manage.
 	Manage bool `json:"manage"`

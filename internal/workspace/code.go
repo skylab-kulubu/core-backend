@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// The attendance code (ADR 0096 karar 4): six digits of the meeting's
+// The attendance code (ADR 0096): six digits of the meeting's
 // secret and the 30-second slot, the current slot's and the one before
 // valid. No code is stored: it is derived again for each check.
 const (

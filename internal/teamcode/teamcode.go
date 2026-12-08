@@ -53,8 +53,8 @@ func Valid(name string) bool { return Pattern.MatchString(name) }
 
 // fixedReserved are reserved whatever the policy says: the Privileged
 // names, the members' tree, the leader subgroups, the teams' old area, the
-// Event permission table's fallback and the role groups' root (ROLLER,
-// rol-temizligi S4: no Team is opened under /ROLLER, nor anywhere named so).
+// Event permission table's fallback and the role groups' root (ROLLER:
+// no Team is opened under /ROLLER, nor anywhere named so).
 var fixedReserved = []string{"ADMIN", "YK", "DK", "UYELER", "LIDERLER", "KOORDINATORLER", "TAKIMLAR", "_DEFAULT", "ROLLER"}
 
 // Scope is what a name that passed the rule must still be free of.

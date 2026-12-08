@@ -42,7 +42,7 @@ func (d mediaDatabase) dropCover(t *testing.T, e event.Event) {
 	}
 }
 
-// K2: a Media the backfill gave a purpose may still be used where core
+// A Media the backfill gave a purpose may still be used where core
 // cannot see (CMS content by address). Removed from its last record it is
 // detached with no expiry, as it was while legacy, until the hold is
 // released after stage 5.
@@ -171,7 +171,7 @@ func (d mediaDatabase) releaseHold(t *testing.T, now time.Time, apply bool) medi
 	return report
 }
 
-// After stage 5 (ticket 18) the hold is released: every held Media follows
+// After stage 5 the hold is released: every held Media follows
 // its purpose again, and the ones detached by then get their 30 days from
 // the release, not from when they were detached. Without apply it only
 // counts; a second release finds nothing.
@@ -524,7 +524,7 @@ func (d mediaDatabase) attachmentsOf(t *testing.T, id uuid.UUID) []string {
 // The hold protects uses core cannot see yet, such as a CMS page showing an
 // Event cover by address. When stage 5 attaches that use, the held Media's
 // purpose no longer fits all of its uses: it goes back to legacy, as a Media
-// with mixed uses does (K1), keeps its hold and gets the CMS attachment.
+// with mixed uses does, keeps its hold and gets the CMS attachment.
 func TestPostgresAProductAttachingAHeldMediaTurnsItBackToLegacy(t *testing.T) {
 	db := newMediaDatabase(t)
 	ctx := context.Background()

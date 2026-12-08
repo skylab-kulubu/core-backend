@@ -11,7 +11,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/mediaframe"
 )
 
-// Video frames (media redesign ticket 25, decision P1): an Event video with
+// Video frames: an Event video with
 // no poster its organizers uploaded gets one frame of itself as its poster.
 // The frame service (cmd/media-frame, internal/mediaframe) takes it by
 // ffmpeg from a short-lived presigned GET of the video; core runs it through
@@ -101,8 +101,7 @@ type FrameWorkerConfig struct {
 	Now func() time.Time
 }
 
-// FrameWorker takes the frame of every Event video that needs one (media
-// redesign ticket 25):
+// FrameWorker takes the frame of every Event video that needs one:
 //
 //   - Each video is claimed before the frame service is asked
 //     (ClaimNextFrame), in a short transaction; no database connection is

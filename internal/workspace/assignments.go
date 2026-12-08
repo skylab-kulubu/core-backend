@@ -160,7 +160,7 @@ func submittable(t Task, a Assignment, now time.Time) error {
 
 // submitRefusal is why person may not send a version of a now, nil when
 // they may: the task not published or archived, excused, accepted, past
-// their close, or no longer in the task's scope (ADR 0096 karar 11: one's
+// their close, or no longer in the task's scope (ADR 0096: one's
 // own work only inside the scope). err is Keycloak that cannot be read.
 func (s *Service) submitRefusal(ctx context.Context, team identity.WorkspaceGroup, t Task, a Assignment, person uuid.UUID, now time.Time) (*ProblemError, error) {
 	if !t.open() {
@@ -196,7 +196,7 @@ func (s *Service) markSubmit(ctx context.Context, team identity.WorkspaceGroup, 
 	return nil
 }
 
-// Submit writes the caller's next version (ADR 0096 karar 5): the task's
+// Submit writes the caller's next version (ADR 0096): the task's
 // kind, before its close (the person's extension moves it), not when
 // excused or accepted. Late is frozen now: past the person's due. Each
 // file must be a team_submission Media the caller uploaded, linked to

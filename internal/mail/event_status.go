@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// The SkyNotify templates of the Event status mails (ticket 14): a cancelled
+// The SkyNotify templates of the Event status mails: a cancelled
 // Event's Ticket holders are told of it, and of the cancellation undone.
 const (
 	DefaultEventCancelledTemplateKey  = "core.event-cancelled"

@@ -1,5 +1,5 @@
-// Package teampagenotice sends the team page notice (docs/team-page-consent.md,
-// ekip-yetki-devri 21): when the team page consent's transition starts
+// Package teampagenotice sends the team page notice (docs/team-page-consent.md):
+// when the team page consent's transition starts
 // (TEAM_PAGE_CONSENT_GRACE_UNTIL), every member a public team page lists
 // who has not decided about the consent is told, once, that the pages will
 // show only those who consent. One mail per person, however many pages list

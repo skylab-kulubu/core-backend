@@ -182,7 +182,7 @@ func (s *PostgresStore) PublishTask(ctx context.Context, teamID, id uuid.UUID, e
 // eraseFreeSQL is true while the account the column names is neither
 // being erased nor erased: from anonymize_core until Keycloak's identity is
 // deleted the person is still in their Groups, and a record that names
-// them must not come back (account erasure, ADR 0096 karar 15).
+// them must not come back (account erasure, ADR 0096).
 func eraseFreeSQL(column string) string {
 	return `NOT EXISTS (SELECT 1 FROM account_deletion_requests dr WHERE dr.subject_id = ` + column + `)
 		AND NOT EXISTS (SELECT 1 FROM users du WHERE du.id = ` + column + ` AND du.account_state <> 'active')`

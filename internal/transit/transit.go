@@ -1,5 +1,5 @@
 // Package transit is core's client of the OpenBao Transit secrets engine for
-// private Media (media redesign ticket 06, ADR-0052): it wraps and unwraps a
+// private Media (ADR-0052): it wraps and unwraps a
 // Media's data key with the Transit key, so the key that protects every data
 // key never leaves OpenBao.
 //

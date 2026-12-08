@@ -146,7 +146,7 @@ func TestSelfCheckInWithoutATicketShowsWhereToRegister(t *testing.T) {
 
 // GUEST_SELF_CHECKIN_MODE=open keeps the guest's e-mail without a token,
 // as before; a member's e-mail and a ticket key need a valid token in
-// every mode (bilet-qr-ve-pdf 19).
+// every mode.
 func TestOpenModeNeedsATokenForMembersAndKeys(t *testing.T) {
 	t.Parallel()
 	f := newSelfFixtureMode(t, doorqr.ModeOpen)

@@ -33,7 +33,7 @@ func render(s *State) string {
 }
 
 // What core records after an answer, and the events the change makes
-// (ADR-0071's 2026-12-04 addendum): each relation that changed makes its
+// (ADR-0071): each relation that changed makes its
 // event; a person with none has no row; the erasure starts once and holds
 // the Member and YK events back; a person erased leaves the record without
 // an event, anyone else gone leaves as Member and YK. The account's flag

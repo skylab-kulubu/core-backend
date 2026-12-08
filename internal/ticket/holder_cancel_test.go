@@ -12,8 +12,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
-// The holder's last moment (kontenjan-iptal-hatirlatma 03; Yusuf,
-// 2026-11-24): an active Ticket until the Event starts, a waitlisted one
+// The holder's last moment:
+// an active Ticket until the Event starts, a waitlisted one
 // until it ends; an undated Event never starts; never on a cancelled Event,
 // never a cancelled Ticket.
 func TestHolderCancellableLastMoment(t *testing.T) {

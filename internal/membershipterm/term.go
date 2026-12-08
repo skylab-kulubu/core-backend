@@ -1,13 +1,13 @@
 // Package membershipterm keeps the terms of management memberships
-// (docs/management-membership-terms.md; grup-yonetimi 11, GY2): a
+// (docs/management-membership-terms.md): a
 // membership of YK or DK (a Privileged root that is not ADMIN, or a Group
 // under one) or of a Team's LIDERLER/KOORDINATORLER ends with the season.
 //
 // At the end the term is marked (Yusuf, 2026-10-12 22:15): core warns the
 // person and those over them 14 days and 1 day before, writes expired_at
 // when it passes, records it and tells ADMIN. Thirty days after the end
-// core takes the holder out of the Group itself (ADR-0078 karar 3, Yusuf
-// 2026-11-24), behind MANAGEMENT_TERMS_AUTO_REMOVE (off by default).
+// core takes the holder out of the Group itself (ADR-0078),
+// behind MANAGEMENT_TERMS_AUTO_REMOVE (off by default).
 // Extending and handing over are a person's, from the panel, and so is
 // removing before those 30 days. ADMIN and ordinary Team memberships have
 // no term.
@@ -46,8 +46,8 @@ const ModeEnv = "MANAGEMENT_TERMS_MODE"
 // default) or off.
 const WeeklySummaryEnv = "MANAGEMENT_TERMS_WEEKLY_SUMMARY"
 
-// AutoRemoveEnv names the removal's own mode (ADR-0078 karar 3,
-// 2026-11-24): an expired term's holder leaves the Group RemoveAfter past
+// AutoRemoveEnv names the removal's own mode (ADR-0078):
+// an expired term's holder leaves the Group RemoveAfter past
 // the end. off (or unset, the default): nobody is taken out, as before.
 // dry-run: the daily job counts who would be. apply: the daily job takes
 // them out, when MANAGEMENT_TERMS_MODE is apply too. Any other value stops
@@ -171,8 +171,8 @@ func (r Rules) rootsNamed(label string) []string {
 }
 
 // overseers are the Group paths whose trees are told of a term of the
-// Group at path, beside the holder (grup-yonetimi 11): for YK and DK,
-// ADMIN and the root itself (05's rule 2); for a Leader group, the Leader
+// Group at path, beside the holder: for YK and DK,
+// ADMIN and the root itself; for a Leader group, the Leader
 // groups of the Team above (when there is one) and YK (Yusuf, 2026-10-19).
 func (r Rules) overseers(path string) []string {
 	if root := authz.PrivilegedRoot(r.PrivilegedRoots, path); root != "" {
@@ -209,8 +209,8 @@ const (
 )
 
 // RemoveAfter is how long after its end, and after it was marked expired,
-// an expired term's holder is taken out of the Group (ADR-0078 karar 3,
-// Yusuf 2026-11-24: 30 days, for an extension or a handover). Counting from
+// an expired term's holder is taken out of the Group (ADR-0078:
+// 30 days, for an extension or a handover). Counting from
 // the mark too gives a term marked late (the terms turned on after its end)
 // its 30 days all the same.
 const RemoveAfter = 30 * 24 * time.Hour
@@ -352,7 +352,7 @@ func mustLocation(name string) *time.Location {
 }
 
 // EndOfDay is the last second of t's day in Istanbul: a term ends at the
-// end of its last day (grup-yonetimi 11).
+// end of its last day.
 func EndOfDay(t time.Time) time.Time {
 	day := t.In(istanbul)
 	return time.Date(day.Year(), day.Month(), day.Day(), 23, 59, 59, 0, istanbul).UTC()

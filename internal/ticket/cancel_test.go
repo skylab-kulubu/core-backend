@@ -459,7 +459,7 @@ func TestRegisteringAgainReopensACancelledTicket(t *testing.T) {
 		if got, _ := e.store.Get(ctx, before.ID); got.StatusOf() != ticket.StatusCancelled {
 			t.Fatalf("an operator's cancellation was undone: %+v", got)
 		}
-		// A Ticket Forms' own decline cancelled before K6 (2026-11-25; a
+		// A Ticket Forms' own decline cancelled before 2026-11-25 (a
 		// decline marks since), then its answer's acceptance: reopened.
 		answer := acceptedGuest(formID, "Grace", "Hopper", "grace@example.com")
 		if _, err := e.svc.RecordFormResponse(ctx, formsService, answer); err != nil {

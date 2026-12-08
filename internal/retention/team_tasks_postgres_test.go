@@ -9,7 +9,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 )
 
-// The team tasks' rules (ADR 0096 karar 15): a submission's files, links
+// The team tasks' rules (ADR 0096): a submission's files, links
 // and text go a year after the task's Season ended (a task without a
 // Season: a year after its due), the version staying; a person's
 // assignment loses the person, and the conversation and the named people

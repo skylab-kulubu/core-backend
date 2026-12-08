@@ -172,7 +172,7 @@ func TestActorTravelsInTheContext(t *testing.T) {
 }
 
 // A caller with no basis for the change appears only in a denied row: a
-// change that is made always has one (ticket 04).
+// change that is made always has one.
 func TestBasisNoneOnlyDenied(t *testing.T) {
 	t.Parallel()
 	m := NewMemory()

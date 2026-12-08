@@ -13,7 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/optional"
 )
 
-// The workflow (spec §7, ADR 0099 karar 6–8, 13): who moves a version from
+// The workflow (spec §7, ADR 0099): who moves a version from
 // one state to the next. Each transition is decided on the record as it is
 // locked in its own transaction, writes its audit row there, and its
 // notices and the publisher's job with it: a row that cannot be written
@@ -258,8 +258,8 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, id uuid.UUID, r
 	})
 }
 
-// submittableMedia checks the draft's Media again before it is submitted
-// (ticket 11's check): a Media no longer there, or a file the malware scan
+// submittableMedia checks the draft's Media again before it is submitted:
+// a Media no longer there, or a file the malware scan
 // rejected since it was written, is refused (422 news_media_invalid,
 // news_media_rejected). The draft checked is the one at revision: the
 // transition refuses another (412).
@@ -475,11 +475,11 @@ const (
 )
 
 // MaxFeaturedAtOnce is how many News are featured at once at most (ADR
-// 0099 karar 9).
+// 0099).
 const MaxFeaturedAtOnce = 5
 
-// Approve is YK's approval (spec §7.2 "Onayla"; ADR 0099 karar 7): any
-// news:approve holder, their own submission too (selfApproved, Yusuf S2).
+// Approve is YK's approval (spec §7.2 "Onayla"; ADR 0099): any
+// news:approve holder, their own submission too (selfApproved).
 // The slug is fixed at the first approval. A version whose time has come
 // (or has none) goes live at once; else it waits approved for the
 // scheduler. A version whose time passed while it waited goes live at once

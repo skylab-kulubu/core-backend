@@ -11,7 +11,7 @@ import (
 )
 
 // TaskStatus is a task's state: a draft its managers prepare, or published
-// to the people of its scope (ADR 0096 karar 5).
+// to the people of its scope (ADR 0096).
 type TaskStatus string
 
 const (

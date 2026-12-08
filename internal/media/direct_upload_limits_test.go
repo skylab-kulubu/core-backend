@@ -8,7 +8,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/media"
 )
 
-// Direct upload's own budget (decision Q23): 3 uploads open at once and
+// Direct upload's own budget: 3 uploads open at once and
 // 10 GiB declared per rolling day, per person, by default.
 func TestDirectUploadLimitsFromEnv(t *testing.T) {
 	t.Parallel()
@@ -67,7 +67,7 @@ func TestDirectUploadPurposesFromEnv(t *testing.T) {
 			t.Errorf("MEDIA_DIRECT_UPLOAD_PURPOSES=%s must be rejected", bad)
 		}
 	}
-	// A private purpose can never be sent by Direct upload yet (ticket 21):
+	// A private purpose can never be sent by Direct upload yet:
 	// switching it on is a mistake to stop at, named as such.
 	_, err = media.DirectUploadPurposesFromEnv(func(string) string { return "video,answer_file_large" }, catalogue)
 	if err == nil || !strings.Contains(err.Error(), "answer_file_large") || !strings.Contains(err.Error(), "private") || !strings.Contains(err.Error(), "ticket 21") {

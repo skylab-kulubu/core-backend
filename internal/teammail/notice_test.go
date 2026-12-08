@@ -326,7 +326,7 @@ func TestNoticeWaitsForAnUnseededTemplate(t *testing.T) {
 	}
 }
 
-// The count of a role mapping's Group is best effort (review of #241, F2):
+// The count of a role mapping's Group is best effort:
 // a tree that cannot be read leaves MemberCount empty, and ADMIN is told
 // at once.
 func TestNoticeOfARoleMappingGoesWithoutACountItCannotRead(t *testing.T) {

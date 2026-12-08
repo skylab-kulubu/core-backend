@@ -56,7 +56,7 @@ func TestCatalogue_PublicPurposeNamesOnlyRasterPDFOrMP4(t *testing.T) {
 	}
 }
 
-// Core attaches club files and videos (decision C1): an Event lists them as
+// Core attaches club files and videos: an Event lists them as
 // its files and videos. So a club file or video can be uploaded (once the
 // runtime gates allow it) instead of being refused as nothing could attach
 // it.
@@ -77,7 +77,7 @@ func TestCatalogue_CoreAttachesClubFilesAndVideos(t *testing.T) {
 	}
 }
 
-// A video's frame (media redesign ticket 25) is an image core makes itself
+// A video's frame is an image core makes itself
 // from the video: no person uploads one, core attaches it, and it is an
 // ordinary public image, a JPEG re-encoded with its card and page sizes.
 func TestCatalogue_VideoFramesAreImagesOnlyCoreMakes(t *testing.T) {
@@ -126,7 +126,7 @@ func TestCatalogue_VideoFramesStayCoreMade(t *testing.T) {
 	}
 }
 
-// A club file may be a ZIP (decision D6): a download-only public type, never
+// A club file may be a ZIP: a download-only public type, never
 // served inline, and only where the catalogue names it.
 func TestCatalogue_ClubFilesAcceptZIPAsADownload(t *testing.T) {
 	t.Parallel()

@@ -437,7 +437,7 @@ func (s *Service) deliver(parent context.Context, change Change) (Kind, string) 
 	ctx, cancel := context.WithTimeout(parent, sendTimeout)
 	defer cancel()
 	// The Group by its id first: a Team moved or given a new code since
-	// the change is named by where it is now (ADR 0065 ticket 07).
+	// the change is named by where it is now (ADR 0065).
 	change.GroupPath = s.currentPath(ctx, change)
 	kind, ok := KindOf(change.GroupPath, s.roots)
 	if !ok {

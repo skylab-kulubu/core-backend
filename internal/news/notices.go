@@ -13,7 +13,7 @@ import (
 
 // The notices (spec §7.5): what the workflow tells people, through Notify
 // (ADR-0070). Each is written with its transition (news_notices) and sent
-// by the scheduler. Their Notify templates are ticket 13's.
+// by the scheduler. SkyNotify seeds their templates.
 const (
 	// NoticeReviewRequested: a member's version waits for the Team's
 	// Leaders (15 minutes gathered into one).
@@ -34,7 +34,7 @@ const (
 	// once a day.
 	NoticeRestricted = "restricted"
 	// NoticeSyncFailing: a News's publication to inscribed failed an hour,
-	// or stopped (the publisher, ticket 10): told to YK once per failure
+	// or stopped (the publisher): told to YK once per failure
 	// (Decision is the failure's class).
 	NoticeSyncFailing = "sync_failing"
 	// NoticeSyncDrift: the publisher found a News's record written by
@@ -43,7 +43,7 @@ const (
 	NoticeSyncDrift = "sync_drift"
 )
 
-// NoticeTemplates are the Notify template keys of the notices (ticket 13
+// NoticeTemplates are the Notify template keys of the notices (SkyNotify
 // seeds them).
 var NoticeTemplates = map[string]string{
 	NoticeSyncFailing:       "news.sync-failing",
@@ -111,7 +111,7 @@ type NoticeItem struct {
 	At            time.Time  `json:"at"`
 }
 
-// Notifier sends a batch through Notify (ticket 13: it resolves the
+// Notifier sends a batch through Notify (Notify resolves the
 // audience, a Team's Leaders or the approvers, to people and sends the
 // template to each by their subject). idempotencyKey is the same on every
 // try of the same batch. An error is tried again later.
@@ -221,7 +221,7 @@ func uuidStrings(ids []uuid.UUID) []string {
 }
 
 // deliverNotices sends the due notices until none is left (or ctx ends):
-// a batch at a time. Without a Notifier (before ticket 13) each batch is
+// a batch at a time. Without a Notifier each batch is
 // logged and counted as unsent: nothing waits for a template that is not
 // there. A batch Notify refuses is tried again with a growing pause and
 // given up after a day.

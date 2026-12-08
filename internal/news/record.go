@@ -70,8 +70,8 @@ func (l MediaLookup) Published(ctx context.Context, ids []uuid.UUID) (map[uuid.U
 	return out, nil
 }
 
-// The audience every record says today (spec §4.2, ADR-0067 karar 3: a
-// News is public until F2).
+// The audience every record says today (spec §4.2, ADR-0067: a
+// News is public until private records come).
 const AudienceEveryone = "herkes"
 
 // record is what the publisher writes for a News's live version to
@@ -92,7 +92,7 @@ type record struct {
 // addresses (a cover, a photo, a file without one is left out), the byline
 // and the Teams as Keycloak names them now, the canonical address, core's
 // id and version number. No workflow field and no person: who wrote,
-// submitted or approved it stays in core (ADR 0099 karar 2).
+// submitted or approved it stays in core (ADR 0099).
 func (s *Service) record(ctx context.Context, n News, v Version) (record, error) {
 	c := s.callerOf(systemPrincipal)
 	p, err := s.project(ctx, c, n, v)
