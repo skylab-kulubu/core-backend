@@ -12,9 +12,9 @@ person's explicit, optional consent for one purpose:
 | `team_page_objection` | not an allowance: an objection to being shown on one's teams' public pages ([`team-page-consent.md`](team-page-consent.md)). An open grant hides the person; withdrawing it shows them again. Channel `web`, no mail route serves it | the person, for their own account, in Account Center (`self`) | yes |
 
 Core keeps the single record (`contact_consents`). The products write to it;
-SkyNotify reads its invitation and promotional lists only from it. Member and alumni
-announcements are not contact consents: they are on by default, with
-their own opt-out, the communication preference
+SkyNotify reads its invitation and promotional lists only from it. Member
+announcements are not contact consents: a Member gets them by default and
+turns them off with the communication preference
 ([`communication-preferences.md`](communication-preferences.md)).
 
 The rules every product follows ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)): the box is **unticked**, separate

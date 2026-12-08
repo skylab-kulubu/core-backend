@@ -154,7 +154,7 @@ WHERE request.status = 'completed'
 ORDER BY request.completed_at, request.id, step.completed_at, step.step;
 ```
 
-**Periodic destruction interval.** `PERIODIC_DESTRUCTION_INTERVAL` is the one configured periodic-destruction period; it is configuration, not code. The backup and log retention caps and every cleanup job this work adds take their period from it. Startup accepts at most 184 days. The retention sweep's periods ([`retention-sweep.md`](retention-sweep.md)) are this interval too; it is read for them whether or not the erasure worker is on, and only while `RETENTION_SWEEP_MODE` is on.
+**Periodic destruction interval.** `PERIODIC_DESTRUCTION_INTERVAL` is the one configured periodic-destruction period, set by configuration (90 days when unset). The backup and log retention caps and every cleanup job this work adds take their period from it. Startup accepts at most 184 days. The retention sweep's periods ([`retention-sweep.md`](retention-sweep.md)) are this interval too; it is read for them whether or not the erasure worker is on, and only while `RETENTION_SWEEP_MODE` is on.
 
 ## Deletion notices
 

@@ -72,8 +72,7 @@ const (
 type purposeSpec struct {
 	// texts are the consent texts the purpose may be given on: the version
 	// codes a client may send, the newest last. A code is the "Sürüm" of
-	// the Açık Rıza Metni (sky_lab_genel notes/hukuki); a new wording is a
-	// new code here.
+	// the published Açık Rıza Metni; a new wording is a new code here.
 	texts []string
 	// sources are the apps a grant of the purpose may come from.
 	sources []Source

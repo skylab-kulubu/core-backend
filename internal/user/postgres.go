@@ -633,7 +633,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		WHERE forfeit_reason IS NOT NULL AND ticket_id IN (SELECT id FROM tickets WHERE owner_id = $1)`,
 		// The Tickets' Notifications not sent yet (docs/ticket-created-notification.md).
 		`DELETE FROM ticket_notifications WHERE ticket_id IN (SELECT id FROM tickets WHERE owner_id = $1)`,
-		// A place on a waiting list goes with the person (KVKK): the
+		// A place on a waiting list goes with the person: the
 		// waitlisted Ticket is cancelled before it loses its owner, so no
 		// promotion gives a place to nobody (docs/event-capacity.md).
 		`UPDATE tickets SET status = 'cancelled', status_changed_at = now(), waitlisted_at = NULL,

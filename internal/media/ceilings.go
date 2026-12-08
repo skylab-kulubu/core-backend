@@ -66,7 +66,7 @@ var (
 	// Direct upload.
 	ErrCeilingSize = errors.New("media purpose catalogue: maximum size above the global maximum of its transport")
 	// ErrCeilingPrivate: a private purpose is always encrypted before it
-	// reaches storage (KVKK cloud guidance, §3.4).
+	// reaches storage.
 	ErrCeilingPrivate = errors.New("media purpose catalogue: a private purpose is encrypted")
 	// ErrCeilingImageDimension: a re-encoded image is at most
 	// MaxImageDimension pixels on its longer side; re-encoding scales a

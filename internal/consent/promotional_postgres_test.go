@@ -10,7 +10,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/consent"
 )
 
-// The promotional consent (s6 §5.8): a form filled without an account binds
+// The promotional consent: a form filled without an account binds
 // it to the address the person typed, and it waits for the confirmation
 // link; once the person opens an account with that address it is the
 // account's (the account's list, Lookup and withdrawal reach it). It never
@@ -112,7 +112,7 @@ func (p personalHolders) PersonalEmailHolders(_ context.Context, email string) (
 	return nil, errors.New("identity: personal e-mail search failed with status 503")
 }
 
-// One promotional grant per person (s6 §5.8), even when two rows record it:
+// One promotional grant per person, even when two rows record it:
 // the member's own (the signup screen) and one a form recorded for their
 // Personal e-mail, which core's row does not hold. The withdraw link of
 // either row ends both, and nothing of another purpose. With Keycloak

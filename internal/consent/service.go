@@ -513,8 +513,8 @@ func (s *Service) Confirm(ctx context.Context, token string) (LinkOutcome, error
 // link's purpose of the person the link's grant mails ends. The link names a
 // grant, but it withdraws what is open now, so a link from an old invitation
 // still works after the person granted again. A person holds one grant of a
-// purpose (s6 §5.8), even when two rows record it, so one click ends all of
-// them, whichever grant a mail was sent on:
+// purpose, even when two rows record it, so one click ends all of them,
+// whichever grant a mail was sent on:
 //
 //   - the link of an account's own grant ends it and every grant given for
 //     one of the account's addresses, Keycloak's Personal e-mail included

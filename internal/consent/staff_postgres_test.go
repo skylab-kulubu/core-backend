@@ -9,7 +9,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/consent"
 )
 
-// A withdrawal asked by mail to info@ (s6 §6) ends, for the purposes named,
+// A withdrawal asked by mail to info@ ends, for the purposes named,
 // every open grant of the person holding the address: the grant a form
 // recorded for their Personal e-mail, their account's own grant, and a
 // grant for another of their addresses; it says staff ended them and keeps
