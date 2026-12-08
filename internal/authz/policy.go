@@ -155,7 +155,7 @@ type Policy struct {
 	// reads them.
 	PrivilegedRoots []string
 	// PrivilegedReaderRoots are the Privileged roots whose members only
-	// read (AUTHZ_PRIVILEGED_READER_ROOTS, grup-yonetimi GY1): each one of
+	// read (AUTHZ_PRIVILEGED_READER_ROOTS): each one of
 	// PrivilegedRoots. Their members stay Privileged for everything that
 	// names a Privileged Group (Protected group, role mail, reserved
 	// names), but the Privileged shortcut allows them only reads (Read,

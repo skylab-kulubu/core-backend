@@ -12,8 +12,8 @@ import (
 )
 
 // Deleting (archiving) an Event: a draft by its editors; a published or
-// cancelled Event only by who holds event:manage (YK, ADMIN; ADR 0066,
-// decision 3, ticket 05). Restore does not change.
+// cancelled Event only by who holds event:manage (YK, ADMIN;
+// ADR 0066). Restore does not change.
 func TestDeleteOnlyADraftUnlessEventManage(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -86,7 +86,7 @@ func TestDeleteOfAnArchivedEventIsIdempotentForItsLeader(t *testing.T) {
 	}
 }
 
-// Restoring is symmetric (ADR 0066, decision 3): a published or cancelled
+// Restoring is symmetric (ADR 0066): a published or cancelled
 // Event YK archived only event:manage brings back, and only they see it
 // among the archived; the Leader still brings back their own draft.
 func TestRestoreOfAPublishedOrCancelledEventIsEventManage(t *testing.T) {

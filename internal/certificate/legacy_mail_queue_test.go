@@ -26,8 +26,7 @@ func (q failingQueue) EnqueueMail(ctx context.Context, m certificate.Mail) (bool
 
 // The immediate issuance queues the certificate's mail with the certificate
 // (one transaction in PostgreSQL): nothing is sent inline, and a queue that
-// cannot be written fails the issuance instead of mailing once and hoping
-// (sector alignment audit 2026-12, M10).
+// cannot be written fails the issuance instead of mailing once and hoping.
 func TestLegacyIssuanceQueuesTheMailWithTheCertificate(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

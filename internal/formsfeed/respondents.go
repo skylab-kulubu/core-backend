@@ -155,8 +155,7 @@ func respondentRow(r Respondent, eventID, formID, responseID uuid.UUID, submitte
 // whichever way it came (a core.forms event, a pull), once
 // the Unticketed respondents are on (hub SPEC §6a.3):
 //
-//   - declined: the answer's rows go; the Ticket rule marks its Tickets
-//     (K6).
+//   - declined: the answer's rows go; the Ticket rule marks its Tickets.
 //   - pending: the Ticket rule marks its Tickets pending again; on each
 //     open Event listing the form, a person without a Ticket there is kept
 //     as a pending row, whatever "Otomatik bilet gönder" says.

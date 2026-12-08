@@ -42,7 +42,7 @@ func formsEventsEnabled(getenv func(string) string) (bool, error) {
 // on its events. Only Forms' RabbitMQ user may publish on forms.events
 // (ADR-0071 §4.1). It is the rule's only caller of that kind: the old HTTP
 // report answers 204 and writes nothing, and when it and ticket:forms go
-// (hub ticket R16) this principal stays.
+// this principal stays.
 var formsEventPrincipal = authz.Principal{
 	ID: "forms-events", Product: authz.ProductForms, Roles: []string{"ticket:forms"}, ServiceAccount: true, Client: "forms",
 }

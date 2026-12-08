@@ -18,7 +18,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// The limits (ADR 0081 karar 5).
+// The limits (ADR 0081).
 const (
 	// MaxValueBytes is a value's largest compact JSON size.
 	MaxValueBytes = 4096

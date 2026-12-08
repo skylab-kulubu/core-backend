@@ -334,7 +334,7 @@ func TestRecipientsInactive(t *testing.T) {
 
 // Only the person's own "off" holds a mail back: the master switch, the
 // club choice, or the most specific choice of the kind from the team up.
-// A default never does (ADR 0072 karar 3).
+// A default never does (ADR 0072).
 func TestRecipientsOptOuts(t *testing.T) {
 	f := newRecipientsFixture(t)
 	duyuru := Team("g-front", KindAnnouncement)
@@ -358,7 +358,7 @@ func TestRecipientsOptOuts(t *testing.T) {
 	f.wantAllowed(f.one(duyuru, sub(f.p["unlinked"])), "unlinked")
 
 	// No choice at all: allowed for a guest (no Member) club-wide, and in
-	// a team nobody is in, a hidden one too (O2 is a default).
+	// a team nobody is in, a hidden one too (hiding a team only sets a default).
 	for _, cat := range []Category{Club(KindAnnouncement), Club(KindNews), duyuru, Team("g-gizli", KindNews), Team("g-projex", KindAnnouncement)} {
 		f.wantAllowed(f.one(cat, sub(f.p["ytu"])), "ytu")
 	}

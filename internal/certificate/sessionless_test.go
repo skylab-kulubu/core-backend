@@ -104,7 +104,7 @@ func TestSessionlessNoneRuleIssuesNothing(t *testing.T) {
 	}
 }
 
-// An Event with a live Session keeps K3: a Venue entry is never counted.
+// An Event with a live Session keeps its rule: a Venue entry is never counted.
 func TestVenueEntryNotCountedWithSessions(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

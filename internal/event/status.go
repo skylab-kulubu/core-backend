@@ -83,7 +83,7 @@ func (e Event) ActiveAt(now time.Time) bool {
 // ApplyingClosedAt reports whether the organizer had closed applying at t,
 // by hand (closed now, since RegistrationClosedAt; since ever when that is
 // not known) or by the deadline, whatever the status and the dates
-// (Registration closure, ticket 12). At the present it is whether applying
+// (Registration closure). At the present it is whether applying
 // is closed; at an answer's sending, whether it was sent too late.
 func (e Event) ApplyingClosedAt(t time.Time) bool {
 	byHand := e.RegistrationClosed && (e.RegistrationClosedAt == nil || !t.Before(*e.RegistrationClosedAt))

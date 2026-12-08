@@ -16,7 +16,7 @@ var (
 	ErrInvalid   = errors.New("certificate: invalid")
 	ErrConflict  = errors.New("certificate: conflict")
 	// ErrLeaseLost: the job's lease ran out and another claim took it; its
-	// holder neither finishes nor puts back the job (ticket 25).
+	// holder neither finishes nor puts back the job.
 	ErrLeaseLost = errors.New("certificate: job lease lost")
 )
 

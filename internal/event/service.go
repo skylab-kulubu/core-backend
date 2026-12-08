@@ -51,18 +51,18 @@ type Service interface {
 	// Tickets a draft again. Whoever may edit the Event may; each is
 	// idempotent and one conditional UPDATE. Publish with notifyTickets
 	// also queues the "your ticket is ready" Notification of the Tickets
-	// written while it was a draft, in the same transaction (K3).
+	// written while it was a draft, in the same transaction.
 	Publish(ctx context.Context, p authz.Principal, id uuid.UUID, notifyTickets bool) (Event, error)
 	Unpublish(ctx context.Context, p authz.Principal, id uuid.UUID) (Event, error)
-	// Cancel cancels a published Event that has not ended (ticket 04);
+	// Cancel cancels a published Event that has not ended;
 	// idempotent, refused on a draft (ErrNotPublished) and once ended
 	// (ErrEnded). The reason is optional and public.
 	Cancel(ctx context.Context, p authz.Principal, id uuid.UUID, reason string, notify bool) (Event, error)
-	// Uncancel undoes a cancellation, always (ticket 15): the Event is
+	// Uncancel undoes a cancellation, always: the Event is
 	// published again; idempotent, refused on a draft (ErrNotCancelled).
 	Uncancel(ctx context.Context, p authz.Principal, id uuid.UUID, notify bool) (Event, error)
 	Create(ctx context.Context, p authz.Principal, in Event) (Event, error)
-	// Copy copies an Event's structure into a new draft (ticket 06): fresh
+	// Copy copies an Event's structure into a new draft: fresh
 	// is false when the same id from the same source answers the copy made
 	// already.
 	Copy(ctx context.Context, p authz.Principal, sourceID uuid.UUID, in CopyInput) (copied Copied, fresh bool, err error)
@@ -70,7 +70,7 @@ type Service interface {
 	// staff, extra forms or mail list keeps the stored one.
 	Update(ctx context.Context, p authz.Principal, id uuid.UUID, in Event) (Event, error)
 	// Patch writes the fields patch sent and keeps every other (PUT and
-	// PATCH /v1/events/{id}, ticket 13). Its form short links are bound
+	// PATCH /v1/events/{id}). Its form short links are bound
 	// again only when it sends a form, an alias or the name.
 	Patch(ctx context.Context, p authz.Principal, id uuid.UUID, patch Patch) (Event, error)
 	Delete(ctx context.Context, p authz.Principal, id uuid.UUID) error
@@ -89,7 +89,7 @@ type Service interface {
 	// now, ErrConflict).
 	OrderFiles(ctx context.Context, p authz.Principal, id uuid.UUID, list MediaList, ids []uuid.UUID) (Event, error)
 	// SetVideoPoster sets or replaces the poster of one of the Event's
-	// videos, or clears it (posterID nil): media redesign ticket 24.
+	// videos, or clears it (posterID nil).
 	// Whoever may edit the Event may; ErrNotFound when the Event does not
 	// list the video.
 	SetVideoPoster(ctx context.Context, p authz.Principal, id, videoID uuid.UUID, posterID *uuid.UUID) (Event, error)
@@ -607,7 +607,7 @@ func (s *service) Delete(ctx context.Context, p authz.Principal, id uuid.UUID) e
 	if !s.authz.Allow(p, s.eventResource(existing, authz.TypeEvent), authz.Delete) {
 		return ErrForbidden
 	}
-	// Only a draft is deleted (ADR 0066, decision 3); a published or
+	// Only a draft is deleted (ADR 0066); a published or
 	// cancelled Event only by who holds event:manage (YK, ADMIN). The
 	// draft check is the write's own, so a publish racing the delete is
 	// not archived.
@@ -624,7 +624,7 @@ func (s *service) Delete(ctx context.Context, p authz.Principal, id uuid.UUID) e
 
 // mayRestore: an archived published or cancelled Event is brought back,
 // and listed among the archived, only by who holds event:manage (YK,
-// ADMIN), as only they archive it (ADR 0066, decision 3); an archived
+// ADMIN), as only they archive it (ADR 0066); an archived
 // draft by its editors. An Event not archived is no one's to restore.
 func (s *service) mayRestore(p authz.Principal, e Event) bool {
 	return e.ArchivedAt == nil || e.Status == StatusDraft || s.authz.Permitted(p, authz.RoleEventManage)

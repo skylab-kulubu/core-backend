@@ -78,8 +78,8 @@ func find(rows []TeamRow, id string) (TeamRow, bool) {
 }
 
 // A Member's screen by default: master and club on, their team tree with
-// every sub-team, all on (a sub-team they are not in from the team above,
-// Y1), the public teams outside it to follow, and no hidden or Privileged
+// every sub-team, all on (a sub-team they are not in from the team above),
+// the public teams outside it to follow, and no hidden or Privileged
 // team anywhere. Every switch is given per channel.
 func TestScreenDefaults(t *testing.T) {
 	f := newFixture(t)
@@ -113,7 +113,7 @@ func TestScreenDefaults(t *testing.T) {
 }
 
 // Following a public team: it moves from followable to following with its
-// sub-teams, which inherit (D5); a sub-team turned off stays off; the
+// sub-teams, which inherit; a sub-team turned off stays off; the
 // choice is forgotten with null and the team is followable again.
 func TestFollowAndInheritance(t *testing.T) {
 	f := newFixture(t)
@@ -148,10 +148,10 @@ func TestFollowAndInheritance(t *testing.T) {
 	}
 }
 
-// Only a team the person may see can be turned on or off (D7, O2): a hidden
+// Only a team the person may see can be turned on or off: a hidden
 // team they are not in (also a hidden sub-team of their own team), a
 // Privileged Group, an area and an unknown id all answer the same, so the
-// answer tells nothing of a hidden team (D1). Forgetting a choice is always
+// answer tells nothing of a hidden team. Forgetting a choice is always
 // allowed.
 func TestUpdateRefusesHiddenAndUnknownTeams(t *testing.T) {
 	f := newFixture(t)
@@ -183,7 +183,7 @@ func TestUpdateRefusesHiddenAndUnknownTeams(t *testing.T) {
 	}
 }
 
-// O2 and D1 on the screen: a hidden sub-team of the person's own team is
+// Hidden teams on the screen: a hidden sub-team of the person's own team is
 // not shown to a non-member; a choice left on a hidden team (an old link,
 // a former membership) shows masked in following, names nothing, and can
 // be forgotten. A member of the hidden team sees it, on by default.
@@ -235,7 +235,7 @@ func (d *countingDirectory) ListGroups(ctx context.Context) ([]identity.Group, e
 	return d.Memory.ListGroups(ctx)
 }
 
-// O1: the screen, its changes and the public page share one tree read a
+// The screen, its changes and the public page share one tree read a
 // minute.
 func TestTreeIsReadOnceAMinute(t *testing.T) {
 	f := newFixture(t)
@@ -317,7 +317,7 @@ func TestRemoveDeletedPeopleCoversAnotherRecord(t *testing.T) {
 	}
 }
 
-// D2: the rows of a person Keycloak no longer has go; a Keycloak error, or
+// The rows of a person Keycloak no longer has go; a Keycloak error, or
 // too many people gone at once, removes nothing.
 func TestRemoveDeletedPeople(t *testing.T) {
 	f := newFixture(t)

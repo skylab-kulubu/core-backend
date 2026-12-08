@@ -290,8 +290,8 @@ func reviewedIDs(in io.Reader) ([]uuid.UUID, error) {
 }
 
 // mediaLegacyReleaseHoldCommand ends the hold the legacy purpose backfill
-// put on the detach expiry of the Media it gave a purpose (decision K2),
-// after stage 5 (ticket 18). Without -apply it only counts. It writes counts
+// put on the detach expiry of the Media it gave a purpose, after stage 5
+// (see "Detach expiry hold" in docs/media-lifecycle.md). Without -apply it only counts. It writes counts
 // to errOut only.
 func mediaLegacyReleaseHoldCommand(ctx context.Context, args []string, errOut io.Writer, release func(context.Context, bool) (media.HoldReleaseReport, error)) int {
 	flags := flag.NewFlagSet(mediaLegacyReleaseHoldCommandName, flag.ContinueOnError)

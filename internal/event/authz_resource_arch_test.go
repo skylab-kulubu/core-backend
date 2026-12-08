@@ -15,7 +15,7 @@ import (
 // resourcesFromAnEvent are the places, by file, that still build an
 // authz.Resource out of an Event's Owner team instead of reading
 // event.AuthzResource (docs/co-organizers.md). Such a decision does not see
-// the Event's Co-organizers. Co-organizer ticket 03 emptied it: it stays
+// the Event's Co-organizers. It is empty now and stays
 // empty.
 var resourcesFromAnEvent = map[string]int{}
 

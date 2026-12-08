@@ -74,7 +74,7 @@ func TestStores(t *testing.T) {
 			if ids, err := store.TeamGroupIDs(ctx); err != nil || !slices.Equal(ids, []string{"g-airlab", "g-weblab"}) {
 				t.Fatalf("ids = %v %v", ids, err)
 			}
-			// The audience's reads (bilet 03): who chose a kind on a team,
+			// The audience's reads: who chose a kind on a team,
 			// and many people's rows at once.
 			for _, c := range []struct {
 				kind  commpref.Kind
@@ -112,7 +112,7 @@ func TestStores(t *testing.T) {
 		})
 	}
 
-	// The table refuses a new row for a person being erased, and (D4) the
+	// The table refuses a new row for a person being erased, and the
 	// upsert of a row they already had: ON CONFLICT DO UPDATE runs the
 	// BEFORE INSERT trigger too. Erasure still deletes the row.
 	ctx := context.Background()

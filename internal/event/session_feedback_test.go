@@ -11,7 +11,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/optional"
 )
 
-// A Session's feedback form (etkinlik geri bildirim formu, ticket 03).
+// A Session's feedback form.
 
 type sessionFeedbackEnv struct {
 	store *event.MemoryStore
@@ -190,8 +190,7 @@ func TestSessionFeedbackFormOnePlace(t *testing.T) {
 	}
 }
 
-// A copied Session starts without a feedback form; its box comes along
-// (review B4).
+// A copied Session starts without a feedback form; its box comes along.
 func TestCopyResetsSessionFeedback(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

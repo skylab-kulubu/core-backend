@@ -6,7 +6,7 @@ import (
 )
 
 // TeamTree reads the realm's Teams by their Team code for the Owner team
-// decisions (ADR-0065 decision 2, ekip-yetkileri ticket 12): a Leader of a
+// decisions (ADR-0065): a Leader of a
 // Team above an Event's Owner team is that team's Leader too. The token
 // names the caller's Groups but not where the Owner team sits, so core
 // reads the tree with its own service account and keeps it a minute
@@ -58,7 +58,7 @@ func WithTeamTree(t TeamTree) Option {
 }
 
 // inheritsFromAbove reports whether p is directly in a Leader group of a
-// Team strictly above the Team owner (ADR-0065 decision 2). Both are Teams
+// Team strictly above the Team owner (ADR-0065). Both are Teams
 // as delegation reads them (TeamOf): an area, the members' tree and a
 // Privileged root lead nothing below them. The tree is read only for a
 // caller in some Team's Leader group.

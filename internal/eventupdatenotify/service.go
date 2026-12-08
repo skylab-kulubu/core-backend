@@ -521,8 +521,8 @@ func (s *Service) vars(ev event.Event, claimed Queued) map[string]string {
 	}, ev)
 }
 
-// withTicket is vars with the recipient's Ticket page and code (ADR 0082;
-// bilet-qr-ve-pdf ticket 04, addendum), while TICKET_PAGE_URL is set: the
+// withTicket is vars with the recipient's Ticket page and code (ADR 0082),
+// while TICKET_PAGE_URL is set: the
 // QR on that page is signed with the Event's new dates. Without the setting,
 // or a Ticket with a key, vars as they are.
 func (s *Service) withTicket(vars map[string]string, r *recipient) map[string]string {

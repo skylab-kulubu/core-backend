@@ -48,7 +48,7 @@ func TestMappingRule(t *testing.T) {
 	}
 }
 
-// K5: a form's identity fields give the suggestion; one two questions claim
+// A form's identity fields give the suggestion; one two questions claim
 // is left empty, and nothing else is guessed here.
 func TestSuggestFromIdentityFields(t *testing.T) {
 	got := Suggest([]Question{

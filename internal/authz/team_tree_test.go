@@ -75,7 +75,7 @@ func inheritingAuthorizer(tree TeamTree) Authorizer {
 }
 
 // The Leader of a Team above an Event's Owner team is that team's Leader
-// (ADR-0065 decision 2): the Event, its tickets and applications, its door,
+// (ADR-0065): the Event, its tickets and applications, its door,
 // competitions and certificates.
 func TestOwnerLevels_LeaderOfAnAncestorTeamLeadsTheSubTeam(t *testing.T) {
 	t.Parallel()

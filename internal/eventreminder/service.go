@@ -1,5 +1,5 @@
 // Package eventreminder sends the reminder the day before an Event
-// (kontenjan-iptal-hatirlatma 08, SPEC §3.5; docs/event-reminder.md): at
+// (docs/event-reminder.md): at
 // 18:00 Istanbul time the day before a published Event starts, everyone
 // holding an active Ticket of it gets one mail, event.reminder, with their
 // Ticket and the way to cancel it. It is a transactional mail about the

@@ -13,7 +13,7 @@ import (
 )
 
 // Publishing a draft with notifyTickets queues its Tickets' "your ticket is
-// ready" Notifications in the same transaction (K3, 2026-11-22), only while
+// ready" Notifications in the same transaction, only while
 // the new Ticket's Notification is on; a row already queued stays as it is.
 // Without notifyTickets, with the switch off, or when nothing is published
 // (already published), nothing is queued.
