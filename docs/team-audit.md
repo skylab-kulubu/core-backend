@@ -283,10 +283,9 @@ themselves are not rows of the record.
   Keycloak account is gone; there is nothing personal to clear. The
   precedent is the access log of private Media.
 
-## Legal basis
+## Why it is kept
 
-Legitimate interest (KVKK art. 5/2-f): being able to account for
-administrative changes to teams and roles and to look into their misuse. The
-period follows [ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)'s access-record precedent (three years). The
+The record lets the club account for administrative changes to teams and
+roles and look into their misuse. The period follows [ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)'s access-record precedent (three years). The
 privacy notice and [ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)'s retention table get a line for this record
 ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md), consequences).

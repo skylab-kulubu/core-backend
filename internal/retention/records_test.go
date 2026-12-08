@@ -15,7 +15,7 @@ var recordDeletion = regexp.MustCompile(`(?is)\b(DELETE\s+FROM|TRUNCATE(\s+TABLE
 
 // TestNoCodePathDeletesRetentionRecords keeps the record of every deletion,
 // destruction and anonymisation the sweep made for at least three years
-// (KVKK deletion regulation art. 7(3), ADR-0062). Today no code path deletes
+// (ADR-0062). Today no code path deletes
 // these rows at any age, so none can delete one younger than three years.
 // A purge that is ever added must keep three years and change this guard
 // knowingly.

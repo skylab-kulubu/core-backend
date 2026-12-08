@@ -9,7 +9,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/consent"
 )
 
-// A member's team page objection (s6 row 4 b, docs/team-page-consent.md) is
+// A member's team page objection (docs/team-page-consent.md) is
 // their account's own: active at once, recorded for the web with its text
 // and source, read by the public rosters (TeamPageDecisions), lifted by the
 // person without Keycloak, and kept as proof without being read any more.

@@ -7,8 +7,8 @@ service (SkyNotify growing into e-mail, in-app inbox, push and SMS; the
 iletişim servisi decision, option B) reads one record. Today e-mail is the
 only channel.
 
-It is not a contact consent ([`contact-consents.md`](contact-consents.md)):
-Member News runs on legitimate interest ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)), so club-wide News and a
+It is not a contact consent ([`contact-consents.md`](contact-consents.md)).
+Member News needs no consent box: club-wide News and a
 person's own teams are on until they turn them off, and every such mail
 carries a one-click link that turns its own categories off.
 

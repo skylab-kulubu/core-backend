@@ -1,7 +1,7 @@
 # Retention sweep (periodic destruction)
 
-Core's periodic destruction run ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md), KVKK deletion regulation art. 7 and
-11). Once a day it empties the personal fields of the rows its rules find past
+Core's periodic destruction run: the retention periods are decided in
+[ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md). Once a day it empties the personal fields of the rows its rules find past
 their retention period, or deletes a row whose removal is the fact itself,
 and counts the rows core's hourly cleanups should already have removed. Every
 run writes a record without personal data that is kept at least three years.
@@ -286,7 +286,7 @@ table, cutoff, `matched`, `changed`, `related_changed`, `overdue`,
   no free text. Rule, table and error code are identifiers the table checks
   hold to a fixed shape; an error is recorded as its SQLSTATE
   (`sqlstate_57014`), never its message, which can quote a value.
-- Kept at least three years (KVKK deletion regulation art. 7(3)): no code
+- Kept at least three years: no code
   path deletes these rows (`TestNoCodePathDeletesRetentionRecords`), nothing
   cascades into them, and the down migration refuses while any exists.
 - Log lines carry the same: `retention_rule rule=guest_phone version=1

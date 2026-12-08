@@ -610,7 +610,7 @@ func (s *Service) Changes(ctx context.Context, p authz.Principal, groupID string
 
 // PutNotice writes the caller's own "Katılamayacağım" with a short note,
 // before the attendance closes; only for a meeting whose scope they are in.
-// The note should hold no health detail (the panel says so; KVKK): the
+// The note should hold no health detail (the panel says so): the
 // status is only Excused, and the note goes 30 days after the meeting.
 func (s *Service) PutNotice(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID, note string) (Notice, error) {
 	c, _, m, a, err := s.meeting(ctx, p, groupID, id)

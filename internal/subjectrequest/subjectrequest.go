@@ -1,7 +1,7 @@
 // Package subjectrequest is the register of KVKK md. 11 data subject
 // requests (docs/subject-requests.md): the board (YK) records each request
 // that reaches info@, the post or a hand, and when and how it was answered,
-// so the 30 days of KVKK md. 13 can be followed and proven. It keeps the
+// so the 30-day answer deadline can be followed and proven. It keeps the
 // least data that does that: the requester's name and where the answer
 // went, never an ID number, a code or a document. Every change leaves a
 // trail row with who, when and which fields, never a value. The periodic
@@ -99,10 +99,10 @@ const (
 	ActionUpdate Action = "update"
 )
 
-// DefaultResponder answers for the club (the data controller's representative).
+// DefaultResponder is the title that answers for the club.
 const DefaultResponder = "YK Başkanı"
 
-// DueDays is the answer's deadline (KVKK md. 13/2).
+// DueDays is the answer's deadline in days.
 const DueDays = 30
 
 // MaxAgeYears is how far back a request's day may lie: a mistyped year

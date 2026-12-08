@@ -1,20 +1,20 @@
 # Contact consents
 
 A contact consent (Davet onayı, [ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md) in `skylab-kulubu/e-skylab`) is a
-person's explicit, optional consent (KVKK art. 5/1) for one purpose:
+person's explicit, optional consent for one purpose:
 
 | Purpose | What it allows | Given through | Taken |
 |---|---|---|---|
-| `event_invitations` | invitations to SKY LAB's other events and its announcements by e-mail (aydınlatma s6 row 14, §5.14; `davet-v2`) | Guest apply, Forms, Place, Guessr, a signed-in person | yes |
-| `promotional` | mails whose main purpose is promoting a product or a service: a discount code, a company's job posting, a sale, a raffle (aydınlatma s6 row 13 b, §5.8, §5.10). A short sponsor thank-you or logo in an announcement is not promotional and needs no consent | SkyForms forms (`forms`), the first Account Center screen after signup (`signup`), Account Center's communication preferences (`self`) | yes |
+| `event_invitations` | invitations to SKY LAB's other events and its announcements by e-mail (`davet-v2`) | Guest apply, Forms, Place, Guessr, a signed-in person | yes |
+| `promotional` | mails whose main purpose is promoting a product or a service: a discount code, a company's job posting, a sale, a raffle. A short sponsor thank-you or logo in an announcement is not promotional and needs no consent | SkyForms forms (`forms`), the first Account Center screen after signup (`signup`), Account Center's communication preferences (`self`) | yes |
 | `recruitment_pool` | keeping a team application that was not accepted, to be considered in future recruitment | Forms only | **no**: every route answers `400 purpose_not_enabled` until its scope (an address, or one application) is agreed with Forms. The table already allows the value |
 | `team_page` | being shown on one's teams' public pages (2026-10-27 to 2026-10-31). Since then every member is shown unless they object, so it is no longer taken; its rows are kept as proof ([`team-page-consent.md`](team-page-consent.md)) | — | **no**: `400 purpose_not_enabled` |
-| `team_page_objection` | not an allowance: an objection to being shown on one's teams' public pages (aydınlatma s6 row 4 b, legitimate interest; [`team-page-consent.md`](team-page-consent.md)). An open grant hides the person; withdrawing it shows them again. Channel `web`, no mail route serves it | the person, for their own account, in Account Center (`self`) | yes |
+| `team_page_objection` | not an allowance: an objection to being shown on one's teams' public pages ([`team-page-consent.md`](team-page-consent.md)). An open grant hides the person; withdrawing it shows them again. Channel `web`, no mail route serves it | the person, for their own account, in Account Center (`self`) | yes |
 
 Core keeps the single record (`contact_consents`). The products write to it;
-SkyNotify reads its invitation and promotional lists only from it. Member and alumni
-announcements are not contact consents: they run on legitimate interest with
-their own opt-out, the communication preference
+SkyNotify reads its invitation and promotional lists only from it. Member
+announcements are not contact consents: a Member gets them by default and
+turns them off with the communication preference
 ([`communication-preferences.md`](communication-preferences.md)).
 
 The rules every product follows ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)): the box is **unticked**, separate
@@ -157,7 +157,7 @@ at <https://yildizskylab.com/acik-riza-metni.pdf>:
 A changed wording is a new version here and in a new edition of the
 published text. `alim-havuzu-v1` is not in the published text; it gets there
 before its purpose is enabled. `ekip-sayfasi-v1` is not in it either: the
-switch shows the whole text where the consent is taken (aydınlatma s6 §6),
+switch shows the whole text where the consent is taken,
 and a new edition of the published text may add it. A grant that names no version is recorded on
 the newest one of its purpose. `davet-v1` (the invitations alone, from an
 earlier draft that was never published) is no longer taken: a grant naming it
@@ -167,7 +167,7 @@ still shows it, and SkyNotify reads the version of each grant in the audience
 (`textVersion`): a `davet-v1` grant is for invitations, not for
 announcements.
 
-**The promotional consent (aydınlatma s6 §5.8).** One grant per person
+**The promotional consent.** One grant per person
 and mailbox, whichever box gave it: the form, the signup screen or the
 preferences. A product shows the box only while `lookup` (or the person's
 own list) has no open grant for the address, and an unticked box records
@@ -184,7 +184,7 @@ records a second row; any withdrawal still ends both. A withdrawal asked by
 mail to info@yildizskylab.com is staff's ("Withdrawal by mail", below). An
 ended grant is kept 3 years as proof (`consent_proof`), then deleted.
 
-**Withdrawal by mail (aydınlatma s6 §6).** Every consent may also be
+**Withdrawal by mail.** Every consent may also be
 withdrawn by writing to info@yildizskylab.com. Staff carry it out on the
 server, inside the core container, with the address on standard input so
 that it is in no argument, process list, shell history or log:

@@ -194,7 +194,7 @@ divide. Only closed meetings that are not archived count.
   `DELETE` to take it back): the person themselves, in the scope, while the
   meeting is `scheduled` or `open`; a note of at most 200 characters, one
   line. There is no reason field: the panel says not to write health
-  details there (KVKK; the status is only Mazeretli), and the note goes 30
+  details there (the status is only Mazeretli), and the note goes 30
   days after the meeting.
 - **The list** (`GET …/meetings/{id}/attendance`): `counts` (`present`,
   `late`, `excused`, `absent`, `pending`, `notices`) for everyone who reads

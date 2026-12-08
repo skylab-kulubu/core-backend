@@ -122,7 +122,7 @@ The intended use (Forms, the panel):
 
 ## Erasure and retention
 
-Personal data, low risk; basis KVKK m.5/2-c (the service), no consent box.
+Saving an app preference asks for no consent.
 Rows stay until the account goes, the person resets the app in Account
 center, or the app deletes its key. No retention period of their own.
 
