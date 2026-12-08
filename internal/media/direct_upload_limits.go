@@ -12,7 +12,7 @@ import (
 )
 
 // DirectUploadLimits is each person's budget for the Direct uploads core
-// starts, apart from the single-step one (decision Q23: the product that
+// starts, apart from the single-step one (the product that
 // grants a Direct upload limits it; core is that product for its own).
 type DirectUploadLimits struct {
 	// MaxOpen is the most Direct uploads a person may have open at once:

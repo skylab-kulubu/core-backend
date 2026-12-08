@@ -47,7 +47,7 @@ type Service interface {
 	// Update overwrites the Season's fields with in's.
 	Update(ctx context.Context, p authz.Principal, id uuid.UUID, in Season) (Season, error)
 	// Patch writes the fields patch sent and keeps every other (PUT and
-	// PATCH /v1/seasons/{id}, ticket 13).
+	// PATCH /v1/seasons/{id}).
 	Patch(ctx context.Context, p authz.Principal, id uuid.UUID, patch Patch) (Season, error)
 	Delete(ctx context.Context, p authz.Principal, id uuid.UUID) error
 	Restore(ctx context.Context, p authz.Principal, id uuid.UUID) (Season, error)

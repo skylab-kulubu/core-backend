@@ -8,8 +8,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
-// On the database the holder's cancellation (kontenjan-iptal-hatirlatma
-// 03, 04) queues "Biletin iptal edildi" in the transaction that cancels:
+// On the database the holder's cancellation
+// queues "Biletin iptal edildi" in the transaction that cancels:
 // the row of a mail still waiting becomes the cancellation's; the place
 // goes to the waiting list there too. With the status mails off nothing is
 // queued and a waiting mail is dropped; an operator who does not tell

@@ -77,7 +77,7 @@ func TestBackfillImageSizesMakesTheSizesOfPurposedImagesStoredBefore(t *testing.
 	gone := storedBefore(t, store, blobs, "event_cover", "images/gone", "image/png", nil)
 	elsewhere := storedBefore(t, store, blobs, "event_cover", "uploads/elsewhere.png", "image/png", solidPNG(t, 900, 900, color.RGBA{G: 9, A: 255}))
 	unreachable := storedBefore(t, store, blobs, "event_cover", "images/unreachable", "image/png", solidPNG(t, 900, 900, color.RGBA{G: 90, A: 255}))
-	// Uploaded without a purpose: no sizes until ticket 08 gives it one.
+	// Uploaded without a purpose: no sizes until the legacy backfill gives it one.
 	legacy := storedBefore(t, store, blobs, media.PurposeLegacy, "images/legacy", "image/jpeg", solidJPEG(t, 1600, 1200, color.RGBA{R: 200, A: 255}))
 
 	var reported []error

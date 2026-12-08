@@ -453,7 +453,7 @@ const (
 
 // SaveDraft writes content over the News's draft (autosave writes over one
 // draft, spec §10.2), or makes a new draft from it when the News has none
-// (its last version submitted or live: ticket 09), if the record is still
+// (its last version submitted or live), if the record is still
 // at revision. The record's revision goes up by one.
 func (s *PostgresStore) SaveDraft(ctx context.Context, id uuid.UUID, revision int64, c Content, by uuid.UUID, now time.Time) (News, error) {
 	args, err := contentArgs(c)
@@ -505,7 +505,7 @@ func (s *PostgresStore) SaveDraft(ctx context.Context, id uuid.UUID, revision in
 }
 
 // Trash puts a News never published, and not waiting for a decision, in
-// the trash (spec §7.1; the purge after 30 days is ticket 18's), with its
+// the trash (spec §7.1; the purge after 30 days is separate), with its
 // audit row, if the record is still at revision (nil: any).
 func (s *PostgresStore) Trash(ctx context.Context, id uuid.UUID, revision *int64, by uuid.UUID, now time.Time, ev Event) (News, error) {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -564,8 +564,8 @@ func (s *PostgresStore) SlugTaken(ctx context.Context, slug string) (bool, error
 	return taken, err
 }
 
-// Events are a News's audit rows, oldest first (GET /v1/news/{id}/events is
-// ticket 09's).
+// Events are a News's audit rows, oldest first (GET
+// /v1/news/{id}/events).
 func (s *PostgresStore) Events(ctx context.Context, newsID uuid.UUID) ([]Event, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, news_id, version_id, version_number, kind, occurred_at, actor_id, actor_basis,
 		actor_via_group_id, source, surfaces, email_decision, self_approved, note, correlation_id, owner_team_group_id, sync

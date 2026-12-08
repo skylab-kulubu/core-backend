@@ -81,8 +81,8 @@ func (s *service) CancelTicket(ctx context.Context, p authz.Principal, id uuid.U
 // CancelTicketTelling cancels the Ticket for its holder (holderCancel)
 // when p holds it, else for an operator (CancelTicket), who tells the holder
 // when notify (docs/ticket-status-mail.md). Someone else's Ticket is no
-// Ticket to a caller who may not read it (ErrNotFound,
-// kontenjan-iptal-hatirlatma 03); a reader who may not cancel (DK) is
+// Ticket to a caller who may not read it (ErrNotFound);
+// a reader who may not cancel (DK) is
 // refused (ErrForbidden).
 func (s *service) CancelTicketTelling(ctx context.Context, p authz.Principal, id uuid.UUID, reason string, notify bool) (Ticket, error) {
 	if p.ID != "" && p.Product == "" {
@@ -107,8 +107,8 @@ func (s *service) CancelTicketTelling(ctx context.Context, p authz.Principal, id
 	return cancelled, err
 }
 
-// holderCancel is t's holder cancelling it themselves
-// (kontenjan-iptal-hatirlatma 03): an active Ticket until its Event starts,
+// holderCancel is t's holder cancelling it themselves:
+// an active Ticket until its Event starts,
 // a waitlisted one (leaving the list) until the Event ends
 // (HolderCancellable, else ErrCancelClosed); never one with a check-in or
 // of a Competition's Entrant. The holder is told while the status mails are

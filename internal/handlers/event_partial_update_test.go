@@ -183,7 +183,7 @@ func TestEventUpdateRefusesClearingARequiredField(t *testing.T) {
 // TestEventUpdateWholeBodyAsSkyApp: sky-app sends every field it shows and
 // the ones it keeps from the read Event, but never the forms' aliases,
 // the extra forms or the door staff; the answer is what it was before
-// PATCH came.
+// the PATCH.
 func TestEventUpdateWholeBodyAsSkyApp(t *testing.T) {
 	t.Parallel()
 	app := eventApp(t, yk(), event.NewMemoryStore())

@@ -24,10 +24,10 @@ type LegacyPurposeReport struct {
 	Assigned int
 	// KeptPrivate legacy Media are used where only a private purpose fits
 	// (certificate template assets). They stay legacy for good: nothing
-	// moves their public blobs into private storage (decision G1).
+	// moves their public blobs into private storage.
 	KeptPrivate int
 	// KeptMixed legacy Media have uses that no one purpose fits, such as an
-	// Event cover that is also someone's profile picture (decision K1).
+	// Event cover that is also someone's profile picture.
 	// They stay legacy.
 	KeptMixed int
 	// Skipped Media were no longer legacy, or no longer used by core, when
@@ -38,7 +38,7 @@ type LegacyPurposeReport struct {
 
 // BackfillLegacyPurposes makes one pass over the legacy Media that core
 // attaches and gives each one the Media purpose of its use, holding its
-// detach expiry (decision K2, see ReleaseDetachExpiryHold).
+// detach expiry (see ReleaseDetachExpiryHold).
 func BackfillLegacyPurposes(ctx context.Context, store *PostgresStore, catalogue Catalogue, onError func(error)) (LegacyPurposeReport, error) {
 	var report LegacyPurposeReport
 	pass, err := BackfillPass(ctx, "media", store.listLegacyAttachedByCore,
@@ -155,8 +155,7 @@ func legacyPurpose(uses []attachmentUse, catalogue Catalogue) (string, legacyDec
 	return "", legacyKeptMixed, nil
 }
 
-// LegacyReport is what Yusuf reviews before any legacy Media is removed
-// (media redesign Q19).
+// LegacyReport is what Yusuf reviews before any legacy Media is removed.
 type LegacyReport struct {
 	// Orphans are the current legacy Media nothing in core uses, oldest
 	// upload first. Skyforms answers and CMS content use Media by address,
@@ -173,9 +172,9 @@ type LegacyReport struct {
 	// (certificate template assets, mixed uses).
 	AttachedByCore int
 	// DetachExpiryHeld counts the Media the backfill gave a purpose whose
-	// detach expiry is still held (decision K2, ReleaseDetachExpiryHold).
+	// detach expiry is still held (ReleaseDetachExpiryHold).
 	DetachExpiryHeld int
-	// HoldReleasedAt is when the hold was released (ticket 18); nil before.
+	// HoldReleasedAt is when the hold was released; nil before.
 	// After it the backfill gives purposes without the hold.
 	HoldReleasedAt *time.Time
 }
@@ -207,7 +206,7 @@ func ReportLegacy(ctx context.Context, store *PostgresStore) (LegacyReport, erro
 
 // DetachedWindow is how long a Media no record uses any more is kept: the
 // 30 days the database gives a detached Media. A reviewed legacy orphan
-// (Q19) and a Media detached while its expiry was held (K2) get the same.
+// and a Media detached while its expiry was held get the same.
 const DetachedWindow = 30 * 24 * time.Hour
 
 // LegacyExpiryReport counts one run of ExpireLegacyOrphans.
@@ -271,8 +270,8 @@ type HoldReleaseReport struct {
 }
 
 // ReleaseDetachExpiryHold ends the hold the legacy purpose backfill put on
-// the Media it gave a purpose (decision K2), once stage 5 has given the uses
-// core could not see their Media attachments (ticket 18). The release is
+// the Media it gave a purpose, once stage 5 has given the uses
+// core could not see their Media attachments. The release is
 // recorded, so the backfill gives purposes without the hold from then on
 // (the first release's time is kept). Every held Media follows its purpose
 // again; one that no record uses by then gets its 30

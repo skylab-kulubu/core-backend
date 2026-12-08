@@ -615,7 +615,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		return err
 	}
 	// Before the uploader goes: record every upload for erase_profile_media
-	// and clear every upload's file name (media redesign ticket 07). The
+	// and clear every upload's file name. The
 	// current profile picture stays with profile_media_id unless it is
 	// shared (below).
 	if err := media.RecordAccountErasure(ctx, tx, id, profileMediaID, at); err != nil {
@@ -728,7 +728,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE management_membership_terms SET granted_by = NULL WHERE granted_by = $1`,
 		// The team page notice's ledger (docs/team-page-consent.md).
 		`DELETE FROM team_page_notices WHERE user_id = $1`,
-		// The team workspace (docs/team-workspace.md, ADR 0096 karar 15):
+		// The team workspace (docs/team-workspace.md, ADR 0096):
 		// the person's absence notices and wrong code records go; their
 		// attendance rows stay as counts without them, and every record
 		// forgets them as the one who wrote it ("Silinmiş kullanıcı").

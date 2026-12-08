@@ -28,7 +28,7 @@ type PostgresLedger struct {
 	// turn lets one Locked of this process at a time take a connection and
 	// wait for the advisory lock: the others wait here, holding none, so
 	// writes queued behind the lock never use up the pool that the lock
-	// holder and every other route need (review of #235, B2). The advisory
+	// holder and every other route need. The advisory
 	// lock still orders the processes.
 	turn chan struct{}
 }

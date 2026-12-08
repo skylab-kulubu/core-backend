@@ -79,7 +79,7 @@ func TestReserved(t *testing.T) {
 }
 
 // The role groups under /ROLLER are no Team and no Leader group: TeamOf
-// answers nothing for them (rol-temizligi S4).
+// answers nothing for them.
 func TestRoleGroupsAreNoTeam(t *testing.T) {
 	t.Parallel()
 	policy := authz.DefaultPolicy()
@@ -133,7 +133,7 @@ func TestCreate(t *testing.T) {
 		{"/UYELER/YK", "LIDERLER", ReservedName, Everywhere},
 		{"/UYELER/YK/BASKAN", "LIDERLER", ReservedName, Everywhere},
 		{"/DIS/ARGE/WEBLAB", "LIDERLER", ReservedName, Everywhere},
-		// ROLLER only at /ROLLER (rol-temizligi S4): no Team named so.
+		// ROLLER only at /ROLLER: no Team named so.
 		{"", "ROLLER", "", AtPath},
 		{"/UYELER/ARGE", "ROLLER", ReservedName, Everywhere},
 		{"/UYELER/ARGE/WEBLAB", "ROLLER", ReservedName, Everywhere},

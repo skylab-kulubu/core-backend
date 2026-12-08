@@ -19,7 +19,7 @@ type LinkedMedia interface {
 	LinkedMedia(ctx context.Context, newsID uuid.UUID) ([]uuid.UUID, error)
 }
 
-// MediaLookup is core's MediaCheck (ticket 11, docs/news-workflow.md
+// MediaLookup is core's MediaCheck (docs/news-workflow.md
 // "Media"): a version may name a Media of the purpose news_image (cover,
 // gallery, body, share image) or news_file (attachment) that can still be
 // linked, and that the caller uploaded themselves or that a version of the

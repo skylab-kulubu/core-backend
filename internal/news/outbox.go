@@ -40,7 +40,7 @@ const (
 	ReasonMediaReady  = "media_ready"
 )
 
-// Publication is a job for the publisher (ticket 10): what inscribed's
+// Publication is a job for the publisher: what inscribed's
 // record of the News should become after this transition. It is written in
 // the transition's own transaction, so a transition and its job commit or
 // roll back together (spec §9.1 "Giden kutusu").
@@ -64,7 +64,7 @@ type Publication struct {
 	At     time.Time
 }
 
-// Outbox takes the publication jobs (ticket 10 implements it with its
+// Outbox takes the publication jobs (PostgresOutbox implements it with its
 // news_publications table). Enqueue runs inside the transition's
 // transaction: an error rolls the transition back.
 type Outbox interface {

@@ -92,8 +92,7 @@ const (
 // Transition rule: a legacy Media fits every role but those of
 // rolesWithoutLegacy, as any Media could be linked anywhere before Media
 // purpose (fits). superadmin, Skyforms and CMS still upload without a
-// purpose; the rule ends when they send one (media redesign tickets 09 and
-// 15).
+// purpose; the rule ends when they send one.
 var rolePurposes = map[authz.Product]map[Role][]string{
 	authz.ProductCore: {
 		RoleEventCover:     {PurposeEventCover, PurposeEventGallery},

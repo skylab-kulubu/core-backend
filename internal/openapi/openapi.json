@@ -13212,7 +13212,7 @@
             "workspace.Work": {
                 "properties": {
                     "attendanceRates": {
-                        "description": "AttendanceRates are the caller's own rates per Team and Season, from\nthe closed meetings (ADR 0096 karar 4): in the Teams' order, each\nTeam's by Season start, oldest first; current marks today's Season.",
+                        "description": "AttendanceRates are the caller's own rates per Team and Season, from\nthe closed meetings (ADR 0096): in the Teams' order, each\nTeam's by Season start, oldest first; current marks today's Season.",
                         "items": {
                             "$ref": "#/components/schemas/workspace.Rate"
                         },

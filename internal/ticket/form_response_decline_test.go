@@ -45,7 +45,7 @@ func declined(r ticket.FormResponse) ticket.FormResponse {
 	return r
 }
 
-// accepted → declined → accepted (K6, Yusuf 2026-11-25): the decline marks
+// accepted → declined → accepted (since 2026-11-25): the decline marks
 // the Ticket the answer wrote, cancels nothing and mails nobody; the next
 // acceptance clears the mark.
 func TestFormDeclineMarksTheAnswersTicketAndAcceptanceClearsIt(t *testing.T) {

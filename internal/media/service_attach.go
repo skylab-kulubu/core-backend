@@ -135,7 +135,7 @@ func (s *service) Attach(ctx context.Context, p authz.Principal, mediaID uuid.UU
 // attachHeld links a Media whose detach expiry the legacy backfill holds,
 // and whose purpose, given from core's uses, does not fit the product's
 // role: the use the hold protected until stage 5. The Media goes back to
-// legacy, as a Media with mixed uses does (K1), and is attached.
+// legacy, as a Media with mixed uses does, and is attached.
 func (s *service) attachHeld(ctx context.Context, product authz.Product, link Attachment) (Attachment, bool, error) {
 	created, isNew, demotedFrom, err := s.media.AttachHeld(ctx, link)
 	if errors.Is(err, ErrNotLinkable) {

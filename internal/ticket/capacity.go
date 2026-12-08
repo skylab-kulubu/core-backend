@@ -8,8 +8,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 )
 
-// An Event's capacity and waiting list (kontenjan-iptal-hatirlatma 06, 07;
-// docs/event-capacity.md).
+// An Event's capacity and waiting list (docs/event-capacity.md).
 
 // ErrEventFull is a registration a full Event does not take: its waiting
 // list is off, or the caller did not ask to join it (409 event_full). An

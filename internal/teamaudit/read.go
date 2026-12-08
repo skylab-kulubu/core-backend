@@ -13,7 +13,7 @@ import (
 )
 
 // MaxPage is the most rows one read of the record answers
-// (GET /v1/team-audit-records, ticket 10).
+// (GET /v1/team-audit-records).
 const MaxPage = 100
 
 // Query is a read of the record: every set field narrows it. Rows come

@@ -63,7 +63,7 @@ type Service interface {
 	// Ticket and its taking back (docs/ticket-cancellation.md).
 	CancelTicket(ctx context.Context, p authz.Principal, id uuid.UUID, reason string) (Ticket, error)
 	// CancelTicketTelling is POST /v1/tickets/{id}/cancel: the Ticket's
-	// holder cancels it themselves (kontenjan-iptal-hatirlatma 03; reason
+	// holder cancels it themselves (reason
 	// and notify are not theirs to give, the holder is always told), an
 	// operator as CancelTicket does, telling the holder when notify.
 	CancelTicketTelling(ctx context.Context, p authz.Principal, id uuid.UUID, reason string, notify bool) (Ticket, error)
@@ -903,7 +903,7 @@ func (s *service) ApplyGuestJoining(ctx context.Context, p authz.Principal, even
 		return GuestApplication{}, err
 	}
 	operator := s.operatorOf(p, ev)
-	// On a draft the route is the panel's alone (K5, 2026-11-22): who may
+	// On a draft the route is the panel's alone: who may
 	// not see it gets 404, who sees it but may not add people (DK) 403, as
 	// adding a person: rights first, so the draft's state is told to no
 	// one who may not act on it.
@@ -1656,7 +1656,7 @@ func (s *service) checkInGuest(ctx context.Context, sessionID uuid.UUID, g Guest
 // account e-mail (primary or school) it is.
 //
 // The key and the member's e-mail need a valid door or attendance token in
-// every mode (bilet-qr-ve-pdf 19): GUEST_SELF_CHECKIN_MODE=open keeps only
+// every mode: GUEST_SELF_CHECKIN_MODE=open keeps only
 // the guest's e-mail without one, as before. withToken says the token was
 // sent (admitDoorQR has checked it by now).
 func (s *service) checkInGuestTicket(ctx context.Context, sessionID, eventID uuid.UUID, email, key string, withToken bool) (CheckIn, error) {

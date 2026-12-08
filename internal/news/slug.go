@@ -22,7 +22,7 @@ var turkishLetters = strings.NewReplacer(
 // ("Çağrı Şenliği" is cagri-senligi), lower case, words joined by "-",
 // nothing else, at most MaxSlug long. A title with no letter or digit is
 // "haber". The workflow fixes a News's slug at its first approval and
-// makes it unique (ticket 09, Store.SlugTaken).
+// makes it unique (Store.SlugTaken).
 func Slugify(title string) string {
 	s := strings.ToLower(turkishLetters.Replace(title))
 	var b strings.Builder

@@ -673,7 +673,7 @@ func TestServiceTellsTheCoordinatorRole(t *testing.T) {
 	}
 }
 
-// A row keeps the Group's id (ADR 0065 ticket 07): a Team moved, or given
+// A row keeps the Group's id (ADR 0065): a Team moved, or given
 // a new code, before its mail went is found by it, and the mail names the
 // Team where it is now; a row without one, or whose id Keycloak no longer
 // knows, is read by its path as before.

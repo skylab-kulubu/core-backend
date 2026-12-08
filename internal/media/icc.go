@@ -14,7 +14,7 @@ import (
 // maxICCBytes is the largest colour profile core carries over.
 const maxICCBytes = 1 << 20
 
-// Colour profiles (D3): core does no colour conversion. It carries an
+// Colour profiles: core does no colour conversion. It carries an
 // image's colours over into the re-encoded image and every size by
 // embedding a colour profile rebuilt from the uploaded one (rebuildICC),
 // never the uploaded bytes themselves. An image whose profile cannot be

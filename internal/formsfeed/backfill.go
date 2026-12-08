@@ -30,8 +30,7 @@ type BackfillEvents interface {
 }
 
 // Backfills takes an organizer's request to gather a form's answers again:
-// it
-// queues the gathering (PullCollect) of every answer of a form an Event
+// it queues the gathering (PullCollect) of every answer of a form an Event
 // lists, kept as Unticketed respondents; it writes no Ticket
 // (docs/form-respondents.md).
 type Backfills struct {

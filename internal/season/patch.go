@@ -11,7 +11,7 @@ import (
 )
 
 // Patch is the body of PUT and PATCH /v1/seasons/{id}: a field left out
-// keeps the Season's value, a null date clears it (ticket 13). The name may
+// keeps the Season's value, a null date clears it. The name may
 // not be emptied, nor active set null: active is the Season's own flag ("the
 // current season"), set by hand, so it changes only when the body sends it.
 type Patch struct {

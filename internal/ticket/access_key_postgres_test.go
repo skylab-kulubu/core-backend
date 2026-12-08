@@ -28,7 +28,7 @@ func (f formResponsePostgres) storedKeys(t *testing.T, id uuid.UUID) (string, st
 
 // Every path that writes a Ticket writes it with its access key, its code
 // and QR version 1: Member apply, Apply-for-other, Guest apply, a Forms
-// answer (signed in and guest) and a guest the panel adds to a draft (K5).
+// answer (signed in and guest) and a guest the panel adds to a draft.
 func TestEveryTicketWrittenHasAnAccessKeyAndCode(t *testing.T) {
 	f := startFormResponsePostgres(t)
 	ctx := context.Background()

@@ -12,9 +12,9 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
-// A guest the panel adds to a draft (K5) is told of the Ticket as a person
+// A guest the panel adds to a draft is told of the Ticket as a person
 // added there is: not while it is a draft (the worker drops the row), and
-// once the organizer asks when publishing it (K3).
+// once the organizer asks when publishing it.
 func TestDraftGuestIsToldWhenThePublicationAsks(t *testing.T) {
 	pool := testpostgres.Start(t)
 	ctx := context.Background()

@@ -16,11 +16,11 @@ var (
 	// see: the door's session_closed (403), with reason event_not_published.
 	ErrSessionNotPublished = fmt.Errorf("%w: %w", ErrSessionClosed, event.ErrNotPublished)
 	// ErrRegistrationClosed refuses a self registration while the Event's
-	// applying is not open (Registration closure, ticket 12): 409, problem
+	// applying is not open (Registration closure): 409, problem
 	// code registration_closed.
 	ErrRegistrationClosed = fmt.Errorf("%w: %w", ErrConflict, event.ErrRegistrationClosed)
 	// ErrEventCancelled refuses a registration on a cancelled Event, from
-	// the panel too (ticket 04): 409, problem code event_cancelled.
+	// the panel too: 409, problem code event_cancelled.
 	ErrEventCancelled = fmt.Errorf("%w: %w", ErrConflict, event.ErrCancelled)
 	// ErrSessionCancelled refuses a check-in on a cancelled Event: the
 	// door's session_closed (403), with reason event_cancelled.
@@ -45,7 +45,7 @@ func (s *service) seen(p *authz.Principal, ev event.Event) error {
 // (ErrRegistrationClosed). The draft and the closure stop a person's own
 // application only: fromPanel is an operator adding a guest from the panel
 // (operatorOf), which passes both, as adding a person does (a draft's
-// guest, Yusuf 2026-11-22, K5: told of the Ticket only if the publication
+// guest is told of the Ticket only if the publication
 // asks, docs/ticket-created-notification.md); the forms service's report
 // has its own rule (openListing).
 func (s *service) openForRegistration(p *authz.Principal, ev event.Event, fromPanel bool) error {

@@ -32,8 +32,8 @@ func TestRecordFormResponseWritesTicketsOnADraft(t *testing.T) {
 	}
 }
 
-// An operator adds a guest to a draft from the panel, as a person (Yusuf,
-// 2026-11-22, K5); a guest's own application stays refused there, and who
+// An operator adds a guest to a draft from the panel, as a person;
+// a guest's own application stays refused there, and who
 // may not see the draft does not find it.
 func TestApplyGuestOnADraftFromThePanel(t *testing.T) {
 	t.Parallel()

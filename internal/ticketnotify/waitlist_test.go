@@ -128,7 +128,7 @@ func TestWaitlistMailsWithoutAStatusMailer(t *testing.T) {
 	}
 }
 
-// "Biletin iptal edildi" (kontenjan-iptal-hatirlatma 04) goes as
+// "Biletin iptal edildi" goes as
 // event.ticket-cancelled with its own key and SkyNotify's variables
 // (skynotify-frontend #179): the Event's, CancelledBy and the operator's
 // Reason (empty for the holder); no link, QR or code. A row whose Ticket was

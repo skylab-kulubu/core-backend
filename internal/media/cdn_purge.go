@@ -19,7 +19,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
 )
 
-// CDN cache purge (media redesign ticket 29): the CDN (Cloudflare in front of
+// CDN cache purge: the CDN (Cloudflare in front of
 // the public bucket) keeps a copy of what it served, so an object core
 // deletes stays reachable at its address until that copy runs out. Every
 // object the public bucket deletes, or whose serving metadata it replaces,

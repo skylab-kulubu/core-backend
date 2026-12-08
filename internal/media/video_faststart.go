@@ -12,7 +12,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/faststart"
 )
 
-// Video faststart (media redesign ticket 13): a video's MP4 whose moov box
+// Video faststart: a video's MP4 whose moov box
 // comes after its media data plays only once it has downloaded whole. The
 // faststart worker (FaststartWorker) rewrites it with its moov in front
 // (internal/faststart, qt-faststart's method in Go: no ffmpeg, no
@@ -260,7 +260,7 @@ type FaststartWorkerConfig struct {
 	Limits faststart.Limits
 }
 
-// FaststartWorker is the video faststart (media redesign ticket 13): it
+// FaststartWorker is the video faststart: it
 // rewrites each video whose moov comes after its media data with its moov
 // in front, into a new object beside it, and moves the Media there.
 //

@@ -59,7 +59,7 @@ type Surface struct {
 	Name string `json:"name"`
 	// URL is the site's root and Paths its News pages under it by kind
 	// (haber, duyuru), each with {slug}: the canonical address the
-	// publisher writes (ticket 10). None for a surface whose site shows
+	// publisher writes. None for a surface whose site shows
 	// no News page of its own (SkyApp; a site that is not ours or has no
 	// News pages yet): such a surface is never canonical.
 	URL   string            `json:"url,omitempty"`
@@ -256,7 +256,7 @@ const (
 	PublisherClientIDEnv     = "NEWS_PUBLISHER_CLIENT_ID"
 	PublisherClientSecretEnv = "NEWS_PUBLISHER_CLIENT_SECRET"
 	// DefaultPublisherClientID is the Keycloak client e-skylab-keycloak
-	// reconciles (ticket 06).
+	// reconciles.
 	DefaultPublisherClientID = "core-news-publisher"
 )
 

@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Restrictive and expansive (spec §7.3, ADR 0099 karar 8): what only
+// Restrictive and expansive (spec §7.3, ADR 0099): what only
 // narrows goes live without YK; everything else goes to YK. The change
 // note is not content.
 func TestClassify(t *testing.T) {

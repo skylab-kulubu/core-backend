@@ -138,7 +138,7 @@ type SkyNotify struct {
 	// (privilege_notice.go); empty turns it off.
 	PrivilegeNoticeTemplateKey string
 	// EventCancelledTemplateKey and EventReinstatedTemplateKey address the
-	// Event status mails (docs/event-cancel.md, ticket 14); empty turns
+	// Event status mails (docs/event-cancel.md); empty turns
 	// that mail off.
 	EventCancelledTemplateKey  string
 	EventReinstatedTemplateKey string
@@ -152,7 +152,7 @@ type SkyNotify struct {
 	// turns them off.
 	ManagementTermTemplateKey string
 	// FeedbackNotification sends a member's feedback mail as a Notification
-	// of the template's type (FEEDBACK_NOTIFICATION, ticket 13): SkyNotify
+	// of the template's type (FEEDBACK_NOTIFICATION): SkyNotify
 	// sends it by e-mail and to the inbox. Off, it goes by address alone.
 	FeedbackNotification bool
 	// TeamPageNoticeTemplateKey addresses the team page notice

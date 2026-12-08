@@ -10,8 +10,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
-// Closing applying does not refuse Forms' answer (Yusuf, 2026-10-20, review
-// B1): an answer sent in time and approved later, or reported late, earns
+// Closing applying does not refuse Forms' answer:
+// an answer sent in time and approved later, or reported late, earns
 // its Ticket. Only an answer that says when it was sent (submittedAt) is
 // judged by it, against when applying was closed by hand or by the
 // deadline; a time to come counts as now. A cancelled Event is refused
