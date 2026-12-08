@@ -3,7 +3,7 @@
 core's routes are described in one OpenAPI 3.1 document, served at
 `GET /v1/openapi.json` (public, no sign-in, a budget per client,
 `Cache-Control: no-cache` with an ETag). The API reference at the root of
-`api.yildizskylab.com` reads it at run time (ADR-0102); there is no copy
+`api.yildizskylab.com` reads it at run time ([ADR 0102](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0102-the-api-reference-lives-at-the-api-root-and-each-service-serves-its-own-openapi-document.md)); there is no copy
 elsewhere.
 
 ## How it is built
@@ -31,7 +31,7 @@ changing it is a breaking change), at least one Turkish `@Tags`, and a
 `@Security` line: `keycloak` for a person's routes, `keycloakApp[<role>]` with
 `@x-badges [{"name":"Uygulama izni (yalnız servis hesabı)"}]` and the sentence
 "Kişinin token'ı rolü taşısa da 403 alır" for a service-to-service route
-(ADR-0101), and an empty `@Security` for a route that takes no sign-in. A
+([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md)), and an empty `@Security` for a route that takes no sign-in. A
 route after Bearer that also answers without a token gets `@Security keycloak`
 and an empty `@Security` under it (`[{keycloak: []}, {}]`). The description
 names the role or Group a route asks for. Errors are `openapi.Problem` (it

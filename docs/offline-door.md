@@ -1,6 +1,6 @@
 # The offline door: `scannedAt`
 
-ADR-0022's Queued check-in from core's side (CONTEXT: "Queued check-in",
+[ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)'s Queued check-in from core's side (CONTEXT: "Queued check-in",
 "Staff scanner"). A door app that lost the network keeps scanning: it
 verifies a Ticket QR (`kid` `tk-*`) or a SkyPass QR on the device with the
 keys of `GET /v1/door/jwks`, lets the person in, and queues the scan. When
@@ -31,7 +31,7 @@ Privileged), the Event's status (a draft, cancelled or archived Event is
 refused whenever the scan was taken), the Ticket's status (a Ticket
 cancelled since is `409 ticket_cancelled`), the QR version (a renewed code
 is `410 ticket_qr_superseded`: the door let the person in, the record is
-not written; ADR-0022's accepted cost), and the holder behind a card UID.
+not written; [ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)'s accepted cost), and the holder behind a card UID.
 A Google Wallet code (`SPW1:…`) is a one-time code core checks online
 only: the door cannot queue it.
 
@@ -92,7 +92,7 @@ way.
   list is on the device and syncs the check-ins when the device is online
   again. **Matches:** offline scan, later sync, one check-in per ticket.
 - **Deviation 1:** our device holds no guest list: it verifies the signed
-  code with the published key (ADR-0022, ADR-0082). It cannot tell a
+  code with the published key ([ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md), [ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md)). It cannot tell a
   renewed or cancelled Ticket offline; core refuses those at the sync.
 - **Deviation 2:** core bounds the device's moment (5 minutes ahead, 72
   hours back) and decides the expiry, the door window and the day at it;

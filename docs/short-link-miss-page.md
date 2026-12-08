@@ -50,8 +50,8 @@ no script and no `style` attribute. The scene's colours are classes in that
 `<style>`, not `var(--…)` in SVG presentation attributes (`fill=`,
 `stroke=`), which Safari does not resolve.
 
-The scenes are skyl.app's own, drawn in the line language of the error page
-prototype v5 (`notes/hata-sayfalari` in the hub) because a short link is
+The scenes are skyl.app's own, drawn in the line language of the club's error
+pages because a short link is
 mostly opened from a poster's QR: 404, a faculty notice board with a SKY LAB
 poster half torn away and its QR's corner on the floor; 410, the same board
 with a new SKYDAYS poster ("tarih: ??", "yakında") pasted over an old ARTLAB

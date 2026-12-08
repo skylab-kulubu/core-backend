@@ -1,6 +1,6 @@
 # Venue entry and the door's mode
 
-kapi-postalari tickets 01 and 02 (SPEC §4). CONTEXT: "Entry mode",
+CONTEXT: "Entry mode",
 "Venue entry".
 
 A **Venue entry** is a Ticket entering the venue on a day: one a Ticket a
@@ -76,7 +76,7 @@ the night's. The summary counts by the stored day: a night is one row.
 - `by_user_id` is the door staff who wrote it when that is an active
   account; a principal without one (a service) writes it with none.
   Account erasure clears it. The entry names no person: it lives as long as
-  its Ticket (ADR-0062) and an erased person's Ticket keeps its entries,
+  its Ticket ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)) and an erased person's Ticket keeps its entries,
   anonymous.
 
 ## Who wrote it
@@ -187,7 +187,7 @@ by it, apart from the day's entries (`GET /v1/events/{id}/entries`).
 Another `kind` is `400 invalid_query` (`param: "kind"`). Without it the
 answer is as above (sky-app reads it).
 
-## sky-app (kapi-postalari ticket 09)
+## sky-app
 
 - Today's sky-app picks a Session and calls `check-in/scan`; nothing breaks.
   In the venue mode the answer is `201` with `kind: "entry"` (its fields

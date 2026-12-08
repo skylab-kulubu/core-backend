@@ -1,6 +1,6 @@
 # Retention sweep (periodic destruction)
 
-Core's periodic destruction run (ADR-0062, KVKK deletion regulation art. 7 and
+Core's periodic destruction run ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md), KVKK deletion regulation art. 7 and
 11). Once a day it empties the personal fields of the rows its rules find past
 their retention period, or deletes a row whose removal is the fact itself,
 and counts the rows core's hourly cleanups should already have removed. Every
@@ -8,7 +8,7 @@ run writes a record without personal data that is kept at least three years.
 Code: `internal/retention`; command: `core-backend retention-sweep`.
 
 Other services (SkyNotify, Forms, Place, Guessr) destroy their own data with
-their own runs (ADR-0062: each service its own data); core never writes
+their own runs ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md): each service its own data); core never writes
 another service's database.
 
 ## Modes
@@ -28,7 +28,7 @@ run counted (`TestDryRunAndApplyShareOneWhereClause`,
 `TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent`).
 
 **Apply also changes two hourly cleanups**, because only apply has something
-that empties an address after a year (ADR-0062 consequences):
+that empties an address after a year ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md) consequences):
 
 | Cleanup | `off`, `dry-run` (as before) | `apply` |
 |---|---|---|
@@ -48,13 +48,13 @@ from apply on it only grows, counting every click since then.
 ## Rules (rule set v17)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
-its `start_date` (ADR-0062). For `guest_identity`, an Event with none of them
+its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
 counts from when the Ticket on it was taken (`tickets.created_at`, the
 registration; v3), so that rule dates every row. For `guest_phone` and
 `door_staff` such a row is never changed; it is counted as `anchorless`: a
 phone 90 days after the registration could go before an undated Event even
 took place, and door staff rows have no date of their own. Archived Events count like any other:
-archiving does not stop the clock (ADR-0042). A guest is a Ticket without an
+archiving does not stop the clock ([ADR 0042](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0042-durable-domain-records-are-archived-not-deleted.md)). A guest is a Ticket without an
 owner, as in account erasure; for `guest_phone` (v2) a guest's phone is the
 phone on any `GUEST` Ticket, one linked to an account
 ([guest-account-links.md](guest-account-links.md)) included: the phone was
@@ -66,7 +66,7 @@ address, linked or not.
 
 | Rule | Table, columns | Anchor | Period | Action | Kept / left out |
 |---|---|---|---|---|---|
-| `guest_phone` | `tickets.guest_phone_number` of a `GUEST` Ticket, linked or not (v2; v1 only without an owner) | the Ticket's Event end | 90 days | emptied | consent or not (ADR-0062) |
+| `guest_phone` | `tickets.guest_phone_number` of a `GUEST` Ticket, linked or not (v2; v1 only without an owner) | the Ticket's Event end | 90 days | emptied | consent or not ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)) |
 | `guest_identity` | `tickets.guest_first_name`, `guest_last_name`, `guest_email`, `guest_phone_number`, and a Walk-in's `guest_university`, `guest_department`, `guest_grade` (v4, [walk-in.md](walk-in.md)); `certificates.recipient_email` of the Ticket's certificates without an owner, in the same statement | the person's **latest** Event end: every guest Ticket of the same address (trimmed, lower-cased), and every Ticket of the account whose `email` or `school_email` is that address (a guest who later became a member; v2); a Ticket without an address, its own Event. An undated Event counts from the Ticket's registration (v3): before v3 one undated Event made the person `anchorless`, and a member who had registered for one kept their old guest Tickets for good | 2 years | emptied; the Ticket, its check-ins and its certificate (name, serial, PDF) stay | a Ticket with a queued or running certificate job; an address with an active (confirmed, open) `event_invitations` consent given for the address |
 | `linked_guest_details` | `tickets.guest_university`, `guest_department`, `guest_grade` of a `GUEST` Ticket linked to an account ([guest-account-links.md](guest-account-links.md)) | the Ticket's Event end, else its registration | 2 years | emptied; the name and e-mail stay (the account's) | |
 | `door_staff` | `event_door_staff` | the Event end | 90 days | row deleted (a relationship row) | |
@@ -132,7 +132,7 @@ The Team audit record ([`team-audit.md`](team-audit.md); rule set v4):
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
-| `team_audit_age` | a `team_audit_records` row, whatever its outcome (a `pending` row is as old as its write) | `teamaudit.Retention`, 3 years after `occurred_at` (S6) | row deleted |
+| `team_audit_age` | a `team_audit_records` row, whatever its outcome (a `pending` row is as old as its write) | `teamaudit.Retention`, 3 years after `occurred_at` | row deleted |
 
 The feedback invites and mails ([`event-feedback.md`](event-feedback.md); rule set v5, `feedback_mails_age` v7):
 
@@ -165,13 +165,13 @@ The record of the editors' answers about telling an Event's Ticket holders ([`ev
 |---|---|---|---|
 | `event_change_notices_age` | an `event_change_notice_choices` row | `EventChangeNoticePeriod`, 3 years after `decided_at` (as the Team audit record) | row deleted |
 
-An Event's Co-organizer people ([`co-organizers.md`](co-organizers.md#data); rule set v11, Yusuf S1 2026-11-25):
+An Event's Co-organizer people ([`co-organizers.md`](co-organizers.md#data); rule set v11, Yusuf 2026-11-25):
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
 | `co_organizer_people` | an `event_co_organizers` person row (`user_id` set) | `CoOrganizerPeoplePeriod`, 90 days after the Event end, as `door_staff`; an Event with no date is counted as `anchorless`, never changed | row deleted (a relationship row). The person's rights end 30 days after the Event, before the row goes; a team row lives with the Event |
 
-The Unticketed respondents ([`form-respondents.md`](form-respondents.md#data); rule set v12, hub SPEC form-alan-eslestirme §7.6, 2026-11-25; v11 is taken by the Co-organizer people rule of a parallel change):
+The Unticketed respondents ([`form-respondents.md`](form-respondents.md#data); rule set v12, Yusuf 2026-11-25; v11 is taken by the Co-organizer people rule of a parallel change):
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
@@ -183,7 +183,7 @@ The door's taken-back marks ([`venue-entry.md`](venue-entry.md#taking-back); rul
 |---|---|---|---|
 | `door_undos_age` | a `door_undos` row: a Check-in or Venue entry the door took back | `DoorUndoPeriod`, 3 years after `undone_at`, as the Team audit record (it records an operator's action at the door) | row deleted; the Check-ins and Venue entries that stand live with their Ticket |
 
-The team workspace ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule set v16, ADR 0096 karar 15 and ADR-0062's addendum of 2026-12-01):
+The team workspace ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule set v16, [ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md) and [ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)):
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
@@ -192,7 +192,7 @@ The team workspace ([`team-workspace.md`](team-workspace.md#retention-and-erasur
 | `team_attendance_people` | a `team_meeting_attendance` row that still names a person | once two Seasons that began after the meeting's Season (its end; a meeting without one: its start) have both ended, a day after the second's last day (`TeamAttendancePeopleSlack`); a Season without a start or an end, or archived, counts for nothing | `user_id` and `marked_by` emptied; the row stays as a count |
 | `team_checkin_failures_age` | a `team_checkin_failures` row: a wrong meeting code a person entered | `TeamCheckinFailurePeriod`, a day after `failed_at`, whatever `TEAM_WORKSPACE` says (the workspace job deletes them an hour old while it runs) | row deleted |
 
-Team tasks ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule set v17, ADR 0096 karar 15):
+Team tasks ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule set v17, [ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)):
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
@@ -392,5 +392,5 @@ operations on age, so one run removes them again.
    `would_refuse_large` about, then `RETENTION_SWEEP_MODE=apply` and
    redeploy.
 4. Rollback: `RETENTION_SWEEP_MODE=dry-run` (or `off`) and redeploy. Emptied
-   fields do not come back (backups hold them for 31/90 days, ADR-0053); the
+   fields do not come back (backups hold them for 31/90 days, [ADR 0053](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0053-erasure-is-replayed-after-a-restore-from-matching-backups.md)); the
    hourly cleanups return to 90 days and a year.

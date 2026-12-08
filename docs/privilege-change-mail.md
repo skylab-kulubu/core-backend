@@ -48,7 +48,7 @@ moment was held.
 | `ActorName` | who made the change; empty for a service account or someone core may no longer name |
 | `OccurredAt` | when, in Europe/Istanbul, `dd.MM.yyyy HH:mm` |
 | `RolesAdded`, `RolesRemoved` | role mapping: the roles as `client:role` (a realm role as `realm:ROLE`), sorted, joined by `, `; empty otherwise |
-| `AdminRole` | role mapping: `yes` when a changed role is a known admin role by authz's role classes (ADR 0065 decision 10, `authz.ClassifyRole` = `admin`: core's permission roles, `audit:read`, a Site's `cms:access` and `content:write`, any `client:admin`, any `realm-management` role, Forms', SkyNotify's and Place's admin roles; see `authz.AdminRoles`), or a realm role (`authz.ClassifyRealmRole`, always admin); `no` for an app role and for a client role nobody has classified (delegation treats that one as protected, but the mail says `yes` only when it is sure) |
+| `AdminRole` | role mapping: `yes` when a changed role is a known admin role by authz's role classes ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md), `authz.ClassifyRole` = `admin`: core's permission roles, `audit:read`, a Site's `cms:access` and `content:write`, any `client:admin`, any `realm-management` role, Forms', SkyNotify's and Place's admin roles; see `authz.AdminRoles`), or a realm role (`authz.ClassifyRealmRole`, always admin); `no` for an app role and for a client role nobody has classified (delegation treats that one as protected, but the mail says `yes` only when it is sure) |
 | `MemberCount` | role mapping: how many people sit in the Group's tree when the notice was read for its recipients (they are counted, never told); empty otherwise, and empty when the tree could not be read within 20 s (the count is best effort: the notice goes without it) |
 
 Every key is always sent. No e-mail address is in the mail.
@@ -146,7 +146,7 @@ What matches, and every deviation (benchmarked as the club decided,
   own mail.
 - **Google Workspace** Alert Center has a "User granted Admin privilege"
   rule, off by default. **Matches** in kind (a mail to the administrators).
-- **Deviation 1 (peer visibility, GY5):** on a Privileged Group's
+- **Deviation 1 (peer visibility):** on a Privileged Group's
   membership, the root's other members are told too. PIM does not tell a
   group's other members. In a club, the board seeing who joins the board is
   the point: a single YK member can add someone today without anyone
