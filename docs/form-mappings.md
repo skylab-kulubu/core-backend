@@ -6,7 +6,7 @@ and grade; core asks Forms for those answers only.** A form without
 identity fields (props.identity firstName/lastName/email) makes Forms
 report an answer with no `userId` and no `guest`: the Ticket rule finds
 nobody (`no_respondent`). With a mapping, core builds the guest from the
-mapped answers (hub SPEC form-alan-eslestirme §5).
+mapped answers.
 
 Code: `internal/formsfeed` (`Mapping`, `Mappings`, `PostgresMappings`),
 `internal/handlers/form_mapping.go`, wired in `cmd/core-backend`.
@@ -55,9 +55,9 @@ sends no `collaborators` lets nobody in.
 core's service account, forms-backend #43); the team in it is not passed
 on. `inputType` and `identity` are
 left out when Forms has none. `suggestion` is what the form's identity
-fields give (hub SPEC §11 K5, Yusuf 2026-11-25): a field one
+fields give (Yusuf, 2026-11-25): a field one
 question claims is filled, else `null`. The panel guesses the rest from
-`inputType` and the question's text (SPEC §5.2); the organizer saves.
+`inputType` and the question's text; the organizer saves.
 
 A save reads the form from Forms again and checks every id is one of its
 questions.
@@ -133,7 +133,7 @@ How each way reads the answers:
 - **Pull**: each page is asked with `fields`; an item's `answers` build the
   guest without a single read.
 
-The guest from the answers (SPEC §5.3):
+The guest from the answers:
 
 - e-mail: trimmed, in lower case, one plain address with a dotted domain;
 - first and last name questions: trimmed, inner spaces folded, at most 100
@@ -141,12 +141,12 @@ The guest from the answers (SPEC §5.3):
 - a full name question fills only what those leave empty: the last word is
   the last name, the words before it the first name.
 
-Two decisions of Yusuf (SPEC §11, 2026-11-25, as proposed), each in one
+Two decisions of Yusuf (2026-11-25), each in one
 place:
 
-- **K3**, a full name of one word: no Ticket, counted `mapping_incomplete`
+- A full name of one word: no Ticket, counted `mapping_incomplete`
   (`splitFullName`).
-- **K4**, an e-mail that is a member's account's: a guest Ticket, as every
+- An e-mail that is a member's account's: a guest Ticket, as every
   guest Ticket; matching it to the member is later work (`MappedGuest`).
 
 New outcomes of the `form_response` line and

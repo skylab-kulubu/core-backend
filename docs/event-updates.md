@@ -1,6 +1,6 @@
 # Event and Season updates
 
-ADR 0066 addendum (2026-10-19), ticket 13. `PUT` and `PATCH` on `/v1/events/{id}` and `/v1/seasons/{id}` are the same partial update: **a field the body does not send keeps its value.** A client that sends the whole object back gets what it got before; a client that sends one field changes that field alone.
+How an Event is updated ([ADR 0066](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0066-event-status-is-stored-and-copies-start-as-drafts.md)). `PUT` and `PATCH` on `/v1/events/{id}` and `/v1/seasons/{id}` are the same partial update: **a field the body does not send keeps its value.** A client that sends the whole object back gets what it got before; a client that sends one field changes that field alone.
 
 ## Event: `PUT`/`PATCH /v1/events/{id}`
 
@@ -38,4 +38,4 @@ The same rule for `name` (may not be cleared: `400`), `startDate` and `endDate` 
 ## Clients
 
 - sky-app sends every field it edits and the ones it keeps from the read Event (`ranked`, `prizeInfo`, the attendance rule, the cover) on `PUT`: nothing changes for it. The note for Mobile Lab: "a field the body leaves out is kept".
-- The panel's forms are reviewed against this rule in ticket 17 (core-frontend).
+- The panel's forms are reviewed against this rule in core-frontend.

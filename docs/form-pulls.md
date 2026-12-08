@@ -4,19 +4,19 @@ Core reads a form's accepted answers from Forms' internal list and writes
 their Tickets by the one Ticket rule ([form-response-tickets.md](form-response-tickets.md)),
 the rule the `core.forms` events take
 ([integration-events.md](integration-events.md#coreforms-forms-events)). Two
-things ask for it (hub SPEC §10 eki, R13 eki; rabbitmq-olaylar 18):
+things ask for it:
 
 - **The gathering (`collect`).** A form linked to an Event after people had
   answered it: core keeps no answer of a form no Event listed
   (`not_listed`). Linking the form (or first saving its mapping), and the
   organizer's button below, queue a gathering of every answer that is not
   archived, kept as Unticketed respondents; **it writes no Ticket** (Yusuf,
-  2026-11-25, K1: a Ticket is always the organizer's choice, sent from the
+  2026-11-25: a Ticket is always the organizer's choice, sent from the
   list; this replaces 2026-11-22's "only the button pulls, and writes
   Tickets"). Its rules are in [form-respondents.md](form-respondents.md#gathering-a-linked-form).
 - **The daily catch-up.** Once a day for each form the current Events list,
   the answers changed since the last pull: whatever an event (or the HTTP
-  report) missed (ADR-0071 karar 6).
+  report) missed: events can be lost, so a periodic pull closes the gap ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)).
 
 Code: `internal/formsfeed` (`Puller`, `Backfills`, `PostgresPulls`), wired
 in `cmd/core-backend`. An Event's form mapping
@@ -32,7 +32,7 @@ Authorization: Bearer <the organizer's token>
 
 No body. It queues the form's gathering (`collect`,
 [form-respondents.md](form-respondents.md#gathering-a-linked-form)); before
-bilet 04 it queued a pull that wrote Tickets. The caller is a person who may edit the Event (a product's
+2026-11-25 it queued a pull that wrote Tickets. The caller is a person who may edit the Event (a product's
 service account never asks) and who is on the form's team in Forms, read
 from Forms at each request: its owner, an editor or a viewer (Yusuf,
 2026-11-26; [form-respondents.md](form-respondents.md#who-may-link-a-form)).
@@ -45,7 +45,7 @@ Then, in order:
 | `409` `event_cancelled` | the Event is cancelled |
 | `409` `event_ended` | the Event has ended |
 | `409` `form_not_listed` | the Event does not list the form as its application or an extra form (a feedback form is never pulled) |
-| `409` `form_in_use` | another current Event lists the form, as any form (the one-place rule, ADR 0069 addendum of 2026-11-22): last year's form linked to this year's Event must not ticket its applicants through the other |
+| `409` `form_in_use` | another current Event lists the form, as any form (the one-place rule, [ADR 0069](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0069-feedback-forms-write-no-tickets-and-go-to-checked-in-attendees.md)): last year's form linked to this year's Event must not ticket its applicants through the other |
 | `429` `backfill_cooldown` | the form's backfill was asked for less than 15 minutes ago (`Retry-After`: the seconds left); a button pressed again and again |
 | `503` `forms_pull_off` | `EVENTS_FORMS_ENABLED` is not `true` (below) |
 | `403` `forms_access_denied` | the caller is not on the form's team in Forms, Forms has no such form, or Forms does not say who is |
@@ -60,7 +60,7 @@ the daily pass had not seen gets its watermark then.
 
 The gathering reads every answer of the form, any status, and keeps rows,
 never a Ticket. What follows is the daily catch-up's way, as the backfill
-did before bilet 04. Each
+did before 2026-11-25. Each
 answer takes the Ticket rule as an event's does: on every current
 Event that lists the form, not cancelled, not ended, open to applications
 when the answer was sent (`submittedAt`), within capacity or on the waiting
@@ -90,7 +90,7 @@ extra forms, and keeps a row for each in `form_pull_watermarks`:
   repeat is harmless), and its next pass a day later. With
   `EVENTS_FORMS_ENABLED=true` it asks for every status (no `status`
   filter): a pending or declined change an event missed reaches the
-  Unticketed respondents and K6's mark ([form-respondents.md](form-respondents.md)).
+  Unticketed respondents and the declined mark ([form-respondents.md](form-respondents.md)).
 - A form no current Event lists keeps its row 30 days, then loses it.
 
 ## The job
@@ -104,8 +104,8 @@ GET {FORMS_INTERNAL_URL}/internal/v1/forms/{formId}/responses?status=accepted&ch
 Authorization: Bearer <core's service account token: aud ∋ forms, skyforms:responses:read-service>
 ```
 
-answering `{"items": [forms.response.created's data], "nextCursor", "watermark"}`
-(SPEC §10 eki). An item that does not read, or names another form, is
+answering `{"items": [forms.response.created's data], "nextCursor", "watermark"}`.
+An item that does not read, or names another form, is
 skipped and counted. A guest's answer (`userId` null, `hasGuest`) is read
 from the single answer endpoint for the guest's name and e-mail, as for an
 event. Each answer runs in a transaction of its own and keeps its version
@@ -141,7 +141,7 @@ line with `via` `pull`.
 ## Off and on
 
 The pulls share core.forms' switch, `EVENTS_FORMS_ENABLED` (Yusuf,
-2026-11-24: one switch of its own for Forms' integration; the SPEC had
+2026-11-24: one switch of its own for Forms' integration; the plan had
 proposed no new variable). With `true` they run, whether or not
 `EVENTS_ENABLED` is on (the list is HTTP, apart from the broker), and core
 needs Forms' internal address (`FORMS_INTERNAL_URL`, else
@@ -164,7 +164,7 @@ Ids and times only; `requested_by` is a person's subject for at most a week.
 ## Metrics
 
 `/v1/metrics`: `skylab_form_pulls_total{kind="collect|catchup",outcome="done|retry|abandoned"}`
-(`kind="backfill"` before bilet 04),
+(`kind="backfill"` before 2026-11-25),
 and the answers' `skylab_forms_answers_total{via="pull",outcome}` and
 `skylab_forms_answer_reads_total{result}` (shared with `core.forms`).
 
@@ -173,9 +173,9 @@ and the answers' `skylab_forms_answers_total{via="pull",outcome}` and
 Matches: Stripe's List Events for a webhook consumer that missed events,
 the same objects as the events; Microsoft Graph's delta query (`nextCursor`
 as `@odata.nextLink`, `watermark` as `@odata.deltaLink`); a Postgres work
-queue with `SKIP LOCKED` and leases for in-service jobs (ADR-0071 karar 9).
-Deviations: the watermark is a time, not an opaque token (SPEC §10 eki: no
-new table in Forms); a form's first watermark is when the daily pass first
+queue with `SKIP LOCKED` and leases for in-service jobs ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)).
+Deviations: the watermark is a time, not an opaque token (so Forms needs no
+new table); a form's first watermark is when the daily pass first
 saw it linked, not the linking itself (core keeps no link time; the pass
 runs hourly, and answers in between come as events).
 

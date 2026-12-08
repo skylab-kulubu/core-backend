@@ -4,9 +4,7 @@ The admin panel's Uygulamalar page decides which Team, Sub-team, Leader group
 or person may use an app: SkyForms, SkyNotify, the panel's own short links and
 certificates, a site's content reading. It is Microsoft Entra's Enterprise
 apps → an app → **Users and groups** → **Add user/group** → **Select a role**
-→ **Assign** (and **Remove**), on Keycloak client roles
-(sky_lab_genel `.scratch/ekip-yetkileri-20261022`, ticket 15; PLAN §1.1,
-YETKI-MATRISI §6).
+→ **Assign** (and **Remove**), on Keycloak client roles.
 
 ## Switch
 
@@ -24,14 +22,13 @@ depends on it.
 roles the panel assigns and the ones its add drawer selects first (SkyNotify's
 `skynotify:access` + `skynotify:templates:read`, "send for approval"). The roles
 are exactly core's app roles (`authz.AppRoles`, [team-delegation.md](team-delegation.md#role-classes));
-`TestAppCatalogueIsAppRoles` fails when the two lists differ. Until ticket 03
-writes e-skylab-keycloak's `config/app-assignments.json` this file is core's
+`TestAppCatalogueIsAppRoles` fails when the two lists differ. Until e-skylab-keycloak
+has its own `config/app-assignments.json` this file is core's
 own copy; then it is copied from there.
 
 "Assignment required" is enforced by each app through its own seat role
 (Forms' `skyforms:access`, SkyNotify's `skynotify:access`); Keycloak has no such
-switch for an OIDC client. The panel only shows it; it is changed in code
-(ticket 03).
+switch for an OIDC client. The panel only shows it; it is changed in code.
 
 ## Routes
 
@@ -52,7 +49,7 @@ root's member in the groups mode, DK included; `groups:manage` or
 `global:read` in the roles mode). **Writers** are the `group.write`
 decision (ADMIN and YK in the groups mode; DK never, in any mode). Leaders
 and members get `403`: in Entra the app's owner may assign too, here not yet
-(PLAN §1.10, deviation 4).
+(deviation 4 below).
 
 An assignment row:
 
@@ -89,12 +86,12 @@ Checked in this order; every refusal from the target on is a `denied` row
    `reason` `admin_role`: an admin role, one nobody has classified, or
    another app's.
 4. On an add, the role is not and does not hold a Keycloak administration
-   role (`realm-management`), else `403 keycloak_admin_role` (K3).
+   role (`realm-management`), else `403 keycloak_admin_role`.
 5. On an add, the role holds, as a composite at any depth, no realm role and
    no client role that is no app role (an admin role of its own app or of
    another, or one nobody has classified), else `409 role_placement` with
    `reason` `admin_role` and the composite in `detail`. Such a role would
-   hand an admin right to a person directly (K1) or to a whole Team tree.
+   hand an admin right to a person directly or to a whole Team tree.
    The walk is the one that makes a Group Protected (`RoleProtection`,
    `GroupProtection`).
 6. A Group target is a Team, a Sub-team, or a Leader group of either
@@ -112,12 +109,12 @@ change (`503 audit_unavailable`). A Group's role is added or removed alone
 (`AddGroupClientRole`, `RemoveGroupClientRole`); a person's as an extra role
 (`AddUserExtraRole`, `RemoveUserExtraRole`).
 
-The **code** area is what the reconciler owns (YETKI-MATRISI §6.1): the
+The **code** area is what the reconciler owns: the
 Privileged roots, `/ROLLER`, service accounts. Its mappings of an app's roles
 are listed (`area: code`) and the panel cannot take them off (`409`, same
 reasons as above).
 
-The older routes: `PUT /v1/groups/:groupId/client-roles` keeps ticket 04's
+The older routes: `PUT /v1/groups/:groupId/client-roles` keeps its
 placement rule (a top Team takes app roles only, a Sub-team none) and its
 `group.roles` row. With the switch on it changes no app role of a Group this
 page assigns to (a Team, a Sub-team, a Leader group of either): a write that
@@ -128,7 +125,7 @@ stay on it. So an app role of a Team has one way in and out, with its
 `app.*` row, and a full list sent from an old tab cannot take a panel
 assignment off unrecorded. Off, the route writes app roles as before.
 `POST /v1/users/:id/client-roles` stays refused for a person
-(`DIRECT_USER_ROLES` off, K1). A person gets an app role directly only here,
+(`DIRECT_USER_ROLES` off). A person gets an app role directly only here,
 and only an app role: no person gets an admin role.
 
 ## Audit record
@@ -138,7 +135,7 @@ record ([team-audit.md](team-audit.md)): actor, `actor_basis` `privileged`,
 the target (a Group's id and path, or the person's subject with an empty
 path), and in `after` the client and the role. There is no free text: an
 Entra app role assignment has no reason field, and the record keeps no free
-personal data (ADR 0065). A refused change is
+personal data ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)). A refused change is
 a `denied` row with the refusal's code (`forbidden`, `role_placement`,
 `keycloak_admin_role`). A repeat of an existing assignment and a removal of
 a missing one write nothing. Kept three years like every row.
@@ -147,19 +144,19 @@ a missing one write nothing. Kept three years like every row.
 
 The write drops, even when it fails (it may have reached Keycloak), what
 core keeps of role holders and protection: the seat search's minute (Forms'
-people picker, ticket 04), team delegation's protection reads and the list's
+people picker), team delegation's protection reads and the list's
 Group counts. A person given Forms' seat is found by the picker at once.
 
 ## Not here
 
-- The assignment mail to a person (GY05): `club.role-membership` speaks of a
+- The assignment mail to a person: `club.role-membership` speaks of a
   Privileged Group's management rights; an app assignment needs its own
   template variables (app, role) in SkyNotify. A follow-up.
-- "Assignment required" and the role definitions: in code (ticket 03).
+- "Assignment required" and the role definitions: in code.
 - Access reviews: no review engine. YK looks at each app's people and Team
-  assignments at the end of a season (GY13, ticket 15 §C); the "people only"
+  assignments at the end of a season; the "people only"
   filter (`type=user`) is the list a review starts from.
-- A role change reaches the token at the next refresh (ticket 05).
+- A role change reaches the token at the next refresh.
 
 ## Microsoft Entra
 
@@ -167,8 +164,8 @@ Matches: one page per app; assignment to a group or a person, the group
 first; the role is the app's own; "Assignment required" per app; each
 assignment and removal in the audit log ("Add app role assignment to
 group", "Remove app role assignment from user"); no free-text reason on an
-assignment; admin roles apart, on role-assignable groups only. Deviations
-(PLAN §1.10): a Keycloak subgroup inherits the assignment (Entra's nested
+assignment; admin roles apart, on role-assignable groups only. Deviations,
+numbered: a Keycloak subgroup inherits the assignment (Entra's nested
 groups do not, 1); the app enforces "Assignment required", Keycloak issues
 the token anyway (2); the setting is in code, not on a portal (3); only
 ADMIN and YK assign, no app owner (4); a change made in Keycloak's console

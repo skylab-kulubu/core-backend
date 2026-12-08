@@ -1,6 +1,6 @@
 # Contact consents
 
-A contact consent (Davet onayı, ADR-0062 in `skylab-kulubu/e-skylab`) is a
+A contact consent (Davet onayı, [ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md) in `skylab-kulubu/e-skylab`) is a
 person's explicit, optional consent (KVKK art. 5/1) for one purpose:
 
 | Purpose | What it allows | Given through | Taken |
@@ -17,7 +17,7 @@ announcements are not contact consents: they run on legitimate interest with
 their own opt-out, the communication preference
 ([`communication-preferences.md`](communication-preferences.md)).
 
-The rules every product follows (ADR-0062): the box is **unticked**, separate
+The rules every product follows ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)): the box is **unticked**, separate
 from the aydınlatma text and never a condition of the service; staff never
 tick it for someone else; past guests are not mailed to ask for consent.
 
@@ -121,7 +121,7 @@ only Keycloak holds. A withdraw link therefore ends all of them:
   address and the own grant of every account holding it (core's `email` or
   `school_email`, or Keycloak's Personal e-mail,
   `GET /users?q=personalEmail:…`; never the Club e-mail, the club's
-  `info@` box, ADR-0100). A grant for another address of that
+  `info@` box, [ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)). A grant for another address of that
   account mails another mailbox and is left to its own link. An ended
   address grant keeps only its HMAC, so its link then reaches accounts by
   core's row alone.
@@ -144,9 +144,7 @@ agent or name is kept.
 the versions below; a new wording is a new version here and in
 `internal/consent` (`purposes`, `texts`), released before the products show
 it. The codes are the versions ("Sürüm") of the Açık Rıza Metni, published
-at <https://yildizskylab.com/acik-riza-metni.pdf> (source: sky_lab_genel
-`notes/hukuki/acik-riza-metni-YAYIN-2026-10-25.md`, from the approved draft
-`notes/hukuki/acik-riza-metni-20261024-taslak.md`):
+at <https://yildizskylab.com/acik-riza-metni.pdf>:
 
 | Version | Purpose | Box text (Turkish, as shown next to the box, with links to the Açık Rıza Metni and the aydınlatma) |
 |---|---|---|
@@ -229,10 +227,10 @@ nothing, so it never ends as `expired`.
 | 60 days after the question without a renewal or check-in | the retention sweep ends the grant as `expired` |
 | a check-in after the question | answers it as the link would: the question is void (`consent.RenewalQuestionSQL`), the audience no longer shows it, the grant never expires on it, and 3 years after that check-in the grant is due and asked again |
 | ended (withdrawn, expired or superseded) | the address is cleared at once; the retention sweep deletes a grant that was once confirmed 3 years after its end (one never confirmed on the pending schedule, above) |
-| account erasure | every row of the person is deleted, open or ended: their account's and those given for any of their addresses, Keycloak's included (step `erase_contact_consents`, right after the logout and before the services, so no invitation goes out while a service holds the saga); there is no suppression list (ADR-0051 decision 4) |
+| account erasure | every row of the person is deleted, open or ended: their account's and those given for any of their addresses, Keycloak's included (step `erase_contact_consents`, right after the logout and before the services, so no invitation goes out while a service holds the saga); there is no suppression list ([ADR 0051](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0051-core-orchestrates-cross-service-erasure.md)) |
 
 The rows marked "retention sweep" are the periodic destruction run's
-(ADR-0062, [`retention-sweep.md`](retention-sweep.md): `consent_pending`,
+([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md), [`retention-sweep.md`](retention-sweep.md): `consent_pending`,
 `consent_renewal_unanswered`, `consent_proof`); it reads
 `consent.RenewalAnchorSQL`, `PendingTTL`, `RenewalAnswerWindow` and
 `ProofRetention`. A note on `consent_renewal_unanswered`'s version is in
@@ -244,11 +242,10 @@ before the sweep runs.
 A check-in is the attendance: the person's own Tickets, or the guest Tickets
 of the address.
 
-**Against the proposal's column list** (`.scratch/data-lifecycle/saklama-sureleri-onerisi.md`
-§7.2): `email_normalized` is `email` (normalized, open grants only) plus
+**Against the retention proposal's column list:** `email_normalized` is `email` (normalized, open grants only) plus
 `email_hmac`; `given_at` is `granted_at`; `withdrawn_at` is `ended_at` with
 `ended_reason`; `ended_reason` has no `account_erased`, because erasure
-deletes the rows (ADR-0062); `last_event_at` is not stored but read from the
+deletes the rows ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)); `last_event_at` is not stored but read from the
 check-ins when it is needed (`RenewalAnchorSQL`), so it cannot drift; source
 `account_center` is `self` with the app's client in `client_id`. Added:
 `user_id` (a person's own grant), `confirmed_at`/`confirmed_via` (double
@@ -338,7 +335,7 @@ role of the `core` client, whose client is mapped to a source in
   an address no open grant mails is absent. It counts the grants given for
   the address and the own grant of an active account with it. Place and
   Guessr read it for whether a player's address may be kept past the event
-  (ADR-0062). It runs as one query of equality joins (500 addresses take a
+  ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). It runs as one query of equality joins (500 addresses take a
   few milliseconds at 3,000 accounts and grants) and stops after ten
   seconds.
 

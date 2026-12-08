@@ -1,7 +1,7 @@
 # The reminder the day before an Event (`event.reminder`)
 
-kontenjan-iptal-hatirlatma 08 (SPEC §3.5); ADR 0070 (core says what happened
-and to whom, SkyNotify says by which channel and with which text). At 18:00
+Core says what happened
+and to whom, SkyNotify says by which channel and with which text ([ADR 0070](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0070-communication-is-one-service-core-says-what-and-to-whom-the-service-picks-the-channel.md)). At 18:00
 Istanbul time the day before a published Event starts, everyone holding an
 active Ticket of it gets one reminder: by the in-app inbox and by e-mail, as
 SkyNotify's Notification type `event.reminder` says. It is off until

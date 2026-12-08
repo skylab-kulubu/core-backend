@@ -1,8 +1,8 @@
 # Certificate rule
 
-Sertifika × oturum katılımı (spec `.scratch/sertifika-oturum/SPEC.md` in the hub; Yusuf's decisions of 2026-11-23). An Event's certificate rule reads "at least M of the N counted Sessions": the organizer picks which Sessions count, which are required, and M.
+Sertifika × oturum katılımı (Yusuf's decisions of 2026-11-23). An Event's certificate rule reads "at least M of the N counted Sessions": the organizer picks which Sessions count, which are required, and M.
 
-Tickets 01 (the data, the rule endpoints, the pure decision), 02 (eligibility over the marks in a fixed number of queries, the attendance list, the manual issue's justification) and 03 (automatic finalization, early manual finalization, rescan).
+This page covers the data, the rule endpoints and the decision; eligibility over the marks in a fixed number of queries, the attendance list and the manual issue's justification; and automatic finalization, early manual finalization and rescan.
 
 ## Kinds
 
@@ -127,17 +127,17 @@ An hour (`certificate.AutoFinalizeDelay`) after an Event's **last live Session**
 - `certificate.MaintainAutoFinalize` runs a pass every minute (worker `certificate auto finalize`). A pass takes a transaction-scoped advisory lock; another replica's pass that finds it taken skips. The state row's key (`certificate_event_state.event_id`) closes an Event once: of two passes, or of a pass and the organizer's manual finalization, the second writes nothing and queues nothing.
 - The system closes it: `attendance_finalized_by` and the batch's `requested_by` are null, `finalized_source` is `auto` (a manual one is `manual`).
 - An Event that fails (its template cannot be resolved, a database error) is skipped, logged with its id and the failure's class, and counted in `core_certificate_auto_finalize_errors_total`; the next pass tries it again. `core_certificate_auto_finalized_total` counts the Events closed. Both are on `/v1/metrics`.
-- **The publisher's mail** (S6): who published the Event (`published_by`) gets `core.certificate-auto-finalized` (`SKYNOTIFY_CERTIFICATE_AUTO_FINALIZED_TEMPLATE_KEY`; empty turns it off) with `FirstName`, `EventName`, `EventId`, `CertificateCount` (the certificates queued) and `OwnerTeam`. It is written into the mail outbox in the finalization's own transaction (one per finalization, ever) and sent from there by key to `/v1/mail_tasks/single` under an Idempotency-Key, retried while SkyNotify is down ([mail-outbox.md](mail-outbox.md)); it never stops the finalization. The publisher, the Event and the count are read when it is sent. No mail when no publisher is known or the account is gone.
+- **The publisher's mail**: who published the Event (`published_by`) gets `core.certificate-auto-finalized` (`SKYNOTIFY_CERTIFICATE_AUTO_FINALIZED_TEMPLATE_KEY`; empty turns it off) with `FirstName`, `EventName`, `EventId`, `CertificateCount` (the certificates queued) and `OwnerTeam`. It is written into the mail outbox in the finalization's own transaction (one per finalization, ever) and sent from there by key to `/v1/mail_tasks/single` under an Idempotency-Key, retried while SkyNotify is down ([mail-outbox.md](mail-outbox.md)); it never stops the finalization. The publisher, the Event and the count are read when it is sent. No mail when no publisher is known or the account is gone.
 
-**The switch.** The panel reads and writes it on the rule endpoint: `GET /v1/events/{id}/certificate-rule` answers `autoFinalize`, and `PUT` takes `autoFinalize` (left out or `null` keeps it), in the same transaction as the rule. It is `attendanceAutoFinalize` on the Event JSON too: `POST /v1/events` takes it (none is `false`); `PATCH`/`PUT /v1/events/{id}` turn it on or off (`null` is `400`). A copy has it off, whatever the source had. The panel calls it "Sertifikaları otomatik gönder": off, nothing is issued or mailed by the clock, and the organizer closes the attendance and issues by hand ("Katılımı kapat ve üret"). Migration `20261124010000` turns it off on every Event that had ended when it ran (by its dates, or by its last live Session's end) and whose attendance was not closed (S3): old Events are not closed by the clock. Migration `20261127201000` makes the column's default `false`; every Event keeps its value (its down puts the default back to `true`, again changing no Event).
+**The switch.** The panel reads and writes it on the rule endpoint: `GET /v1/events/{id}/certificate-rule` answers `autoFinalize`, and `PUT` takes `autoFinalize` (left out or `null` keeps it), in the same transaction as the rule. It is `attendanceAutoFinalize` on the Event JSON too: `POST /v1/events` takes it (none is `false`); `PATCH`/`PUT /v1/events/{id}` turn it on or off (`null` is `400`). A copy has it off, whatever the source had. The panel calls it "Sertifikaları otomatik gönder": off, nothing is issued or mailed by the clock, and the organizer closes the attendance and issues by hand ("Katılımı kapat ve üret"). Migration `20261124010000` turns it off on every Event that had ended when it ran (by its dates, or by its last live Session's end) and whose attendance was not closed: old Events are not closed by the clock. Migration `20261127201000` makes the column's default `false`; every Event keeps its value (its down puts the default back to `true`, again changing no Event).
 
-**Early manual finalization** (K7, S4). `POST /v1/events/{id}/certificates/finalize` opens when the Event has ended or is undated, as before, **or** its last live Session has ended, without waiting the hour. A running Session still answers `409`; a draft or a cancelled Event refuses it with its reason, as before.
+**Early manual finalization**. `POST /v1/events/{id}/certificates/finalize` opens when the Event has ended or is undated, as before, **or** its last live Session has ended, without waiting the hour. A running Session still answers `409`; a draft or a cancelled Event refuses it with its reason, as before.
 
 **Summary.** `GET …/certificates/summary` adds `autoFinalizeAt` (last live Session's end + 1 h, while the rule issues, the switch is on, the Event is published and its attendance open, and that time is within the window) and, once closed, `finalizedSource` (`manual` or `auto`).
 
 ## Rescan
 
-`POST /v1/events/{id}/certificates/rescan` ("Uygunları yeniden tara", K8), for whoever may issue (`certificate:issue`; else `403`).
+`POST /v1/events/{id}/certificates/rescan` ("Uygunları yeniden tara"), for whoever may issue (`certificate:issue`; else `403`).
 
 - `409` while the attendance is open; a draft or cancelled Event refuses it with its reason.
 - Queues, with `reason: "rescan"` in one batch, the Tickets eligible now that have **never had a certificate**: not one with an active certificate, not one whose certificate was revoked (a revocation is deliberate), not one whose latest job is queued or running.
@@ -149,7 +149,7 @@ A certificate keeps the attendance it was issued on (`certificates.attended_coun
 
 - `attended_count`: the Ticket's check-ins on live **counted** Sessions; `counted_total`: N then.
 - `program_minutes`: the sum of `end_time − start_time` (whole minutes) of the counted Sessions it attended. A Session without both times adds 0; one that ends before it starts adds 0. A non-counted Session adds nothing, to either number.
-- A certificate given by hand below the rule carries its real count (S5). A reissue takes the attendance anew; the replaced row keeps its own.
-- The three are NULL together or all set (`>= 0`; `certificates_attendance_snapshot_check`). A certificate issued before the migration keeps NULL: nothing is filled in afterwards (S2).
+- A certificate given by hand below the rule carries its real count. A reissue takes the attendance anew; the replaced row keeps its own.
+- The three are NULL together or all set (`>= 0`; `certificates_attendance_snapshot_check`). A certificate issued before the migration keeps NULL: nothing is filled in afterwards.
 
 `GET /v1/public/certificates/{serial}` and `GET /v1/certificates/verify/{serial}` add `"attendance": {"attended": 6, "total": 8, "programMinutes": 540}` (a revoked certificate too); without a snapshot the field is absent. It names no Session, check-in time, manual issue or justification. The PDF, its template fields and `/v1/certificates/me` do not change. Rolling the migration back drops the snapshots taken since.

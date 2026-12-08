@@ -4,7 +4,7 @@ Saving, previewing or publishing a certificate template (`POST /v1/certificate-t
 
 ## Required layers
 
-A layout needs the recipient's name (`recipientName`) and at least one of the verification QR (`verificationQr`) and the serial (`serial`). The Event's name (`eventName`) is optional since 2026-11-25 (ADR-0040 addendum): a background may print it already.
+A layout needs the recipient's name (`recipientName`) and at least one of the verification QR (`verificationQr`) and the serial (`serial`). The Event's name (`eventName`) is optional since 2026-11-25 ([ADR 0040](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0040-certificate-links-redirect-to-the-club-site.md)): a background may print it already.
 
 ## Codes
 
@@ -123,7 +123,7 @@ Both answer `Cache-Control: private, max-age=300`: an asset does not change, and
 
 ## Background text conversion
 
-The text of a PDF background can become layers the editor edits (certificate editor v2, ticket 08). Both routes need pdf-tools and take the PDF assets the asset routes above take, but only for the Media's uploader and whoever may edit a template that links it (a reader gets `404`); an image is `400 asset_type_unsupported`.
+The text of a PDF background can become layers the editor edits (certificate editor v2). Both routes need pdf-tools and take the PDF assets the asset routes above take, but only for the Media's uploader and whoever may edit a template that links it (a reader gets `404`); an image is `400 asset_type_unsupported`.
 
 `GET /v1/certificate-assets/{id}/text` lists the PDF's text, one piece per run (one style along a line, pdf-tools' `runs`), in reading order, without positions. `Cache-Control: private, max-age=300`.
 

@@ -127,7 +127,7 @@ variable says which. `SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY` addresses it
 The feedback mails (`core.feedback-request`, `core.feedback-reminder`) go the
 same way to a member once `FEEDBACK_NOTIFICATION=on`: a Notification whose
 type is the template's key, so it lands in the inbox too; a guest's stays an
-e-mail. See [event-feedback.md](event-feedback.md#to-the-inbox-ticket-13).
+e-mail. See [event-feedback.md](event-feedback.md#to-the-inbox).
 
 The account deletion notices, `account.deletion-requested` and
 `account.deletion-completed`, go by key alone from the erasure worker once

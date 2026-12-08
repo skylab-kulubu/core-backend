@@ -1,6 +1,6 @@
 # Privileged as roles, and what the caller may do
 
-ADR-0059 (e-skylab) splits what being Privileged (a member of one of the Privileged roots `ADMIN`, `YK` or `DK`, or of a subgroup of one) allows into per-resource client roles of core's Keycloak client `core`. Keycloak maps the roles once to whichever of the six Privileged group paths exist (`/ADMIN`, `/UYELER/ADMIN`, `/YK`, `/UYELER/YK`, `/DK`, `/UYELER/DK`; spec, ticket 03; e-skylab-keycloak, `KEYCLOAK_RECONCILE_ONLY=core-roles`), and subgroups inherit them; from then on the SKY LAB admin UI owns the mappings. Tokens carry the roles in `resource_access.core.roles`. Leader and Owner team decisions stay on group paths (ADR-0014).
+[ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md) (e-skylab) splits what being Privileged (a member of one of the Privileged roots `ADMIN`, `YK` or `DK`, or of a subgroup of one) allows into per-resource client roles of core's Keycloak client `core`. Keycloak maps the roles once to whichever of the six Privileged group paths exist (`/ADMIN`, `/UYELER/ADMIN`, `/YK`, `/UYELER/YK`, `/DK`, `/UYELER/DK`; e-skylab-keycloak, `KEYCLOAK_RECONCILE_ONLY=core-roles`), and subgroups inherit them; from then on the SKY LAB admin UI owns the mappings. Tokens carry the roles in `resource_access.core.roles`. Leader and Owner team decisions stay on group paths ([ADR 0014](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0014-cms-per-client-access.md)).
 
 Every Privileged check is in `internal/authz` and goes through `authorizer.privileged(p, role)`, or for short links and form links, whose roles are read on their own, `authorizer.privilegedGroupOnly`. No other code reads a Privileged Group from a token.
 
@@ -20,7 +20,7 @@ A member of a Group outside the roots that used to be Privileged by its name los
 
 ## Privileged readers (DK)
 
-grup-yonetimi GY1 (Yusuf, 2026-10-12): DK, the supervisory board, reads everything in the panel and the Team audit record and **changes nothing**. Before, the three roots were equal and DK could do whatever ADMIN and YK could.
+Yusuf, 2026-10-12: DK, the supervisory board, reads everything in the panel and the Team audit record and **changes nothing**. Before, the three roots were equal and DK could do whatever ADMIN and YK could.
 
 **`AUTHZ_PRIVILEGED_READER_ROOTS`** names the reader roots: a comma-separated list, each one of `AUTHZ_PRIVILEGED_ROOTS` and named once, never an `ADMIN` root, and not every root (someone must still write); anything else stops startup with an error that names the variable. Unset or blank is those of `/DK` and `/UYELER/DK` that are roots; `none` is no reader root, so DK writes again (the way back; redeploy). Core logs `authz privileged reader roots: … (AUTHZ_PRIVILEGED_READER_ROOTS)` at startup.
 
@@ -43,13 +43,13 @@ A reader root's members, and its subgroups', stay Privileged for everything that
 1. **DK's membership is changed by YK too** (Yusuf, 2026-10-12 22:15). In Entra only a Privileged Role Administrator or Global Administrator assigns Global Reader; a supervised board does not choose its supervisors. Here the supervised board (YK) may change the supervisor's (DK) membership. Every change is visible: the privilege-change mail to ADMIN and DK's members, and the membership mail to the person.
 2. **DK is a governing body** ("above YK"); Entra's reader has no standing above anyone. Core only decides what it may read and change.
 3. **Not a separate account or a separate role assignment:** DK's read-only standing comes from its Group root (and the role Keycloak maps to it), not from an assignment per person.
-4. **Forms:** DK reads every form and answer in Forms (Global Reader's scope). That is forms-backend's decision (a read-only `forms` role, Fatih's), not core's; see grup-yonetimi ticket 08.
+4. **Forms:** DK reads every form and answer in Forms (Global Reader's scope). That is forms-backend's decision (a read-only `forms` role, Fatih's), not core's.
 
 Keycloak (e-skylab-keycloak, not this release): map `global:read` and `audit:read` to `/DK` and `/UYELER/DK`, and take DK's write roles (the 12 roles of the table above `global:read`, and `url:moderator`) off once, with Yusuf's approval (role cleanup). `url:access` stays on DK (Yusuf, 2026-10-14): it is one's own short links, not management, so a DK member keeps managing their own links (Writes above). Core no longer relies on it: a reader writes nothing whatever its token carries. In the `both` mode a read by a holder of `global:read` is no disagreement of the short-link and form-link roles (`url:moderator`, `url:access`): `global:read` allows that read in the `roles` mode, so DK's reads do not cloud the counter that gates `roles` (grup-yonetimi 09). Before the release, list such Groups (ticket 03's report) and either rename them or map them the roles in the admin UI.
 
 ## Roles
 
-The names are a contract with Keycloak: the table "Sözleşme: core'un kaynak rolleri" of the admin-token-authz spec (sky_lab_genel `.scratch/admin-token-authz/spec.md`). Whoever renames a role changes that table first. In code: `authz.PermissionRoles()`.
+The names are a contract with Keycloak: the role list in e-skylab-keycloak's reconciler. Whoever renames a role changes it there first. In code: `authz.PermissionRoles()`.
 
 | Role (`core`) | Check sites (`internal/authz/authorizer.go`) | Requests behind them (examples) |
 |---|---|---|
@@ -68,14 +68,14 @@ The names are a contract with Keycloak: the table "Sözleşme: core'un kaynak ro
 | `subject-request:manage` | `TypeSubjectRequest`: every action, a read too, decided as a write (never a Privileged reader, never `global:read`), people only | `/v1/subject-requests…` ([subject-requests.md](subject-requests.md)) |
 | `workspace:manage` | `TypeWorkspace`: every action but Read and List, people only (Read and List: Privileged readers too) | every Team's workspace managed as its Leaders manage it: meeting series, meetings ([team-workspace.md](team-workspace.md)) |
 | `news:manage` | `TypeNews`: every action but Read, List and Approve, people only (Read and List: Privileged readers and `news:approve` too) | every Team's and the club's News written as its Leaders write theirs ([news-workflow.md](news-workflow.md)); the workflow's archive (ticket 09) |
-| `news:approve` | `TypeNews` Approve, people only; Read and List of every News | YK's decision on a News version (ticket 09), and every News's list and record ([news-workflow.md](news-workflow.md)) |
+| `news:approve` | `TypeNews` Approve, people only; Read and List of every News | YK's decision on a News version, and every News's list and record ([news-workflow.md](news-workflow.md)) |
 | `global:read` | every check above that only reads (Read, List, ReadFull); never a write; not the Team audit record, not the data subject requests | DK's reads ([Privileged readers](#privileged-readers-dk)) |
 | `url:moderator` (existed) | `allowURL` (with `url:access`), `TypeFormLink` | everyone's short links; form links |
 | `url:access` (existed) | `allowURL` (with `url:moderator`) | one's own short links |
 
 Short links and form links have no new role: `url:moderator` and `url:access`, read below the Privileged shortcut as before, together allow every short-link action (Create, ReadMe, Read, Update, Delete) and `url:moderator` every form-link action. The shortcut itself is the Privileged Group in the `groups` and `both` modes and nothing in the `roles` mode. The team-bound certificate roles (`certificate:issue`, `certificate:revoke`, `certificate:template:manage`, `certificate:binding:manage`), `url:create`/`url:get`/`url:update`/`url:delete`, `url:forms`, `users:read`, `media:attach` and `ticket:forms` are unchanged and read in every mode.
 
-**Renaming `competitor:manage` to `competition:manage`** (ADR-0068). The competition module replaces the old competitors, and its role takes the new name. While Keycloak moves the role (e-skylab-keycloak), core reads either name as both (`renamedRoles` in `roles.go`): a holder of one of them is allowed what both grant, in the `both` and `roles` modes, and is listed with both in `permissions`. Order: release core; Keycloak creates `competition:manage`, maps it where `competitor:manage` is mapped and drops the old one; one release later core drops `competitor:manage` from the table. Until Keycloak has it, the startup check lists `competition:manage` as missing; nobody loses anything meanwhile.
+**Renaming `competitor:manage` to `competition:manage`** ([ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md)). The competition module replaces the old competitors, and its role takes the new name. While Keycloak moves the role (e-skylab-keycloak), core reads either name as both (`renamedRoles` in `roles.go`): a holder of one of them is allowed what both grant, in the `both` and `roles` modes, and is listed with both in `permissions`. Order: release core; Keycloak creates `competition:manage`, maps it where `competitor:manage` is mapped and drops the old one; one release later core drops `competitor:manage` from the table. Until Keycloak has it, the startup check lists `competition:manage` as missing; nobody loses anything meanwhile.
 
 `groups:manage` lets its holder change group role mappings, so it can grant every role here. Map it as narrowly as `ADMIN` is today.
 
@@ -91,18 +91,18 @@ Where a Privileged decision comes from while the roles roll out. Core refuses to
 
 `url:moderator` and `url:access` existed before the roles, so they allow in every mode, and holding one outside the Privileged Groups is no disagreement.
 
-Order (spec, "Sıra"):
+Order:
 
 1. Release core. Nothing changes.
-2. Keycloak creates and maps the roles in production (ticket 03).
-3. Finish narrowing the full-scope login clients (tickets 16–19: `frontend-main`, `frontend-arge`, `skynotify`, `skyforms`). A full-scope client's tokens carry every core role of the person; a role mapped to a group for one purpose then shows up wherever that client's tokens reach core.
+2. Keycloak creates and maps the roles in production.
+3. Finish narrowing the full-scope login clients (`frontend-main`, `frontend-arge`, `skynotify`, `skyforms`). A full-scope client's tokens carry every core role of the person; a role mapped to a group for one purpose then shows up wherever that client's tokens reach core.
 4. Before setting `both`, list the role holders per role in Keycloak and make sure each one is meant to have it: `both` already lets a role holder through. Set `AUTHZ_ROLE_MODE=both` on the core application.
 5. Watch the counter per `client`, both sides: `granted_by="group"` is a Privileged member who would lose the action in `roles` (missing mapping, or a client whose tokens lack core's roles); `granted_by="role"` is someone who has it only through a role (a new mapping, or a full-scope client carrying a role nobody meant for that client). Each must be explained before going on.
 6. `AUTHZ_ROLE_MODE=roles` once no `granted_by="group"` disagreement is left and every `granted_by="role"` one is intended.
 
 Going back is setting the previous value and redeploying.
 
-Before `roles`, every Keycloak client whose people's tokens reach core must carry core's roles in its tokens (full scope, or a scope mapping with `core`'s roles, as the `admin` client has since ticket 02). The `client` label of the counter names the client of every disagreeing token, so `both` shows which client still lacks them (for example the `skyforms` client of forms-frontend, which reads `/v1/groups` and `/v1/users`, or `sky-app` for the door).
+Before `roles`, every Keycloak client whose people's tokens reach core must carry core's roles in its tokens (full scope, or a scope mapping with `core`'s roles, as the `admin` client has). The `client` label of the counter names the client of every disagreeing token, so `both` shows which client still lacks them (for example the `skyforms` client of forms-frontend, which reads `/v1/groups` and `/v1/users`, or `sky-app` for the door).
 
 ### Metrics and logs
 
@@ -120,7 +120,7 @@ At startup (Keycloak configured), core reads whether the roles exist on the `cor
 
 ## GET /v1/users/me/capabilities
 
-What the caller may do, for the admin panel (ticket 10) to decide which menus and buttons to show without reading the token (ADR-0059). Every value is the answer `authz.Authorizer.Allow` or `Permitted` gives the caller's real requests, in the running mode; there is no second copy of a rule (`authz.Capabilities`). Bearer as for every route; 401 without one. `Cache-Control: no-store`.
+What the caller may do, for the admin panel to decide which menus and buttons to show without reading the token ([ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md)). Every value is the answer `authz.Authorizer.Allow` or `Permitted` gives the caller's real requests, in the running mode; there is no second copy of a rule (`authz.Capabilities`). Bearer as for every route; 401 without one. `Cache-Control: no-store`.
 
 ```json
 {
@@ -167,7 +167,7 @@ Team keys (in `teams[].can`, `otherTeams.can`, `noOwnerTeam.can`): `event.create
 
 `editableSites` lists the configured Site clients (`CMS_SITES`) on which the caller holds the client role `cms:access`, in the configured order. Each item is `{"clientId", "name", "url"}`: the site's Keycloak client, the name to show and the site's address without a trailing slash; the editor's sign-in is `<url>/api/signin`. It is always present and is `[]` for a person who edits no site, for a service account, when `CMS_SITES` is unset, and when Keycloak cannot be read.
 
-It is the same rule as the CMS: core reads, with its own service account, the client roles the person holds in effect on each site client (`GET /users/{id}/role-mappings/clients/{client}/composite`: directly, through their Groups and the Groups above them, and through composite roles), which are the roles a token for that site carries. Nothing comes from the caller's token, so Full scope stays off on every client (ADR-0058/0059). Privileged Groups and the Leader groups that ADR-0056 grants `cms:access` get their sites; a plain member gets `[]`.
+It is the same rule as the CMS: core reads, with its own service account, the client roles the person holds in effect on each site client (`GET /users/{id}/role-mappings/clients/{client}/composite`: directly, through their Groups and the Groups above them, and through composite roles), which are the roles a token for that site carries. Nothing comes from the caller's token, so Full scope stays off on every client ([ADR 0058](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0058-admin-panel-keeps-tokens-on-its-server.md)/0059). Privileged Groups and the Leader groups that [ADR 0056](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0056-cms-is-stock-inscribed-cms-backend-is-retired.md) grants `cms:access` get their sites; a plain member gets `[]`.
 
 - **Only a hint.** Never decide anything from it. A site missing from the list may still accept the person (a failed read, a grant made less than a minute ago); a site in it may still refuse (a grant removed less than a minute ago). The CMS answers `403` then.
 - **Cache.** One answer per person (`sub`) is kept 60 s in the core process; requests of one person that arrive together share one read. An answer with a failure is kept 10 s.
@@ -189,7 +189,7 @@ From core-frontend `src/lib/auth/groups.ts` and its callers (origin/main, 2026-1
 | `isPrivileged` → dashboard GitHub activity | `can["githubActivity.read"]` |
 | `isPrivileged` → Event form `ownerOptional`, `lockOwner`, directory people | `noOwnerTeam.can["event.create"]`, `otherTeams.can["event.update"]`, `can["user.read"]` |
 | `isPrivileged` → Event form `assignDoorStaff` | `scope(t).can["event.assignDoorStaff"]` |
-| `isPrivileged` → Announcements (News) | not core's decision: the CMS decides (`news:write`, ticket 13) |
+| `isPrivileged` → Announcements (News) | not core's decision: the CMS decides (`news:write`) |
 | `canManageHandoffTargets` (`/ADMIN`) | not core's decision: Keycloak's sky-handoff admin API answers 403 |
 | `isLeader`, `leaderOwnerTeams`, `ownerLevels` | `teams[].levels` |
 | `canWriteEvent(t, action)`; "Yeni etkinlik" | `scope(t).can["event.<action>"]`; any of `teams[].can`, `noOwnerTeam.can` `event.create` |

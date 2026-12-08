@@ -61,7 +61,7 @@ Ticket was written), as many as there are free places (all of them once
 `capacity` is `0`).
 
 - A place frees when an active Ticket is cancelled (an operator; later the
-  holder and the forms decline, tickets 03 and 05, through the same store
+  holder and the forms decline, through the same store
   call), when `capacity` rises or becomes `0`, when the waiting list is
   turned on, when a draft is published and when a cancelled Event is
   reinstated.
