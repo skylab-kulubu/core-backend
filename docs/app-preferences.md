@@ -1,7 +1,7 @@
 # App preferences
 
 An App preference is one small per-person setting of one app, such as
-whether Forms' "Formlarım" list shows details (ADR 0081 in
+whether Forms' "Formlarım" list shows details ([ADR 0081](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0081-each-app-keeps-its-user-preferences-in-core-under-its-own-namespace.md) in
 `skylab-kulubu/e-skylab`, CONTEXT "App preference"). Core keeps the only
 copy, so the setting follows the person to another browser or phone. Core
 stores, limits and deletes each value; **it never reads what is inside**.
@@ -36,7 +36,7 @@ token must still carry `aud` `core` like every person's token core accepts
 (today the SkyNotify console) gets it in Keycloak first.
 
 **Production:** `forms` is turned on only after the privacy notice that
-names "uygulama görünüm ayarları" is published (ADR 0081 karar 9). Until
+names "uygulama görünüm ayarları" is published ([ADR 0081](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0081-each-app-keeps-its-user-preferences-in-core-under-its-own-namespace.md)). Until
 then production leaves the variable unset; sandbox may set it.
 
 ## Routes

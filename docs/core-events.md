@@ -1,11 +1,10 @@
 # Core's events
 
-Core publishes Integration events of its own on `core.events` (ADR-0071's
-2026-12-04 addendum, e-skylab): a person became or stopped being a Member or
+Core publishes Integration events of its own on `core.events` ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)): a person became or stopped being a Member or
 YK, core started erasing an account, and the account of a person core
 records was turned off or on in Keycloak. The first consumer is SkyMail,
 which releases a club address when its owner leaves the club and asks YK
-when the owner leaves YK (ADR-0100's 2026-12-03 and 2026-12-04 addenda);
+when the owner leaves YK ([ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)'s 2026-12-03 and 2026-12-04 addenda);
 until now it learnt that by asking core every night. It also stops a
 turned off account at its own door at once, instead of when the person's
 last access token runs out (Microsoft Entra's continuous access
@@ -29,7 +28,7 @@ skykit-go's `events.Publisher` (the broker side), `internal/memberstate`
 | `core.member.left` | The person is no Member any more: no Group left in the tree, or the account deleted in Keycloak outside an erasure. |
 | `core.yk.joined` | The person entered a YK root's tree (a Privileged root whose last segment is `YK`: `/YK`, `/UYELER/YK` by default). |
 | `core.yk.left` | The person is in no YK root's tree any more. |
-| `core.account.erasure_started` | Core started erasing the account (ADR-0051). A request is never withdrawn. |
+| `core.account.erasure_started` | Core started erasing the account ([ADR 0051](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0051-core-orchestrates-cross-service-erasure.md)). A request is never withdrawn. |
 | `core.account.disabled` | The account was turned off in Keycloak (`enabled` false: the console, core's own route, kcadm, the Admin REST API), while core records the person (a Member or YK). |
 | `core.account.enabled` | The account core recorded as turned off is on again. |
 
@@ -61,7 +60,7 @@ a Member and as YK (`core.member.left`, `core.yk.left`).
   (`core.member.joined`, `core.yk.joined`), so its block is not left
   behind.
 - An erasure takes the place of both: core turns the account off itself
-  (ADR-0051), and `core.account.erasure_started` says more. While the
+  ([ADR 0051](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0051-core-orchestrates-cross-service-erasure.md)), and `core.account.erasure_started` says more. While the
   erasure runs, and when it is done, neither is published.
 - Keycloak's temporary lockout (brute force) leaves the account enabled:
   no event (no token is issued anyway). A permanent lockout turns it off
@@ -72,8 +71,7 @@ arrives before the `disabled` it follows is harmless when the consumer
 asks core.
 
 The contract is machine-readable in `asyncapi.json` (`sendMemberEvents`
-on `core.events`, a schema and an example per type; ADR-0071's catalogue
-addendum): CI checks the examples against the schemas and the CloudEvents
+on `core.events`, a schema and an example per type; [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)): CI checks the examples against the schemas and the CloudEvents
 rule (`scripts/asyncapi`), and `internal/memberstate`'s test writes each
 example with core's own code.
 
@@ -93,8 +91,8 @@ it. Order is not guaranteed: a consumer that decides on the data skips a
 person's event older than the newest it handled; a consumer that asks core
 does not need to.
 
-**Envelope**: CloudEvents 1.0, structured JSON, by ADR-0071's catalogue
-addendum of 2026-12-04 (CloudEvents' MUST and SHOULD): `specversion`
+**Envelope**: CloudEvents 1.0, structured JSON, by the platform's event rule
+(CloudEvents' MUST and SHOULD, [ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)): `specversion`
 `1.0`, `id` (the outbox row's id, a UUIDv7, never changed by a retry),
 `source` `https://api.yildizskylab.com` (core's, the same in every
 environment), `type` reverse DNS (`com.yildizskylab.core.member.joined`),
@@ -205,7 +203,7 @@ delayed retries' alarm protections ([integration-events.md](integration-events.m
   (`basic.return`, which comes before the ack) and the row stays.
 - `basic.nack`, a return, a closed channel and no confirm in 10 s leave
   the row, tried again 1 s doubling to 5 minutes. **A row is never given
-  up** (ADR-0071's deviation 8 does not hold for core): the oldest row's
+  up** ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md) lets an outbox give up after 7 days; core's does not): the oldest row's
   age is a metric and the watch alarms on it.
 - A row the broker confirmed whose delete is lost (the transaction fails
   after the ack) is published again with the same id: consumers drop
@@ -321,7 +319,7 @@ query, Entra provisioning's incremental cycle and its first cycle that
 records without acting).
 
 Deviations: Keycloak's own events, `GROUP_MEMBERSHIP` included, have no
-outbox or confirms (ADR-0071 deviation 4): one lost is caught by the hourly
+outbox or confirms ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)): one lost is caught by the hourly
 pass.
 
 ## Rolling back

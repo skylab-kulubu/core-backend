@@ -23,7 +23,7 @@ The send time does not change: an automatically closed attendance (an hour after
 
 ## PDF
 
-`CERTIFICATE_PDF_ATTACHMENT=on` (unset or `off`: off, the mail as before) sends the certificate's PDF with its mail, the queued `issued` mail and every resend alike, the way `TICKET_PDF_ATTACHMENT` sends the Ticket's (SkyNotify README "Posta eki", ADR 0082).
+`CERTIFICATE_PDF_ATTACHMENT=on` (unset or `off`: off, the mail as before) sends the certificate's PDF with its mail, the queued `issued` mail and every resend alike, the way `TICKET_PDF_ATTACHMENT` sends the Ticket's (SkyNotify README "Posta eki", [ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md)).
 
 - **The file** is the issued PDF itself, read before each send the way `GET /v1/certificates/{serial}/pdf` reads it (a fresh row; the artifact store's `certificates/<serial>.pdf`, or the row's own PDF for a certificate issued before the store), under 10 seconds (`MailPDFTimeout`). A certificate revoked between the claim and the send has no PDF any more (`read_failed`): that mail goes without the file. It goes as `SKY-LAB-sertifika-<serial>.pdf`, `application/pdf`: ASCII letters, digits and `-`, never the person's name.
 - **Retries** read the same bytes again and post them under the same Idempotency-Key. SkyNotify keeps attachments out of the key's digest, so a try with the file and one without are the same mail: no `422`, no second mail.

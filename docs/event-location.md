@@ -1,6 +1,6 @@
 # An Event's place
 
-An Event has three fields for its place (bilet PDF v5, 2026-11-22). The
+An Event has three fields for its place (since 2026-11-22). The
 ticket's "Etkinlik yeri" section and its directions link read them; the
 panel sets them.
 
@@ -45,7 +45,7 @@ a client that sends neither field keeps the point and the address.
 - The change notice (`event.updated`) still looks at `location` only:
   moving the pin within the same place tells nobody.
 - The ticket's directions link is a Google Maps search for the point, or
-  for the name while there is no point (bilet PDF v5).
+  for the name while there is no point.
 
 ## The map
 

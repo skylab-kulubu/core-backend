@@ -1,21 +1,21 @@
 # Communication preferences
 
 A communication preference is a person's choice of which News (duyuru,
-haber) reaches them on which **channel**: the Duyuru tercihi of ADR 0067
+haber) reaches them on which **channel**: the Duyuru tercihi of [ADR 0067](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0067-news-and-announcements-are-mailed-through-skymail-and-core-picks-the-audience.md)
 (`skylab-kulubu/e-skylab`), kept per channel so the one communication
 service (SkyNotify growing into e-mail, in-app inbox, push and SMS; the
 iletişim servisi decision, option B) reads one record. Today e-mail is the
 only channel.
 
 It is not a contact consent ([`contact-consents.md`](contact-consents.md)):
-Member News runs on legitimate interest (ADR-0062), so club-wide News and a
+Member News runs on legitimate interest ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)), so club-wide News and a
 person's own teams are on until they turn them off, and every such mail
 carries a one-click link that turns its own categories off.
 
 **Transactional messages never read it**, on any channel: sign-in codes,
 tickets, certificates, team membership, Mail onayı and contact consent
-confirmations go whatever the preferences say. Only News sends (bilet 03's
-audience, [`news-audience.md`](news-audience.md)) and, since ADR 0072, every
+confirmations go whatever the preferences say. Only News sends (the News
+audience, [`news-audience.md`](news-audience.md)) and, since [ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md), every
 duyuru-stream mail SkyNotify sends to recipients a sender chose (the recipient
 question, [`news-audience.md`](news-audience.md#recipients)) are filtered by
 it. The recipient question counts every default as on: only the person's
@@ -110,7 +110,7 @@ the subject lock account deletion takes).
 **Erasure.** Account erasure deletes every row of the person in its own
 step, `erase_communication_preferences`, right after `erase_skypass_wallet` and
 before the services ([account-lifecycle.md](account-lifecycle.md#durable-erasure-flow)).
-No suppression list is kept (ADR-0051 decision 4). The step runs whether
+No suppression list is kept ([ADR 0051](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0051-core-orchestrates-cross-service-erasure.md)). The step runs whether
 preferences are on or off, and a repeat finds nothing.
 
 **Deleted teams.** Once a day (and at startup), core deletes the rows of
@@ -220,7 +220,7 @@ No sudo mode. A service account's token is refused (`403`).
   `/UYELER` Group (a guest, a Place user, a former Member) who turns a
   team **on** gets `403 communication_preference_follow_members_only`
   (after the unknown-team check, so it tells nothing of a hidden team); a
-  non-Member subscriber is Faz 2's, on a Contact consent (SPEC §5.8, K8).
+  non-Member subscriber is for a later phase, on a Contact consent.
   Turning off and forgetting stay allowed. Rows written before this rule,
   and a former Member's, stay; the News audience leaves every follower who
   is no Member out ([news-audience.md](news-audience.md#candidates)).
@@ -233,9 +233,9 @@ No sudo mode. A service account's token is refused (`403`).
 redirect: the token is the permission. `internal/commpref`
 (`Service.UnsubscribeURL`) makes it for a person, the channel (`email`) and
 the categories a mail was sent on, and every POST writes on that channel
-only; the audience route (bilet 03) gives every recipient their own, and
+only; the audience route gives every recipient their own, and
 the recipient question (`POST /v1/audiences/recipients/resolve`,
-ADR 0072, [news-audience.md](news-audience.md#recipients)) every allowed
+[ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md), [news-audience.md](news-audience.md#recipients)) every allowed
 person theirs for the one category asked, so SkyNotify never holds the key.
 
 - `GET` shows a page naming the categories ("AIRLAB · Duyurular") and
@@ -246,7 +246,7 @@ person theirs for the one category asked, so SkyNotify never holds the key.
   It links to the Account center (`COMMUNICATION_PREFERENCE_ACCOUNT_CENTER_URL`)
   with the link's first category and channel,
   `?kanal=email&kategori=team%3A<groupId>%3Aduyuru`, so the screen can show
-  that row first (bilet 09); the token never goes there, the person signs
+  that row first; the token never goes there, the person signs
   in. The confirmation page links the same way.
   When Keycloak does not answer, or a team is gone, the page names it
   "Bir ekip"; the link works the same.
@@ -283,7 +283,7 @@ logs it: the error handler logs the path without the query, and these
 routes answer pages, not problem documents (which echo the query). The
 edge proxy's access log must not keep query strings of this path either.
 
-**The key ring** (ADR 0072 Consequences; hub ticket abonelik-cikisi 13, the
+**The key ring** ([ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md); the
 same rules as SkyNotify's unsubscribe key ring). A link names the key version
 that signed it, so a new key does not break the links already mailed:
 
@@ -315,12 +315,12 @@ that signed it, so a new key does not break the links already mailed:
 ## Tracking
 
 SkyNotify can record whether a person opened a mail and which link they
-clicked (open and click tracking, ADR-0074; skynotify-backend README "Açılma
-ve tıklama takibi"; hub tickets iletisim-servisi 14 and 16). SkyNotify's
+clicked (open and click tracking, [ADR 0074](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0074-skymail-records-opens-and-clicks-per-person-and-members-object-in-account-center.md); skynotify-backend README "Açılma
+ve tıklama takibi"). SkyNotify's
 flags decide which mail is tracked (`SKYNOTIFY_TRACKING`,
 `SKYNOTIFY_TRACKING_OPERATOR`, `SKYNOTIFY_TRACKING_SYSTEM`).
 
-**Every mail is tracked (B9, ADR-0074 addendum of 2026-11-24).** A person's
+**Every mail is tracked ([ADR 0074](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0074-skymail-records-opens-and-clicks-per-person-and-members-object-in-account-center.md)).** A person's
 objection, not being a Member and having no account no longer stop
 tracking. Core says no only for an inactive account, and for everyone while
 the operator's brake is on. The Account center has no tracking switch any
@@ -335,7 +335,7 @@ personal preference:
 | `opt_in` | no one (the brake; reason `tracking_off`) |
 
 Any other value stops core at startup; the names are the ones from before
-B9, kept so a deployment's value still reads. Startup logs the mode, with a
+every mail was tracked (2026-11-24), kept so a deployment's value still reads. Startup logs the mode, with a
 `WARNING` while the brake is on.
 
 **The screen (one release of compatibility).** `GET` and `PUT
@@ -372,7 +372,7 @@ no-store`). At most 1000 subs, each a lower-case hyphenated UUID, once;
    club's members only, so a disabled non-Member is not seen and is
    allowed; known case, kept on purpose).
 
-Before B9 core also said `preference_off` and `not_member`; it no longer
+Before 2026-11-24 core also said `preference_off` and `not_member`; it no longer
 does. It reads the News audience's snapshot of the `/UYELER` tree (30 s)
 and needs no `COMMUNICATION_PREFERENCE_KEY`. Only a service account with
 core's client role `communication-preferences:read` (SkyNotify's,
@@ -389,13 +389,13 @@ sub.
 
 **Service routes.** The routes another service calls (this one, the
 recipient question, a person's Teams, the club members') are public `/v1`
-routes guarded by an application permission (ADR 0101): a service account's
+routes guarded by an application permission ([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md)): a service account's
 token with one of core's client roles, a person's token refused whatever it
-carries. The callers still reach core over the Docker network (ADR-0016);
+carries. The callers still reach core over the Docker network ([ADR 0016](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0016-ingress-vs-internal-dns.md));
 through the public edge a request without a token is `401`. Core has no
 `/internal` route any more.
 
-**What was kept from before B9.** Nothing is deleted by this change:
+**What was kept from before 2026-11-24.** Nothing is deleted by this change:
 
 - the old rows (`communication_preferences`, `scope = 'tracking'`) stay and
   are read by nothing;
@@ -405,7 +405,7 @@ through the public edge a request without a token is `401`. Core has no
   `tracking_changes_age` ([retention-sweep.md](retention-sweep.md));
 - the outbox `communication_tracking_withdrawals` gets no new row, and the
   worker that sent its rows to SkyNotify (`PUT
-  /v1/tracking-withdrawals/{sub}`, `/internal/v1/…` before ADR 0101) is no
+  /v1/tracking-withdrawals/{sub}`, `/internal/v1/…` before [ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md)) is no
   longer started:
   `COMMUNICATION_TRACKING_WITHDRAWAL_URL` is not read and the
   `skylab_tracking_withdrawal_*` metrics are gone. A row still waiting
@@ -427,7 +427,7 @@ deletes its tracking data in its own erasure step
 | `PUBLIC_API_ORIGIN` | required with the key: where the links point |
 | `COMMUNICATION_PREFERENCE_ACCOUNT_CENTER_URL` | the Account center page the unsubscribe page links to; unset: `https://my.yildizskylab.com` |
 | `COMMUNICATION_TRACKING_MODE` | `opt_out` (unset: every active account is tracked) or `opt_in` (the brake: no one is) ([Tracking](#tracking)); anything else stops core |
-| `COMMUNICATION_TRACKING_WITHDRAWAL_URL` | Not read since B9 (the withdrawal worker is not started, [Tracking](#tracking)); a value left set does nothing |
+| `COMMUNICATION_TRACKING_WITHDRAWAL_URL` | Not read since 2026-11-24 (the withdrawal worker is not started, [Tracking](#tracking)); a value left set does nothing |
 
 A current version that is not set, a newer version without `CURRENT`, a key
 that is not 32 bytes, `_V1`, or two versions holding the same key stop core

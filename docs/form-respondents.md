@@ -9,8 +9,7 @@ one or all at once. A respondent is not a Ticket: no capacity, door,
 attendance, certificate or mail. Once the person holds a Ticket on the Event,
 the row goes (the Ticket keeps the answer, `form_response_id`).
 
-Decisions: hub SPEC form-alan-eslestirme §6a, §7 and K1–K6 (Yusuf,
-2026-11-25). Code: `internal/formsfeed` (`Respondents`, `Collects`,
+Decisions: Yusuf, 2026-11-25. Code: `internal/formsfeed` (`Respondents`, `Collects`,
 `TicketJobs`, `PostgresRespondents`, `PostgresTicketJobs`), the Ticket write
 `ticket.Service.AdmitFormRespondent`.
 
@@ -41,7 +40,7 @@ cancelled nor ended.
 | pending → accepted | Ticket; the row goes | the row turns accepted | `formsStatus` back to `accepted` |
 | declined → accepted again | as accepted | the Ticket takes the answer as the rule would: Forms' rejection mark goes, `formsStatus` `accepted` | same |
 | Returned: a corrected answer accepted | as accepted | the Ticket is taken over by the new answer (same form, the old one no longer accepted; #460) | same |
-| declined, archived, returned | the answer's rows go | same | the Ticket is marked `formsRejectedAt`, not cancelled (K6, [form-response-tickets.md](form-response-tickets.md)) |
+| declined, archived, returned | the answer's rows go | same | the Ticket is marked `formsRejectedAt`, not cancelled ([form-response-tickets.md](form-response-tickets.md)) |
 
 - With the setting on, an accepted answer that still earns no Ticket (the
   Event full with its waiting list off, applying closed when it was sent) is
@@ -120,7 +119,7 @@ its saved page nor its end (both check `requested_at`), and the job runs
 again at once. One waiting out a failure's back-off is due at once.
 
 A full pass (from the first page) keeps the counts of answers that name
-nobody usable on the Event's form (`event_form_collect_counts`, K3):
+nobody usable on the Event's form (`event_form_collect_counts`):
 `missingName` (no first and last name, a one-word full name),
 `missingEmail` (no plain address), `noPerson` (no sign-in, no named guest,
 no mapping); the next full pass replaces them.
@@ -132,7 +131,7 @@ outcomes `kept`, `ticketed`, `declined`, `gone`, `no_respondent`,
 `POST /v1/events/{id}/forms/{formId}/backfill` now queues the same
 gathering (its refusals and 15-minute cooldown as before,
 [form-pulls.md](form-pulls.md#backfill)); it no longer writes Tickets
-(Yusuf, 2026-11-25: K1 of 2026-11-22 changes, a Ticket is always the
+(Yusuf, 2026-11-25, replacing the rule of 2026-11-22: a Ticket is always the
 organizer's choice). A `backfill` job left from the release before runs as a
 gathering.
 
@@ -267,7 +266,7 @@ A copy keeps it ([event-copy.md](event-copy.md)).
 A Ticket's answer adds `formsStatus` (`accepted`, `pending`, `declined`; left
 out for a Ticket no forms answer wrote) beside `formsRejectedAt`, for the
 panel's two badges (Forms status and Ticket status are apart). It reads
-`tickets.form_response_status` (K6, #460; `declined` whenever
+`tickets.form_response_status` (#460; `declined` whenever
 `formsRejectedAt` is set, `accepted` for an answer kept before that column).
 
 ## Data
