@@ -204,7 +204,7 @@ jobs:
       # The RabbitMQ event catalog (AsyncAPI 3.0, CloudEvents; ADR 0071): the
       # document, every example against its schemas and the CloudEvents rule.
       # cmd/core-backend's test reads every example through core's decoders.
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.22.1
 
