@@ -2,7 +2,7 @@ package authz
 
 import "testing"
 
-// rol-temizligi S5 (ticket 06): a role is mapped only to a Privileged root,
+// A role is mapped only to a Privileged root,
 // a top Team's Leader group or a role group (a leaf under /ROLLER).
 func TestRolePlacement(t *testing.T) {
 	t.Parallel()
@@ -44,7 +44,7 @@ func TestRolePlacement(t *testing.T) {
 	}
 }
 
-// ekip-yetkileri ticket 04: a top Team's own Group takes app roles only;
+// A top Team's own Group takes app roles only;
 // an admin role or an unclassified one stays refused there, and a Sub-team
 // takes none. Every other place answers as RolePlacement.
 func TestRolePlacementOf(t *testing.T) {

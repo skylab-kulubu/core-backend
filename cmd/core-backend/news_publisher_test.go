@@ -66,8 +66,8 @@ func (f identityFixture) ctx() context.Context {
 	return teamaudit.WithActor(context.Background(), teamaudit.Actor{ID: id, Basis: teamaudit.BasisPrivileged})
 }
 
-// main's wiring keeps the Team audit record's own rows (ticket 10's
-// review): naming a Leader is one leader.add row on the Team, with the
+// main's wiring keeps the Team audit record's own rows:
+// naming a Leader is one leader.add row on the Team, with the
 // News on or off; the watch sits beneath the audit record, and off it is
 // not there at all.
 func TestIdentityDirectoryKeepsTheLeaderRows(t *testing.T) {

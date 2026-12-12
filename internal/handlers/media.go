@@ -3,7 +3,6 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
-	"log"
 	"strconv"
 	"time"
 
@@ -18,12 +17,13 @@ import (
 type MediaHandler struct {
 	svc            media.Service
 	trustedProxies clientip.Ranges
-	// logf is log.Printf; a test reads what would be logged.
+	// logf is nil: the default logger with the request's ids
+	// (privateLogf); a test reads what would be logged.
 	logf func(format string, args ...any)
 }
 
 func NewMediaHandler(svc media.Service) *MediaHandler {
-	return &MediaHandler{svc: svc, logf: log.Printf}
+	return &MediaHandler{svc: svc}
 }
 
 // mediaBusyRetrySeconds is the Retry-After of media_busy.
@@ -115,7 +115,7 @@ func mediaError(c fiber.Ctx, err error) error {
 	if handled, problemErr := purposeProblem(c, err); handled {
 		return problemErr
 	}
-	if handled, problemErr := privateProblem(c, err, log.Printf); handled {
+	if handled, problemErr := privateProblem(c, err, nil); handled {
 		return problemErr
 	}
 	switch {

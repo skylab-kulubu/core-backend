@@ -1,5 +1,5 @@
-// Package coreevents is core's own Integration events (ADR-0071's 2026-12-04
-// addendum, docs/core-events.md): what core writes to its outbox in the
+// Package coreevents is core's own Integration events (ADR-0071,
+// docs/core-events.md): what core writes to its outbox in the
 // transaction of the change an event reports, and the relay that publishes
 // the outbox on core.events with publisher confirms and deletes a row only
 // once the broker has confirmed it. The relay never gives up on a row: it
@@ -18,14 +18,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/skykit-go/events"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 const (
-	// Exchange is core's topic exchange (ADR-0071 karar 1); ops declares it.
+	// Exchange is core's topic exchange (ADR-0071); ops declares it.
 	Exchange = "core.events"
 	// Source is the CloudEvents source of every event core publishes: core's
-	// fixed, absolute URI, the same in every environment (ADR-0071's
-	// catalogue addendum of 2026-12-04: CloudEvents' MUST and SHOULD).
+	// fixed, absolute URI, the same in every environment (ADR-0071,
+	// following CloudEvents' MUST and SHOULD).
 	Source = "https://api.yildizskylab.com"
 	// TypePrefix makes a routing key the CloudEvents type (reverse DNS):
 	// core.member.joined goes out as com.yildizskylab.core.member.joined.
@@ -81,7 +82,7 @@ type Event struct {
 	TraceParent string
 }
 
-// envelope is CloudEvents 1.0 in structured JSON mode (ADR-0071 karar 5).
+// envelope is CloudEvents 1.0 in structured JSON mode (ADR-0071).
 type envelope struct {
 	SpecVersion     string          `json:"specversion"`
 	ID              string          `json:"id"`
@@ -130,13 +131,19 @@ func Envelope(id uuid.UUID, e Event) ([]byte, error) {
 var ErrNoEvents = errors.New("coreevents: no events")
 
 // Insert writes each event to the outbox in tx, under a new id, and returns
-// the ids. The relay publishes them once tx commits.
+// the ids. The relay publishes them once tx commits. An event without a
+// TraceParent gets ctx's span's (the writer's, docs/observability.md), so the
+// trace goes on past the outbox; work without a span writes none.
 func Insert(ctx context.Context, tx pgx.Tx, list ...Event) ([]uuid.UUID, error) {
 	if len(list) == 0 {
 		return nil, ErrNoEvents
 	}
+	writer := obs.TraceParent(ctx)
 	ids := make([]uuid.UUID, 0, len(list))
 	for _, e := range list {
+		if e.TraceParent == "" {
+			e.TraceParent = writer
+		}
 		id, err := uuid.NewV7()
 		if err != nil {
 			return nil, err

@@ -320,7 +320,7 @@ func TestNewServiceNeedsItsParts(t *testing.T) {
 
 // Cancelled, undone before its mail went, and cancelled again: the first
 // cancellation's mail is dropped, so each holder gets one cancellation mail
-// (review B6). A reinstated mail queued in between is dropped too: a later
+// A reinstated mail queued in between is dropped too: a later
 // cancellation was mailed.
 func TestRecancellationMailsOnce(t *testing.T) {
 	t.Parallel()

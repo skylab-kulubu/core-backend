@@ -3,9 +3,9 @@
 SkyMail gives a club address (`ad.soyad@yildizskylab.com`) to any Member,
 lists YK for its Addresses screen, lets YK find a Member by name to give
 an address to, and every hour checks the owners of active addresses
-(ADR-0100 and its 2026-12-03 addendum, e-skylab). It asks core three
-questions with its own service account: a platform user read (ADR-0071
-karar 3). Core decides nothing with the answers and writes nothing.
+([ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)). It asks core three
+questions with its own service account: reading users is a platform service
+any product may call ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md)). Core decides nothing with the answers and writes nothing.
 
 - **Member**: one of the person's Groups is `/UYELER` or under it
   (CONTEXT.md, Member).
@@ -48,7 +48,7 @@ POST /v1/members/resolve
   closed, so it reads neither Keycloak nor a last known value for them. The
   erasure is not done, so this is not `found: false`: SkyMail keeps the
   address and marks it; the account deletion (the Erasure command,
-  ADR-0051) releases it.
+  [ADR 0051](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0051-core-orchestrates-cross-service-erasure.md)) releases it.
 - `firstName` and `lastName` only for a Member or YK not being erased (an
   address is suggested from them). Never an address, a Group path or a count.
 
@@ -133,8 +133,8 @@ GET /v1/members?q=<text>&limit=<1–20, default 10>
   three routes together, in each core process; past it `429 members_rate_limited`
   with `Retry-After`. One question reads at most 100 people, four at a
   time.
-- Public `/v1` routes (ADR 0101): SkyMail still calls core over the Docker
-  network (ADR-0016), but the routes answer through the public edge too,
+- Public `/v1` routes ([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md)): SkyMail still calls core over the Docker
+  network ([ADR 0016](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0016-ingress-vs-internal-dns.md)), but the routes answer through the public edge too,
   where no token is `401`. `Cache-Control: no-store` on every answer.
 - Logs carry counts only: `{"event":"members_resolve","client",…,"asked",
   "found","erasing","member","yk","disabled"}`, `{"event":"members_yk","client",

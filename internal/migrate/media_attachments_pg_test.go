@@ -105,7 +105,7 @@ func TestMediaAttachmentsAttachMediaLinkedBeforeThem(t *testing.T) {
 			t.Errorf("%s: status %q expires %v, want attached", name, got.Status, got.ExpiresAt)
 		}
 	}
-	// Nothing core can see uses these: they are kept, and ticket 08 decides.
+	// Nothing core can see uses these: they are kept, and the legacy backfill decides.
 	for name, id := range map[string]uuid.UUID{"orphan": orphan, "archived orphan": archivedOrphan} {
 		if got := status(id); got.Status != media.StatusPending || got.ExpiresAt != nil {
 			t.Errorf("%s: status %q expires %v, want pending with no expiry", name, got.Status, got.ExpiresAt)

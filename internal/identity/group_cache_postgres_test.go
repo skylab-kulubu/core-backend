@@ -60,8 +60,8 @@ func startReplica(t *testing.T, ctx context.Context, dir *identity.Memory, notif
 }
 
 // A membership write through one core process reaches the other's Group
-// overage cache: its next request reads the person's Groups again
-// (horizontal-scale ticket 26).
+// overage cache: its next request reads the person's Groups
+// again.
 func TestGroupWriteOnOneReplicaReachesTheOther(t *testing.T) {
 	pool := testpostgres.Start(t)
 	ctx := context.Background()
@@ -128,10 +128,9 @@ func TestGroupWriteOnOneReplicaReachesTheOther(t *testing.T) {
 	}
 }
 
-// core's DATABASE_URL may carry the pool's own settings (pool_max_conns, ticket
-// 19/34). The listener takes the pool's parsed settings, so it still connects;
-// parsing the address again would send them to Postgres, which refuses them
-// (review B1).
+// core's DATABASE_URL may carry the pool's own settings (pool_max_conns).
+// The listener takes the pool's parsed settings, so it still connects;
+// parsing the address again would send them to Postgres, which refuses them.
 func TestListenerConnectsWhenTheAddressCarriesPoolSettings(t *testing.T) {
 	base := testpostgres.Start(t)
 	ctx := context.Background()
@@ -155,7 +154,7 @@ func TestListenerConnectsWhenTheAddressCarriesPoolSettings(t *testing.T) {
 }
 
 // While the listening connection is down nothing arrives, so the process
-// forgets everyone when it listens again (review O3).
+// forgets everyone when it listens again.
 func TestListenerForgetsEveryoneWhenItListensAgain(t *testing.T) {
 	pool := testpostgres.Start(t)
 	ctx := context.Background()
@@ -226,7 +225,7 @@ func eventually(t *testing.T, what string, fresh func() bool) {
 
 // A Team's settings and a Leader's membership written through one core
 // process reach the other's Owner team tree and team delegation through
-// Postgres: their next decisions are fresh (horizontal-scale ticket 38).
+// Postgres: their next decisions are fresh.
 func TestTeamWritesOnOneReplicaReachTheOthersDecisions(t *testing.T) {
 	pool := testpostgres.Start(t)
 	ctx := context.Background()

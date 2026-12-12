@@ -61,7 +61,7 @@ type EventImport struct {
 	KnownTeam func(code string) bool
 	// OptionalTeams are Co-organizer codes (upper case) that, when not a
 	// Team of the realm, are left out with a warning instead of stopping the
-	// run: a team whose Group may not exist (Yusuf, 2026-12-03: Biz Bize,
+	// run: a team whose Group may not exist (Biz Bize,
 	// SOCILAB). Any other unknown code stops it.
 	OptionalTeams map[string]bool
 	// Since leaves out the Events that start before it; zero leaves out none.

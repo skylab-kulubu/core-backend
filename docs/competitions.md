@@ -1,7 +1,7 @@
 # Competitions
 
 **A Competition belongs to one Event; its score is computed from an
-append-only ledger** (ADR-0068, e-skylab). The Event gives it its Owner team,
+append-only ledger** ([ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md), e-skylab). The Event gives it its Owner team,
 Season and Tickets; the Competition stores none of them again. This first
 slice is what AGC's weekly event needs: one Stage scored by hand
 (`manual`), individual Entrants from the Event's Tickets, guests included, and
@@ -20,13 +20,13 @@ Every route needs a signed-in organizer of the Competition: a Leader
 it, or a holder of `competition:manage` ([authz-roles.md](authz-roles.md)).
 Membership of the team alone manages nothing, unless the Team's own setting
 "Yarışmaları kim yönetir" says all members (`competitionManagers: members`,
-[team-delegation.md](team-delegation.md) "Team settings"; ADR-0068 addendum,
+[team-delegation.md](team-delegation.md) "Team settings"; [ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md),
 the Team's Leader turns it on). Then the Owner team's members, its
 Sub-teams' members included, do what an organizer does (create, edit, move
 the status, add Entrants, write and revoke scores) except archiving and
 restoring. A member of the Team above, of a sibling Team, or another
 Team's Leader manages nothing either way. A Competition of an Event without
-an Owner team is managed by the Privileged only (ADR-0018); no setting is
+an Owner team is managed by the Privileged only ([ADR 0018](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0018-events-may-have-no-owner-team.md)); no setting is
 read for it. The admin panel reads `competition.manage` and
 `competition.archive` from the Event's `viewer.can` (which reads its
 Co-organizers too, [co-organizers.md](co-organizers.md)), else from
@@ -39,7 +39,7 @@ organizer writes it.
 
 **Every ledger row keeps its basis:** `basis` is what its writer wrote on
 (`privileged`, `leader`, `member_setting`; `staff` is kept for Competition
-staff, ticket 26), `revokedBasis` the revoker's. Turning the setting off
+staff), `revokedBasis` the revoker's. Turning the setting off
 ends the members' rights; their rows stay, and still say why they were
 allowed. Rows written before the basis was kept have neither.
 

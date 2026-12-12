@@ -7,7 +7,7 @@ import (
 
 // TurkishTeamNames reads the Groups and answers each code (a Group's name)
 // with its Turkish name (display_name_tr): what organizer.Names caches for
-// the organizer of an Event (Yusuf, 2026-11-23). A code named twice in the
+// the organizer of an Event. A code named twice in the
 // tree keeps the first name found; a Group without one is left out.
 func TurkishTeamNames(dir GroupLister) func(ctx context.Context) (map[string]string, error) {
 	return func(ctx context.Context) (map[string]string, error) {

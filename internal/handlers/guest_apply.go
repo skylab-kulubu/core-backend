@@ -10,10 +10,11 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/limiter"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/middlewares"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // localsGuestApplyResult carries the ticket.GuestApplyResult of an answered
@@ -213,9 +214,9 @@ func (g *GuestApply) Observe(c fiber.Ctx) error {
 			Caller        string `json:"caller"`
 			Outcome       string `json:"outcome"`
 			Status        int    `json:"status"`
-		}{"guest_apply", requestid.FromContext(c), guestCallerNames[caller], guestOutcomeNames[outcome], status})
+		}{"guest_apply", obs.RequestID(c), guestCallerNames[caller], guestOutcomeNames[outcome], status})
 		if err == nil {
-			g.logger.Print(string(payload))
+			obslog.Print(c.Context(), g.logger, string(payload))
 		}
 	}
 	return nil

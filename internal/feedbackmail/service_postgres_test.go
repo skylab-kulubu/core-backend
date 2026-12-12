@@ -182,7 +182,7 @@ func TestScheduleOneMailAPersonADay(t *testing.T) {
 		t.Fatalf("Grace %+v", grace)
 	}
 	codeOf(t, grace[0].items[0].URL, f.formA)
-	// A guest has no subject: the mail goes by address alone (ticket 13)
+	// A guest has no subject: the mail goes by address alone
 	if grace[0].sub != uuid.Nil || grace[0].eventID != f.event {
 		t.Fatalf("Grace's mail %+v", grace[0])
 	}
@@ -203,7 +203,7 @@ func TestScheduleOneMailAPersonADay(t *testing.T) {
 	if len(ada) != 1 || !slices.Equal(titles(ada[0].items), []string{"Açılış", "Go atölyesi", "Gecekodu"}) {
 		t.Fatalf("Ada %+v", ada)
 	}
-	// A member's mail names her subject: it goes to her inbox too (ticket 13)
+	// A member's mail names her subject: it goes to her inbox too
 	if ada[0].sub != f.ada || ada[0].eventID != f.event || ada[0].key == grace[0].key {
 		t.Fatalf("Ada's mail %+v", ada[0])
 	}

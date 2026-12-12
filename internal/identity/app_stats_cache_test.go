@@ -7,7 +7,7 @@ import (
 )
 
 // The list's Group counts are kept a minute; a forget drops them, and a
-// failed read, or one a forget overtook, is not kept (ticket 15, T4).
+// failed read, or one a forget overtook, is not kept.
 func TestAppStatsCache(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)

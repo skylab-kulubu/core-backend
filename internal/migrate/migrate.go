@@ -2054,23 +2054,15 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_actor_basis_check'
 			  AND convalidated AND pg_get_constraintdef(oid) LIKE '%raffle.forfeit%'
 		  )`,
-	// SkyNotify's names (ADR 0091): the step CHECK takes erase_skynotify and
-	// not erase_skymail (until 20261207130000 gives that name to the new
-	// SkyMail, ADR-0100: a fresh schema checks this right after this file;
-	// once 20261207130000 is recorded this version is present whatever the
-	// CHECK says, so a lost row never runs the rename over SkyMail's
-	// checkpoints). The file renames the rows in the same transaction.
-	// After a rollback (db/tasima/skynotify-geri.sql) the CHECK names
-	// erase_skymail again, so the newer image runs the file once more. Rows
-	// are not looked at: an older replica still running for a moment may
-	// write an old error code, which must not stop the newer one's start.
+	// The SkyNotify rename introduces erase_skynotify in the same transaction
+	// that renames the rows. Its rollback removes that name. The later SkyMail
+	// step allows both names, so the presence of erase_skymail cannot tell us
+	// to rerun the rename, even if both migration records were lost.
 	20261125210000: `
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.account_deletion_steps')
 		  AND conname = 'account_deletion_steps_step_check'
-		  AND pg_get_constraintdef(oid) LIKE '%''erase_skynotify''%'
-		  AND (pg_get_constraintdef(oid) NOT LIKE '%''erase_skymail''%'
-		       OR EXISTS (SELECT 1 FROM schema_migrations WHERE version = 20261207130000))`,
+		  AND pg_get_constraintdef(oid) LIKE '%''erase_skynotify''%'`,
 	// The management term job's removal (docs/management-membership-terms.md):
 	// the system basis takes member.remove, and the runs' two columns with
 	// the removal's check.
@@ -2656,12 +2648,26 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		  AND EXISTS (
 			SELECT 1 FROM pg_proc WHERE proname = 'sync_news_version_media' AND prosrc LIKE '%news_media_removals%'
 		  )`,
-	// SkyMail's erasure step (ADR-0100): the step CHECK takes erase_skymail
-	// beside erase_skynotify.
-	20261207130000: `
+	// The mail outbox (docs/mail-outbox.md): the table and the index a
+	// waiting row is unique by.
+	20261207140000: `
+		SELECT 1
+		WHERE to_regclass('public.mail_outbox') IS NOT NULL
+		  AND to_regclass('public.mail_outbox_waiting_key') IS NOT NULL
+		  AND to_regclass('public.mail_outbox_auto_finalized_key') IS NOT NULL`,
+	// SkyMail's step is allowed alongside SkyNotify's. Check the new shape
+	// independently of validation so a restart can resume between the two.
+	20261212220000: `
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.account_deletion_steps')
 		  AND conname = 'account_deletion_steps_step_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''erase_skymail''%'
+		  AND pg_get_constraintdef(oid) LIKE '%''erase_skynotify''%'`,
+	20261212220100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.account_deletion_steps')
+		  AND conname = 'account_deletion_steps_step_check'
+		  AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''erase_skymail''%'
 		  AND pg_get_constraintdef(oid) LIKE '%''erase_skynotify''%'`,
 }
@@ -2692,16 +2698,87 @@ const LockName = "core-backend migrations"
 // connection leaves the pool and is closed at the end, which releases the
 // lock whatever happened in between.
 func Apply(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := ApplyReport(ctx, pool)
+	return err
+}
+
+// Report is where Apply left the database: the newest version recorded
+// before (From) and after (To; 0 for none), the newest migration the build
+// embeds (Latest), the versions it ran (Applied) and those it found already
+// in the schema and only recorded (Recorded), both empty when there were
+// none. Ahead: the database holds a version newer than the build (the
+// previous image after a rollback); nothing of it is undone.
+type Report struct {
+	From     int64
+	To       int64
+	Latest   int64
+	Applied  []int64
+	Recorded []int64
+	Ahead    bool
+}
+
+// ApplyReport is Apply, saying what it did (the migrate command's report).
+// Applied and Recorded are those of this run, read under the lock. ctx
+// ends the wait for the lock; once it holds the lock the migrations are not
+// cut off by it (a stop signal never leaves one half done).
+func ApplyReport(ctx context.Context, pool *pgxpool.Pool) (Report, error) {
 	held, err := pool.Acquire(ctx)
 	if err != nil {
-		return fmt.Errorf("migrate: connection: %w", err)
+		return Report{}, fmt.Errorf("migrate: connection: %w", err)
 	}
 	conn := held.Hijack()
 	defer conn.Close(context.Background())
 	if err := lock(ctx, conn); err != nil {
-		return err
+		return Report{}, err
 	}
-	return apply(ctx, conn)
+	return apply(context.WithoutCancel(ctx), conn)
+}
+
+// Mode is DATABASE_MIGRATIONS_MODE: whether the server applies the
+// migrations at start-up.
+type Mode string
+
+const (
+	// ModeApply migrates before listening (the default, as before).
+	ModeApply Mode = "apply"
+	// ModeOff starts without touching the schema: the migration job
+	// (`core-backend migrate`) owns it.
+	ModeOff Mode = "off"
+)
+
+// ModeEnv names the variable ModeFromEnv reads.
+const ModeEnv = "DATABASE_MIGRATIONS_MODE"
+
+// ModeFromEnv reads DATABASE_MIGRATIONS_MODE: apply (also when unset) or
+// off. Anything else stops start-up.
+func ModeFromEnv(getenv func(string) string) (Mode, error) {
+	switch mode := Mode(strings.TrimSpace(getenv(ModeEnv))); mode {
+	case "", ModeApply:
+		return ModeApply, nil
+	case ModeOff:
+		return ModeOff, nil
+	default:
+		return "", fmt.Errorf("%s must be apply or off", ModeEnv)
+	}
+}
+
+// OnStartup is the server's step before it listens: with ModeApply it runs
+// Apply; with ModeOff it takes no connection and changes nothing.
+func OnStartup(ctx context.Context, mode Mode, pool *pgxpool.Pool) (ran bool, err error) {
+	if mode != ModeApply {
+		return false, nil
+	}
+	return true, Apply(ctx, pool)
+}
+
+// DatabaseURLFromEnv is the address the migrate command connects with:
+// DATABASE_MIGRATIONS_URL (the role that owns the schema; only the
+// migration job has it) when set, else DATABASE_URL.
+func DatabaseURLFromEnv(getenv func(string) string) string {
+	if url := strings.TrimSpace(getenv("DATABASE_MIGRATIONS_URL")); url != "" {
+		return url
+	}
+	return strings.TrimSpace(getenv("DATABASE_URL"))
 }
 
 // lockRetry is how often a replica that found LockName taken tries again.
@@ -2735,33 +2812,41 @@ func lock(ctx context.Context, conn *pgx.Conn) error {
 	}
 }
 
-func apply(ctx context.Context, conn *pgx.Conn) error {
+func apply(ctx context.Context, conn *pgx.Conn) (Report, error) {
 	return applyBefore(ctx, conn, 0)
 }
 
 // applyBefore is apply with the migrations of version before and later left
 // out, as a release that does not have them yet runs it; 0 leaves none out.
 // The tests start an older image with it (the SkyNotify rename's rollback).
-func applyBefore(ctx context.Context, conn *pgx.Conn, before int64) error {
+func applyBefore(ctx context.Context, conn *pgx.Conn, before int64) (Report, error) {
+	report := Report{Applied: []int64{}, Recorded: []int64{}}
 	if _, err := conn.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			version BIGINT PRIMARY KEY,
 			applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 		)`); err != nil {
-		return fmt.Errorf("schema_migrations: %w", err)
+		return report, fmt.Errorf("schema_migrations: %w", err)
 	}
 
 	files, err := listUp()
 	if err != nil {
-		return err
+		return report, err
 	}
 	if before > 0 {
 		files = slices.DeleteFunc(files, func(f file) bool { return f.version >= before })
 	}
+	if len(files) > 0 {
+		report.Latest = files[len(files)-1].version
+	}
 	applied, err := loadApplied(ctx, conn)
 	if err != nil {
-		return err
+		return report, err
 	}
+	for v := range applied {
+		report.From = max(report.From, v)
+	}
+	report.To = report.From
 
 	for _, f := range files {
 		if applied[f.version] {
@@ -2769,42 +2854,47 @@ func applyBefore(ctx context.Context, conn *pgx.Conn, before int64) error {
 		}
 		present, err := alreadyPresent(ctx, conn, f.version)
 		if err != nil {
-			return fmt.Errorf("fingerprint %d: %w", f.version, err)
+			return report, fmt.Errorf("fingerprint %d: %w", f.version, err)
 		}
 		if present {
 			if err := record(ctx, conn, f.version); err != nil {
-				return err
+				return report, err
 			}
+			report.Recorded = append(report.Recorded, f.version)
+			report.To = max(report.To, f.version)
 			log.Printf("migrate: recorded existing %d", f.version)
 			continue
 		}
 		body, err := fs.ReadFile(db.UpSQL, path.Join("migrations", f.name))
 		if err != nil {
-			return err
+			return report, err
 		}
 		if index, ok := concurrentIndexes[f.version]; ok {
 			if err := dropInvalidIndex(ctx, conn, index); err != nil {
-				return fmt.Errorf("migration %d: %w", f.version, err)
+				return report, fmt.Errorf("migration %d: %w", f.version, err)
 			}
 		}
 		if err := execSQL(ctx, conn, string(body)); err != nil {
-			return fmt.Errorf("migration %d: %w", f.version, err)
+			return report, fmt.Errorf("migration %d: %w", f.version, err)
 		}
 		if _, hasFingerprint := fingerprints[f.version]; hasFingerprint {
 			present, err := alreadyPresent(ctx, conn, f.version)
 			if err != nil {
-				return fmt.Errorf("migration %d postcondition: %w", f.version, err)
+				return report, fmt.Errorf("migration %d postcondition: %w", f.version, err)
 			}
 			if !present {
-				return fmt.Errorf("migration %d postcondition: schema fingerprint is incomplete", f.version)
+				return report, fmt.Errorf("migration %d postcondition: schema fingerprint is incomplete", f.version)
 			}
 		}
 		if err := record(ctx, conn, f.version); err != nil {
-			return err
+			return report, err
 		}
+		report.Applied = append(report.Applied, f.version)
+		report.To = max(report.To, f.version)
 		log.Printf("migrate: applied %d", f.version)
 	}
-	return nil
+	report.Ahead = report.To > report.Latest
+	return report, nil
 }
 
 func Versions() ([]int64, error) {

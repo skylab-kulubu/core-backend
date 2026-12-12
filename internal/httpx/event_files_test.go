@@ -505,7 +505,7 @@ func TestAVideoIsStoredToPlayInlineHTTP(t *testing.T) {
 	}
 }
 
-// Account erasure keeps an Event's files (media redesign ticket 07: a club
+// Account erasure keeps an Event's files (a club
 // purpose): an erased organizer's file stays on the Event, attached and
 // served at its address, with neither their name as its uploader nor its
 // file name, and it no longer downloads under that name.

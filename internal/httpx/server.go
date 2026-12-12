@@ -9,7 +9,6 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/etag"
 	"github.com/gofiber/fiber/v3/middleware/limiter"
 	"github.com/gofiber/fiber/v3/middleware/recover"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/skylab-kulubu/core-backend/internal/accessgate"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
@@ -45,6 +44,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticketqr"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // UserSync is the user sync (docs/user-sync.md): JIT wakes it when it opens a
@@ -327,6 +327,13 @@ type Deps struct {
 	// gate's check alone. /v1/health (liveness) asks nothing.
 	Readiness *health.Readiness
 
+	// Observability is the HTTP observability (skykit-go obs,
+	// docs/observability.md): the first middleware, before recover, and its
+	// families and the Go runtime's on /v1/metrics. Nil still runs a
+	// middleware of its own (the request id, the access line) and serves
+	// none of those families.
+	Observability *obs.HTTP
+
 	// OpenAPIIssuer is the realm core verifies tokens against; GET
 	// /v1/openapi.json names it in the OAuth addresses. Empty leaves the
 	// production realm the document was built with.
@@ -359,8 +366,15 @@ func New(deps Deps) *fiber.App {
 		// Node's default, which the Next.js frontends already accept.
 		ReadBufferSize: 16 << 10,
 	})
+	// First, before recover: it sees a recovered panic's 500, and its
+	// X-Request-Id (the caller's when valid, else a new one) is the
+	// request's id everywhere after it (obs.RequestID).
+	httpObs := deps.Observability
+	if httpObs == nil {
+		httpObs = obs.NewHTTP(obs.HTTPOptions{})
+	}
+	app.Use(httpObs.Middleware())
 	app.Use(recover.New())
-	app.Use(requestid.New())
 
 	me := handlers.NewMeHandler(deps.Users, deps.Media)
 	ident := handlers.NewIdentityHandler(deps.Identity)
@@ -480,6 +494,9 @@ func New(deps Deps) *fiber.App {
 				text += deps.OutboxMetrics.Prometheus()
 			}
 			text += deps.Readiness.Prometheus()
+			if deps.Observability != nil {
+				text += deps.Observability.Prometheus() + obs.RuntimePrometheus()
+			}
 			return c.SendString(text)
 		})
 	}

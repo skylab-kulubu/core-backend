@@ -21,7 +21,7 @@ const TicketCreatedType = "event.ticket-created"
 // WaitlistJoinedType and WaitlistPromotedType are the Notification types
 // (and e-mail template keys) of the waiting list (docs/event-capacity.md):
 // "Bekleme listesindesin" and "Yer açıldı, biletin hazır". SkyNotify seeds
-// them (skynotify-frontend, kontenjan-iptal-hatirlatma 09); core sends them
+// them (skynotify-frontend); core sends them
 // only while TICKET_STATUS_MAIL is on.
 const (
 	WaitlistJoinedType   = "event.waitlist-joined"

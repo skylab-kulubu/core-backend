@@ -8,10 +8,10 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/news"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // NewsHandler serves the News routes (docs/news-workflow.md). They are
@@ -66,7 +66,7 @@ func newsCaller(c fiber.Ctx) (authz.Principal, context.Context, error) {
 	// The source of what the caller writes, by their token's client
 	// (news.SourceOfClient): audit only.
 	ctx := news.WithClient(c.Context(), p.Client)
-	return p, news.WithCorrelationID(ctx, requestid.FromContext(c)), nil
+	return p, news.WithCorrelationID(ctx, obs.RequestID(c)), nil
 }
 
 // newsID reads the path's id: 400 invalid_id otherwise.

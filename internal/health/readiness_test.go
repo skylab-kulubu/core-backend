@@ -170,6 +170,10 @@ func TestReadinessLogsTransitionsOnly(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("log lines=%q, want one when it failed and one when it came back", lines)
 	}
+	// The JSON log's bridge (internal/obslog) reads WARN as the line's level.
+	if !strings.HasPrefix(lines[0], "WARN readiness: not ready") || strings.HasPrefix(lines[1], "WARN") {
+		t.Fatalf("log lines=%q, want the failure at warn and the recovery at info", lines)
+	}
 }
 
 // Without a database (tests, tools) readiness answers from draining alone.

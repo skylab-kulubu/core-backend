@@ -14,7 +14,7 @@ import (
 )
 
 // Once a job's lease runs out and another claim takes it, the earlier holder
-// can neither renew, complete nor fail it; the new holder can (ticket 25).
+// can neither renew, complete nor fail it; the new holder can.
 func TestPostgresJobLeaseFencesTheEarlierHolder(t *testing.T) {
 	pool := testpostgres.Start(t)
 	ctx := context.Background()

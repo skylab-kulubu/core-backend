@@ -37,7 +37,7 @@ const (
 	// BasisMemberSetting: a member of the Owner team while its setting
 	// TeamAttrCompetitionManage lets all members manage.
 	BasisMemberSetting CompetitionBasis = "member_setting"
-	// BasisStaff is a Competition's staff (yarışma modülü ticket 26); no
+	// BasisStaff is a Competition's staff; no
 	// decision gives it yet.
 	BasisStaff CompetitionBasis = "staff"
 )
@@ -127,7 +127,7 @@ func (a *authorizer) Allow(p Principal, r Resource, action Action) bool {
 			return true
 		}
 		// A Privileged reader (DK) changes no form link, whatever roles
-		// its token carries (review of #244, A2).
+		// its token carries.
 		if action != Read && a.readerOnly(p) {
 			return false
 		}
@@ -153,8 +153,8 @@ func (a *authorizer) Allow(p Principal, r Resource, action Action) bool {
 	case TypeTeamAudit:
 		// The audit:read role alone, in every role mode: no Privileged
 		// Group stands for it, global:read neither, and no service account
-		// reads it. Keycloak maps it to ADMIN, YK and DK (grup-yonetimi
-		// GY1, which replaced S11's "not DK").
+		// reads it. Keycloak maps it to ADMIN, YK and
+		// DK.
 		return action == Read && p.Product == "" && !p.ServiceAccount && hasRole(p, RoleAuditRead)
 	case TypeAppAssignment:
 		return a.allowAppAssignment(p, action)
@@ -171,7 +171,7 @@ func (a *authorizer) Allow(p Principal, r Resource, action Action) bool {
 		return a.privileged(p, RoleWorkspaceManage)
 	case TypeNews:
 		// People only: a service account writes and reads no News here (the
-		// publisher is core itself, ticket 10). A Privileged reader (DK,
+		// publisher is core itself). A Privileged reader (DK,
 		// global:read) reads every News and changes none (ADR-0077).
 		if p.Product != "" || p.ServiceAccount {
 			return false
@@ -213,7 +213,7 @@ func (a *authorizer) allowEvent(p Principal, r Resource, action Action) bool {
 	case Read:
 		return true
 	case Assign, ManageOrganizers:
-		// Door staff and the Co-organizer list (Yusuf S3, 2026-11-25):
+		// Door staff and the Co-organizer list (S3):
 		// Privileged and the Owner team's Leaders; on an Event without an
 		// Owner team, Privileged alone.
 		return a.privileged(p, RoleEventManage) || a.ownerLeader(p, r)
@@ -277,7 +277,7 @@ func (a *authorizer) allowCompetitor(p Principal, r Resource, action Action) boo
 }
 
 // allowCompetition is who manages a Competition (docs/competitions.md
-// "Who"; yarışma modülü KARAR §2.4). The organizer, competition:manage or
+// "Who"). The organizer, competition:manage or
 // a Leader of the Event's Owner team (or of a Team above it: ownerLevels),
 // does everything. A member of the Owner team, its Sub-teams' members
 // included, manages it only while the Team's setting lets all members
@@ -334,7 +334,7 @@ func (a *authorizer) competitionBasis(p Principal, r Resource, privileged bool) 
 // competition:manage too: renamedRoles; allowCompetitor), adds, edits and
 // removes someone else's competitor on an Event: who manages the Event's
 // Competitions, by the same rule as the Competition module
-// (competitionBasis; Yusuf, 2026-11-23). The Owner team's Leaders and
+// (competitionBasis). The Owner team's Leaders and
 // coordinators, a Leader of a Team above, and its members while the Team's
 // "Yarışmaları kim yönetir" says all members (TeamAttrCompetitionManage).
 // Editing the Event (the Event policy, GECEKODU's members) is not enough,
@@ -651,7 +651,7 @@ func (a *authorizer) allowURL(p Principal, r Resource, action Action) bool {
 	}
 	// url:moderator changes everyone's links; a Privileged reader (DK)
 	// keeps only what is their own (url:create, url:access on their own
-	// links), whatever roles its token carries (review of #244, A2).
+	// links), whatever roles its token carries.
 	moderator := hasRole(p, "url:moderator") && !a.readerOnly(p)
 	switch action {
 	case Create:
@@ -705,8 +705,8 @@ func (a *authorizer) Permitted(p Principal, role string) bool {
 // readerOnly reports whether p is in a Privileged reader root (DK) and in
 // no other Privileged root: such a person changes nothing a Privileged
 // check stands for, in any mode, whatever roles the token carries
-// (defence in depth: Keycloak may still map write roles to DK; review of
-// #244, A2). Read from the token's Groups, which every mode carries.
+// (defence in depth: Keycloak may still map write roles to DK).
+// Read from the token's Groups, which every mode carries.
 func (a *authorizer) readerOnly(p Principal) bool {
 	return a.privilegedGroup(p, true) != "" && a.privilegedGroup(p, false) == ""
 }
@@ -720,7 +720,8 @@ func (a *authorizer) globalReader(p Principal) bool {
 // privileged is the Privileged answer of a check that role stands for
 // (roles.go) when the check changes something: p's Privileged Group in the
 // groups mode, role in the roles mode, either in the both mode, which
-// counts every check where the two disagree. A Privileged reader root (DK,
+// counts every check by outcome, and apart the ones where the two disagree
+// (role_metrics.go). A Privileged reader root (DK,
 // AUTHZ_PRIVILEGED_READER_ROOTS) and global:read never allow here. A role
 // that existed before the contract (url:moderator, url:access) counts in
 // every mode, as it always has, and holding it outside the Privileged
@@ -752,9 +753,7 @@ func (a *authorizer) decide(p Principal, role string, read bool) bool {
 		return byRole
 	case RoleModeBoth:
 		group := a.privilegedGroup(p, read)
-		if (group != "") != byRole && (group != "" || !preexistingRole(role)) {
-			a.metrics.record(role, group, p.Client)
-		}
+		a.metrics.observe(role, group, byRole, preexistingRole(role), p)
 		return group != "" || byRole
 	default:
 		return a.privilegedGroup(p, read) != "" || (hasRole(p, roleNames(role)...) && !p.ServiceAccount && preexistingRole(role))
@@ -767,8 +766,7 @@ func (a *authorizer) decide(p Principal, role string, read bool) bool {
 // A reader root counts only when read. The both mode counts a Privileged
 // member who lacks one of roles, as privileged does, except on a read by a
 // holder of global:read, which allows every such read in the roles mode
-// (grup-yonetimi 08: DK's reads would otherwise cloud the both → roles
-// gate). Counting only: the decision is the same.
+// (DK's reads would otherwise cloud the both → roles gate). Counting only: the decision is the same.
 func (a *authorizer) privilegedGroupOnly(p Principal, read bool, roles ...string) bool {
 	if a.mode == RoleModeRoles {
 		return false
@@ -776,9 +774,7 @@ func (a *authorizer) privilegedGroupOnly(p Principal, read bool, roles ...string
 	group := a.privilegedGroup(p, read)
 	if group != "" && a.mode == RoleModeBoth && !(read && a.globalReader(p)) {
 		for _, role := range roles {
-			if !hasRole(p, role) || p.ServiceAccount {
-				a.metrics.record(role, group, p.Client)
-			}
+			a.metrics.observe(role, group, hasRole(p, role) && !p.ServiceAccount, false, p)
 		}
 	}
 	return group != ""
@@ -806,7 +802,7 @@ func (a *authorizer) privilegedGroup(p Principal, read bool) string {
 // segments: a member is in a Group one of whose segments is owner, a Leader
 // in a leader subgroup that is the last segment, right under owner. With
 // the Team tree and delegation on, a Leader of a Team above owner is its
-// Leader too (ADR-0065 decision 2), not its member. Paths under a Privileged
+// Leader too (ADR-0065), not its member. Paths under a Privileged
 // root name no Owner team: such a member is Privileged, which the decisions
 // read first, or in the roles mode holds roles.
 func (a *authorizer) ownerLevels(p Principal, owner string) []Level {

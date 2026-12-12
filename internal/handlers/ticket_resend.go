@@ -5,10 +5,11 @@ import (
 	"errors"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // resendError answers a refused resend or renewal (docs/ticket-resend.md).
@@ -77,8 +78,8 @@ func (h *TicketHandler) ResendTicket(c fiber.Ctx) error {
 			CorrelationID string `json:"correlation_id"`
 			TicketID      string `json:"ticket_id"`
 			Resend        int    `json:"resend"`
-		}{"ticket_resent", requestid.FromContext(c), id.String(), sent.N}); err == nil {
-			h.logger.Print(string(line))
+		}{"ticket_resent", obs.RequestID(c), id.String(), sent.N}); err == nil {
+			obslog.Print(c.Context(), h.logger, string(line))
 		}
 	}
 	return c.Status(fiber.StatusAccepted).JSON(sent)
@@ -143,8 +144,8 @@ func (h *TicketHandler) RenewTicketLink(c fiber.Ctx) error {
 			TicketID      string `json:"ticket_id"`
 			EventID       string `json:"event_id"`
 			Notified      bool   `json:"notified"`
-		}{"ticket_link_renewed", requestid.FromContext(c), renewed.ID.String(), renewed.EventID.String(), sent.Queued}); err == nil {
-			h.logger.Print(string(line))
+		}{"ticket_link_renewed", obs.RequestID(c), renewed.ID.String(), renewed.EventID.String(), sent.Queued}); err == nil {
+			obslog.Print(c.Context(), h.logger, string(line))
 		}
 	}
 	return c.JSON(renewedTicket{Ticket: renewed, NotificationQueued: sent.Queued, Resend: sent.N})

@@ -11,6 +11,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 )
 
 // PersonTeamsPath is where another service asks which Teams a person is in
@@ -100,7 +101,7 @@ func (h *PersonTeamsHandler) Get(c fiber.Ctx) error {
 	teams, err := h.teams.PersonTeams(c.Context(), sub)
 	if err != nil {
 		// The error names a status or what failed, never a person.
-		log.Printf("person teams: %v", err)
+		obslog.Printf(c.Context(), log.Default(), "person teams: %v", err)
 		c.Set(fiber.HeaderRetryAfter, "30")
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "person_teams_directory_unavailable")
 	}

@@ -14,7 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/memberstate"
 )
 
-// The producer's side of the catalog (ADR-0071's catalogue addendum): every
+// The producer's side of the catalog (ADR-0071): every
 // example core's asyncapi.json gives for core.events is what core's own code
 // writes for that event (coreevents.Envelope with memberstate.Data), and
 // every type core publishes has its message. CI checks the examples against

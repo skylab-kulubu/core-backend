@@ -11,8 +11,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/optional"
 )
 
-// The certificate rule's threshold and Session marks (certificate × session
-// ticket 01; docs/certificate-rule.md).
+// The certificate rule's threshold and Session marks
+// (docs/certificate-rule.md).
 
 type ruleEnv struct {
 	store *event.MemoryStore

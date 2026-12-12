@@ -64,7 +64,7 @@ func TestOnlyAllowedClientsMayAssertAVerifiedAddress(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	strict := consent.NewService(f.pool, consent.TestConfig(testKey, "https://api.example.test/"), f.mail)
-	strict.SetAsync(func(fn func()) { fn() })
+	strict.SetKick(func() { deliverNow(strict) })
 	result, err := strict.Grant(ctx, consent.Grant{Purpose: consent.PurposeEventInvitations, Email: "p@example.com",
 		Source: consent.SourcePlace, ClientID: "place", EmailVerified: true})
 	if err != nil || result.Status != consent.StatusPending {

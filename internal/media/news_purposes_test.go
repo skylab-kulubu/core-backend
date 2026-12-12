@@ -9,7 +9,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/media"
 )
 
-// The News purposes (ADR-0052's 2026-12-02 addendum): a News image is a
+// The News purposes (ADR-0052): a News image is a
 // public, re-encoded raster image with the card and page sizes; a News
 // file is a public PDF sent by Direct upload and scanned; both uploaded by
 // whoever writes News and attached by core.

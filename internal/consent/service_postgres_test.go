@@ -29,10 +29,19 @@ type fakeMailer struct {
 	sent []sentMail
 }
 
-func (m *fakeMailer) ConsentConfirmation(_ context.Context, template, recipient string, vars map[string]string) {
+func (m *fakeMailer) ConsentConfirmationMail(_ context.Context, _, template, recipient string, vars map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sent = append(m.sent, sentMail{template, recipient, vars})
+	return nil
+}
+
+// deliverNow sends the mails svc's grants wrote into the mail outbox, there
+// and then, as the worker does.
+func deliverNow(svc *consent.Service) {
+	if _, err := svc.DeliverPendingMails(context.Background()); err != nil {
+		panic(err)
+	}
 }
 
 func (m *fakeMailer) all() []sentMail {
@@ -59,7 +68,7 @@ func newFixture(t *testing.T) *fixture {
 	// production nobody may until CONTACT_CONSENT_VERIFIED_CLIENTS names them.
 	f.svc = consent.NewService(pool, consent.TestConfig(testKey, "https://api.example.test/", "place", "guessr", "forms"), f.mail)
 	f.svc.SetClock(func() time.Time { return f.now })
-	f.svc.SetAsync(func(fn func()) { fn() })
+	f.svc.SetKick(func() { deliverNow(f.svc) })
 	return f
 }
 

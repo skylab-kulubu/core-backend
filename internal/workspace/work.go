@@ -22,7 +22,7 @@ type Work struct {
 	Teams    []WorkTeam    `json:"teams"`
 	Meetings []WorkMeeting `json:"meetings"`
 	// AttendanceRates are the caller's own rates per Team and Season, from
-	// the closed meetings (ADR 0096 karar 4): in the Teams' order, each
+	// the closed meetings (ADR 0096): in the Teams' order, each
 	// Team's by Season start, oldest first; current marks today's Season.
 	AttendanceRates []Rate `json:"attendanceRates"`
 	// Tasks are the caller's open assignments (assigned, submitted,

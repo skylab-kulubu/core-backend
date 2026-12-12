@@ -34,7 +34,7 @@ Form-link endpoints need the `url:forms` role (the forms service account) or
 | `GET /v1/urls/forms/{formId}/stats` | | `{ since, total, sources: [{ source, count, scans }] }` for the last 90 days; `scans` is the part of `count` that came from a QR code |
 | `GET /v1/urls/availability` | `?alias=` | `{ alias, available, reason }`, reason is `invalid`, `reserved` or `taken` |
 
-A new link gets a **readable default name** (ADR 0033): Forms sends the form
+A new link gets a **readable default name** ([ADR 0033](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0033-short-links-are-readable-slugs.md)): Forms sends the form
 title and year as `alias` (for example `yaz-kampi-basvuru-2026`). When that
 name is taken Core numbers it (`-2` up to `-9`) and only falls back to a
 random alias when every numbered variant is taken. A rename needs a usable

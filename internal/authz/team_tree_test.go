@@ -75,7 +75,7 @@ func inheritingAuthorizer(tree TeamTree) Authorizer {
 }
 
 // The Leader of a Team above an Event's Owner team is that team's Leader
-// (ADR-0065 decision 2): the Event, its tickets and applications, its door,
+// (ADR-0065): the Event, its tickets and applications, its door,
 // competitions and certificates.
 func TestOwnerLevels_LeaderOfAnAncestorTeamLeadsTheSubTeam(t *testing.T) {
 	t.Parallel()
@@ -260,8 +260,8 @@ type fakeTeamSettings map[string]bool
 func (f fakeTeamSettings) TeamCompetitionManage(team string) bool { return f[team] }
 
 // Who writes someone else's competitor is who manages the Event's
-// Competitions (Yusuf, 2026-11-23: "Ahmet Kaya olsam Yusuf İnan diye birini
-// ekleyebilirim"; and that the Competition module's rule holds here too):
+// Competitions (otherwise any member could add anyone under any name;
+// and that the Competition module's rule holds here too):
 // Privileged, the Owner team's Leaders and coordinators, a Leader of a Team
 // above, and the members while "Yarışmaları kim yönetir" says all members.
 // Editing the Event (GECEKODU's members, the Event policy) is not enough. A plain

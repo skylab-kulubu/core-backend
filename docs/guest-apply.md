@@ -34,7 +34,7 @@ The route is served on `api.`, but not to a caller without a token. A
 request without a token is answered a bare `404` with `Cache-Control:
 no-store` before its body is read (a broken body or a `consents` field
 changes nothing), wherever it comes from: an address is never a permission
-(ADR 0101). A token core cannot verify
+([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md)). A token core cannot verify
 (invalid, expired) gets `401` there instead, as on every route behind
 Bearer, so the panel fetches a new token and sends the request again. Event
 ids are public, and with Kontenjan a token-less caller could fill an Event

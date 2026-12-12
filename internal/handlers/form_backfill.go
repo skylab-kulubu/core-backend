@@ -9,10 +9,11 @@ import (
 	"strconv"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // FormBackfills queues an organizer's backfill of a form
@@ -145,8 +146,8 @@ func (h *FormBackfillHandler) log(c fiber.Ctx, eventID, formID uuid.UUID, queued
 		EventID       string `json:"event_id"`
 		FormID        string `json:"form_id"`
 		Outcome       string `json:"outcome"`
-	}{"form_backfill_request", requestid.FromContext(c), eventID.String(), formID.String(), outcome})
+	}{"form_backfill_request", obs.RequestID(c), eventID.String(), formID.String(), outcome})
 	if marshalErr == nil {
-		h.logger.Print(string(payload))
+		obslog.Print(c.Context(), h.logger, string(payload))
 	}
 }

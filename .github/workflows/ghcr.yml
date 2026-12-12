@@ -5,7 +5,7 @@ name: GHCR
 # service (cmd/media-frame, Dockerfile.frame) and the PDF tools (pdf-tools/, its own Dockerfile and
 # build context).
 # main: each image is built on its own runners for linux/amd64 and linux/arm64 (the PDF tools for
-#   linux/amd64 only: ADR 0103, deviation 2) and pushed as one OCI index with an SBOM and
+#   linux/amd64 only: a dependency publishes no Linux arm64 package) and pushed as one OCI index with an SBOM and
 #   provenance: sandbox, sha-<7>, the commit (:<40>) and tree-<git tree>; core's sandbox is deployed.
 #   main no longer pushes latest: latest moves only with a release (surum.yml).
 # production gets only a tree a fully green full Checks run has tested (the tested job,
@@ -39,7 +39,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Wait for a fully green full Checks run of this tree
         env:
@@ -74,6 +74,10 @@ jobs:
       packages: write
       actions: read
       security-events: write
+      # The shared workflow attests the pushed image (GitHub artifact attestation) and production's
+      # promote verifies it before moving the tag (ADR 0105; e-skylab v3.0.0).
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -90,12 +94,12 @@ jobs:
             platforms: linux/amd64,linux/arm64
           # Its application (internal network only) is set up and deployed by its wizard in
           # sky_lab_genel/ops/wizards. linux/amd64 only: a dependency publishes no Linux aarch64
-          # package (ADR 0103, deviation 2).
+          # package.
           - image: core-pdf-tools
             dockerfile: pdf-tools/Dockerfile
             context: pdf-tools
             platforms: linux/amd64
-    uses: skylab-kulubu/e-skylab/.github/workflows/ghcr-yayin.yml@8ba111c0fdb88ea1248419a498514563b2e305af # v2.0.0
+    uses: skylab-kulubu/e-skylab/.github/workflows/ghcr-yayin.yml@a5148a22efa387cf4c87eb3af0e59c521ee856c2 # v3.0.0
     with:
       imaj: ghcr.io/skylab-kulubu/${{ matrix.image }}
       baglam: ${{ matrix.context }}

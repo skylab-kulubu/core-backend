@@ -163,7 +163,7 @@ func (r *Readiness) Check(ctx context.Context) error {
 	defer r.mu.Unlock()
 	switch {
 	case err != nil && !r.failing:
-		r.logf("readiness: not ready, the database does not answer: %v", err)
+		r.logf("WARN readiness: not ready, the database does not answer: %v", err)
 	case err == nil && r.failing:
 		r.logf("readiness: ready again, the database answers")
 	}

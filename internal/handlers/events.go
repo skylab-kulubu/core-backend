@@ -560,7 +560,7 @@ func (h *EventHandler) Get(c fiber.Ctx) error {
 type publishBody struct {
 	// NotifyTicketHolders queues the "your ticket is ready" Notification
 	// (event.ticket-created) of the Tickets written while the Event was a
-	// draft (Yusuf, 2026-11-22, K3). A body without it mails nobody: an
+	// draft (K3). A body without it mails nobody: an
 	// older client (sky-app) does not start a mail.
 	NotifyTicketHolders bool `json:"notifyTicketHolders"`
 } //	@name	EventPublishRequest

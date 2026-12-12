@@ -202,8 +202,8 @@ func TestMemoryGroupProtectionDepth(t *testing.T) {
 	}
 }
 
-// Roles are classed by their (client, role) pair (ADR 0065 decision 10,
-// addendum of 2026-10-12): an app role protects nothing, an admin role and
+// Roles are classed by their (client, role) pair (ADR 0065):
+// an app role protects nothing, an admin role and
 // a role nobody has classified protect, a composite app role protects when
 // one role inside it is no app role.
 func TestMemoryGroupProtectionRoleClasses(t *testing.T) {

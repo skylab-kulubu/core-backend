@@ -178,7 +178,7 @@ func TestCommunicationPreferencesScreenAndChanges(t *testing.T) {
 		`{"items":[{"category":"all","channel":"email","enabled":false}],"x":1}`:         "communication_preference_invalid",
 		`{"items":[{"category":"team:g-gizli:haber","channel":"email","enabled":true}]}`: "communication_preference_team_unknown",
 		`{"items":[{"category":"team:g-arge:haber","channel":"email","enabled":true}]}`:  "communication_preference_team_unknown",
-		// D1: a hidden team answers as one that does not exist, off too.
+		// A hidden team answers as one that does not exist, off too.
 		`{"items":[{"category":"team:g-gizli:haber","channel":"email","enabled":false}]}`: "communication_preference_team_unknown",
 		`{"items":[{"category":"team:nope:haber","channel":"email","enabled":false}]}`:    "communication_preference_team_unknown",
 	} {
@@ -306,7 +306,7 @@ func TestUnsubscribeLinkRefusesAChangedToken(t *testing.T) {
 	}
 }
 
-// The key ring (abonelik-cikisi 13): after a planned new version a link of
+// The key ring: after a planned new version a link of
 // the old one still answers, and after a leak the removed version's link is
 // 400 on the page and on one-click, and writes nothing.
 func TestUnsubscribeLinkAcrossKeyVersions(t *testing.T) {
@@ -349,7 +349,7 @@ func TestUnsubscribeLinkAcrossKeyVersions(t *testing.T) {
 	}
 }
 
-// Only a Member follows (Karar D7): someone in no /UYELER Group (a guest,
+// Only a Member follows: someone in no /UYELER Group (a guest,
 // a Place user, a former Member) cannot turn a team on, is offered no team
 // to follow, and may still turn one off or forget a choice. A hidden or
 // unknown team still answers as unknown first.

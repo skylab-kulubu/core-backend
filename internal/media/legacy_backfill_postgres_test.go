@@ -91,7 +91,7 @@ func TestPostgresLegacyBackfillGivesEachCoreUseItsPurpose(t *testing.T) {
 
 // certificate_asset is a private purpose: giving it to a Media whose blob is
 // public would claim an encryption that never happened. Certificate template
-// assets stay legacy for good (decision G1).
+// assets stay legacy for good.
 func TestPostgresLegacyBackfillKeepsCertificateTemplateAssetsLegacy(t *testing.T) {
 	db := newMediaDatabase(t)
 	ctx := context.Background()

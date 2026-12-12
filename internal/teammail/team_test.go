@@ -76,7 +76,7 @@ func TestTeamOfConfiguredRoots(t *testing.T) {
 	}
 }
 
-// Yusuf's decision (2026-10-09): the team is named "CODE · Turkish name",
+// The team is named "CODE · Turkish name",
 // the code being the team Group's name and the Turkish name its
 // display_name_tr, for the team and its leader subgroups alike (the role
 // travels in Role). Without a Turkish name, the code.

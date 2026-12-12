@@ -6,7 +6,7 @@ import (
 )
 
 // DefaultTeamPageNoticeTemplateKey is the SkyNotify template of the team page
-// notice (docs/team-page-consent.md, ekip-yetki-devri 21; skynotify-frontend
+// notice (docs/team-page-consent.md; skynotify-frontend
 // core-team-page-consent-notice): the one mail a listed member who has not
 // decided gets when the transition starts. Variables FirstName (may be
 // empty), Teams, HideAt, SettingsURL and Board ("true" or empty).

@@ -34,10 +34,11 @@ type consentMails struct {
 	vars []map[string]string
 }
 
-func (m *consentMails) ConsentConfirmation(_ context.Context, _, _ string, vars map[string]string) {
+func (m *consentMails) ConsentConfirmationMail(_ context.Context, _, _, _ string, vars map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.vars = append(m.vars, vars)
+	return nil
 }
 
 func (m *consentMails) last(t *testing.T) map[string]string {
@@ -83,7 +84,11 @@ func newConsentEnv(t *testing.T, enabled bool) consentEnv {
 	if enabled {
 		// Place may assert a verified address here; Forms may not.
 		svc = consent.NewService(pool, consent.TestConfig(bytes.Repeat([]byte{9}, 32), "https://api.example.test", "place"), mails)
-		svc.SetAsync(func(fn func()) { fn() })
+		svc.SetKick(func() {
+			if _, err := svc.DeliverPendingMails(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
 		deps.Consents = svc
 	}
 	app := httpx.New(deps)

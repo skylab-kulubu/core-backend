@@ -9,8 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Sources of a ledger row (spec §5.5). An import's source is "import:<batch>"
-// (ticket 12).
+// Sources of a ledger row (spec §5.5). An import's source is "import:<batch>".
 const (
 	// SourceManual is a score an organizer typed in.
 	SourceManual = "manual"

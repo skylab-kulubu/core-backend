@@ -75,7 +75,7 @@ func TestMapFont(t *testing.T) {
 	}
 }
 
-// An uploaded family (ticket 18) is taken before the catalog and the
+// An uploaded family is taken before the catalog and the
 // class fallback: the face of the PDF's style nearest its weight, with its
 // file.
 func TestMapFontPrefersUploaded(t *testing.T) {

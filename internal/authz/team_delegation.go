@@ -24,7 +24,7 @@ func ParseTeamDelegation(raw string) (bool, error) {
 
 // LeaderTeamCodesEnv lets Leaders change a Sub-team's code (PUT
 // /v1/groups/{id}/code) with team delegation on: off (the default) or on.
-// Off, only Privileged changes a Team's code (Yusuf, 2026-10-31): a code is
+// Off, only Privileged changes a Team's code: a code is
 // the key other systems hold (docs/team-codes.md), so its change stays
 // YK's for now. This is the one place that opens it to Leaders.
 const LeaderTeamCodesEnv = "TEAM_DELEGATION_LEADER_CODES"
@@ -65,8 +65,7 @@ const (
 
 // RoleAuditRead reads the Team audit record. It is read as the role alone,
 // in every role mode: no Privileged Group stands for it, global:read
-// neither. Keycloak maps it to ADMIN, YK and DK (grup-yonetimi GY1, which
-// replaced S11's "DK does not read the record").
+// neither. Keycloak maps it to ADMIN, YK and DK.
 const RoleAuditRead = "audit:read"
 
 // RoleContentWrite is inscribed's site-wide write on a Site (ADR 0056): a
@@ -251,7 +250,7 @@ func (p Policy) leaderLookAlike(g ManagedGroup) bool {
 			continue
 		}
 		// Turkish İ and ı fold to I first: Go's ToUpper keeps İ, so LİDERLER
-		// would slip past (review of #235, D8).
+		// would slip past.
 		folded := strings.ToUpper(strings.NewReplacer("İ", "I", "ı", "I", "i̇", "I").Replace(strings.TrimSpace(node.Name)))
 		for _, leader := range p.LeaderSubgroups {
 			if strings.HasPrefix(folded, strings.ToUpper(leader)) {

@@ -15,7 +15,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 )
 
-// The address lookup (media redesign ticket 28): Skyforms and CMS content
+// The address lookup: Skyforms and CMS content
 // keep the CDN addresses of Media uploaded before stage 5. The uuid in such
 // an address is the object's key, not the Media's id, so a product asks
 // core which Media an address names before it stores the id and attaches

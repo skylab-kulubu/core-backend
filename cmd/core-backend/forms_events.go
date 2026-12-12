@@ -11,11 +11,12 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/erasure"
 	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
-// formsEventsEnv is the one switch of Forms' integration (Yusuf,
-// 2026-11-24): true reads core.forms while EVENTS_ENABLED=true
+// formsEventsEnv is the one switch of Forms' integration: true reads core.forms while EVENTS_ENABLED=true
 // (docs/integration-events.md "core.forms") and runs the pulls from Forms'
 // list, the organizer's backfill and the daily catch-up
 // (docs/form-pulls.md). Off (the default), core does not read core.forms
@@ -40,7 +41,7 @@ func formsEventsEnabled(getenv func(string) string) (bool, error) {
 // on its events. Only Forms' RabbitMQ user may publish on forms.events
 // (ADR-0071 §4.1). It is the rule's only caller of that kind: the old HTTP
 // report answers 204 and writes nothing, and when it and ticket:forms go
-// (hub ticket R16) this principal stays.
+// this principal stays.
 var formsEventPrincipal = authz.Principal{
 	ID: "forms-events", Product: authz.ProductForms, Roles: []string{"ticket:forms"}, ServiceAccount: true, Client: "forms",
 }
@@ -66,7 +67,7 @@ func newFormsClient(getenv func(string) string, base, realm string) (*formsfeed.
 	if base == "" || realm == "" || clientID == "" || strings.TrimSpace(getenv("KEYCLOAK_CLIENT_SECRET")) == "" {
 		return nil, from, nil
 	}
-	httpClient := &http.Client{Timeout: skyNotifyTimeout}
+	httpClient := &http.Client{Timeout: skyNotifyTimeout, Transport: obs.Transport(nil)}
 	return &formsfeed.Client{
 		BaseURL: address,
 		HTTP:    httpClient,
@@ -91,13 +92,13 @@ func newFormsClient(getenv func(string) string, base, realm string) (*formsfeed.
 func formsEventsRecorder(getenv func(string) string, client *formsfeed.Client, rec *formsfeed.Recorder) *formsfeed.Recorder {
 	on, err := formsEventsEnabled(getenv)
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	if !on {
 		return nil
 	}
 	if client == nil {
-		log.Fatalf("%s=true needs Forms' internal address (%s or ACCOUNT_ERASURE_FORMS_URL), KEYCLOAK_URL, KEYCLOAK_REALM, KEYCLOAK_CLIENT_ID and KEYCLOAK_CLIENT_SECRET", formsEventsEnv, formsfeed.URLEnv)
+		obslog.Fatalf("%s=true needs Forms' internal address (%s or ACCOUNT_ERASURE_FORMS_URL), KEYCLOAK_URL, KEYCLOAK_REALM, KEYCLOAK_CLIENT_ID and KEYCLOAK_CLIENT_SECRET", formsEventsEnv, formsfeed.URLEnv)
 	}
 	return rec
 }

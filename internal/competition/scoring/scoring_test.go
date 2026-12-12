@@ -116,8 +116,8 @@ func TestManualSumsManualEntriesOfActiveEntrants(t *testing.T) {
 	}
 }
 
-// A row recorded after AsOf never counts (the freeze of ticket 13 builds
-// on it).
+// A row recorded after AsOf never counts (a later freeze of the scores
+// builds on it).
 func TestManualIgnoresEntriesAfterAsOf(t *testing.T) {
 	t.Parallel()
 	e := ids(1)

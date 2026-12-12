@@ -9,9 +9,8 @@ import (
 )
 
 // CopyForEvent copies the source Event's current Competitions and their
-// stages into the copy Event, inside the caller's transaction (event copy,
-// ticket 06; the copy of one Competition into another Event, competition
-// ticket 29, is to use it too). A copied Competition starts as a draft with
+// stages into the copy Event, inside the caller's transaction (event copy;
+// copying one Competition into another Event is to use it too). A copied Competition starts as a draft with
 // its name, description and entrant mode; each stage keeps its position,
 // name, strategy, config and config version, its dates moved by shift.
 // Entrants and their members, submissions, adjustments, results, the

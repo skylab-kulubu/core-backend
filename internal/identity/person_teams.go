@@ -23,9 +23,9 @@ const (
 
 // PersonTeam is a Team a person is in or leads (GET
 // /v1/users/{sub}/teams, docs/team-delegation.md "A person's
-// Teams"): who SkyNotify lets send Team mail to it (ADR-0067 addendum of
-// 2026-11-08), and the Teams Forms offers as a form's owner team (ADR-0075
-// addendum of 2026-11-08). It names no other person and counts nobody.
+// Teams"): who SkyNotify lets send Team mail to it (ADR-0067),
+// and the Teams Forms offers as a form's owner team (ADR-0075).
+// It names no other person and counts nobody.
 type PersonTeam struct {
 	ID          string        `json:"id"`
 	Path        string        `json:"path"`
@@ -50,7 +50,7 @@ var errNoDelegation = errors.New("identity: team reads are not configured")
 // does not gate it. Who leads what is decided as for ManagedTeams (the
 // Leader group right under its Team by id and by path, a Privileged root
 // no Team); protection does not matter here. Read from Keycloak now
-// (ADR-0065 karar 3), kept TTL and dropped by Forget; a failed read is an
+// (ADR-0065), kept TTL and dropped by Forget; a failed read is an
 // error, never a partial answer, and is not kept.
 func (d *TeamDelegation) PersonTeams(ctx context.Context, userID uuid.UUID) ([]PersonTeam, error) {
 	if d == nil {

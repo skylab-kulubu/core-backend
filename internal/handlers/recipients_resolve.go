@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 )
 
 // RecipientsResolvePath is where SkyNotify asks, for the recipients a sender
@@ -40,7 +41,7 @@ func recipientsResolveError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "communication_preferences_unavailable")
 	case errors.Is(err, commpref.ErrTeamsUnavailable), errors.Is(err, commpref.ErrAddressDirectoryUnavailable):
 		// The error names a status or what failed, never a person.
-		log.Printf("recipients resolve: %v", err)
+		obslog.Printf(c.Context(), log.Default(), "recipients resolve: %v", err)
 		c.Set(fiber.HeaderRetryAfter, "30")
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "recipients_resolve_directory_unavailable")
 	case errors.Is(err, commpref.ErrUnknownTeam):
@@ -48,7 +49,7 @@ func recipientsResolveError(c fiber.Ctx, err error) error {
 	case errors.Is(err, commpref.ErrInvalid):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "recipients_resolve_invalid")
 	}
-	log.Printf("recipients resolve: %v", err)
+	obslog.Printf(c.Context(), log.Default(), "recipients resolve: %v", err)
 	return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
 }
 
@@ -206,7 +207,7 @@ func (h *RecipientsResolveHandler) Resolve(c fiber.Ctx) error {
 		results = append(results, r)
 	}
 	// Counts only: never an address, a subject or a link.
-	log.Printf(`{"event":"recipients_resolve","client":%q,"scope":%q,"kind":%q,"asked":%d,"matched":%d,"allowed":%d,"inactive":%d,"opted_out":%d,"ambiguous":%d}`,
+	obslog.Printf(c.Context(), log.Default(), `{"event":"recipients_resolve","client":%q,"scope":%q,"kind":%q,"asked":%d,"matched":%d,"allowed":%d,"inactive":%d,"opted_out":%d,"ambiguous":%d}`,
 		ident.Client, category.Scope, category.Kind, len(decisions), matched, allowed,
 		counts[commpref.RecipientInactive], counts[commpref.RecipientOptedOut], counts[commpref.RecipientAmbiguous])
 	c.Set(fiber.HeaderCacheControl, "no-store")

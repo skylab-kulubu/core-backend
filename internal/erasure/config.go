@@ -17,12 +17,11 @@ import (
 
 const (
 	// DefaultAlertAfter is when an open request becomes overdue: day 20,
-	// ten days ahead of the KVKK 30-day deadline.
+	// ten days ahead of the 30-day deadline.
 	DefaultAlertAfter = 480 * time.Hour
-	// DefaultPeriodicDestructionInterval is 90 days, valid whether or not the
-	// data controller owes a retention and destruction policy (spec §6).
+	// DefaultPeriodicDestructionInterval is 90 days.
 	DefaultPeriodicDestructionInterval = 90 * 24 * time.Hour
-	// MaxPeriodicDestructionInterval is the regulation's longest period, six
+	// MaxPeriodicDestructionInterval is the longest period core accepts, six
 	// months, rounded up to whole days.
 	MaxPeriodicDestructionInterval = 184 * 24 * time.Hour
 )
@@ -71,8 +70,8 @@ var registry = []Service{
 		CommandPath: internalCommandPath, WaitAfterIdentityClosed: UngatedServiceWait},
 	{Name: "forms", Step: user.DeletionStepEraseForms, URLVar: "ACCOUNT_ERASURE_FORMS_URL", Scope: "account-erase-forms",
 		CommandPath: internalCommandPath},
-	// SkyMail, the club's shared mailbox (ADR-0100, skymail-backend): a
-	// public /v1 route guarded by its application permission (ADR 0101).
+	// SkyMail, the club's shared mailbox, requires the application's erase
+	// permission on its public /v1 route.
 	// No wait: SkyMail has an account access gate of its own
 	// (account_blocks, ACCOUNT_ACCESS_GATE_MODE=enforce by default), fed by
 	// core.account.erasure_started and by this command before it erases
@@ -118,7 +117,7 @@ type Config struct {
 	// AlertAfter is how long after creation an open request is overdue.
 	AlertAfter time.Duration
 	// PeriodicDestructionInterval is the one configured periodic-destruction
-	// period (KVKK deletion regulation art. 11). Backup and log retention caps
+	// period. Backup and log retention caps
 	// and every cleanup job this work adds take it from here.
 	PeriodicDestructionInterval time.Duration
 }

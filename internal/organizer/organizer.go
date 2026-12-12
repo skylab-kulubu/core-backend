@@ -1,6 +1,6 @@
 // Package organizer names who organizes an Event wherever it is shown
 // outside the panel: the site, the Ticket page and its PDF, the mails and
-// the certificates (Yusuf, 2026-11-23). An Event of the club's boards (YK,
+// the certificates. An Event of the club's boards (YK,
 // DK) or of ADMIN, or of no Owner team, is organized by the club itself and
 // says the club's name; any other Owner team says its code and Turkish name,
 // "WEBLAB · Web Geliştirme", as core's mails name a Team (its code alone
@@ -10,7 +10,7 @@ package organizer
 
 import "strings"
 
-// ClubName is how core names the club, everywhere (Yusuf, 2026-11-22): the
+// ClubName is how core names the club, everywhere: the
 // Ticket PDF's page head and the organizer of a club Event.
 const ClubName = "SKY LAB: Bilgisayar Bilimleri Kulübü"
 

@@ -3,13 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/coreevents"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/memberstate"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/skykit-go/events"
 )
@@ -34,7 +34,7 @@ func newCoreEvents(config eventsSettings, publishing *events.PublishConnection, 
 		return nil
 	}
 	if !members.Enabled() {
-		log.Fatalf("%s=true needs Keycloak (KEYCLOAK_URL): core reads the people it publishes about", eventsPublishEnv)
+		obslog.Fatalf("%s=true needs Keycloak (KEYCLOAK_URL): core reads the people it publishes about", eventsPublishEnv)
 	}
 	publisher := events.NewPublisher(publishing, coreevents.Exchange, eventsAppID)
 	relay := coreevents.NewRelay(pool, publisher, coreevents.RelayOptions{Logf: logf})

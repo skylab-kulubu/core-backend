@@ -199,7 +199,7 @@ func TestTeamLeaderRemove(t *testing.T) {
 	wantStatus(t, "YK on a top Team", e.removeLeader("yk", "/UYELER/ARGE/WEBLAB", "webCoord"), fiber.StatusOK, "")
 }
 
-// #227 review Y1 and S2: with delegation on a Leader group is made only by
+// With delegation on a Leader group is made only by
 // naming a Leader, Privileged's too; no Group sits under one; and no route
 // lets a Leader name a co-Leader of their own Team (a code change neither,
 // with Leaders' code changes on).

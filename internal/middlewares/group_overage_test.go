@@ -7,16 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 type stubGroups struct {
@@ -40,7 +41,7 @@ const overagePerson = "11111111-1111-1111-1111-111111111111"
 // Groups the next handler sees.
 func overageApp(groups GroupResolver, logger *log.Logger, ident authn.Identity) *fiber.App {
 	app := fiber.New()
-	app.Use(requestid.New())
+	app.Use(obs.NewHTTP(obs.HTTPOptions{Logger: slog.New(slog.DiscardHandler)}).Middleware())
 	app.Use(func(c fiber.Ctx) error {
 		if ident.ID != uuid.Nil {
 			c.Locals(authn.LocalsIdentity, ident)

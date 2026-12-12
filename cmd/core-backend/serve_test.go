@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"syscall"
@@ -408,5 +409,49 @@ func TestServeClosesAfterTheWorkersAndGivesUpAtTheDeadline(t *testing.T) {
 	}
 	if !log.has("stuck pool") {
 		t.Fatalf("the stuck close is not named: %q", log.text)
+	}
+}
+
+// stdout is the JSON log (docs/observability.md): serving writes no Fiber
+// banner there. Not parallel: it swaps os.Stdout.
+func TestServeWritesNoStartupBanner(t *testing.T) {
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = write
+	defer func() { os.Stdout = stdout }()
+
+	app := fiber.New()
+	app.Get("/ping", func(c fiber.Ctx) error { return c.SendString("pong") })
+	ln := listen(t)
+	addr := ln.Addr().String()
+	signal, stop := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() {
+		served <- serve(signal, app, ln, shutdownPlan{HTTPDrain: time.Second, Total: 2 * time.Second})
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		resp, err := http.Get("http://" + addr + "/ping")
+		if err == nil {
+			resp.Body.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("serve did not answer: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	stop()
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = stdout
+	write.Close()
+	printed, _ := io.ReadAll(read)
+	if len(printed) != 0 {
+		t.Errorf("serve wrote to stdout:\n%s", printed)
 	}
 }

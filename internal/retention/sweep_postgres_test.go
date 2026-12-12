@@ -1288,7 +1288,6 @@ func TestRenewalAnsweredByAttendanceIsAskedAgainAndThenExpires(t *testing.T) {
 	clock := time.Date(2019, 1, 10, 12, 0, 0, 0, time.UTC)
 	service := consent.NewService(pool, consent.TestConfig(bytes.Repeat([]byte{9}, 32), "https://api.example.test", "place"), nil)
 	service.SetClock(func() time.Time { return clock })
-	service.SetAsync(func(fn func()) { fn() })
 	granted, err := service.Grant(ctx, consent.Grant{Purpose: consent.PurposeEventInvitations, Email: "came.back@example.com",
 		Source: consent.SourcePlace, ClientID: "place", EmailVerified: true})
 	if err != nil || granted.Status != consent.StatusActive {

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 )
 
 // AudienceHandler serves POST /v1/audiences/resolve: who a News send goes to
@@ -33,7 +34,7 @@ func audienceError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "audience_unavailable")
 	case errors.Is(err, commpref.ErrTeamsUnavailable):
 		// The error names a status or what failed, never a person.
-		log.Printf("news audience: %v", err)
+		obslog.Printf(c.Context(), log.Default(), "news audience: %v", err)
 		c.Set(fiber.HeaderRetryAfter, "30")
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "audience_directory_unavailable")
 	case errors.Is(err, commpref.ErrUnknownTeam):
@@ -43,7 +44,7 @@ func audienceError(c fiber.Ctx, err error) error {
 	case errors.Is(err, commpref.ErrInvalid):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "audience_invalid")
 	}
-	log.Printf("news audience: %v", err)
+	obslog.Printf(c.Context(), log.Default(), "news audience: %v", err)
 	return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
 }
 
@@ -145,7 +146,7 @@ func (h *AudienceHandler) Resolve(c fiber.Ctx) error {
 	}
 	// Counts only: the answer carries addresses and names, the log never.
 	s := page.Skipped
-	log.Printf(`{"event":"news_audience","client":%q,"type":%q,"teams":%d,"kind":%q,"visibility":%q,"count_only":%t,"page":%d,"total":%d,"members":%d,"followers":%d,"not_member":%d,"not_visible":%d,"disabled":%d,"no_email":%d,"unverified":%d,"opted_out":%d,"duplicate_email":%d}`,
+	obslog.Printf(c.Context(), log.Default(), `{"event":"news_audience","client":%q,"type":%q,"teams":%d,"kind":%q,"visibility":%q,"count_only":%t,"page":%d,"total":%d,"members":%d,"followers":%d,"not_member":%d,"not_visible":%d,"disabled":%d,"no_email":%d,"unverified":%d,"opted_out":%d,"duplicate_email":%d}`,
 		ident.Client, body.Type, len(body.Teams), body.NewsKind, body.Visibility, countOnly, len(page.Items),
 		page.Counts.Total, page.Counts.Members, page.Counts.Followers,
 		s.NotMember, s.NotVisible, s.Disabled, s.NoEmail, s.Unverified, s.OptedOut, s.DuplicateEmail)

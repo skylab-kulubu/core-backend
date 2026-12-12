@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // ErrUnavailable is a frame service that cannot be reached, or answers that
@@ -81,12 +83,14 @@ func NewClient(addr string) (*Client, error) {
 	}
 	return &Client{
 		base: "http://" + addr,
-		http: &http.Client{Transport: &http.Transport{
+		// The request's traceparent and X-Request-Id go with each call
+		// (docs/observability.md).
+		http: &http.Client{Transport: obs.Transport(&http.Transport{
 			DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
 			ResponseHeaderTimeout: 2 * (DefaultTimeout + DefaultQueueWait),
 			MaxIdleConns:          2,
 			IdleConnTimeout:       30 * time.Second,
-		}},
+		})},
 	}, nil
 }
 

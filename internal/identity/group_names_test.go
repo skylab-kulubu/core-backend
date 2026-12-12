@@ -52,7 +52,7 @@ func refusal(err error) string {
 }
 
 // Every create passes the Team code rule, Privileged callers too. The
-// attacks a Leader who may create Groups would try (ticket 01) are among
+// attacks a Leader who may create Groups would try are among
 // them: a Privileged name under a team, another team's code, a deleted
 // team's code, a Leader group where none belongs.
 func TestService_CreateGroupNameRule(t *testing.T) {
@@ -226,7 +226,7 @@ func TestService_GroupNamesAfterTheDecision(t *testing.T) {
 	}
 }
 
-// With team delegation on (ticket 06; #227 review Y1) a Leader group is
+// With team delegation on a Leader group is
 // made only by naming a Leader: the Privileged routes no longer open one by
 // hand, rename a Group to one (a Sub-team to its Team's LIDERLER, above,
 // is refused), or put a Group under one. Off, they do as before.

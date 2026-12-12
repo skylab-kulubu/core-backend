@@ -1,23 +1,23 @@
 # Contact consents
 
-A contact consent (Davet onayı, ADR-0062 in `skylab-kulubu/e-skylab`) is a
-person's explicit, optional consent (KVKK art. 5/1) for one purpose:
+A contact consent (Davet onayı, [ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md) in `skylab-kulubu/e-skylab`) is a
+person's explicit, optional consent for one purpose:
 
 | Purpose | What it allows | Given through | Taken |
 |---|---|---|---|
-| `event_invitations` | invitations to SKY LAB's other events and its announcements by e-mail (aydınlatma s6 row 14, §5.14; `davet-v2`) | Guest apply, Forms, Place, Guessr, a signed-in person | yes |
-| `promotional` | mails whose main purpose is promoting a product or a service: a discount code, a company's job posting, a sale, a raffle (aydınlatma s6 row 13 b, §5.8, §5.10). A short sponsor thank-you or logo in an announcement is not promotional and needs no consent | SkyForms forms (`forms`), the first Account Center screen after signup (`signup`), Account Center's communication preferences (`self`) | yes |
+| `event_invitations` | invitations to SKY LAB's other events and its announcements by e-mail (`davet-v2`) | Guest apply, Forms, Place, Guessr, a signed-in person | yes |
+| `promotional` | mails whose main purpose is promoting a product or a service: a discount code, a company's job posting, a sale, a raffle. A short sponsor thank-you or logo in an announcement is not promotional and needs no consent | SkyForms forms (`forms`), the first Account Center screen after signup (`signup`), Account Center's communication preferences (`self`) | yes |
 | `recruitment_pool` | keeping a team application that was not accepted, to be considered in future recruitment | Forms only | **no**: every route answers `400 purpose_not_enabled` until its scope (an address, or one application) is agreed with Forms. The table already allows the value |
 | `team_page` | being shown on one's teams' public pages (2026-10-27 to 2026-10-31). Since then every member is shown unless they object, so it is no longer taken; its rows are kept as proof ([`team-page-consent.md`](team-page-consent.md)) | — | **no**: `400 purpose_not_enabled` |
-| `team_page_objection` | not an allowance: an objection to being shown on one's teams' public pages (aydınlatma s6 row 4 b, legitimate interest; [`team-page-consent.md`](team-page-consent.md)). An open grant hides the person; withdrawing it shows them again. Channel `web`, no mail route serves it | the person, for their own account, in Account Center (`self`) | yes |
+| `team_page_objection` | not an allowance: an objection to being shown on one's teams' public pages ([`team-page-consent.md`](team-page-consent.md)). An open grant hides the person; withdrawing it shows them again. Channel `web`, no mail route serves it | the person, for their own account, in Account Center (`self`) | yes |
 
 Core keeps the single record (`contact_consents`). The products write to it;
-SkyNotify reads its invitation and promotional lists only from it. Member and alumni
-announcements are not contact consents: they run on legitimate interest with
-their own opt-out, the communication preference
+SkyNotify reads its invitation and promotional lists only from it. Member
+announcements are not contact consents: a Member gets them by default and
+turns them off with the communication preference
 ([`communication-preferences.md`](communication-preferences.md)).
 
-The rules every product follows (ADR-0062): the box is **unticked**, separate
+The rules every product follows ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)): the box is **unticked**, separate
 from the aydınlatma text and never a condition of the service; staff never
 tick it for someone else; past guests are not mailed to ask for consent.
 
@@ -65,7 +65,12 @@ nothing; every invitation carries the new row's own withdraw link.
 same grant given again (the same address and purpose, still pending) mails
 it again at most once a day and three times in all (`confirmation_mails`):
 whoever types an address cannot use core to flood it. The mail greets nobody
-by name: whoever typed the address may have typed any name with it.
+by name: whoever typed the address may have typed any name with it. It is
+written into the mail outbox in the grant's own transaction and sent from
+there under an Idempotency-Key, retried while SkyNotify is down
+([mail-outbox.md](mail-outbox.md)); a grant confirmed, ended or erased
+before it went gets none. Its link works until 30 days after the mail was
+asked for (`confirmation_sent_at`).
 
 **Known behaviour: the cap is per grant.** Ticking the box, withdrawing,
 and ticking it again in a product records a new pending grant each time,
@@ -116,7 +121,7 @@ only Keycloak holds. A withdraw link therefore ends all of them:
   address and the own grant of every account holding it (core's `email` or
   `school_email`, or Keycloak's Personal e-mail,
   `GET /users?q=personalEmail:…`; never the Club e-mail, the club's
-  `info@` box, ADR-0100). A grant for another address of that
+  `info@` box, [ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)). A grant for another address of that
   account mails another mailbox and is left to its own link. An ended
   address grant keeps only its HMAC, so its link then reaches accounts by
   core's row alone.
@@ -139,9 +144,7 @@ agent or name is kept.
 the versions below; a new wording is a new version here and in
 `internal/consent` (`purposes`, `texts`), released before the products show
 it. The codes are the versions ("Sürüm") of the Açık Rıza Metni, published
-at <https://yildizskylab.com/acik-riza-metni.pdf> (source: sky_lab_genel
-`notes/hukuki/acik-riza-metni-YAYIN-2026-10-25.md`, from the approved draft
-`notes/hukuki/acik-riza-metni-20261024-taslak.md`):
+at <https://yildizskylab.com/acik-riza-metni.pdf>:
 
 | Version | Purpose | Box text (Turkish, as shown next to the box, with links to the Açık Rıza Metni and the aydınlatma) |
 |---|---|---|
@@ -154,7 +157,7 @@ at <https://yildizskylab.com/acik-riza-metni.pdf> (source: sky_lab_genel
 A changed wording is a new version here and in a new edition of the
 published text. `alim-havuzu-v1` is not in the published text; it gets there
 before its purpose is enabled. `ekip-sayfasi-v1` is not in it either: the
-switch shows the whole text where the consent is taken (aydınlatma s6 §6),
+switch shows the whole text where the consent is taken,
 and a new edition of the published text may add it. A grant that names no version is recorded on
 the newest one of its purpose. `davet-v1` (the invitations alone, from an
 earlier draft that was never published) is no longer taken: a grant naming it
@@ -164,7 +167,7 @@ still shows it, and SkyNotify reads the version of each grant in the audience
 (`textVersion`): a `davet-v1` grant is for invitations, not for
 announcements.
 
-**The promotional consent (aydınlatma s6 §5.8).** One grant per person
+**The promotional consent.** One grant per person
 and mailbox, whichever box gave it: the form, the signup screen or the
 preferences. A product shows the box only while `lookup` (or the person's
 own list) has no open grant for the address, and an unticked box records
@@ -181,7 +184,7 @@ records a second row; any withdrawal still ends both. A withdrawal asked by
 mail to info@yildizskylab.com is staff's ("Withdrawal by mail", below). An
 ended grant is kept 3 years as proof (`consent_proof`), then deleted.
 
-**Withdrawal by mail (aydınlatma s6 §6).** Every consent may also be
+**Withdrawal by mail.** Every consent may also be
 withdrawn by writing to info@yildizskylab.com. Staff carry it out on the
 server, inside the core container, with the address on standard input so
 that it is in no argument, process list, shell history or log:
@@ -224,10 +227,10 @@ nothing, so it never ends as `expired`.
 | 60 days after the question without a renewal or check-in | the retention sweep ends the grant as `expired` |
 | a check-in after the question | answers it as the link would: the question is void (`consent.RenewalQuestionSQL`), the audience no longer shows it, the grant never expires on it, and 3 years after that check-in the grant is due and asked again |
 | ended (withdrawn, expired or superseded) | the address is cleared at once; the retention sweep deletes a grant that was once confirmed 3 years after its end (one never confirmed on the pending schedule, above) |
-| account erasure | every row of the person is deleted, open or ended: their account's and those given for any of their addresses, Keycloak's included (step `erase_contact_consents`, right after the logout and before the services, so no invitation goes out while a service holds the saga); there is no suppression list (ADR-0051 decision 4) |
+| account erasure | every row of the person is deleted, open or ended: their account's and those given for any of their addresses, Keycloak's included (step `erase_contact_consents`, right after the logout and before the services, so no invitation goes out while a service holds the saga); there is no suppression list ([ADR 0051](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0051-core-orchestrates-cross-service-erasure.md)) |
 
 The rows marked "retention sweep" are the periodic destruction run's
-(ADR-0062, [`retention-sweep.md`](retention-sweep.md): `consent_pending`,
+([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md), [`retention-sweep.md`](retention-sweep.md): `consent_pending`,
 `consent_renewal_unanswered`, `consent_proof`); it reads
 `consent.RenewalAnchorSQL`, `PendingTTL`, `RenewalAnswerWindow` and
 `ProofRetention`. A note on `consent_renewal_unanswered`'s version is in
@@ -239,11 +242,10 @@ before the sweep runs.
 A check-in is the attendance: the person's own Tickets, or the guest Tickets
 of the address.
 
-**Against the proposal's column list** (`.scratch/data-lifecycle/saklama-sureleri-onerisi.md`
-§7.2): `email_normalized` is `email` (normalized, open grants only) plus
+**Against the retention proposal's column list:** `email_normalized` is `email` (normalized, open grants only) plus
 `email_hmac`; `given_at` is `granted_at`; `withdrawn_at` is `ended_at` with
 `ended_reason`; `ended_reason` has no `account_erased`, because erasure
-deletes the rows (ADR-0062); `last_event_at` is not stored but read from the
+deletes the rows ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)); `last_event_at` is not stored but read from the
 check-ins when it is needed (`RenewalAnchorSQL`), so it cannot drift; source
 `account_center` is `self` with the app's client in `client_id`. Added:
 `user_id` (a person's own grant), `confirmed_at`/`confirmed_via` (double
@@ -333,7 +335,7 @@ role of the `core` client, whose client is mapped to a source in
   an address no open grant mails is absent. It counts the grants given for
   the address and the own grant of an active account with it. Place and
   Guessr read it for whether a player's address may be kept past the event
-  (ADR-0062). It runs as one query of equality joins (500 addresses take a
+  ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). It runs as one query of equality joins (500 addresses take a
   few milliseconds at 3,000 accounts and grants) and stops after ten
   seconds.
 

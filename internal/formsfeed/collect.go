@@ -217,7 +217,7 @@ func (p *Puller) keepCollected(ctx context.Context, rs *Respondents, eventID uui
 	// Forms' named guest keeps the mappings for the details alone.
 	respondents, unresolved := ResolveRespondents(item.UserID, guest, item.Answers, mappings)
 	if unresolved != "" {
-		// K3: why the mapping gives no guest, for the panel's counts.
+		// Why the mapping gives no guest, for the panel's counts.
 		return MappedGuestProblem(mappings[0], item.Answers), nil
 	}
 	if len(respondents) == 0 || respondents[0].Source == RespondentNobody {

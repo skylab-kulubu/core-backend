@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// AttendanceStatus is a person's status at a meeting (ADR 0096 karar 4).
+// AttendanceStatus is a person's status at a meeting (ADR 0096).
 type AttendanceStatus string
 
 const (
@@ -388,7 +388,7 @@ func (s *PostgresStore) Mine(ctx context.Context, userID uuid.UUID, meetings []u
 	return rowsOut, noticesOut, notices.Err()
 }
 
-// Rate is a person's attendance in one Team and Season (ADR 0096 karar 4):
+// Rate is a person's attendance in one Team and Season (ADR 0096):
 // (Present + Late) / (Present + Late + Absent); Excused is left out; nil
 // with nothing to divide.
 type Rate struct {

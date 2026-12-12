@@ -9,7 +9,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/feedback"
 )
 
-// A Ticket's feedback links (ticket 12): the mail's link for each invite
+// A Ticket's feedback links: the mail's link for each invite
 // while its target still takes it; answered ones stay, marked.
 func TestPostgresTicketLinks(t *testing.T) {
 	d := newInviteDB(t)

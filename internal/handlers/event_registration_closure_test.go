@@ -13,7 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// Registration closure (ADR 0066 addendum 2026-10-19, ticket 12): applying
+// Registration closure (ADR 0066): applying
 // closed by hand or by a deadline, apart from the status.
 
 var (
@@ -119,7 +119,7 @@ func TestRegistrationClosureRefusesSelfApplyOnly(t *testing.T) {
 		if !tc.open {
 			wantStatus, wantCode = fiber.StatusConflict, "registration_closed"
 		}
-		// A cancelled Event says so first, to everyone (ticket 04).
+		// A cancelled Event says so first, to everyone.
 		if tc.ev.Status == event.StatusCancelled {
 			wantCode = "event_cancelled"
 		}
@@ -146,8 +146,7 @@ func TestRegistrationClosureRefusesSelfApplyOnly(t *testing.T) {
 		if status, body := sendEventJSON(t, leader, fiber.MethodPost, path+"/applications/me", ""); status != wantStatus || (wantCode != "" && body["code"] != wantCode) {
 			t.Errorf("%s editor's own: %d %v", tc.name, status, body)
 		}
-		// The operator of a cancelled Event adds nobody, not a guest either
-		// (review B2).
+		// The operator of a cancelled Event adds nobody, not a guest either.
 		if tc.ev.Status == event.StatusCancelled {
 			if status, body := sendEventJSON(t, leader, fiber.MethodPost, path+"/applications/guest", closureGuestBody("panel-misafir@example.com")); status != fiber.StatusConflict || body["code"] != "event_cancelled" {
 				t.Errorf("%s panel guest: %d %v", tc.name, status, body)
@@ -184,7 +183,7 @@ func TestRegistrationClosureIsWrittenByPatch(t *testing.T) {
 		closed any
 	}{
 		{`{"registrationClosed":true}`, fiber.StatusOK, false, true},
-		// Another field leaves the closure as it is (ticket 13).
+		// Another field leaves the closure as it is.
 		{`{"name":"Gecekodu 2"}`, fiber.StatusOK, false, true},
 		{`{"registrationClosed":null}`, fiber.StatusBadRequest, nil, nil},
 		{`{"registrationClosed":false}`, fiber.StatusOK, true, false},

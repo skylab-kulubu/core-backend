@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/media"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 )
 
 // contentStreamTimeout bounds how long one open of a read link may stream.
@@ -140,12 +142,15 @@ func (h *MediaHandler) Content(c fiber.Ctx) error {
 	c.Set(fiber.HeaderXContentTypeOptions, "nosniff")
 	c.Set(fiber.HeaderCacheControl, "private, no-store")
 	c.Set(fiber.HeaderContentSecurityPolicy, "default-src 'none'; sandbox")
+	// The stream is read after the handler returns: the request's context,
+	// for the log line's ids, is taken now.
+	logf := privateLogf(c.Context(), h.logf)
 	return c.SendStream(&streamBody{body: content.Body, close: func() error {
 		cancel()
 		return content.Body.Close()
 	}, failed: func(err error) {
 		// The status is sent: the client only sees the download end short.
-		h.logf("private media: GET /v1/media/%s/content: the stream ended early: %v", id, err)
+		logf("private media: GET /v1/media/%s/content: the stream ended early: %v", id, err)
 	}}, int(content.Size))
 }
 
@@ -201,9 +206,20 @@ func attachmentDisposition(name string) string {
 	return b.String()
 }
 
-// privateProblem answers the errors of private Media and read links.
+// privateLogf is logf, or without one (production) the default logger with
+// ctx's request and trace ids (obslog).
+func privateLogf(ctx context.Context, logf func(string, ...any)) func(string, ...any) {
+	if logf != nil {
+		return logf
+	}
+	return func(format string, args ...any) { obslog.Printf(ctx, log.Default(), format, args...) }
+}
+
+// privateProblem answers the errors of private Media and read links. Nil
+// logf is the default logger with the request's ids (privateLogf).
 // handled is false for any other error.
 func privateProblem(c fiber.Ctx, err error, logf func(string, ...any)) (handled bool, _ error) {
+	logf = privateLogf(c.Context(), logf)
 	switch {
 	case errors.Is(err, media.ErrPrivateUnavailable):
 		// The error names OpenBao's answer (the mount and key when they are

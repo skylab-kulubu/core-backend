@@ -22,7 +22,7 @@ func (e *delegationEnv) preview(as, path, parent string) (rawResponse, identity.
 	return got, out
 }
 
-// K4: a Sub-team moves under another Team when the caller manages both
+// A Sub-team moves under another Team when the caller manages both
 // sides: the Team it leaves strictly and the one it joins. Privileged moves
 // any Team, a top one to another area. A team.move row with the path and
 // the parent before and after.
@@ -89,7 +89,7 @@ func TestTeamMove(t *testing.T) {
 	}
 }
 
-// The rules hold for Privileged too (SPEC §7; review of #227, Y4): no
+// The rules hold for Privileged too (SPEC §7): no
 // cycle, no Leader group or Group outside the Teams as a parent, nothing
 // from, to or into a Privileged root, the structure limits.
 func TestTeamMoveRules(t *testing.T) {
@@ -174,8 +174,8 @@ func TestTeamMovePreview(t *testing.T) {
 	got, _ = e.preview("member", "/UYELER/ARGE/WEBLAB/BACK", "/UYELER/ARGE/WEBLAB/FRONT")
 	wantStatus(t, "a member", got, fiber.StatusForbidden, "")
 	// A Privileged reader (DK) previews as the move decides, by the write
-	// permission: no Leader, refused; a Leader too, by the Leader's rules
-	// (#324 review 07-1).
+	// permission: no Leader, refused; a Leader too, by the Leader's
+	// rules.
 	dk := func(as string) rawResponse {
 		groups := []string{"/UYELER/DK"}
 		if as == "webLeader" {
@@ -222,7 +222,7 @@ func TestTeamMovePreviewNeedsTheSourceStrictly(t *testing.T) {
 	wantStatus(t, "their own Team", got, fiber.StatusForbidden, "")
 }
 
-// A move keeps the role placement rule as a rename does (#324 review 07-2):
+// A move keeps the role placement rule as a rename does:
 // a top Team's app role does not go under another Team, where a Sub-team
 // maps none; the preview says so too. To another area it stays a top Team.
 func TestTeamMoveKeepsRolePlacement(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 
 // Account erasure deletes the person's feedback invites: their own
 // Tickets' and their addresses' guest Tickets'. Other people's stay, and so
-// do the counts (etkinlik geri bildirim formu, ticket 04).
+// do the counts.
 func TestAnonymizationDeletesTheFeedbackInvites(t *testing.T) {
 	pool := testpostgres.Start(t)
 	ctx := context.Background()

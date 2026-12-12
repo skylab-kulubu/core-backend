@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // The attendee import (docs/attendee-import.md):
@@ -179,7 +180,7 @@ func (h *TicketHandler) logImport(c fiber.Ctx, eventID uuid.UUID, r ticket.Impor
 		EventID       string               `json:"event_id"`
 		Summary       ticket.ImportSummary `json:"summary"`
 		Mail          string               `json:"mail"`
-	}{"attendees_imported", requestid.FromContext(c), eventID.String(), r.Summary, r.Mail}); err == nil {
-		h.logger.Print(string(line))
+	}{"attendees_imported", obs.RequestID(c), eventID.String(), r.Summary, r.Mail}); err == nil {
+		obslog.Print(c.Context(), h.logger, string(line))
 	}
 }

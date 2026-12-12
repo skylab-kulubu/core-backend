@@ -100,10 +100,9 @@ const (
 	DeletionStepEraseSkyNotify DeletionStep = "erase_skynotify"
 	DeletionStepEraseCMS       DeletionStep = "erase_cms"
 	DeletionStepEraseForms     DeletionStep = "erase_forms"
-	// DeletionStepEraseSkyMail is SkyMail's, the club's shared mailbox
-	// (ADR-0100): not the notification service, whose step was called
-	// erase_skymail until it became SkyNotify (ADR 0091; those rows were
-	// renamed to erase_skynotify).
+	// DeletionStepEraseSkyMail now belongs to the club's shared mailbox.
+	// The notification service previously used the same step name.
+	// Its checkpoints moved to erase_skynotify when it became SkyNotify.
 	DeletionStepEraseSkyMail DeletionStep = "erase_skymail"
 )
 

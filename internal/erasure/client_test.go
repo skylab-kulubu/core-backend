@@ -544,8 +544,8 @@ func TestClientUnexpectedStatusIsAnOrdinaryRetry(t *testing.T) {
 	}
 }
 
-// Each service has its own command path: SkyNotify's and SkyMail's are
-// public /v1 routes (ADR 0101), the CMS's and Forms' stay /internal.
+// SkyNotify and SkyMail expose public /v1 routes. The CMS and Forms
+// keep their command paths under /internal.
 func TestClientSendsEachServiceItsCommandPath(t *testing.T) {
 	t.Parallel()
 

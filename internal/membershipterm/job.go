@@ -429,7 +429,7 @@ func (s *Service) expire(ctx context.Context, run *Run, apply bool, terms []Term
 
 // remove takes the holders of the terms due (Term.RemovalDue: marked
 // expired, RemoveAfter past the end and the mark) out of their Groups
-// (ADR-0078 karar 3, Yusuf 2026-11-24): through identity's system removal,
+// (ADR-0078): through identity's system removal,
 // one at a time, each recorded as member.remove by the system
 // (teamaudit.SystemTermRemoval), mailed to the holder and, for a
 // Privileged Group, noticed to ADMIN and that root (the member route's

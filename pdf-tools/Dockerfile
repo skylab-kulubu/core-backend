@@ -5,7 +5,7 @@
 # It runs as a non-root user (10001) that can write only to /tmp; everything
 # else in the image is root's. Run it with a read-only root filesystem and a
 # tmpfs /tmp (README.md lists the settings).
-FROM --platform=linux/amd64 python:3.12-slim-trixie AS base
+FROM --platform=linux/amd64 python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \

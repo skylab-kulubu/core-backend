@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Scenario 8 — a deleted person signs in again with YTÜ (ticket 08's gate): p1, erased in
+# Scenario 8 — a deleted person signs in again with YTÜ: p1, erased in
 # scenario 1, comes back through the fake OBS identity provider. Keycloak opens a new account
 # with a new sub; the old marker does not block it; nothing links it to the old data.
 

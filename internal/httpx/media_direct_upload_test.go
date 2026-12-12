@@ -72,7 +72,7 @@ type directEnv struct {
 	clock   *manualClock
 	limiter *media.DirectUploadLimiter
 	// singleStep is the single-step upload budget: Direct upload never
-	// touches it (decision Q23).
+	// touches it.
 	singleStep *media.UploadLimiter
 }
 
@@ -658,7 +658,7 @@ func TestDirectUploadRefusalsHTTP(t *testing.T) {
 }
 
 // Direct upload has its own budget, apart from single-step uploads
-// (decision Q23: the product that grants a Direct upload limits it, and
+// (the product that grants a Direct upload limits it, and
 // core is that product for the uploads it starts): a few uploads open at
 // once, and a volume of declared bytes per rolling day. A file refused at
 // completion stays charged, as a single-step refusal does, so refused 2 GiB

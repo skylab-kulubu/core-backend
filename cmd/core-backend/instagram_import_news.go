@@ -22,8 +22,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// The import's parts (-part): the Events (ticket 03) and the News (ticket
-// 19), run one after the other with the same plan and package.
+// The import's parts (-part): the Events and the News,
+// run one after the other with the same plan and package.
 const (
 	instagramImportPartEvents = "events"
 	instagramImportPartNews   = "news"
@@ -197,7 +197,7 @@ func instagramSleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// instagramNewsCommand imports the plan's News (ticket 19). It prints
+// instagramNewsCommand imports the plan's News. It prints
 // counts and ids only, never a title, a text or a name.
 func instagramNewsCommand(ctx context.Context, o instagramImportOptions, out io.Writer, deps instagramNewsDeps) int {
 	runAt := deps.Now().UTC()

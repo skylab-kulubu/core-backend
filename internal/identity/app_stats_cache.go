@@ -8,8 +8,8 @@ import (
 )
 
 // appStatsTTL is how long the app assignment list keeps a Group's counts
-// (how many Groups are below it, how many enabled people it and they hold;
-// ekip-yetkileri ticket 15, T4). Every row of a Group walks its subtree, two
+// (how many Groups are below it, how many enabled people it and they
+// hold). Every row of a Group walks its subtree, two
 // Keycloak reads a Group, so a list of SkyForms on every top Team would
 // read most of the Group tree on each opening. A membership or role mapping
 // change through core drops what is kept at once; one made in Keycloak's

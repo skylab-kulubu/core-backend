@@ -7,7 +7,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 )
 
-// Every Group's membership is mailed (Yusuf, 2026-10-12); the kind picks the
+// Every Group's membership is mailed; the kind picks the
 // template: a team's, a Privileged Group's or any other Group's.
 func TestKindOf(t *testing.T) {
 	t.Parallel()

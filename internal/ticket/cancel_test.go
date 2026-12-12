@@ -70,8 +70,8 @@ func (e *cancelEnv) cancel(t *testing.T, id uuid.UUID) ticket.Ticket {
 	return got
 }
 
-// Who may cancel and restore: exactly who may edit the Event (Yusuf,
-// 2026-11-24). The owning team's Leader, Privileged (YK; event:manage in the
+// Who may cancel and restore: exactly who may edit the Event. The owning
+// team's Leader, Privileged (YK; event:manage in the
 // roles mode) and, on a GECEKODU Event, a GECEKODU member. DK reads only; an
 // ordinary member, the holder, another team's people, a GECEKODU member on
 // another team's Event and ticket:manage alone may not.
@@ -459,7 +459,7 @@ func TestRegisteringAgainReopensACancelledTicket(t *testing.T) {
 		if got, _ := e.store.Get(ctx, before.ID); got.StatusOf() != ticket.StatusCancelled {
 			t.Fatalf("an operator's cancellation was undone: %+v", got)
 		}
-		// A Ticket Forms' own decline cancelled before K6 (2026-11-25; a
+		// A Ticket Forms' own decline cancelled before 2026-11-25 (a
 		// decline marks since), then its answer's acceptance: reopened.
 		answer := acceptedGuest(formID, "Grace", "Hopper", "grace@example.com")
 		if _, err := e.svc.RecordFormResponse(ctx, formsService, answer); err != nil {

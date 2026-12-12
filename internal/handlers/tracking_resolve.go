@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 )
 
 // TrackingResolvePath is where SkyNotify asks whom a send may track (hub
@@ -38,13 +39,13 @@ func trackingResolveError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "tracking_resolve_unavailable")
 	case errors.Is(err, commpref.ErrTeamsUnavailable):
 		// The error names a status or what failed, never a person.
-		log.Printf("tracking resolve: %v", err)
+		obslog.Printf(c.Context(), log.Default(), "tracking resolve: %v", err)
 		c.Set(fiber.HeaderRetryAfter, "30")
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "tracking_resolve_directory_unavailable")
 	case errors.Is(err, commpref.ErrInvalid):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "tracking_resolve_invalid")
 	}
-	log.Printf("tracking resolve: %v", err)
+	obslog.Printf(c.Context(), log.Default(), "tracking resolve: %v", err)
 	return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
 }
 
@@ -141,7 +142,7 @@ func (h *TrackingResolveHandler) Resolve(c fiber.Ctx) error {
 		results = append(results, r)
 	}
 	// Counts only: never a subject.
-	log.Printf(`{"event":"tracking_resolve","client":%q,"mode":%q,"asked":%d,"allowed":%d,"inactive":%d,"tracking_off":%d}`,
+	obslog.Printf(c.Context(), log.Default(), `{"event":"tracking_resolve","client":%q,"mode":%q,"asked":%d,"allowed":%d,"inactive":%d,"tracking_off":%d}`,
 		ident.Client, h.svc.TrackingMode(), len(decisions), allowed,
 		counts[commpref.TrackingInactive], counts[commpref.TrackingOff])
 	c.Set(fiber.HeaderCacheControl, "no-store")

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Scenario 10 — Keycloak's admin and user events after the saga (ticket 09's evidence, taken in
+# Scenario 10 — Keycloak's admin and user events after the saga (the evidence, taken in
 # this harness with production's event settings: user events 30 days, admin event details on).
 # It records which event carries which personal field for every erased person; it does not
-# decide the remedy (ticket 09). PASS means the evidence was taken; the finding is a note.
+# decide the remedy. PASS means the evidence was taken; the finding is a note.
 
 scenario_10() {
   local p subject out=$EVIDENCE/s10-keycloak-events.tsv events with_pii=0 delete_rep total=0

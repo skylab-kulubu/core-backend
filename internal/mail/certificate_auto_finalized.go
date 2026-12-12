@@ -2,25 +2,26 @@ package mail
 
 import (
 	"context"
-	"strings"
 )
 
 // DefaultCertificateAutoFinalizedTemplateKey is the SkyNotify template that
 // tells an Event's publisher its attendance closed by itself
-// (docs/certificate-rule.md, S6). Variables FirstName, EventName, EventId,
+// (docs/certificate-rule.md). Variables FirstName, EventName, EventId,
 // CertificateCount (the certificates queued) and OwnerTeam (the organizer
 // as the club shows it).
 const DefaultCertificateAutoFinalizedTemplateKey = "core.certificate-auto-finalized"
 
 const kindCertificateAutoFinalized = "certificate_auto_finalized"
 
-// CertificateAutoFinalized posts the mail by template key, as the
-// certificate mail goes: nothing is told to the caller, a refusal is warned
-// about in the log. An empty key (SKYNOTIFY_CERTIFICATE_AUTO_FINALIZED_TEMPLATE_KEY="")
-// turns it off.
-func (s *SkyNotify) CertificateAutoFinalized(ctx context.Context, recipientEmail, fullName string, vars map[string]string) {
-	if s == nil || strings.TrimSpace(recipientEmail) == "" {
-		return
+// CertificateAutoFinalizedMail posts the mail by template key under
+// idempotencyKey, the same on every try of one row of core's mail outbox
+// (docs/mail-outbox.md), and reports what SkyNotify answered, as
+// ConsentConfirmationMail does. An empty key
+// (SKYNOTIFY_CERTIFICATE_AUTO_FINALIZED_TEMPLATE_KEY="") turns it off:
+// ErrTemplateUnconfigured.
+func (s *SkyNotify) CertificateAutoFinalizedMail(ctx context.Context, idempotencyKey, recipientEmail, fullName string, vars map[string]string) error {
+	if s == nil {
+		return ErrTemplateUnconfigured
 	}
-	s.send(ctx, kindCertificateAutoFinalized, template{key: strings.TrimSpace(s.CertificateAutoFinalizedTemplateKey)}, recipientEmail, fullName, vars)
+	return s.keyedByTemplateKey(ctx, kindCertificateAutoFinalized, idempotencyKey, s.CertificateAutoFinalizedTemplateKey, recipientEmail, fullName, vars)
 }

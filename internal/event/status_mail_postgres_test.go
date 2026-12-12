@@ -12,8 +12,7 @@ import (
 )
 
 // The status mails are queued with the cancellation and its undoing, in
-// their own write, and the queue claims, records, retries and finishes them
-// (ticket 14).
+// their own write, and the queue claims, records, retries and finishes them.
 func TestPostgresStatusMailQueue(t *testing.T) {
 	pool := testpostgres.Start(t)
 	ctx := context.Background()

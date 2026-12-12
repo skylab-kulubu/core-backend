@@ -282,6 +282,6 @@ through `OBS` gets a new `sub` (account-erasure ticket 10). The old-JWT matrix
 then runs in production with a throwaway test account, and the
 identity-service owner approves (ticket 11). No production clone is built.
 Enablement is also blocked on the ingress/APM redaction validation above and
-the erase endpoints of every service, Forms' and SkyMail's included (ADR-0051): the
+the erase endpoints of every service, including Forms and SkyMail. The
 worker does not start without every service URL. This implementation does not
 enable the flag or deploy production.

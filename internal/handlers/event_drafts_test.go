@@ -20,7 +20,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// Draft visibility (ADR 0066, ticket 03, decisions of 2026-10-19): a draft
+// Draft visibility (ADR 0066): a draft
 // exists only for who may edit it and for a Privileged reader (DK), who only
 // reads it. These tests walk every read and write path for each kind of
 // caller, on a draft and on a published Event.
@@ -349,8 +349,8 @@ func TestDraftWrites(t *testing.T) {
 		{"apply me", fiber.MethodPost, "/v1/events/" + draft + "/applications/me", "", map[string]want{
 			"editor": registration, "DK": registration, "signed out": {status: fiber.StatusUnauthorized},
 		}},
-		// The editor adds a guest from the panel, as a person (K5,
-		// 2026-11-22); DK, who only reads, gets 403 as for a person.
+		// The editor adds a guest from the panel, as a person;
+		// DK, who only reads, gets 403 as for a person.
 		{"apply guest", fiber.MethodPost, "/v1/events/" + draft + "/applications/guest", guest, map[string]want{
 			"editor": {status: fiber.StatusCreated}, "DK": {status: fiber.StatusForbidden},
 		}},

@@ -7,10 +7,11 @@ import (
 	"log"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // GroupResolver answers the Group paths of a person whose token carries the
@@ -87,7 +88,7 @@ func logGroupOverage(logger *log.Logger, c fiber.Ctx, outcome string, paths int,
 		Error         string `json:"error,omitempty"`
 	}{
 		Event:         "group_overage",
-		CorrelationID: requestid.FromContext(c),
+		CorrelationID: obs.RequestID(c),
 		Outcome:       outcome,
 		Paths:         paths,
 	}
@@ -95,6 +96,6 @@ func logGroupOverage(logger *log.Logger, c fiber.Ctx, outcome string, paths int,
 		event.Error = err.Error()
 	}
 	if payload, marshalErr := json.Marshal(event); marshalErr == nil {
-		logger.Print(string(payload))
+		obslog.Print(c.Context(), logger, string(payload))
 	}
 }

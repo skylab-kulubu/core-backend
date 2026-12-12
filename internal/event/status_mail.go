@@ -11,7 +11,7 @@ import (
 )
 
 // StatusMailKind is what a status mail tells an Event's Ticket holders
-// (ADR 0066 addendum 2026-10-19, decision 1; ticket 14).
+// (ADR 0066).
 type StatusMailKind string
 
 const (

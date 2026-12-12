@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"github.com/skylab-kulubu/skykit-go/obs"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -99,9 +100,12 @@ func NewKeycloak(cfg KeycloakConfig) *Keycloak {
 	// resty's client, which gocloak sends every request through, has no
 	// timeout of its own.
 	gc.RestyClient().SetTimeout(timeout)
+	// Each call carries the request's traceparent and X-Request-Id
+	// (docs/observability.md).
+	gc.RestyClient().SetTransport(obs.Transport(gc.RestyClient().GetClient().Transport))
 	k := &Keycloak{
 		timeout:         timeout,
-		http:            &http.Client{Timeout: timeout},
+		http:            &http.Client{Timeout: timeout, Transport: obs.Transport(nil)},
 		gc:              gc,
 		adminBase:       base,
 		realm:           realm,
@@ -1047,7 +1051,7 @@ func (k *Keycloak) GetUser(ctx context.Context, id uuid.UUID) (Person, error) {
 // the person besides the Primary e-mail (`email`): the School e-mail and the
 // Personal e-mail. The Club e-mail (`clubEmail`) is left out on purpose: it
 // is the club's info@ box, no service keeps data by it, and SkyMail releases
-// it on erasure (ADR-0100, 2026-12-03 addendum item 8).
+// it on erasure (ADR-0100).
 var erasureAddressAttributes = []string{"schoolEmail", "personalEmail"}
 
 // UserAddresses reads, without changing anything, every address Keycloak holds
@@ -1600,7 +1604,7 @@ func (k *Keycloak) SetGroupClientRoles(ctx context.Context, groupID string, role
 			if _, ok := haveKeys[key]; ok {
 				continue
 			}
-			// Keycloak administration is never given through core (K3);
+			// Keycloak administration is never given through core;
 			// the service refuses it first with keycloak_admin_role.
 			if clientID == KeycloakAdminClient {
 				return ErrForbidden
@@ -1652,7 +1656,7 @@ func (k *Keycloak) RemoveGroupClientRole(ctx context.Context, groupID string, ro
 
 // groupClientRole maps role to the Group by its id (add) or takes it off.
 func (k *Keycloak) groupClientRole(ctx context.Context, groupID string, role ClientRole, add bool) error {
-	// Keycloak administration is never given through core (K3); the
+	// Keycloak administration is never given through core; the
 	// service refuses it first with keycloak_admin_role.
 	if add && role.ClientID == KeycloakAdminClient {
 		return ErrForbidden
@@ -1692,7 +1696,7 @@ func (k *Keycloak) UserExtraRoles(ctx context.Context, userID uuid.UUID) ([]Clie
 }
 
 func (k *Keycloak) AddUserExtraRole(ctx context.Context, userID uuid.UUID, role ClientRole) error {
-	// Keycloak administration is never given through core (K3); the
+	// Keycloak administration is never given through core; the
 	// service refuses it first with keycloak_admin_role.
 	if role.ClientID == KeycloakAdminClient {
 		return ErrForbidden

@@ -7,14 +7,15 @@ import (
 	"log"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/editablesites"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/news"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // EditableSitesSource answers the sites a person may edit in the CMS and
@@ -227,7 +228,7 @@ func (h *CapabilitiesHandler) expiredMemberships(c fiber.Ctx, p authz.Principal)
 	expired, err := h.expired.ExpiredFor(c.Context(), userID)
 	if err != nil {
 		if h.logger != nil {
-			h.logger.Printf(`{"event":"expired_management_memberships","correlation_id":%q,"outcome":"unavailable"}`, requestid.FromContext(c))
+			obslog.Printf(c.Context(), h.logger, `{"event":"expired_management_memberships","correlation_id":%q,"outcome":"unavailable"}`, obs.RequestID(c))
 		}
 		return out
 	}
@@ -293,7 +294,7 @@ func (h *CapabilitiesHandler) logRead(c fiber.Ctx, eventName, countKey string, c
 		Sites         *int   `json:"sites,omitempty"`
 		Teams         *int   `json:"teams,omitempty"`
 		Error         string `json:"error,omitempty"`
-	}{Event: eventName, CorrelationID: requestid.FromContext(c), Outcome: "fetched"}
+	}{Event: eventName, CorrelationID: obs.RequestID(c), Outcome: "fetched"}
 	if countKey == "teams" {
 		event.Teams = &count
 	} else {
@@ -304,6 +305,6 @@ func (h *CapabilitiesHandler) logRead(c fiber.Ctx, eventName, countKey string, c
 		event.Error = err.Error()
 	}
 	if payload, marshalErr := json.Marshal(event); marshalErr == nil {
-		h.logger.Print(string(payload))
+		obslog.Print(c.Context(), h.logger, string(payload))
 	}
 }

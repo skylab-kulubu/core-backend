@@ -22,7 +22,7 @@ var (
 )
 
 // FormAccess tells whether a person may see a form in Forms: its owner, an
-// editor or a viewer there (Yusuf, 2026-11-26). Linking a form to an Event
+// editor or a viewer there. Linking a form to an Event
 // gathers every answer of it with core's own service account
 // (docs/form-respondents.md), so a form the person cannot see in Forms is
 // never linked. formsfeed.FormAccess implements it.

@@ -4,15 +4,16 @@ import (
 	"bytes"
 	"context"
 	"log"
+	"log/slog"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/accessgate"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 type loggingGate struct{ decision accessgate.Decision }
@@ -26,7 +27,7 @@ func TestAccessGateLogsDecisionWithCorrelationIDWithoutAccountMaterial(t *testin
 	logger := log.New(&output, "", 0)
 	subjectID := uuid.MustParse("11111111-1111-1111-1111-111111111111")
 	app := fiber.New()
-	app.Use(requestid.New())
+	app.Use(obs.NewHTTP(obs.HTTPOptions{Logger: slog.New(slog.DiscardHandler)}).Middleware())
 	app.Use(func(c fiber.Ctx) error {
 		c.Locals(authn.LocalsIdentity, authn.Identity{ID: subjectID})
 		return c.Next()

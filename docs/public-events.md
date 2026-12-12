@@ -1,8 +1,7 @@
 # Public Event reads: the past list and the calendar feed
 
 The club site's Etkinlikler page and the teams' sites read the Events here
-without a sign-in. Content platform ticket 04 (spec
-`.scratch/icerik-platformu/spec.md`, hub); the site's page is ticket 05.
+without a sign-in.
 
 Two reads, both answering what anyone may see and the **same to anyone**,
 signed in or out (the public view: what `GET /v1/events` answers signed out):
@@ -27,7 +26,7 @@ active ones, oldest first, no paging), which this page does not change.
 | undated (no start, no end: it never ends) | never | never |
 | no start, an end | yes, ordered by its end | no (a calendar entry needs a start) |
 
-"Ended" is core's one rule (`EndsAt`, ADR 0066): the end date, or a day after
+"Ended" is core's one rule (`EndsAt`, [ADR 0066](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0066-event-status-is-stored-and-copies-start-as-drafts.md)): the end date, or a day after
 the start when there is no end. Nothing is stored for it.
 
 A cancelled Event is not hidden: the site shows it with "İptal edildi" and its
@@ -104,7 +103,7 @@ to: `https://api.yildizskylab.com/v1/public/events.ics`, a team's
 | `STATUS` | `CONFIRMED`, or `CANCELLED` |
 
 No `ORGANIZER`, `ATTENDEE` or contact: the feed names no person. No `URL` yet:
-it comes when the site's Event page has its address (ticket 05).
+it comes when the site's Event page has its address.
 
 The sample `internal/event/testdata/public-events.ics` is a feed of four
 Events (one cancelled, one without an end, one without a start, left out);

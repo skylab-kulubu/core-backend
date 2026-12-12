@@ -1,5 +1,5 @@
 // Package zipcheck decides, before core streams a file to clamd, whether
-// clamd would scan all of it (media redesign ticket 23). Checked against a
+// clamd would scan all of it. Checked against a
 // real clamd 1.5.4, clamd reads an archive member that inflates past its
 // MaxFileSize only up to MaxFileSize, without a report: the rest goes
 // unscanned. It goes by what the member really inflates to, not by the

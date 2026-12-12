@@ -7,12 +7,13 @@ import (
 	"log"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/media"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/shell"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // ShellPath is the apps launcher and profile picture of every product's
@@ -154,7 +155,7 @@ func (h *ShellHandler) log(c fiber.Ctx, eventName string, count int, err error) 
 		Outcome       string `json:"outcome"`
 		Apps          *int   `json:"apps,omitempty"`
 		Error         string `json:"error,omitempty"`
-	}{Event: eventName, CorrelationID: requestid.FromContext(c), Outcome: "fetched"}
+	}{Event: eventName, CorrelationID: obs.RequestID(c), Outcome: "fetched"}
 	if eventName == "shell_apps" {
 		event.Apps = &count
 	}
@@ -163,6 +164,6 @@ func (h *ShellHandler) log(c fiber.Ctx, eventName string, count int, err error) 
 		event.Error = err.Error()
 	}
 	if payload, marshalErr := json.Marshal(event); marshalErr == nil {
-		h.logger.Print(string(payload))
+		obslog.Print(c.Context(), h.logger, string(payload))
 	}
 }

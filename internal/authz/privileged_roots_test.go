@@ -100,7 +100,7 @@ func TestAuthorizer_PrivilegedOnlyUnderTheRoots(t *testing.T) {
 		for _, path := range privilegedPaths {
 			p := Principal{ID: "u1", Groups: []string{path}}
 			want := mode != RoleModeRoles
-			// A DK path reads and changes nothing (grup-yonetimi GY1).
+			// A DK path reads and changes nothing.
 			write := want && PrivilegedRoot(DefaultPrivilegedReaderRoots(), path) == ""
 			if got := auth.Permitted(p, RoleGroupsManage); got != write {
 				t.Errorf("%s %s: Permitted(groups:manage) = %v, want %v", mode, path, got, write)
@@ -181,16 +181,16 @@ func TestAuthorizer_BothModeLogNamesTheRoot(t *testing.T) {
 	if !strings.Contains(line, `"group":"YK"`) || strings.Contains(line, "BASKAN") || strings.Contains(line, "/UYELER") {
 		t.Fatalf("log = %s", line)
 	}
-	if !strings.Contains(metrics.Prometheus(), `skylab_authz_role_disagreements_total{permission="users:manage",granted_by="group",client="admin"} 1`) {
+	if !strings.Contains(metrics.Prometheus(), `skylab_authz_role_disagreements_total{permission="users:manage",granted_by="group",client="admin",group="YK",route="none"} 1`) {
 		t.Fatalf("metrics = %s", metrics.Prometheus())
 	}
 	// A Group named YK elsewhere is not Privileged: the role alone allows,
-	// and the log names no group.
+	// and the log names no Privileged Group.
 	out.Reset()
 	if !auth.Permitted(Principal{ID: "u2", Groups: []string{"/UYELER/ARGE/YK"}, Roles: []string{RoleUsersManage}, Client: "admin"}, RoleUsersManage) {
 		t.Fatal("role holder refused")
 	}
-	if line := out.String(); !strings.Contains(line, `"granted_by":"role"`) || strings.Contains(line, `"group"`) {
+	if line := out.String(); !strings.Contains(line, `"granted_by":"role"`) || !strings.Contains(line, `"group":"none"`) || strings.Contains(line, "ARGE") {
 		t.Fatalf("log = %s", line)
 	}
 }

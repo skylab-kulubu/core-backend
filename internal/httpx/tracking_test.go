@@ -25,7 +25,7 @@ type trackingResult struct {
 
 // SkyNotify's question, as its client sends it: every sub answered once in
 // order, and the route works without the link key.
-// Since B9 someone in no club Group is tracked too.
+// Since 2026-11-24 someone in no club Group is tracked too.
 func TestTrackingResolveRoute(t *testing.T) {
 	for _, keyed := range []bool{true, false} {
 		env := newAudienceEnv(t, keyed)
@@ -145,7 +145,7 @@ func TestTrackingResolveRefusesAMalformedQuestion(t *testing.T) {
 	}
 }
 
-// The old Account center switch on the preference routes (B9): the screen
+// The old Account center switch on the preference routes: the screen
 // still carries the field, the mode's; PUT {"tracking":{"enabled":false}}
 // answers 200 and writes nothing, queues nothing; it still takes true and
 // false only.

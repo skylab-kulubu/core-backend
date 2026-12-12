@@ -11,9 +11,9 @@ import (
 // In the both mode a DK member's reads are no disagreement: the Group
 // allows them, and in the roles mode global:read does. Keycloak gives DK
 // global:read and audit:read and takes url:moderator off (url:access stays:
-// one's own links, Yusuf 2026-10-14); counting the short-link and form-link
-// reads as url:moderator disagreements would cloud the both → roles gate
-// (grup-yonetimi 09). Measurement only: the decisions do not move.
+// one's own links); counting the short-link and form-link
+// reads as url:moderator disagreements would cloud the both → roles gate.
+// Measurement only: the decisions do not move.
 func TestBothMode_ReaderReadsAreNoDisagreement(t *testing.T) {
 	t.Parallel()
 	var logs bytes.Buffer
@@ -56,8 +56,8 @@ func TestBothMode_ReaderDisagreementsStillCounted(t *testing.T) {
 	}
 	text := metrics.Prometheus()
 	for _, want := range []string{
-		`skylab_authz_role_disagreements_total{permission="url:moderator",granted_by="group",client="admin"} 1`,
-		`skylab_authz_role_disagreements_total{permission="url:moderator",granted_by="group",client="skyl"} 1`,
+		`skylab_authz_role_disagreements_total{permission="url:moderator",granted_by="group",client="admin",group="DK",route="none"} 1`,
+		`skylab_authz_role_disagreements_total{permission="url:moderator",granted_by="group",client="skyl",group="YK",route="none"} 1`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("metrics lack %q:\n%s", want, text)

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 const maxRenderedPDFBytes = 50 << 20
@@ -270,5 +272,6 @@ func (g *Gotenberg) client() *http.Client {
 	if g.HTTP != nil {
 		return g.HTTP
 	}
-	return &http.Client{Timeout: 60 * time.Second}
+	// Our own service: the request's traceparent goes with it.
+	return &http.Client{Timeout: 60 * time.Second, Transport: obs.Transport(nil)}
 }

@@ -22,8 +22,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// Source is the CloudEvents source of Forms' events: an absolute URI (ADR-0071,
-// 2026-12-04 addendum; the CloudEvents spec recommends one).
+// Source is the CloudEvents source of Forms' events: an absolute URI (ADR-0071;
+// the CloudEvents spec recommends one).
 const Source = "https://forms.yildizskylab.com"
 
 // LegacySource is the source Forms publishes until its release moves to
@@ -31,8 +31,8 @@ const Source = "https://forms.yildizskylab.com"
 // events.md "Names").
 const LegacySource = "/forms"
 
-// Event types core reads from core.forms (ADR-0071 §2.5, ADR-0075 karar 5),
-// reverse-DNS (ADR-0071, 2026-12-04 addendum). The routing key is the type
+// Event types core reads from core.forms (ADR-0071, ADR-0075),
+// reverse-DNS (ADR-0071). The routing key is the type
 // without the com.yildizskylab. prefix (forms.response.created).
 const (
 	TypeResponseCreated       = "com.yildizskylab.forms.response.created"
@@ -63,8 +63,8 @@ const SchemaVersion = 1
 // (the ?davet= of the mail's link; etkinlik geri bildirim formu).
 const InviteField = "davet"
 
-// hiddenValue is a hidden field's value as an event may carry it (ADR-0071
-// karar 5): a short code. Another value is left out.
+// hiddenValue is a hidden field's value as an event may carry it (ADR-0071):
+// a short code. Another value is left out.
 var hiddenValue = regexp.MustCompile(`^[A-Za-z0-9_-]{1,100}$`)
 
 // Statuses of an answer, as Forms reports them (CoreResponseFeed's mapping).

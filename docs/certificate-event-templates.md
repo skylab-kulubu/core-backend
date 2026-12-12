@@ -9,17 +9,17 @@ An Event template is a certificate template that belongs to one Event (`certific
 - An Event template is bound only to its own Event (`scope=event`, `scopeKey` = its Event). Any other binding is `400 template_event_scoped`.
 - Publishing it binds its Event in the same request: a missing Event binding is set, another template's is switched. The version is stored first; if the binding then fails the request fails, the version stays and publishing again binds it.
 - Back to the team or club template: clear the Event binding (`DELETE /v1/certificate-template-bindings/event/{eventId}`). The Event template stays as it is and may be published or bound again.
-- Which template a certificate takes is unchanged (ADR-0038): the Event binding, the Owner team binding, the club default. A draft is never used; a batch keeps the version it resolved; an issued certificate never changes.
+- Which template a certificate takes is unchanged ([ADR 0038](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0038-certificate-templates-resolve-by-scope-and-pin-versions.md)): the Event binding, the Owner team binding, the club default. A draft is never used; a batch keeps the version it resolved; an issued certificate never changes.
 - The template list (`GET /v1/certificate-templates`) leaves Event templates out; `?eventId=` lists that Event's alone.
 - An archived or cancelled Event keeps its template untouched.
 - Copying an Event copies its Event template as the copy's own, and changing an Event's Owner team moves its template along (below).
 
 ## Who may do what
 
-Every decision on an Event template follows its Event: who may edit it (`canEditEvent`, `Update` on its Owner team), with the Owner team's template rule as the fallback (`canReadEventTemplates`, `canWriteEventTemplate`). Co-organizers (ADR-0092) change who may edit an Event. When they come, these places need updating as well, not only `canEditEvent`:
+Every decision on an Event template follows its Event: who may edit it (`canEditEvent`, `Update` on its Owner team), with the Owner team's template rule as the fallback (`canReadEventTemplates`, `canWriteEventTemplate`). Co-organizers ([ADR 0092](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0092-an-event-has-one-owner-team-and-co-organizers-who-manage-it-with-the-owners-rights.md)) change who may edit an Event. When they come, these places need updating as well, not only `canEditEvent`:
 
 - the fallbacks above, which read the Owner team's certificate workspace and template rule only;
-- `fitsEvent` and the Owner team check in `SetBinding`, which offer and accept the Owner team's and the club's templates only (ADR-0092 §5.8 adds the Co-organizer teams');
+- `fitsEvent` and the Owner team check in `SetBinding`, which offer and accept the Owner team's and the club's templates only ([ADR 0092](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0092-an-event-has-one-owner-team-and-co-organizers-who-manage-it-with-the-owners-rights.md) §5.8 adds the Co-organizer teams');
 - the `certificate_template_editor` upload rule, which looks for an Owner team the person edits Events of (an upload names no Event).
 
 | Action | Who |

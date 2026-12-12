@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/consent"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 )
 
 // ConsentHandler serves contact consents (docs/contact-consents.md): the
@@ -42,7 +43,7 @@ func consentError(c fiber.Ctx, err error) error {
 	case errors.Is(err, consent.ErrAddressesUnavailable):
 		// Keycloak unreachable: a passing failure, not core's fault. The
 		// error carries no address; it says what failed.
-		log.Printf("contact consent: %v", err)
+		obslog.Printf(c.Context(), log.Default(), "contact consent: %v", err)
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		c.Set(fiber.HeaderRetryAfter, "30")
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "consent_addresses_unavailable")
@@ -53,7 +54,7 @@ func consentError(c fiber.Ctx, err error) error {
 	case errors.Is(err, consent.ErrInvalid):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "consent_invalid")
 	}
-	log.Printf("contact consent: %v", err)
+	obslog.Printf(c.Context(), log.Default(), "contact consent: %v", err)
 	return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
 }
 
@@ -626,7 +627,7 @@ func (h *ConsentHandler) GuestApplyConsents(c fiber.Ctx) error {
 		return err
 	}
 	if !h.enabled() {
-		log.Printf("contact consent: %d guest apply grant(s) not recorded: %s is not set", len(grants), consent.KeyEnv)
+		obslog.Printf(c.Context(), log.Default(), "contact consent: %d guest apply grant(s) not recorded: %s is not set", len(grants), consent.KeyEnv)
 		return nil
 	}
 	eventID, err := uuid.Parse(c.Params("eventId"))
@@ -641,9 +642,9 @@ func (h *ConsentHandler) GuestApplyConsents(c fiber.Ctx) error {
 		case errors.Is(err, consent.ErrInvalid), errors.Is(err, consent.ErrUnknownText), errors.Is(err, consent.ErrPurposeNotEnabled):
 			// Judged above; a retry would meet the same answer, so the
 			// Ticket's answer stands.
-			log.Printf("contact consent: guest apply grant refused after the Ticket: %v", err)
+			obslog.Printf(c.Context(), log.Default(), "contact consent: guest apply grant refused after the Ticket: %v", err)
 		default:
-			log.Printf("contact consent: guest apply grant not recorded: %v", err)
+			obslog.Printf(c.Context(), log.Default(), "contact consent: guest apply grant not recorded: %v", err)
 			c.Set(fiber.HeaderRetryAfter, "1")
 			return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "consent_not_recorded")
 		}
@@ -758,7 +759,7 @@ func (h *ConsentHandler) Withdraw(c fiber.Ctx) error {
 		case errors.Is(err, consent.ErrLink):
 			return c.Status(fiber.StatusBadRequest).SendString("invalid link")
 		}
-		log.Printf("contact consent: one-click withdraw: %v", err)
+		obslog.Printf(c.Context(), log.Default(), "contact consent: one-click withdraw: %v", err)
 		return c.Status(fiber.StatusInternalServerError).SendString("error")
 	}
 	if err != nil {
@@ -907,7 +908,7 @@ func linkErrorPage(c fiber.Ctx, err error) error {
 			Title: "Bağlantı geçersiz", Lines: []string{"Bu bağlantı geçersiz. E-postadaki bağlantıyı eksiksiz açtığından emin ol."},
 		})
 	}
-	log.Printf("contact consent link: %v", err)
+	obslog.Printf(c.Context(), log.Default(), "contact consent link: %v", err)
 	return renderPage(c, fiber.StatusInternalServerError, page{
 		Title: "Bir sorun oldu", Lines: []string{"İşlem tamamlanamadı. Lütfen biraz sonra yeniden dene."},
 	})

@@ -232,7 +232,18 @@ func (s *MemoryStore) CreateBatch(_ context.Context, batch Batch, ticketIDs []uu
 		batch.Jobs = append(batch.Jobs, job)
 	}
 	s.batches[batch.ID] = batch
+	if batch.Reason == "finalization" && batch.FinalizedSource == FinalizedAuto {
+		s.autoFinalizedMails = append(s.autoFinalizedMails, batch.ID)
+	}
 	return batch, nil
+}
+
+// AutoFinalizedMails are the automatic finalizations' batch ids whose
+// publisher's mail is owed, as mail_outbox would hold them (tests).
+func (s *MemoryStore) AutoFinalizedMails() []uuid.UUID {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]uuid.UUID(nil), s.autoFinalizedMails...)
 }
 
 func (s *MemoryStore) GetBatch(_ context.Context, id uuid.UUID) (Batch, error) {

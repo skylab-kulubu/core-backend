@@ -347,8 +347,7 @@ func TestRecordFormResponseTakesAGuestWithoutAnAddressAsNoRespondent(t *testing.
 
 // An answer to a feedback form writes no Ticket, whatever its status and
 // whoever answered, on a draft, a cancelled Event or one closed to
-// applications too: 204 with outcome feedback, as before any of them
-// (etkinlik geri bildirim formu, ticket 02).
+// applications too: 204 with outcome feedback, as before any of them.
 func TestRecordFormResponseWritesNoTicketForAFeedbackForm(t *testing.T) {
 	t.Parallel()
 	events, svc := setup(t)
@@ -394,7 +393,7 @@ func TestRecordFormResponseWritesNoTicketForAFeedbackForm(t *testing.T) {
 	}
 }
 
-// An answer to a Session's feedback form writes no Ticket either (ticket 03).
+// An answer to a Session's feedback form writes no Ticket either.
 func TestRecordFormResponseWritesNoTicketForASessionFeedbackForm(t *testing.T) {
 	t.Parallel()
 	events, svc := setup(t)
@@ -432,7 +431,7 @@ func (r *recordedAnswers) MarkAnswered(_ context.Context, formID uuid.UUID, code
 
 // A pending or accepted feedback answer marks its invite, by its code or
 // the signed-in answerer; a declined one marks nothing; a code longer than
-// 64 characters is not passed on (ticket 04).
+// 64 characters is not passed on.
 func TestRecordFormResponseMarksTheFeedbackInvite(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

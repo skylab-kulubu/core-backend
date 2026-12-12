@@ -108,7 +108,7 @@ func TestMembershipTemplateKeysFromEnv(t *testing.T) {
 }
 
 // The membership routes' service, wired as main wires it, queues a mail for
-// every Group (Yusuf, 2026-10-12): the Privileged Groups and the areas too,
+// every Group: the Privileged Groups and the areas too,
 // each with its kind; an add and a removal before the mail went cancel out.
 func TestMembershipMailQueuesEveryGroupThroughTheService(t *testing.T) {
 	dir := identity.NewMemory()

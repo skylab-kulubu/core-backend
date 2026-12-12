@@ -13,7 +13,7 @@ import (
 )
 
 // DeletionDeadline is how long the club has to answer a deletion request:
-// thirty days from the application (KVKK art. 13(2)). The received notice
+// thirty days from the application. The received notice
 // names its last day.
 const DeletionDeadline = 30 * 24 * time.Hour
 
@@ -41,8 +41,7 @@ type DeletionNoticeMailer interface {
 	AccountDeletionNotice(ctx context.Context, templateKey, recipient string, vars map[string]string) error
 }
 
-// DeletionNotices are the two mails a deletion request sends the person
-// (KVKK art. 13: the application is answered, and its outcome told): that
+// DeletionNotices are the two mails a deletion request sends the person: that
 // the request was received, with its last day, and that the account and its
 // data were deleted (docs/account-lifecycle.md, "Deletion notices"). They are
 // best effort: a notice that cannot be sent is logged, never retried, and

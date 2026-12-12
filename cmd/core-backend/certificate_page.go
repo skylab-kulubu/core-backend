@@ -1,9 +1,8 @@
 package main
 
 import (
-	"log"
-
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 )
 
 // certificatePageOrigin is CERTIFICATE_PUBLIC_PAGE_ORIGIN, the certificate
@@ -13,7 +12,7 @@ import (
 func certificatePageOrigin(getenv func(string) string) string {
 	origin, err := certificate.PublicPageOrigin(getenv("CERTIFICATE_PUBLIC_PAGE_ORIGIN"))
 	if err != nil {
-		log.Fatal(err)
+		obslog.Fatal(err)
 	}
 	return origin
 }

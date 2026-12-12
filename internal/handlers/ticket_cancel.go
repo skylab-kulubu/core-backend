@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/requestid"
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
 // An operator cancelling a Ticket and taking it back
@@ -189,7 +190,7 @@ func (h *TicketHandler) logStatus(c fiber.Ctx, name string, t ticket.Ticket) {
 		CorrelationID string `json:"correlation_id"`
 		TicketID      string `json:"ticket_id"`
 		EventID       string `json:"event_id"`
-	}{name, requestid.FromContext(c), t.ID.String(), t.EventID.String()}); err == nil {
-		h.logger.Print(string(line))
+	}{name, obs.RequestID(c), t.ID.String(), t.EventID.String()}); err == nil {
+		obslog.Print(c.Context(), h.logger, string(line))
 	}
 }
