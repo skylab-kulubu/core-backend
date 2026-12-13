@@ -365,6 +365,15 @@ func New(deps Deps) *fiber.App {
 		// cookies ran over it: every call answered 431. 16 KiB matches
 		// Node's default, which the Next.js frontends already accept.
 		ReadBufferSize: 16 << 10,
+		// Fiber hands out route parameters, query values, headers and bodies
+		// that share the request's bytes, which it reuses for the next
+		// request: one kept in a cache or a counter past the handler turned
+		// into another request's value. Immutable makes them copies. Uploads
+		// are not copied (FormFile and MultipartForm read the request
+		// itself); a JSON body is copied on every c.Body() call, so a check
+		// that only needs the body's length or bytes within the handler
+		// reads it without a copy (handlers.requestBody).
+		Immutable: true,
 	})
 	// First, before recover: it sees a recovered panic's 500, and its
 	// X-Request-Id (the caller's when valid, else a new one) is the
@@ -1104,7 +1113,8 @@ func New(deps Deps) *fiber.App {
 	if deps.DoorQRLimits != nil {
 		doorQRLimits = *deps.DoorQRLimits
 	}
-	app.Post("/v1/sessions/:sessionId/check-in/guest", doorQRLimits.GuestCheckInEmailLimit(trustedProxies),
+	app.Post("/v1/sessions/:sessionId/check-in/guest", handlers.BodyLimit(handlers.MaxGuestCheckInBody),
+		doorQRLimits.GuestCheckInEmailLimit(trustedProxies),
 		doorQRLimits.GuestCheckInLimit(trustedProxies), tickets.CheckInGuest)
 	app.Post("/v1/sessions/:sessionId/door-qr", doorQRLimits.MintLimit(), tickets.MintDoorQR)
 	app.Post("/v1/sessions/:sessionId/check-in/resolve", tickets.ResolveAndCheckIn)

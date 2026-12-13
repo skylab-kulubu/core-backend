@@ -172,7 +172,7 @@ flowchart LR
 
 | Area | Technology |
 |---|---|
-| Language | Go 1.27 (`go.mod`; images build with `golang:1.27.4-alpine`) |
+| Language | Go 1.27 (`go.mod`; images build with `golang:1.27.5-alpine3.24`) |
 | HTTP | Fiber v3 (`gofiber/fiber/v3`) on fasthttp |
 | Database | PostgreSQL 18 in production and CI, 17 in `deploy/compose.yaml`; `pgx/v5`, plain SQL |
 | Migrations | embedded SQL files in `db/migrations`, applied at start-up by `internal/migrate` |

@@ -30,12 +30,14 @@ func NewMetrics(config Config) *Metrics {
 	return &Metrics{config: config, requests: map[[3]string]uint64{}, values: map[string]*histogram{}}
 }
 
+// label is a key of the process-long maps, so it is never the caller's
+// string: a route parameter's bytes turn into the next request's.
 func (m *Metrics) label(app string) string {
-	switch {
-	case app == "":
+	if app == "" {
 		return "all"
-	case m.config.Known(app):
-		return app
+	}
+	if known, ok := m.config.canonical(app); ok {
+		return known
 	}
 	return "other"
 }

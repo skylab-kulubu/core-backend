@@ -23,11 +23,13 @@ func TestVenueEntriesOnPostgres(t *testing.T) {
 	f := startFormResponsePostgres(t)
 	ctx := context.Background()
 	store := ticket.NewPostgresStore(f.pool)
-	svc := f.service(store)
 	staffID := f.person(t, "kapi@example.com")
 	staff := authz.Principal{ID: staffID.String()}
 	start := time.Date(2026, 12, 12, 7, 0, 0, 0, time.UTC)
-	end := time.Now().Add(72 * time.Hour)
+	// An EventDay without an end expires exactly 24 hours after its start.
+	now := start.Add(24 * time.Hour)
+	end := now.Add(72 * time.Hour)
+	svc := ticket.NewService(store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), f.users, f.dir, ticket.Clock(func() time.Time { return now }))
 	ev, err := f.events.Create(ctx, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB", EndDate: &end, DoorStaffIDs: []uuid.UUID{staffID}})
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +171,7 @@ func TestVenueEntriesOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.EntryDate != ticket.IstanbulDate(time.Now()) || in.EventDayID != nil || in.Name != "Ada Lovelace" {
+	if in.EntryDate != ticket.IstanbulDate(now) || in.EventDayID != nil || in.Name != "Ada Lovelace" {
 		t.Fatalf("event door %+v", in)
 	}
 }

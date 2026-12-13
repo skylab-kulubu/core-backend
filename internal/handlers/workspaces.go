@@ -784,7 +784,7 @@ func (h *WorkspaceHandler) PutNotice(c fiber.Ctx) error {
 		return err
 	}
 	var body noticeBody
-	if len(bytes.TrimSpace(c.Body())) > 0 {
+	if len(bytes.TrimSpace(requestBody(c))) > 0 {
 		if err := decodeStrict(c.Body(), &body); err != nil {
 			return problem(c, fiber.StatusBadRequest, "Bad Request")
 		}

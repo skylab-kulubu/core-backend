@@ -237,7 +237,7 @@ func (h *AppPreferenceHandler) Put(c fiber.Ctx) error {
 		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
 	}
 	app, key := c.Params("app"), c.Params("key")
-	if len(c.Body()) > apppref.MaxBodyBytes {
+	if bodyLen(c) > apppref.MaxBodyBytes {
 		h.svc.Metrics().Record(app, apppref.OpPut, "too_large")
 		return problemCode(c, fiber.StatusRequestEntityTooLarge, "Payload Too Large", "app_preference_body_too_large")
 	}

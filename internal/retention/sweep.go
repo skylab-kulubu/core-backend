@@ -93,8 +93,12 @@ const (
 	maxPeriodsClosedAtOnce = 64
 )
 
-// lockSQL takes the sweep's session advisory lock without waiting.
-const lockSQL = `SELECT pg_try_advisory_lock(hashtextextended('core-backend retention sweep', 0))`
+// lockSQL takes the sweep's session advisory lock without waiting;
+// unlockSQL gives it back.
+const (
+	lockSQL   = `SELECT pg_try_advisory_lock(hashtextextended('core-backend retention sweep', 0))`
+	unlockSQL = `SELECT pg_advisory_unlock(hashtextextended('core-backend retention sweep', 0))`
+)
 
 // ErrLocked is returned when another run holds the lock.
 var ErrLocked = errors.New("retention sweep: another run holds the lock")
@@ -235,15 +239,20 @@ func (s *Sweeper) Run(ctx context.Context, opts RunOptions) (Report, error) {
 	if err != nil {
 		return report, err
 	}
-	// Closing the connection ends the session, which releases the lock even
-	// when unlocking fails; the pool replaces it.
+	// The lock is given back before the connection closes: the server ends
+	// a closed session a moment later, and a run started at once would find
+	// the lock still held. Closing the connection ends the session, which
+	// releases the lock even when unlocking fails; the pool replaces it.
+	var locked bool
 	defer func() {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		if locked {
+			_, _ = conn.Exec(closeCtx, unlockSQL)
+		}
 		_ = conn.Hijack().Close(closeCtx)
 	}()
 
-	var locked bool
 	if err := conn.QueryRow(ctx, lockSQL).Scan(&locked); err != nil {
 		return report, err
 	}
