@@ -52,28 +52,35 @@ func TestGuestApplyRefusesAnAddressAConsentCannotUseBeforeWritingTheTicket(t *te
 
 // The consents list names each purpose at most once: repeats of the same
 // purpose and text count once; more entries than there are purposes, or one
-// purpose with two texts, is 400 before anything is written.
+// purpose with two texts, is 400 before anything is written. A list past
+// the route's body limit is 413 before it is parsed.
 func TestGuestApplyConsentsAreBoundedAndCountedOnce(t *testing.T) {
 	env := newConsentEnv(t, true)
 	apply := func(email, consents string) jsonResponse {
 		return sendJSON(t, env.app, env.operator(t), fiber.MethodPost, "/v1/events/"+env.eventID+"/applications/guest",
 			`{"firstName":"A","lastName":"B","email":"`+email+`","consents":`+consents+`}`)
 	}
-	var long bytes.Buffer
-	long.WriteString(`[`)
-	for i := range 20000 {
-		if i > 0 {
-			long.WriteByte(',')
+	entries := func(n int) string {
+		var list bytes.Buffer
+		list.WriteString(`[`)
+		for i := range n {
+			if i > 0 {
+				list.WriteByte(',')
+			}
+			list.WriteString(`"event_invitations"`)
 		}
-		long.WriteString(`"event_invitations"`)
+		list.WriteString(`]`)
+		return list.String()
 	}
-	long.WriteString(`]`)
 	start := time.Now()
-	if got := apply("long@example.com", long.String()); got.status != fiber.StatusBadRequest || got.body["code"] != "consent_invalid" {
+	if got := apply("long@example.com", entries(20000)); got.status != fiber.StatusRequestEntityTooLarge || got.body["code"] != "body_too_large" {
 		t.Fatalf("20,000 entries %d %v", got.status, got.body)
 	}
+	if got := apply("long@example.com", entries(500)); got.status != fiber.StatusBadRequest || got.body["code"] != "consent_invalid" {
+		t.Fatalf("500 entries %d %v", got.status, got.body)
+	}
 	if took := time.Since(start); took > 5*time.Second {
-		t.Fatalf("20,000 entries took %s", took)
+		t.Fatalf("the long lists took %s", took)
 	}
 	if got := apply("two@example.com", `["event_invitations",{"purpose":"event_invitations","textVersion":"davet-v9"}]`); got.status != fiber.StatusBadRequest {
 		t.Fatalf("two texts %d %v", got.status, got.body)
