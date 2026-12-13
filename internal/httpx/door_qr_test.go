@@ -117,6 +117,20 @@ func (e doorQREnv) guest(t *testing.T, client, body string) (int, string) {
 	return resp.StatusCode, problem.Code
 }
 
+// Guest check-in needs no sign-in, so a body past 16 KiB is refused before
+// the limiter or the handler parses it.
+func TestGuestCheckInRefusesALargeBody(t *testing.T) {
+	t.Parallel()
+	e := newDoorQREnv(t, nil)
+	large := `{"email":"` + strings.Repeat("a", handlers.MaxGuestCheckInBody) + `@example.com"}`
+	if status, code := e.guest(t, "", large); status != fiber.StatusRequestEntityTooLarge || code != "body_too_large" {
+		t.Fatalf("large body %d %s", status, code)
+	}
+	if status, code := e.guest(t, "", `{"email":"ada@example.com"}`); status != fiber.StatusForbidden || code != "door_qr_required" {
+		t.Fatalf("small body %d %s", status, code)
+	}
+}
+
 // TestGuestSelfCheckInWithDoorQR runs the whole door QR flow through the
 // assembled app in qr mode: the door screen mints with its token, the guest
 // checks in without one.

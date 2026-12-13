@@ -113,12 +113,20 @@ func (c Config) AppOf(client string) string { return c.clients[client] }
 
 // Known says whether app has a client.
 func (c Config) Known(app string) bool {
+	_, ok := c.canonical(app)
+	return ok
+}
+
+// canonical is the map's own copy of app, for anything kept past the call:
+// app is often a route parameter, whose bytes Fiber reuses for the next
+// request.
+func (c Config) canonical(app string) (string, bool) {
 	for _, a := range c.clients {
 		if a == app {
-			return true
+			return a, true
 		}
 	}
-	return false
+	return "", false
 }
 
 // Apps are the configured apps, sorted.

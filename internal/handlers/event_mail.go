@@ -56,7 +56,7 @@ func (h *EventMailHandler) Sync(c fiber.Ctx) error {
 	var body struct {
 		TicketIDs []uuid.UUID `json:"ticketIds"`
 	}
-	if len(c.Body()) > 0 {
+	if bodyLen(c) > 0 {
 		if err := c.Bind().Body(&body); err != nil || body.TicketIDs == nil || len(body.TicketIDs) == 0 || len(body.TicketIDs) > 1000 {
 			return problem(c, fiber.StatusBadRequest, "Bad Request")
 		}

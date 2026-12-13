@@ -157,7 +157,7 @@ func (h *CertificateHandler) ConvertAssetText(c fiber.Ctx) error {
 	if err != nil {
 		return certError(c, err)
 	}
-	if len(c.Body()) > maxTextConversionBody {
+	if bodyLen(c) > maxTextConversionBody {
 		return problem(c, fiber.StatusRequestEntityTooLarge, "Request Entity Too Large")
 	}
 	var req certificate.TextConversionRequest

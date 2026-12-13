@@ -92,7 +92,7 @@ func (l DoorQRLimits) GuestCheckInEmailLimit(proxies clientip.Ranges) fiber.Hand
 		Expiration:             l.GuestWindow,
 		SkipSuccessfulRequests: true,
 		KeyGenerator: func(c fiber.Ctx) string {
-			return clientip.FromCtx(c, proxies) + "|" + guestCheckInSubject(c.Body())
+			return clientip.FromCtx(c, proxies) + "|" + guestCheckInSubject(requestBody(c))
 		},
 		LimitReached: doorQRRateLimited("guest_check_in_rate_limited"),
 	})
