@@ -63,19 +63,36 @@ func (s *PostgresStore) claimJob(ctx context.Context, now, lease time.Time, skip
 	superseded := 0
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var newsID uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT n.id FROM (
-				SELECT p.news_id, min(p.next_attempt_at) AS due FROM news_publications p
-				WHERE p.state = 'pending'
-				GROUP BY p.news_id
-				HAVING min(p.next_attempt_at) <= $1 AND NOT bool_or(p.claimed_until IS NOT NULL AND p.claimed_until > $1)
-			) d JOIN news n ON n.id = d.news_id
-			WHERE NOT (n.id = ANY($2::uuid[]))
-			ORDER BY d.due, n.id LIMIT 1 FOR UPDATE OF n SKIP LOCKED`, now, uuidStrings(skip)).Scan(&newsID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
+		passed := uuidStrings(skip)
+		for {
+			err := tx.QueryRow(ctx, `SELECT n.id FROM (
+					SELECT p.news_id, min(p.next_attempt_at) AS due FROM news_publications p
+					WHERE p.state = 'pending'
+					GROUP BY p.news_id
+					HAVING min(p.next_attempt_at) <= $1 AND NOT bool_or(p.claimed_until IS NOT NULL AND p.claimed_until > $1)
+				) d JOIN news n ON n.id = d.news_id
+				WHERE NOT (n.id = ANY($2::uuid[]))
+				ORDER BY d.due, n.id LIMIT 1 FOR UPDATE OF n SKIP LOCKED`, now, passed).Scan(&newsID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			// The pick read the jobs as they were before it locked the
+			// News: another core may have claimed one, or finished it, and
+			// let the News go in between. Read again, holding it; such a
+			// News is passed over.
+			var still bool
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(min(next_attempt_at) <= $2
+					AND NOT bool_or(claimed_until IS NOT NULL AND claimed_until > $2), false)
+				FROM news_publications WHERE news_id = $1 AND state = 'pending'`, newsID, now).Scan(&still); err != nil {
+				return err
+			}
+			if still {
+				break
+			}
+			passed = append(passed, newsID.String())
 		}
 		// The newest due job: one written for later (a Team's rename, a
 		// file's scan) waits for its time; the older ones go with it.
