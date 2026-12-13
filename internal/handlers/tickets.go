@@ -658,6 +658,7 @@ func (h *TicketHandler) CheckInMe(c fiber.Ctx) error {
 //	@Failure		403			{object}	openapi.Problem	"Oturum açık değil (session_closed) ya da QR gerekli, geçersiz, süresi dolmuş, kullanım hakkı bitmiş (door_qr_required, door_qr_invalid, door_qr_expired, door_qr_used_up)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da bilet bulunamadı (guest_ticket_not_found)"
 //	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large)"
 //	@Failure		429			{object}	openapi.Problem	"Başarısız deneme bütçesi aşıldı (guest_check_in_rate_limited)"
 //	@Router			/sessions/{sessionId}/check-in/guest [post]
 func (h *TicketHandler) CheckInGuest(c fiber.Ctx) error {

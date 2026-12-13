@@ -208,7 +208,7 @@ func (h *UserAccountHandler) SetPassword(c fiber.Ctx) error {
 	var body struct {
 		Password string `json:"password"`
 	}
-	if len(c.Body()) > 0 && !decode(c, &body) {
+	if bodyLen(c) > 0 && !decode(c, &body) {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	}
 	p, err := caller(c)
@@ -338,7 +338,7 @@ func (h *UserAccountHandler) VerifyEmail(c fiber.Ctx) error {
 	var body struct {
 		Kind string `json:"kind"`
 	}
-	if len(c.Body()) > 0 && !decode(c, &body) {
+	if bodyLen(c) > 0 && !decode(c, &body) {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	}
 	return h.run(c, func(ctx context.Context, p authz.Principal, id uuid.UUID) error {

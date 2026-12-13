@@ -85,7 +85,7 @@ const MaxNewsBody = 512 << 10
 
 // newsBodyTooLarge refuses a body over MaxNewsBody: 413
 // news_body_too_large.
-func newsBodyTooLarge(c fiber.Ctx) bool { return len(c.Body()) > MaxNewsBody }
+func newsBodyTooLarge(c fiber.Ctx) bool { return bodyLen(c) > MaxNewsBody }
 
 func tooLarge(c fiber.Ctx) error {
 	return problemWithFields(c, fiber.StatusRequestEntityTooLarge, "Content Too Large",

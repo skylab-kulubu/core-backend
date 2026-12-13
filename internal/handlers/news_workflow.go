@@ -85,7 +85,7 @@ func newsTransition[T any](c fiber.Ctx, ifMatchRequired bool, run func(p newsCal
 	if newsBodyTooLarge(c) {
 		return tooLarge(c)
 	}
-	if len(c.Body()) > 0 {
+	if bodyLen(c) > 0 {
 		if err := decodeStrict(c.Body(), &in); err != nil {
 			return problemCode(c, fiber.StatusBadRequest, "Bad Request", "invalid_body")
 		}

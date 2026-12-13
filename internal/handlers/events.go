@@ -585,7 +585,7 @@ type publishBody struct {
 //	@Router			/events/{id}/publish [post]
 func (h *EventHandler) Publish(c fiber.Ctx) error {
 	var body publishBody
-	if len(bytes.TrimSpace(c.Body())) > 0 {
+	if len(bytes.TrimSpace(requestBody(c))) > 0 {
 		if err := c.Bind().Body(&body); err != nil {
 			return problem(c, fiber.StatusBadRequest, "Bad Request")
 		}
@@ -655,7 +655,7 @@ func (h *EventHandler) Cancel(c fiber.Ctx) error {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	}
 	var body cancelBody
-	if len(bytes.TrimSpace(c.Body())) > 0 {
+	if len(bytes.TrimSpace(requestBody(c))) > 0 {
 		if err := c.Bind().Body(&body); err != nil {
 			return problem(c, fiber.StatusBadRequest, "Bad Request")
 		}
@@ -703,7 +703,7 @@ func (h *EventHandler) Uncancel(c fiber.Ctx) error {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	}
 	var body uncancelBody
-	if len(bytes.TrimSpace(c.Body())) > 0 {
+	if len(bytes.TrimSpace(requestBody(c))) > 0 {
 		if err := c.Bind().Body(&body); err != nil {
 			return problem(c, fiber.StatusBadRequest, "Bad Request")
 		}

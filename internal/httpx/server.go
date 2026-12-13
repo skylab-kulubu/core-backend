@@ -370,7 +370,9 @@ func New(deps Deps) *fiber.App {
 		// request: one kept in a cache or a counter past the handler turned
 		// into another request's value. Immutable makes them copies. Uploads
 		// are not copied (FormFile and MultipartForm read the request
-		// itself); a JSON body is copied once per c.Body() call.
+		// itself); a JSON body is copied on every c.Body() call, so a check
+		// that only needs the body's length or bytes within the handler
+		// reads it without a copy (handlers.requestBody).
 		Immutable: true,
 	})
 	// First, before recover: it sees a recovered panic's 500, and its
@@ -1111,7 +1113,8 @@ func New(deps Deps) *fiber.App {
 	if deps.DoorQRLimits != nil {
 		doorQRLimits = *deps.DoorQRLimits
 	}
-	app.Post("/v1/sessions/:sessionId/check-in/guest", doorQRLimits.GuestCheckInEmailLimit(trustedProxies),
+	app.Post("/v1/sessions/:sessionId/check-in/guest", handlers.BodyLimit(handlers.MaxGuestCheckInBody),
+		doorQRLimits.GuestCheckInEmailLimit(trustedProxies),
 		doorQRLimits.GuestCheckInLimit(trustedProxies), tickets.CheckInGuest)
 	app.Post("/v1/sessions/:sessionId/door-qr", doorQRLimits.MintLimit(), tickets.MintDoorQR)
 	app.Post("/v1/sessions/:sessionId/check-in/resolve", tickets.ResolveAndCheckIn)

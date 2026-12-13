@@ -106,7 +106,7 @@ func (h *AccountDeletionHandler) Begin(c fiber.Ctx) error {
 		c.Set(fiber.HeaderWWWAuthenticate, `Bearer error="invalid_token"`)
 		return problemCode(c, fiber.StatusUnauthorized, "Unauthorized", "invalid_end_user_token")
 	}
-	if len(c.Body()) != 0 {
+	if bodyLen(c) != 0 {
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "invalid_request")
 	}
 	view, err := h.service.Begin(c.Context(), identity.ID, c.Get("Idempotency-Key"))
@@ -160,7 +160,7 @@ func (h *AccountDeletionHandler) Status(c fiber.Ctx) error {
 //	@Router			/account-deletion-requests/status/retry [post]
 func (h *AccountDeletionHandler) Retry(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
-	if len(c.Body()) != 0 {
+	if bodyLen(c) != 0 {
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "invalid_request")
 	}
 	receipt, ok := deletionReceipt(c.Get(fiber.HeaderAuthorization))
@@ -187,7 +187,7 @@ func (h *AccountDeletionHandler) replayAccepted(c fiber.Ctx) (account.SelfDeleti
 	if h == nil || h.service == nil || h.parseSudo == nil || h.parseBearer == nil {
 		return account.SelfDeletionView{}, false, nil
 	}
-	if !singleCredential(c.Get("X-Sky-Sudo")) || len(c.Body()) != 0 {
+	if !singleCredential(c.Get("X-Sky-Sudo")) || bodyLen(c) != 0 {
 		return account.SelfDeletionView{}, false, nil
 	}
 	token, ok := authorizationCredential(c.Get(fiber.HeaderAuthorization), "Bearer")
