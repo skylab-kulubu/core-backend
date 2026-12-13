@@ -26,7 +26,7 @@ func (m mappingRows) ForForm(_ context.Context, formID uuid.UUID) ([]formsfeed.M
 // An anonymous answer, through the mapping, by the one Ticket rule (the
 // steps Recorder.Response takes for an event or a pull without the
 // Unticketed respondents): a guest Ticket; the same e-mail again writes no
-// second one; a declined answer marks the Ticket it wrote (K6); a second
+// second one; a declined answer marks the Ticket it wrote; a second
 // Event listing the form without a mapping gets no guest.
 func TestAnAnonymousAnswerThroughTheMapping(t *testing.T) {
 	ctx := context.Background()
@@ -102,7 +102,7 @@ func TestAnAnonymousAnswerThroughTheMapping(t *testing.T) {
 	if got := report(third, ticket.FormResponseAccepted); got.Outcome != ticket.FormResponseMappingIncomplete {
 		t.Fatalf("one word: %+v", got)
 	}
-	// K6 (#460): the second accepted answer did not take the Ticket over
+	// The second accepted answer did not take the Ticket over
 	// (the first still stands), so its decline does not reach it; the
 	// first's marks it and cancels nothing.
 	if got := report(second, ticket.FormResponseDeclined); got.Outcome != ticket.FormResponseNotAccepted {

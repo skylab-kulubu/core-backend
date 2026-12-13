@@ -114,7 +114,7 @@ func (w respondentWorld) rows(t *testing.T) []formsfeed.RespondentRow {
 // writes its Ticket as before; a pending one is kept ("Forms'ta onay
 // bekliyor") and its acceptance writes the Ticket and drops the row; the
 // holder's answer back to pending keeps the Ticket, marked; a decline marks
-// it (K6) and drops a row.
+// it and drops a row.
 func TestTheDecisionTableWithAutoTicketOn(t *testing.T) {
 	w := newRespondentWorld(t, true, 0, true)
 	first, second := uuid.New(), uuid.New()
@@ -164,7 +164,7 @@ func TestTheDecisionTableWithAutoTicketOn(t *testing.T) {
 	}
 
 	// A declined pending answer's row goes; a declined Ticket's answer
-	// marks the Ticket (K6).
+	// marks the Ticket.
 	third := uuid.New()
 	w.report(t, third, ticket.FormResponsePending, "linus@example.com")
 	w.report(t, third, ticket.FormResponseDeclined, "linus@example.com")
@@ -342,7 +342,7 @@ func TestAccountErasureDeletesTheRespondentRows(t *testing.T) {
 }
 
 // "Otomatik bilet gönder" off and the person holds a Ticket: Forms' decline
-// marks it (K6); the same answer accepted again clears the mark as the rule
+// marks it; the same answer accepted again clears the mark as the rule
 // would; after another decline, the holder's corrected answer (Returned)
 // takes the Ticket over. No row is kept for a Ticket holder.
 func TestAutoTicketOffKeepsTheAcceptedAnswerOnTheTicket(t *testing.T) {
@@ -454,7 +454,7 @@ func TestTheGatheringKeepsRowsAndWritesNoTicket(t *testing.T) {
 	if n := w.count(t, `SELECT count(*) FROM form_pulls`); n != 0 {
 		t.Fatalf("%d jobs left", n)
 	}
-	// K3: the one-word name is counted for the panel, once however often
+	// The one-word name is counted for the panel, once however often
 	// the form is gathered.
 	page, _, err := w.rs.List(ctx, w.editor, w.ev.ID, formsfeed.RespondentQuery{})
 	if err != nil || page.Incomplete != (formsfeed.CollectCounts{MissingName: 1}) {

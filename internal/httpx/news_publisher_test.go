@@ -24,7 +24,7 @@ func (e *newsEnv) serviceLogging(logf func(string, ...any)) *news.Service {
 }
 
 // newsPublishingEnv is a News env whose service publishes to a fake
-// inscribed (ticket 10) with the publisher's token.
+// inscribed with the publisher's token.
 func newsPublishingEnv(t *testing.T) (*newsEnv, *fakeInscribed, *fakeTokens) {
 	t.Helper()
 	fake := newFakeInscribed(t)
@@ -142,7 +142,7 @@ func TestNewsPublisherWritesTheRecord(t *testing.T) {
 	if at, err := time.Parse(time.RFC3339, fmt.Sprint(d["publishedAt"])); err != nil || !strings.HasSuffix(fmt.Sprint(d["publishedAt"]), "Z") || at.IsZero() {
 		t.Errorf("publishedAt %v", d["publishedAt"])
 	}
-	// No workflow field, no person (ADR 0099 karar 2, spec §4.2).
+	// No workflow field, no person (ADR 0099, spec §4.2).
 	raw, _ := json.Marshal(d)
 	for key := range d {
 		if !newsV3Fields[key] {
@@ -686,7 +686,7 @@ func TestNewsPublisherMedia(t *testing.T) {
 }
 
 // The scheduler's pass that failed for one record still says what it did
-// for the others (ticket 09's review).
+// for the others.
 func TestNewsSchedulerLogsWhatAFailedPassDid(t *testing.T) {
 	t.Parallel()
 	e := newNewsEnv(t, news.ModeOn)
@@ -764,7 +764,7 @@ func TestNewsPublisherArchivesAgainWhenTheWriteFails(t *testing.T) {
 
 // A record core never wrote that holds the slug (another's, live or
 // archived) is never overwritten, restored or taken off: the job stops and
-// a person looks (ticket 10's review).
+// a person looks.
 func TestNewsPublisherNeverTakesAnotherRecord(t *testing.T) {
 	t.Parallel()
 	e, fake, _ := newsPublishingEnv(t)

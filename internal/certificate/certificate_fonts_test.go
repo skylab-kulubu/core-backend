@@ -263,8 +263,7 @@ func TestCreateFontKeepsTheCheckedFile(t *testing.T) {
 // Who adds and archives a team's fonts is who creates its templates: a
 // Leader, a member with certificate:template:manage, a Privileged person
 // (and only they for the club's). An Event's editor who may not create a
-// template may not upload one (ticket 12's Event editors are not
-// included), nor anyone else.
+// template may not upload one, nor anyone else.
 func TestFontUploadRules(t *testing.T) {
 	ctx := context.Background()
 	cases := []struct {

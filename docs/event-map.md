@@ -3,7 +3,7 @@
 When an Event's place gets a point ([event-location.md](event-location.md)),
 core draws the map around it **once** and keeps it as an `event_map` Media.
 The ticket PDF and the ticket page show it ([ticket-page.md](ticket-page.md)).
-Yusuf's choice (2026-11-22): the club's own OpenStreetMap data, no map
+The map uses the club's own OpenStreetMap data, no map
 service, no key.
 
 ## How it is drawn
@@ -71,7 +71,7 @@ openstreetmap.org/copyright" (OSMF's attribution guidelines for print).
 
 ## Regions
 
-The tiles come from the club's **map regions** (Yusuf, 2026-11-22: Istanbul
+The tiles come from the club's **map regions** (Istanbul
 first, more asked for in the panel): extracts of the Protomaps basemap in
 the public bucket, listed in `map_regions` (migration `20261122170000`).
 

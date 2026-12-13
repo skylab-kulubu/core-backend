@@ -14,8 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/optional"
 )
 
-// FeedbackMode is where an Event asks for feedback (etkinlik geri bildirim
-// formu, Yusuf's decisions K1 of 2026-10-20): one form for the Event, a
+// FeedbackMode is where an Event asks for feedback: one form for the Event, a
 // form for each Session, or one form that asks about each Session.
 type FeedbackMode string
 
@@ -46,8 +45,8 @@ func feedbackMode(m FeedbackMode) FeedbackMode {
 // ErrFormInUse refuses a form already somewhere else (problem code
 // form_in_use): a form is in one place only. A feedback form is never also
 // an application or extra form, nor another Event's feedback form; an
-// application or extra form is on one current Event only (ADR 0069,
-// addendum of 2026-11-22). A refusal is a *FormInUseError, which says where.
+// application or extra form is on one current Event only (ADR 0069).
+// A refusal is a *FormInUseError, which says where.
 var ErrFormInUse = fmt.Errorf("event: form in use: %w", ErrConflict)
 
 // FormInUseError is ErrFormInUse with the current Event that holds the
@@ -171,8 +170,7 @@ func (fp formPlaces) holdsAsFeedback(formID, exceptEvent uuid.UUID) (uuid.UUID, 
 
 // holdsAsApplication is whether formID is an application or extra form of
 // an Event other than exceptEvent: an application form is on one current
-// Event only, a draft or an ended one too (ADR 0069, addendum of
-// 2026-11-22).
+// Event only, a draft or an ended one too (ADR 0069).
 func (fp formPlaces) holdsAsApplication(formID, exceptEvent uuid.UUID) (uuid.UUID, bool) {
 	for _, e := range fp.events {
 		if e.ID != exceptEvent && e.ListsForm(formID) {
@@ -211,7 +209,7 @@ func (fp formPlaces) inUse(formID, holderID uuid.UUID) error {
 // Event's or any Session's feedback form; and none may be another current
 // Event's application or extra form, unless kept lists it: the forms the
 // stored Event already lists when it is updated. An Event that shared one
-// before the rule (ADR 0069, addendum of 2026-11-22) keeps it and is
+// before the rule (ADR 0069) keeps it and is
 // written as before; only a new binding is refused. With sessions
 // (restoring the Event) its Sessions' feedback forms are held to it too.
 // An archived Event released its forms and holds none.
@@ -326,7 +324,7 @@ func (s *service) syncEventFormsOf(ctx context.Context, eventID uuid.UUID) {
 
 // SessionFeedback is what a write of a Session sends of its feedback
 // form: a field left out keeps the stored value, so a client that sends
-// the Session without them (sky-app, the panel before ticket 03) keeps
+// the Session without them (sky-app, or an older panel) keeps
 // them. null or "" clears the form or the alias; feedbackAutoSend may not
 // be null.
 type SessionFeedback struct {
@@ -354,7 +352,7 @@ func (sess Session) WithFeedback(f SessionFeedback) (Session, error) {
 // transaction: the store takes a transaction-scoped advisory lock on each
 // of ids (in order) and runs check before it writes. Two writes that name
 // the same form are thus decided one after the other, the second seeing the
-// first committed (decision of the 2026-10-20 review, B1).
+// first committed.
 type formGuard struct {
 	ids   []uuid.UUID
 	check func(ctx context.Context) error

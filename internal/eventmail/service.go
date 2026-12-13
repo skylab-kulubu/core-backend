@@ -67,9 +67,9 @@ func (s *service) Sync(ctx context.Context, p authz.Principal, eventID uuid.UUID
 	}
 	// A sync writes: it creates the Event's SkyNotify list and puts the
 	// applicants' names and addresses on it. Reading the applicants is not
-	// enough (a Privileged reader such as DK reads them, grup-yonetimi
-	// GY1); the caller must also operate the Event: update it or assign its
-	// Tickets, as for a guest application (review of #244, A1).
+	// enough (a Privileged reader such as DK reads
+	// them); the caller must also operate the Event: update it or assign its
+	// Tickets, as for a guest application.
 	now := time.Now()
 	if !s.authz.Allow(p, event.AuthzResource(ev, authz.TypeTicket, now), authz.Read) ||
 		!(s.authz.Allow(p, event.AuthzResource(ev, authz.TypeEvent, now), authz.Update) ||

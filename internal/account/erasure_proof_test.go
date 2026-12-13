@@ -15,10 +15,10 @@ var proofDeletion = regexp.MustCompile(`(?is)\b(DELETE\s+FROM|TRUNCATE(\s+TABLE)
 
 // TestNoCodePathDeletesErasureProof keeps the completion proof of an account
 // erasure (the request with its dates, the step checkpoints and the service
-// counts) for at least three years (KVKK deletion regulation art. 7(3); spec
-// §5). Today no code path deletes these rows at any age, so none can delete a
-// row younger than three years. A purge that is ever added must keep rows for
-// three years and change this guard knowingly.
+// counts) for at least three years (spec §5). Today no code path deletes
+// these rows at any age, so none can delete a row younger than three years.
+// A purge that is ever added must keep rows for three years and change this
+// guard knowingly.
 //
 // Down migrations are left out: each one refuses to run while a deletion
 // request exists.

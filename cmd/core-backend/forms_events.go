@@ -16,8 +16,7 @@ import (
 	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
-// formsEventsEnv is the one switch of Forms' integration (Yusuf,
-// 2026-11-24): true reads core.forms while EVENTS_ENABLED=true
+// formsEventsEnv is the one switch of Forms' integration: true reads core.forms while EVENTS_ENABLED=true
 // (docs/integration-events.md "core.forms") and runs the pulls from Forms'
 // list, the organizer's backfill and the daily catch-up
 // (docs/form-pulls.md). Off (the default), core does not read core.forms
@@ -42,7 +41,7 @@ func formsEventsEnabled(getenv func(string) string) (bool, error) {
 // on its events. Only Forms' RabbitMQ user may publish on forms.events
 // (ADR-0071 §4.1). It is the rule's only caller of that kind: the old HTTP
 // report answers 204 and writes nothing, and when it and ticket:forms go
-// (hub ticket R16) this principal stays.
+// this principal stays.
 var formsEventPrincipal = authz.Principal{
 	ID: "forms-events", Product: authz.ProductForms, Roles: []string{"ticket:forms"}, ServiceAccount: true, Client: "forms",
 }

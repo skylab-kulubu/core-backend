@@ -10,8 +10,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 )
 
-// The import of reviewed past News (docs/instagram-import.md, the content
-// platform's ticket 19): the club's own posts, reviewed by YK, written
+// The import of reviewed past News (docs/instagram-import.md):
+// the club's own posts, reviewed by YK, written
 // through the same Create, Submit and Approve as the panel's, by one
 // person who holds news:manage and news:approve. Its rows say so: source
 // import, the created row's basis import, the plan's digest in the notes.
@@ -138,7 +138,7 @@ func (s *Service) CheckImport(ctx context.Context, p authz.Principal, in ImportI
 }
 
 // ImportState is where a News of an import plan stands: in core, and with
-// the publisher (inscribed, ticket 10).
+// the publisher (inscribed).
 type ImportState struct {
 	// Found: core has a News with the id; Imported: it came from an
 	// import.

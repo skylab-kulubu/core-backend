@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// The switches (ADR 0096 karar 17).
+// The switches (ADR 0096).
 const (
 	// ModeEnv is off (the default), pilot or on; anything else stops
 	// startup.

@@ -1,5 +1,5 @@
-# Weekly, one grouped pull request per ecosystem (ADR-0064, karar 4: the
-# update bot is Dependabot). gomod covers the service and the erasure
+# Weekly, one grouped pull request per ecosystem; Dependabot is the platform's
+# update bot (ADR 0064). gomod covers the service and the erasure
 # harness's stubs; docker the base images (tag and digest) of the service's
 # and the frame service's Dockerfiles (/), pdf-tools' and the stubs';
 # github-actions the workflows' actions and e-skylab's shared workflows,

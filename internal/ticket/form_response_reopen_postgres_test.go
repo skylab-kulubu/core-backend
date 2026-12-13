@@ -70,7 +70,7 @@ func TestFormReportReopensOnlyFormsOwnCancellationOnPostgres(t *testing.T) {
 		}
 	}
 
-	// Forms' own decline cancelled it before K6 (2026-11-25; a decline
+	// Forms' own decline cancelled it before 2026-11-25 (a decline
 	// marks since), then an acceptance: reopened, mailed again.
 	declinedThenAccepted := acceptedGuest(formID, "Alan", "Turing", "form@example.com")
 	report(declinedThenAccepted)

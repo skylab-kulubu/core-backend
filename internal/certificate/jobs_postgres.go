@@ -72,7 +72,7 @@ func (s *PostgresStore) CreateBatch(ctx context.Context, b Batch, ticketIDs []uu
 		}
 	}
 	if b.Reason == "finalization" && b.FinalizedSource == FinalizedAuto {
-		// The publisher's mail (S6) is owed with the closing itself: it goes
+		// The publisher's mail is owed with the closing itself: it goes
 		// if and only if this commits (docs/mail-outbox.md).
 		if _, err := mailoutbox.Enqueue(ctx, tx, mailoutbox.KindCertificateAutoFinalized, b.ID); err != nil {
 			return Batch{}, err
@@ -136,7 +136,7 @@ func (s *PostgresStore) ClaimJobs(ctx context.Context, limit int, lease time.Dur
 	// claim takes the job, the earlier holder can no longer finish it.
 	leaseToken := uuid.New()
 	// A cancelled Event's jobs wait, untouched, until its cancellation is
-	// undone (ADR 0066 addendum 2026-10-19; ticket 04).
+	// undone (ADR 0066).
 	rows, err := s.pool.Query(ctx, `
 		WITH picked AS (
 			SELECT id FROM certificate_jobs

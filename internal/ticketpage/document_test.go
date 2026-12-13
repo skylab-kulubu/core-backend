@@ -14,7 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticketpage"
 )
 
-// The PDF v5 rules (Yusuf, 2026-11-22; docs/ticket-page.md): ticket,
+// The PDF v5 rules (docs/ticket-page.md): ticket,
 // programme, description, place, footnote, in that order; days side by
 // side, at most two to a row; one day alone takes the whole width.
 

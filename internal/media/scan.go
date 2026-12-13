@@ -10,7 +10,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/zipcheck"
 )
 
-// Malware scan (media redesign ticket 12, ADR-0052, decision Q17): a Media
+// Malware scan (ADR-0052): a Media
 // of a purpose whose catalogue entry has scan: true is created scanning,
 // and the scan worker (ScanWorker) streams its file to ClamAV's clamd. See
 // "Malware scan" in docs/media-lifecycle.md.
@@ -20,8 +20,8 @@ import (
 // (ErrPurposeNeedsScanner), as before the scanner existed.
 const ClamAVAddrEnv = "MEDIA_CLAMAV_ADDR"
 
-// clamd's archive limits, which the ZIP check (zipcheck, media redesign
-// ticket 23) holds a ZIP within. Each must be what clamd's own clamd.conf
+// clamd's archive limits, which the ZIP check (zipcheck)
+// holds a ZIP within. Each must be what clamd's own clamd.conf
 // says (the ClamAV wizard, ops/wizards/media-clamav-wizard.sh in
 // sky_lab_genel): a ZIP within core's limits but beyond clamd's would be
 // scanned in part without a report.

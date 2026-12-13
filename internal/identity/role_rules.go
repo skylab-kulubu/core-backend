@@ -11,11 +11,10 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 )
 
-// Role rules of the role cleanup (sky_lab_genel .scratch/rol-temizligi,
-// ticket 06; docs/team-delegation.md "Role rules"): access comes through
-// Groups only (K1), a role is mapped only where the placement rule allows
-// it (K4), and core changes no membership of a Group that holds a Keycloak
-// administration role (K3, defence in depth).
+// Role rules of the role cleanup (docs/team-delegation.md "Role rules"):
+// access comes through Groups only, a role is mapped only where the
+// placement rule allows it, and core changes no membership of a Group that
+// holds a Keycloak administration role (defence in depth).
 
 // The problem codes of the role rules.
 const (
@@ -28,7 +27,7 @@ const (
 	CodeRolePlacement = "role_placement"
 	// CodeKeycloakAdminRole: the write would map a realm-management role, or
 	// a composite that holds one (at any depth), to a Group or a person:
-	// Keycloak administration is given in Keycloak's console only (K3).
+	// Keycloak administration is given in Keycloak's console only.
 	CodeKeycloakAdminRole = "keycloak_admin_role"
 	// CodeKeycloakAdminGroup: the Group, or one above it, holds a
 	// realm-management role (directly or inside a composite): core adds
@@ -87,7 +86,7 @@ func DirectUserRolesFromEnv() (bool, error) {
 // the realm-management role it is or holds as a composite at any depth,
 // "" for none. A composite that holds a realm role answers that role: core
 // cannot see into realm roles (no view-realm), so it counts as one that
-// may hold an administration role (fail-closed; realm roles leave in F3).
+// may hold an administration role (fail-closed; the role cleanup takes realm roles off later).
 type KeycloakAdminGroups interface {
 	KeycloakAdminRole(ctx context.Context, groupID string) (string, error)
 	RoleHoldsKeycloakAdmin(ctx context.Context, role ClientRole) (string, error)
@@ -97,9 +96,9 @@ type KeycloakAdminGroups interface {
 const KeycloakAdminClient = "realm-management"
 
 // notKeycloakAdminGroup refuses a membership change of the Group groupRef
-// when it, or a Group above it, holds a realm-management role. Rule K3
-// keeps every such role off e-skylab's Groups, so this never refuses while
-// K3 holds; it is defence in depth. A Group that cannot be read fails the
+// when it, or a Group above it, holds a realm-management role. The role
+// cleanup keeps every such role off e-skylab's Groups, so this never
+// refuses while that holds; it is defence in depth. A Group that cannot be read fails the
 // change.
 func (s *service) notKeycloakAdminGroup(ctx context.Context, groupRef string) error {
 	if s.adminGroups == nil {
@@ -132,7 +131,7 @@ func (s *service) notKeycloakAdminGroup(ctx context.Context, groupRef string) er
 }
 
 // noKeycloakAdminRole refuses mapping any of roles when it is a
-// realm-management role or holds one (K3): neither to a Group nor to a
+// realm-management role or holds one: neither to a Group nor to a
 // person, a service account included (its administration roles come from
 // Keycloak's reconciler only). Without AdminGroups only the client's own
 // roles are seen.
@@ -172,8 +171,8 @@ func (s *service) addedRoles(ctx context.Context, g Group, roles []ClientRole) [
 }
 
 // roleGroupStaysLeaf refuses a Group created under a role group
-// (/ROLLER/<X>): its roles would flow down to it (review of #245). Role
-// groups are leaves (S4).
+// (/ROLLER/<X>): its roles would flow down to it. Role
+// groups are leaves.
 func roleGroupStaysLeaf(parentPath string) error {
 	if !strings.HasPrefix(parentPath, authz.RolesRoot+"/") {
 		return nil
@@ -185,7 +184,7 @@ func roleGroupStaysLeaf(parentPath string) error {
 // renameKeepsPlacement refuses renaming a Group that maps client roles in
 // an allowed place (a top Team's Leader group, a role group, a top Team
 // with app roles) to a name that puts them where the placement rule allows
-// none (a top LIDERLER renamed into a Team: review of #245). A Group mapped
+// none (a top LIDERLER renamed into a Team). A Group mapped
 // against the rule already, from before it, renames as before.
 func (s *service) renameKeepsPlacement(ctx context.Context, g Group, name string, hasSubgroups bool) error {
 	roles, err := s.dir.GroupClientRoles(ctx, g.ID)
@@ -244,7 +243,7 @@ func (s *service) placementAllows(ctx context.Context, g Group, added []ClientRo
 // Group the panel assigns to (a Team, a Sub-team, a Leader group of either:
 // authz.AppAssignmentTarget ""): those are POST and DELETE
 // /v1/apps/{clientId}/assignments, each with its app.assign or app.unassign
-// row (ekip-yetkileri ticket 15, T3). The write would otherwise record a
+// row. The write would otherwise record a
 // group.roles row the Uygulamalar page does not read, and a full list sent
 // from an old tab could take a panel assignment off unrecorded. The Group's
 // other roles, and the code's places (a Privileged root, /ROLLER), stay on

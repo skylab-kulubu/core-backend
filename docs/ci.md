@@ -23,7 +23,7 @@ Two workflows: **Checks** (`.github/workflows/checks.yml`) tests, **GHCR**
   and every migration) run on any change.
 - **`lint`**: `gofmt`, `go vet`, the event contract (`asyncapi.json` against the AsyncAPI parser, its examples against their schemas and the CloudEvents rule: `scripts/asyncapi`, pinned in its lockfile), the two binaries the Dockerfiles build.
   Not run when only Markdown or `pdf-tools/` changed.
-- The OpenAPI document (`docs/openapi.md`, ADR-0102), in the `lint` job: e-skylab's OpenAPI gate, pinned to a commit: `make docs` must change nothing, the document must follow the contract (Redocly), and a breaking change against the base branch is a warning and a PR comment, never red.
+- The OpenAPI document (`docs/openapi.md`, [ADR 0102](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0102-the-api-reference-lives-at-the-api-root-and-each-service-serves-its-own-openapi-document.md)), in the `lint` job: e-skylab's OpenAPI gate, pinned to a commit: `make docs` must change nothing, the document must follow the contract (Redocly), and a breaking change against the base branch is a warning and a PR comment, never red.
 - **`pdf-tools`**: the PDF service (`pdf-tools/README.md`). Builds its test
   and service images, runs its pytest in the test image under the service's
   limits (read-only root, 0.5 CPU, 512 MiB, no network), then starts the
@@ -69,7 +69,7 @@ so they do not count). `production` is a squash of `main`, so the tree is
 compared, not the commit.
 
 1. Merge into `main`: Checks runs full; GHCR (e-skylab's shared workflow,
-   ADR 0103) builds the images once for linux/amd64 and linux/arm64 as
+   [ADR 0103](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0103-products-are-versioned-with-semver-and-a-release-tags-the-image-built-once-on-main.md)) builds the images once for linux/amd64 and linux/arm64 as
    `:sha-<7>`, `:<sha>` and `:tree-<tree>` (SBOM, provenance, Trivy scan),
    moves `:sandbox` and deploys sandbox. `:latest` moves only with a release.
    When a manual run (`gh workflow run checks.yml --ref <branch>`) already
@@ -86,7 +86,7 @@ compared, not the commit.
    wizard writes the new digest and deploys.
 4. After the deploy is verified, the release wizard opens the GitHub Release
    `vX.Y.Z` on the `main` commit; `surum.yml` adds `vX.Y.Z` (and `vX.Y`, `vX`,
-   `latest`) to the three images, without building (ADR 0103).
+   `latest`) to the three images, without building ([ADR 0103](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0103-products-are-versioned-with-semver-and-a-release-tags-the-image-built-once-on-main.md)).
 
 A hotfix (a tree `main` never had): the PR into `production` tests in full;
 the push to `production` runs Checks in full again (a push run is the

@@ -100,7 +100,7 @@ func (c *countingTree) forgotten() int {
 
 type delegationSetup struct {
 	on        bool
-	none      bool // no TeamDelegation at all: the release before ticket 04
+	none      bool // no TeamDelegation at all: the release before team delegation
 	writes    int
 	groupsCap int
 	searches  int
@@ -279,7 +279,7 @@ func wantStatus(t *testing.T, name string, got rawResponse, status int, code str
 }
 
 // Every delegated route, with delegation off, answers a Leader exactly as
-// the release before ticket 04 does, reads nothing for it and writes no
+// the release before team delegation does, reads nothing for it and writes no
 // row; Privileged is answered as before.
 func TestTeamDelegationOffChangesNothing(t *testing.T) {
 	t.Parallel()
@@ -808,11 +808,11 @@ func TestTeamDelegationManagedGroupsAndCapabilities(t *testing.T) {
 }
 
 // A realm role, or a composite client role that holds a protected role or
-// a realm role, makes the Group and everything under it protected (review
-// of #235, B1): a Leader can no longer hand out realm-management or core's
+// a realm role, makes the Group and everything under it protected: a
+// Leader can no longer hand out realm-management or core's
 // permission roles through a mapping Privileged made. A Site's cms:access
-// holds content:write and protects (ADR 0065 decision 10, addendum of
-// 2026-10-12); content:read alone protects nothing.
+// holds content:write and protects (ADR 0065);
+// content:read alone protects nothing.
 func TestTeamDelegationRealmAndCompositeRolesProtect(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -857,7 +857,7 @@ func TestTeamDelegationRealmAndCompositeRolesProtect(t *testing.T) {
 			setup: func(m *identity.Memory) {
 				m.PutCompositeRole(identity.ClientRole{ClientID: "core", Role: "certificate:issue"}, identity.ClientRole{ClientID: "frontend-main", Role: "content:read"})
 			}, target: "/UYELER/ARGE/WEBLAB/FRONT", refused: false},
-		// Role classes (ADR 0065 decision 10, addendum of 2026-10-12): a
+		// Role classes (ADR 0065): a
 		// role on neither list is an admin role.
 		{name: "an unclassified role on the Sub-team", on: "/UYELER/ARGE/WEBLAB/FRONT",
 			roles: []identity.ClientRole{{ClientID: "forms", Role: "viewer"}}, target: "/UYELER/ARGE/WEBLAB/FRONT", refused: true},
@@ -896,8 +896,8 @@ func TestTeamDelegationRealmAndCompositeRolesProtect(t *testing.T) {
 // A Sub-team's Leader group that is a Site editor (cms:access on any Site
 // client, mapped to it or to a Group above it) is Privileged's alone: the
 // Leader of the Team above can neither add a member to it nor take one out,
-// so site-wide write is never handed out by delegation (security review of
-// 2026-10-12, D1; ADR 0065 decision 10). The refusal is the protected
+// so site-wide write is never handed out by delegation (a security
+// review of 2026-10-12; ADR 0065). The refusal is the protected
 // Group's. Privileged still manages it.
 func TestTeamDelegationSiteEditorLeaderGroupsProtected(t *testing.T) {
 	t.Parallel()
@@ -1014,7 +1014,7 @@ func TestTeamDelegationRealmRolesProtect(t *testing.T) {
 
 // A write reads the Groups' protection fresh: a role mapped in Keycloak
 // (its console, a script, another core) after a Leader's read is seen at
-// once (review of #235, O1).
+// once.
 func TestTeamDelegationWriteReadsProtectionFresh(t *testing.T) {
 	t.Parallel()
 	e := newDelegationEnv(t, delegationSetup{on: true})
@@ -1028,7 +1028,7 @@ func TestTeamDelegationWriteReadsProtectionFresh(t *testing.T) {
 }
 
 // A Group named like a leader subgroup but not one (LIDERLER-ESKI, a
-// trailing blank) takes no delegated member (review of #235, D1).
+// trailing blank) takes no delegated member.
 func TestTeamDelegationLeaderLookAlikes(t *testing.T) {
 	t.Parallel()
 	e := newDelegationEnv(t, delegationSetup{on: true})
@@ -1043,8 +1043,7 @@ func TestTeamDelegationLeaderLookAlikes(t *testing.T) {
 	}
 }
 
-// A Leader whose own account is being erased writes nothing (review of
-// #235, D3).
+// A Leader whose own account is being erased writes nothing.
 func TestTeamDelegationInactiveCaller(t *testing.T) {
 	t.Parallel()
 	e := newDelegationEnv(t, delegationSetup{on: true})
@@ -1059,7 +1058,7 @@ func TestTeamDelegationInactiveCaller(t *testing.T) {
 }
 
 // The candidate search matches an address only whole: a part of one is no
-// oracle for the masked address (review of #235, O2); and a Leader's
+// oracle for the masked address; and a Leader's
 // searches have a budget.
 func TestTeamDelegationCandidateMaskAndBudget(t *testing.T) {
 	t.Parallel()
@@ -1095,7 +1094,7 @@ func TestTeamDelegationCandidateMaskAndBudget(t *testing.T) {
 	}
 }
 
-// One delegated write per person at a time (review of #235, B2): a second
+// One delegated write per person at a time: a second
 // one while the first runs is 429, and the first goes through.
 func TestTeamDelegationOneWriteAtATime(t *testing.T) {
 	t.Parallel()
@@ -1179,7 +1178,7 @@ func (e *delegationEnv) appWith(reads identity.TeamReads, ledger teamcode.Ledger
 
 // The decision under the lock is made again on fresh reads: a Leader who
 // loses their Leader group between the first decision and the lock writes
-// nothing (review of #235, delta M1).
+// nothing.
 func TestTeamDelegationDecidesAgainUnderTheLock(t *testing.T) {
 	t.Parallel()
 	e := newDelegationEnv(t, delegationSetup{on: true})
@@ -1195,8 +1194,8 @@ func TestTeamDelegationDecidesAgainUnderTheLock(t *testing.T) {
 	}
 }
 
-// A caller the first decision refuses never takes the lock (review of
-// #235, B2 and delta M6); one it allows takes it once.
+// A caller the first decision refuses never takes the lock;
+// one it allows takes it once.
 func TestTeamDelegationRefusesBeforeTheLock(t *testing.T) {
 	t.Parallel()
 	e := newDelegationEnv(t, delegationSetup{on: true})
@@ -1223,7 +1222,7 @@ func TestTeamDelegationRefusesBeforeTheLock(t *testing.T) {
 }
 
 // A protection that cannot be read refuses the write: never "not
-// protected" (review of #235, delta M4).
+// protected".
 func TestTeamDelegationProtectionReadFailsClosed(t *testing.T) {
 	t.Parallel()
 	e := newDelegationEnv(t, delegationSetup{on: true})
@@ -1234,7 +1233,7 @@ func TestTeamDelegationProtectionReadFailsClosed(t *testing.T) {
 	}
 }
 
-// The canary (review of #235, O3): when no Privileged root reads as
+// The canary: when no Privileged root reads as
 // protected (a service account without view-clients reads every mapping
 // as none), every delegated write is 503 and logged; reads go on.
 func TestTeamDelegationCanary(t *testing.T) {

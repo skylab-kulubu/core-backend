@@ -15,7 +15,7 @@ import (
 // The operator's address lookup (docs/media-lifecycle.md, Address lookup):
 // for a stage 5 migration that does not know who uploaded a stored
 // address's Media, so cannot ask POST /v1/media/lookup for that person.
-// Yusuf runs it inside the core container and hands the rows to the
+// The operator runs it inside the core container and hands the rows to the
 // product. Rows go to standard output; counts and errors to standard error.
 //
 //	core-backend media-lookup [-product forms|cms] < addresses.txt > lookup.tsv

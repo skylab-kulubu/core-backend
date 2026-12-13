@@ -12,7 +12,7 @@ import (
 
 const (
 	// UploadLimit uploads at most in any UploadWindow: the import's own
-	// pace (ticket 03), below the panel's per-person limit (100 in 10
+	// pace, below the panel's per-person limit (100 in 10
 	// minutes, docs/media-lifecycle.md) so a run takes no more than a person
 	// could. The command does not go through that limiter (it is the HTTP
 	// routes', kept in each server process): the pace spares core's CPU,
@@ -115,7 +115,7 @@ type MediaUploader interface {
 // single-step upload, so it is re-encoded (EXIF and location dropped) and
 // sized as a panel upload is. It calls the service directly, not the HTTP
 // route: the route's per-person limiter does not count these uploads. The
-// News import (ticket 19) uploads its news_image through it too.
+// News import uploads its news_image through it too.
 type Uploader struct {
 	Media   MediaUploader
 	Package *Package

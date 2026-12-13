@@ -21,7 +21,7 @@ type TeamNode struct {
 	DisplayName string
 	// ParentID is the team directly above, "" for a top team.
 	ParentID string
-	// Public is public_listing=true: the team may be followed (Karar D7).
+	// Public is public_listing=true: the team may be followed.
 	Public bool
 	// listing is the team's own public_listing ("true", "false"), "" when
 	// it has none and takes the nearest team above's (listed).
@@ -141,7 +141,7 @@ func (t *Tree) listed(id string) bool {
 // seen reports whether a person with membership m may see team id: they
 // are in it (or in a team below it), or it is listed. A hidden team is
 // neither shown to, nor on by default for, nor turned on or off by anyone
-// else (O2).
+// else.
 func (t *Tree) seen(m Membership, id string) bool {
 	return m.Teams[id] || t.listed(id)
 }
@@ -197,7 +197,7 @@ type Origin string
 const (
 	// OriginExplicit is the person's choice on the category itself.
 	OriginExplicit Origin = "explicit"
-	// OriginInherited is the person's choice on a team above (Karar D5).
+	// OriginInherited is the person's choice on a team above.
 	OriginInherited Origin = "inherited"
 	// OriginDefault is the default: club and own teams (with every team
 	// below them) on, others off.
@@ -226,25 +226,25 @@ type Value struct {
 //  2. else, for a team, the most specific explicit choice of the kind from
 //     the team up through the teams above it wins;
 //  3. else the default: club-wide on for a Member; a team on when the
-//     person is in it, in a team below it, or in a team above it (Y1: a
+//     person is in it, in a team below it, or in a team above it (a
 //     team's subscriber gets its sub-teams' mail too, and may turn a
 //     sub-team off on its own); off otherwise.
 //
 // A team that is no longer in the tree is off, and so is a hidden team
 // (not listed, see listed) the person is not in, whatever the choices above
-// it: its News reaches only its own members (O2).
+// it: its News reaches only its own members.
 func (t *Tree) Resolve(e Explicit, m Membership, c Category) Value {
 	return t.resolve(e, m, c, false)
 }
 
 // ResolveChosen is the value of category c for a recipient the sender chose
-// (ADR 0072 karar 3, Dynamics' nonrestrictive purpose): only the person's
+// (ADR 0072; Dynamics' nonrestrictive purpose): only the person's
 // own "off" holds a mail back. The master switch and the explicit choices
 // are read as Resolve reads them (the most specific choice of the kind from
 // the team up through the teams above it wins), but every default counts
 // as on: club-wide for someone who is no Member, a team the person is not
-// in, and a hidden team they are not in (O2 decides whom a News send
-// reaches by default, not whom a sender writes to). Membership plays no
+// in, and a hidden team they are not in (hiding a team decides whom a News
+// send reaches by default, not whom a sender writes to). Membership plays no
 // part, so none is asked.
 func (t *Tree) ResolveChosen(e Explicit, c Category) Value {
 	return t.resolve(e, Membership{}, c, true)

@@ -314,8 +314,8 @@ type createWithMail interface {
 // createAndQueue writes c and queues its issued mail. With the queue in the
 // certificate store (production) they are one transaction: a certificate
 // never exists without its mail queued, and a queue that cannot be written
-// fails the issuance, which is tried again; nothing is sent inline (sector
-// alignment audit 2026-12, M10). With a queue outside the store a failed
+// fails the issuance, which is tried again; nothing is sent inline.
+// With a queue outside the store a failed
 // queue write leaves the certificate, and the next try queues its mail
 // (materializeLegacy). Without a queue the mail is sent directly, as before
 // the queue.

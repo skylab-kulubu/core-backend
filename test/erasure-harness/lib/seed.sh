@@ -52,8 +52,8 @@ seed_core_person() {
             encode(sha256('\\x25504446'::bytea), 'hex'));" >/dev/null
 }
 
-# seed_core_media PERSON: uploads through core's own upload API with the person's own token
-# (media redesign ticket 07), from seed-media/. Personal: a profile picture, then a second one
+# seed_core_media PERSON: uploads through core's own upload API with the person's own token,
+# from seed-media/. Personal: a profile picture, then a second one
 # that replaces it, so the first is an upload the erasure records and the second the current
 # picture (profile_media_id); at 480 px each also gets a card size stored under its key. Club
 # content: a cms_image SVG, which core serves as a download under its file name; the name

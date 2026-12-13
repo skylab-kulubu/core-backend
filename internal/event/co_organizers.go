@@ -45,11 +45,11 @@ func (v Visibility) Valid() bool { return v == VisibilityCoOrganizer || v == Vis
 
 const (
 	// MaxCoOrganizerTeams and MaxCoOrganizerPeople bound an Event's lists
-	// (Microsoft Teams' co-organizer bound; Yusuf S1, 2026-11-25).
+	// (Microsoft Teams' co-organizer bound; S1).
 	MaxCoOrganizerTeams  = 10
 	MaxCoOrganizerPeople = 10
 	// CoOrganizerPersonGrace is how long after the Event a Co-organizer
-	// person's rights last (Yusuf S1, 2026-11-25): derived, never stored.
+	// person's rights last (S1): derived, never stored.
 	CoOrganizerPersonGrace = 30 * 24 * time.Hour
 )
 

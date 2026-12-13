@@ -10,8 +10,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
-// An ended Event takes no new application from its form (ADR 0069,
-// addendum of 2026-11-22). A form an ended Event and a current one both
+// An ended Event takes no new application from its form (ADR 0069).
+// A form an ended Event and a current one both
 // list (shared before the one-place rule) writes the current one's Ticket
 // alone; when every Event left has ended, nothing is written. An Event
 // without dates never ends.

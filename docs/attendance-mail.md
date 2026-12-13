@@ -1,6 +1,5 @@
 # The door's mails
 
-kapi-postalari tickets 04 and 05 (SPEC §5; Yusuf's decisions of 2026-11-23/24).
 SkyNotify templates `event.attendance-welcome` and `event.attendance-recorded`
 (skynotify-frontend, seeded in production 2026-11-24).
 
@@ -12,18 +11,18 @@ A Ticket's holder hears from the door:
 | Katılımın alındı | `event.attendance-recorded` | each Session Check-in, however written: the door's scan, the attendance QR, `check-in/me`, a guest's own (the attendance form), the desk |
 
 Both go two minutes after the scan (`ticket.AttendanceMailDelay`). They are
-**transactional mails** of the holder's own scan (ADR-0072 decision 2): `bilgi@`,
+**transactional mails** of the holder's own scan ([ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md)): `bilgi@`,
 SkyNotify's `system` lane, required types (the person cannot turn them off), no
 unsubscribe header. A member gets a Notification (`POST /v1/notifications`:
 inbox + e-mail) under an Idempotency-Key; a guest the template by address
 (`POST /v1/mail_tasks/single`).
 
-The day-end summary (`event.attendance-day-summary`, ticket 06) is not in
+The day-end summary (`event.attendance-day-summary`) is not in
 core yet.
 
 ## The attendee note
 
-`attendeeNote` (ticket 03; Yusuf, 2026-11-24 S3) is the organizer's note for
+`attendeeNote` is the organizer's note for
 whoever enters: the venue's Wi-Fi, the way to the room. Plain text, at most
 1000 characters (`events.attendee_note`, a database check too), trimmed, line
 breaks kept; a longer text, a control character other than a line break or a
@@ -40,7 +39,7 @@ zero-width character (U+200B–U+200D, U+2060, U+FEFF) is
   goes into JSON by itself (`Event.AttendeeNote` is `json:"-"`; `ProjectFor`
   copies it for an editor).
 - It goes in the welcome mail alone (`AttendeeNote`; SkyNotify masks no
-  variable, ADR-0074 2026-11-24 ek: it is mail content whoever holds
+  variable, [ADR 0074](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0074-skymail-records-opens-and-clicks-per-person-and-members-object-in-account-center.md) 2026-11-24 ek: it is mail content whoever holds
   `mails:read` reads, and its links are tracked as any other), with
   `AttendeeNoteParts`: the same text cut at its `http(s)://`
   addresses (`[{Text, Url}]`, trailing punctuation left out) for the template
@@ -105,7 +104,7 @@ off.
   lock (the reminder's pattern, [event-reminder.md](event-reminder.md)); a pass
   runs every 15 seconds. A mail counts once in the minute, also when the row
   that led it dropped out and another row of it went. 300 people checking in at a Session's start go out in
-  about 15 minutes at 20 a minute (Yusuf accepted, S4).
+  about 15 minutes at 20 a minute (an accepted delay).
 - **Read again** when it sends: the Event published and not archived, the
   Ticket active, the holder's account active, the switch on. Otherwise the row
   is `dropped` (or `skipped`: nobody to write to).

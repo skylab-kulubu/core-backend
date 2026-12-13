@@ -14,7 +14,7 @@ import (
 // image is larger than is stored beside it, upright, and recorded with the
 // image's size. Only purposes whose catalogue entry names sizes are
 // walked: Media uploaded without a purpose (legacy) get sizes once the
-// legacy backfill (media redesign ticket 08) gives them a purpose. The
+// legacy backfill gives them a purpose. The
 // original is never rewritten.
 //
 // An image core cannot read (its object is gone, it does not decode, it is

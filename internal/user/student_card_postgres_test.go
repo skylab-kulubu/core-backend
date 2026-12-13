@@ -12,7 +12,7 @@ import (
 )
 
 // A profile write that read the row before the card was removed must not
-// bring the card back (KVKK s6 §5.11: a removed card's UID is deleted).
+// bring the card back (a removed card's UID is deleted).
 func TestPostgresProfileWriteDoesNotRestoreARemovedCard(t *testing.T) {
 	pool := testpostgres.Start(t)
 	ctx := context.Background()

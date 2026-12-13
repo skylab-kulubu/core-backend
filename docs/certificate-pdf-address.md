@@ -1,6 +1,6 @@
 # Certificate PDF address
 
-A certificate's PDF opens on the club's own address, as the QR's verification page already does: `https://yildizskylab.com/sertifika/{serial}.pdf` (Yusuf, 2026-11-25; Credly and Accredible keep their links on a lasting address of their own too). Before it, `pdfUrl` pointed at core's API host.
+A certificate's PDF opens on the club's own address, as the QR's verification page already does: `https://yildizskylab.com/sertifika/{serial}.pdf` (Credly and Accredible keep their links on a lasting address of their own too). Before it, `pdfUrl` pointed at core's API host.
 
 | | Address |
 | --- | --- |

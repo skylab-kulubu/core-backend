@@ -88,7 +88,7 @@ func (e redactedError) Unwrap() error { return e.cause }
 //   - answer_file, answer_file_large, team_submission: theirs;
 //   - profile_picture: theirs, unless it is someone's current profile
 //     picture, which makes it that person's;
-//   - legacy (decision E1, Yusuf, 2026-09-27): theirs while only personal
+//   - legacy: theirs while only personal
 //     uses hold it (a Skyforms answer); any other use (another product's
 //     Media attachment, one of core's own links, the safety net, someone's
 //     profile) makes it club content;

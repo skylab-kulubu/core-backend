@@ -1,10 +1,10 @@
 # Co-organizers
 
-An Event keeps **one** Owner team (for example YK). Beside it, a list of **Co-organizers** (Ortak düzenleyen) manages the Event: other teams and, where a team does not fit, single people. Keycloak is not touched: the list is core's data and core decides with it. Spec: `.scratch/etkinlik-ortak-yonetim/SPEC.md` (decisions of 2026-11-25); ADR 0092 in e-skylab.
+An Event keeps **one** Owner team (for example YK). Beside it, a list of **Co-organizers** (Ortak düzenleyen) manages the Event: other teams and, where a team does not fit, single people. Keycloak is not touched: the list is core's data and core decides with it. Spec: `.scratch/etkinlik-ortak-yonetim/SPEC.md` (decisions of 2026-11-25); [ADR 0092](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0092-an-event-has-one-owner-team-and-co-organizers-who-manage-it-with-the-owners-rights.md) in e-skylab.
 
-This page is the data, the routes (ticket 01), the decisions (tickets 02 and 03), and the lists, the copy, retention and the Team code check (ticket 04). Every decision on an Event, its Tickets, certificates, Competitions, competitors, door, mail list, feedback and dashboard reads the Co-organizers (see "Decisions" below).
+This page is the data, the routes, the decisions, and the lists, the copy, retention and the Team code check. Every decision on an Event, its Tickets, certificates, Competitions, competitors, door, mail list, feedback and dashboard reads the Co-organizers (see "Decisions" below).
 
-**`EVENT_CO_ORGANIZERS_WRITE`** (`on`/`off`, unset is `off`; any other value stops core at start): off, `PUT /v1/events/{id}/organizers` is `403 co_organizers_disabled` for everyone and `canManage` is `false`; `GET` still answers. It stays off until the decisions, the Team audit record and the mails (tickets 02–05) ship with it, so no list changes without its record; in particular it is not turned on before ticket 03 (every Event decision outside `internal/event` reading the Co-organizers) is merged.
+**`EVENT_CO_ORGANIZERS_WRITE`** (`on`/`off`, unset is `off`; any other value stops core at start): off, `PUT /v1/events/{id}/organizers` is `403 co_organizers_disabled` for everyone and `canManage` is `false`; `GET` still answers. It stays off until the decisions, the Team audit record and the mails ship with it, so no list changes without its record; in particular it is not turned on before every Event decision outside `internal/event` reads the Co-organizers.
 
 ## The rule
 
@@ -13,7 +13,7 @@ This page is the data, the routes (ticket 01), the decisions (tickets 02 and 03)
   - `visibility`: `co_organizer` (named outside the panel: the site, the Ticket page, the certificate check) or `helper` (Yardımcı ekip: seen in the panel alone). Left out, it is `co_organizer`.
 - A **Co-organizer person** is an e-skylab account (user id). A person has no choices, is never shown outside the panel, and their rights end **30 days after the Event** (its end; its start plus a day when it has no end): `expiresAt`, derived, never stored. Who edits the Event as a Co-organizer person alone (`viewer.via` `coPerson`) may not lengthen that: an edit that clears the dates the end is read from, or moves it later, is `403 co_organizer_person_dates` (moving it earlier, and every other field, is fine). The Owner team and the Co-organizer teams are not bound by it.
 - The Owner team is not a Co-organizer: an Event whose Owner team becomes one of its Co-organizer teams (an update of `ownerTeam`) drops that row in the same write.
-- The decisions read the list so (ADR 0092): a person may do a job when, in **any** of the organizer teams (the Owner team and the Co-organizer teams), they meet the level that team asks for it. A Co-organizer person counts as a Leader. In a `leaders` team, being a member gives nothing (not the certificate roles, not Team door scan, not `team_competition_manage`); in a `members` team, a member who is no Leader does not scan at the door by membership (the door stays a Leader's, door staff's, or Team door scan's). Deleting, archiving, changing the Owner team, the list itself and assigning door staff stay the Owner team's.
+- The decisions read the list so ([ADR 0092](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0092-an-event-has-one-owner-team-and-co-organizers-who-manage-it-with-the-owners-rights.md)): a person may do a job when, in **any** of the organizer teams (the Owner team and the Co-organizer teams), they meet the level that team asks for it. A Co-organizer person counts as a Leader. In a `leaders` team, being a member gives nothing (not the certificate roles, not Team door scan, not `team_competition_manage`); in a `members` team, a member who is no Leader does not scan at the door by membership (the door stays a Leader's, door staff's, or Team door scan's). Deleting, archiving, changing the Owner team, the list itself and assigning door staff stay the Owner team's.
 
 ## Decisions
 
@@ -26,7 +26,7 @@ For each organizer team the authorizer reads the person's levels in it (`ownerLe
 | Event `Update`, `ReadFull` (a draft), publish, unpublish, cancel, uncancel; days and Sessions (`Create`, `Update`, `Delete`) | a seat that holds the level its team asks: the Owner team's row of the Event permission table; a `members` team: Leader or member (`Delete` of a day or Session: Leader); a `leaders` team and a person: Leader |
 | Event `Create`, `Delete` (delete, archive) | the Owner team's seat alone, as before |
 | Changing the Owner team | `Update` in both teams through the Owner team's seat alone (a Co-organizer seat does not count) |
-| `ManageOrganizers` (the list), `Assign` (door staff) | Privileged (`event:manage`) and the Owner team's Leaders (a Leader of a Team above included); on an Event without an Owner team, Privileged alone (Yusuf S3) |
+| `ManageOrganizers` (the list), `Assign` (door staff) | Privileged (`event:manage`) and the Owner team's Leaders (a Leader of a Team above included); on an Event without an Owner team, Privileged alone |
 | Ticket `Read` | a Leader's seat; a member's seat with `certificate:issue`; a seat that may edit the Event |
 | Ticket `Assign`, certificate `Issue`/`Revoke` without a role, template binding (`CertificateTemplate.Assign`) | a Leader's seat |
 | Certificate manager | a member's seat (Owner team, `members` team) with `certificate:issue` / `certificate:revoke` (`certificate:binding:manage` for a binding) |
@@ -96,7 +96,7 @@ Who: `ManageOrganizers` (Privileged and the Owner team's Leaders; never a Co-org
 
 ## Audit record
 
-`PUT /v1/events/{id}/organizers` writes a row of the Team audit record ([team-audit.md](team-audit.md)) for each change, opened before the write: without its row there is no change (`503 audit_unavailable`, nothing written; ADR-0065 decision 9).
+`PUT /v1/events/{id}/organizers` writes a row of the Team audit record ([team-audit.md](team-audit.md)) for each change, opened before the write: without its row there is no change (`503 audit_unavailable`, nothing written; [ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)).
 
 - `co_organizer.add`, `co_organizer.remove`: a team or a person added or removed; `co_organizer.change`: a team's `management` or `visibility` changed (one row, before and after).
 - Target: the Event's Owner team's Group; an Event without an Owner team has none (`group_id` NULL, `group_path` empty). Before/after: `eventId` and the team's `code`, `management`, `visibility`, or the person's `personId` alone; never a name.
@@ -146,7 +146,7 @@ Before turning it on: SkyNotify seeds both types with their templates and inbox 
 
 ## Copy
 
-`POST /v1/events/{id}/copy` (ADR 0066):
+`POST /v1/events/{id}/copy` ([ADR 0066](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0066-event-status-is-stored-and-copies-start-as-drafts.md)):
 
 - The Co-organizer teams come along with their `management` and `visibility`, but the one that is the copy's Owner team, while `EVENT_CO_ORGANIZERS_WRITE` is on (off, a copy has none, as before).
 - `includeCoOrganizerPeople: true` also copies the people whose accounts are active (not being erased), for who may change the copy's list (`ManageOrganizers` on the copy: Privileged and its Owner team's Leaders, with the switch on); anyone else gets `"coOrganizerPeople"` in `skipped` when the source has people. The copier is the rows' `added_by`.
@@ -166,7 +166,7 @@ The stored lists are never in the JSON by themselves: `ProjectFor` copies them f
 
 ## Outside the panel
 
-Only the `co_organizer` teams are ever named outside the panel (`event.PublicCoOrganizerTeams`); a `helper` team and a person never are (Yusuf S4). An Event without them answers and renders exactly as before: every field below is left out, no line is drawn.
+Only the `co_organizer` teams are ever named outside the panel (`event.PublicCoOrganizerTeams`); a `helper` team and a person never are. An Event without them answers and renders exactly as before: every field below is left out, no line is drawn.
 
 - **Event JSON** and the Event summary the Tickets, competitors and the door answer (`Resource`): `coOrganizerTeams`, `coOrganizerNames`.
 - **Ticket page** JSON: `coOrganizerTeams`, `coOrganizerNames`. Its **PDF**: an "Ortak düzenleyen" line under "Düzenleyen".

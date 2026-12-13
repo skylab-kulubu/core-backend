@@ -16,7 +16,7 @@ const Queue = "core.forms"
 // Subscription is the core.forms subscription (CloudEvents, the default
 // decoder). Forms' legacy source and types (/forms, forms.response.created)
 // are read as Source and the reverse-DNS types until the migration's last
-// step (ADR-0071, 2026-12-04 addendum). An event of another source, or of a data schema version other
+// step (ADR-0071). An event of another source, or of a data schema version other
 // than SchemaVersion, goes to the DLQ: core cannot read it. A response
 // created or whose status changed goes through Recorder.Response, an
 // updated form through Recorder.FormState; any other type (Forms' later
@@ -33,7 +33,7 @@ func Subscription(r *Recorder) events.Subscription {
 // Decode is the core.forms decoder: CloudEvents (events.DecodeCloudEvent),
 // with an event in Forms' legacy names (its source /forms, a forms.* type or
 // an urn:skylab:schema: data schema) marked Legacy, so the consumer counts
-// it (ADR-0071, 2026-12-04 addendum: the migration's last step waits for
+// it (ADR-0071: the migration's last step waits for
 // none).
 func Decode(m events.Message) (events.Event, error) {
 	e, err := events.DecodeCloudEvent(m)

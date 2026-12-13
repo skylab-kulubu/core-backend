@@ -1,5 +1,4 @@
-// Package mediaframe is the video frame service (media redesign ticket 25,
-// decision P1) and core's client for it.
+// Package mediaframe is the video frame service and core's client for it.
 //
 // The service (cmd/media-frame) runs in its own container, next to ffmpeg,
 // on the internal network only. POST /frame with {"url": <a presigned GET of

@@ -8,8 +8,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 )
 
-// An Event's capacity and waiting list (kontenjan-iptal-hatirlatma 06, 07;
-// docs/event-capacity.md).
+// An Event's capacity and waiting list (docs/event-capacity.md).
 
 // ErrEventFull is a registration a full Event does not take: its waiting
 // list is off, or the caller did not ask to join it (409 event_full). An
@@ -29,7 +28,7 @@ func (e *EventFullError) Is(target error) bool { return target == ErrEventFull }
 // Admission is how a Ticket's write meets its Event's capacity.
 type Admission struct {
 	// Over writes the Ticket active past the capacity: an operator adding a
-	// person from the panel (Yusuf, 2026-11-24), who is told so
+	// person from the panel, who is told so
 	// (Ticket.OverCapacity).
 	Over bool
 	// Waitlist puts the Ticket on the waiting list when the Event is full

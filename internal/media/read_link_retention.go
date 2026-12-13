@@ -7,7 +7,7 @@ import (
 )
 
 // ReadLinkRetention is how long the access log of private Media keeps a read
-// link and its opens (decision G2): one year, whoever the link named, erased
+// link and its opens: one year, whoever the link named, erased
 // accounts included, as an access audit record. With the retention sweep in
 // apply mode the record is kept three years and only the open's address goes
 // after one (ADR-0062, retention.ReadLinkWindow).

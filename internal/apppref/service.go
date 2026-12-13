@@ -47,7 +47,7 @@ func (s *Service) Metrics() *Metrics {
 	return s.metrics
 }
 
-// authorize lets caller do op on app (ADR 0081 karar 2 and 3): a person's
+// authorize lets caller do op on app (ADR 0081): a person's
 // token only; the app must have a client; the token's client must be the
 // app's, except that Account center reads the summary and resets any app.
 func (s *Service) authorize(caller Caller, app, op string) error {

@@ -1,4 +1,4 @@
-// Command media-frame is the video frame service (media redesign ticket 25):
+// Command media-frame is the video frame service:
 // it answers POST /frame with one JPEG frame of a video read from a
 // presigned storage address, by ffmpeg, and GET /health. It runs in its own
 // container (Dockerfile.frame), on the internal network only; core reaches

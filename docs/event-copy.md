@@ -1,6 +1,6 @@
 # Copying an Event
 
-ADR 0066 and its 2026-10-19 addendum (e-skylab), ticket 06. A copy takes the source's **structure** into a new **draft**; people and history stay behind, and so do the forms and their short links (a form has one short link, and every Event that names it writes Tickets for its answers: the panel offers "Geçen seferin formundan yeni form" on the copy instead, Skyforms' `fromForm`).
+Copying an Event ([ADR 0066](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0066-event-status-is-stored-and-copies-start-as-drafts.md)). A copy takes the source's **structure** into a new **draft**; people and history stay behind, and so do the forms and their short links (a form has one short link, and every Event that names it writes Tickets for its answers: the panel offers "Geçen seferin formundan yeni form" on the copy instead, Skyforms' `fromForm`).
 
 ## `POST /v1/events/{id}/copy`
 
@@ -28,9 +28,9 @@ ADR 0066 and its 2026-10-19 addendum (e-skylab), ticket 06. A copy takes the sou
 | `404` | the source does not exist, is archived, or is a draft the caller may not see |
 | `403` | the caller sees the source but may not create Events in the copy's Owner team (a team member, DK, another team's Leader); into another team, also when the caller may not edit the source |
 
-Who: whoever may see the source (a draft: who may edit it, ADR 0066) and create Events in its Owner team (`authz.Create`, the team authority handover included). Any source status is copied: draft, published, cancelled or ended.
+Who: whoever may see the source (a draft: who may edit it, [ADR 0066](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0066-event-status-is-stored-and-copies-start-as-drafts.md)) and create Events in its Owner team (`authz.Create`, the team authority handover included). Any source status is copied: draft, published, cancelled or ended.
 
-**Into another Owner team** (ticket 16, ADR 0066 addendum 2026-10-19): `ownerTeam` names it. The caller must be able to edit the source (`authz.Update`: who only reads it, DK or a signed-in member, may not) and create Events in the target (`authz.Create`); either missing is `403`. Every part is then decided for the target team: the cover by the Team media library (the source's team uses it, so it is left out, `cover`), the template binding by the binding rule (a template of another team is left out), door staff by `authz.Assign` and Competitions by the right to manage them in the target. The Season rule is the same. Which teams the caller may copy into is in `GET /v1/users/me/capabilities` (`teams[].can["event.create"]`, and `otherTeams.can["event.create"]` for every other team).
+**Into another Owner team** ([ADR 0066](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0066-event-status-is-stored-and-copies-start-as-drafts.md)): `ownerTeam` names it. The caller must be able to edit the source (`authz.Update`: who only reads it, DK or a signed-in member, may not) and create Events in the target (`authz.Create`); either missing is `403`. Every part is then decided for the target team: the cover by the Team media library (the source's team uses it, so it is left out, `cover`), the template binding by the binding rule (a template of another team is left out), door staff by `authz.Assign` and Competitions by the right to manage them in the target. The Season rule is the same. Which teams the caller may copy into is in `GET /v1/users/me/capabilities` (`teams[].can["event.create"]`, and `otherTeams.can["event.create"]` for every other team).
 
 ## What is copied
 

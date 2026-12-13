@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -36,7 +35,7 @@ func TestCoOrganizerListsAndCopyPostgres(t *testing.T) {
 	}
 	store := event.NewPostgresStore(pool)
 	svc := event.NewServiceWithOptions(store, authz.NewAuthorizer(authz.DefaultPolicy()), event.ServiceOptions{Teams: organizerTeams, CoOrganizersWrite: true, Now: listClock})
-	start, end := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC), time.Date(2026, 12, 12, 18, 0, 0, 0, time.UTC)
+	start, end := upcomingListEvent()
 	create := func(owner string, status event.Status) event.Event {
 		t.Helper()
 		e, err := svc.Create(ctx, ykMember, event.Event{Name: "Hack " + owner, Location: "YTÜ", OwnerTeam: owner, Status: status, StartDate: &start, EndDate: &end})
@@ -94,7 +93,7 @@ func TestCoOrganizerListsAndCopyPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := authz.Principal{ID: copier.String(), Groups: []string{"/UYELER/SANAT/ARTLAB/LIDERLER"}}
-	next := time.Date(2027, 12, 12, 10, 0, 0, 0, time.UTC)
+	next := published.StartDate.AddDate(1, 0, 0)
 	copied, _, err := svc.Copy(ctx, owner, published.ID, event.CopyInput{ID: uuid.New(), Name: "Hack 2027", StartDate: &next, IncludeCoOrganizerPeople: true})
 	if err != nil {
 		t.Fatal(err)

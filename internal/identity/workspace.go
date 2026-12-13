@@ -12,8 +12,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 )
 
-// The team workspace's reads (docs/team-workspace.md, ADR taslağı 0096
-// karar 11): who is in a record's scope and who manages it come from what
+// The team workspace's reads (docs/team-workspace.md, ADR
+// 0096): who is in a record's scope and who manages it come from what
 // core reads from Keycloak with its own service account, by Group id,
 // never from the caller's token. Each answer is kept TTL (a minute) and
 // dropped by core's own membership writes (Forget) and renames and moves
@@ -95,8 +95,12 @@ func (d *TeamDelegation) WorkspaceGroup(ctx context.Context, id string) (Workspa
 	if out.TopTeamID == "" {
 		return WorkspaceGroup{}, ErrNotFound
 	}
+	// id is often a route parameter, whose bytes Fiber reuses for the next
+	// request: kept as the key itself, it would turn into another Group's
+	// id and answer for that Group.
+	key := strings.Clone(id)
 	d.keep(generation, func() {
-		d.workspaceGroups[id] = workspaceGroupEntry{group: out, expires: d.options.Now().Add(d.options.TTL)}
+		d.workspaceGroups[key] = workspaceGroupEntry{group: out, expires: d.options.Now().Add(d.options.TTL)}
 	})
 	return out, nil
 }

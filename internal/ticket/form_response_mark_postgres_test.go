@@ -10,7 +10,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
-// K6 on PostgreSQL: a decline marks the answer's Ticket (no cancellation,
+// On PostgreSQL a decline marks the answer's Ticket (no cancellation,
 // no mail), the Event's list carries the mark, and the corrected answer's
 // acceptance moves the Ticket to it and clears the mark.
 func TestFormDeclineMarksOnPostgres(t *testing.T) {

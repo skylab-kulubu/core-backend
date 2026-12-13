@@ -16,7 +16,7 @@ const (
 	newsWorkflowDown    = newsWorkflowVersion + "_news_workflow.down.sql"
 )
 
-// The News workflow's guards (docs/news-workflow.md, ticket 09): a version
+// The News workflow's guards (docs/news-workflow.md): a version
 // that left the draft never changes its content (the Event's or Season's
 // deletion still clears its link); a version moves only along the
 // workflow and reaches approved or live only through YK's approval or as

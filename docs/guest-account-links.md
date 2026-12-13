@@ -6,7 +6,7 @@ Unticketed respondent's Ticket, an attendee import's guest row. Until this,
 such a Ticket stayed a guest's even when the address was a member's, and the
 person never saw it under their own Tickets (`GET /v1/tickets/me`) nor its
 certificate under theirs. Now core **links** it: the Ticket's owner becomes
-the account that holds the address verified (ADR-0094 in
+the account that holds the address verified ([ADR 0094](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0094-guest-tickets-and-certificates-are-linked-to-the-account-of-the-verified-address.md) in
 `skylab-kulubu/e-skylab`).
 
 Code: `internal/guestlink`, the verified-address directory
@@ -49,7 +49,7 @@ address verified there (the Primary e-mail's verification, or a Personal
 e-mail with its stamp) makes it verified the same way: the next pass links
 the guest Tickets and certificates of that address to the account. The
 admin's change is a Team audit record row (`user.email.verify` and the
-other `user.*` actions, ADR-0083).
+other `user.*` actions, [ADR 0083](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0083-admins-manage-a-persons-account-from-the-person-card-through-core.md)).
 
 An address is linked only when exactly **one** account holds it so, that
 account is enabled in Keycloak and not a service account, and core has an

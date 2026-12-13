@@ -287,7 +287,7 @@ func TestPostgresScanChecksAPrivateDOCXFromMemory(t *testing.T) {
 
 // A ZIP whose held file is gone is lost, as any held file. A private ZIP
 // larger than MaxBuffer cannot be checked from memory, nor read by ranges
-// until private Direct upload (ticket 21): it is never scanned unchecked,
+// until private Direct upload exists: it is never scanned unchecked,
 // but waits scanning and is tried again, until its scan deadline rejects it.
 func TestPostgresScanOfAZIPItCannotReadWaitsOrIsLost(t *testing.T) {
 	d := newScanDatabase(t)

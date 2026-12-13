@@ -365,8 +365,8 @@ func TestPrometheusListsTheCounters(t *testing.T) {
 	}
 }
 
-// Until Forms' release moves to the reverse-DNS names (ADR-0071, 2026-12-04
-// addendum), its legacy source and types are read the same way.
+// Until Forms' release moves to the reverse-DNS names (ADR-0071),
+// its legacy source and types are read the same way.
 func TestLegacySourceAndTypesAreReadTheSameWay(t *testing.T) {
 	for _, tc := range []struct{ source, typ string }{
 		{LegacySource, "forms.response.created"},

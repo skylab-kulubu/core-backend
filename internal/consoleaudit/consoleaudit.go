@@ -1,6 +1,6 @@
 // Package consoleaudit brings the changes made in Keycloak's own console
 // into core's Team audit record and its privilege notice
-// (docs/console-audit.md; grup-yonetimi 10, dalga 2 A6).
+// (docs/console-audit.md).
 //
 // core reads Keycloak's admin event store (GET …/admin-events,
 // view-events) every Interval, from where it stopped. Each event of a write
@@ -8,8 +8,8 @@
 // team_audit_records (via console), written once per event; a new row of a
 // Privileged Group's membership or of a Group's role mappings goes to the
 // privilege notice and the membership mail, as the same change made in the
-// panel does. Nothing is undone: the console stays the emergency door
-// (GY4), and this is its detection.
+// panel does. Nothing is undone: the console stays the emergency door,
+// and this is its detection.
 package consoleaudit
 
 import (
@@ -119,7 +119,7 @@ type Config struct {
 	// whose service accounts reconcile it (account-center-config), by
 	// client id (resolved to Keycloak's internal id with view-clients; a
 	// public client or one without a service account is refused). Their changes are recorded as keycloak:reconcile
-	// and send no mail (Yusuf, 2026-11-25). Never a public client such as
+	// and send no mail. Never a public client such as
 	// admin-cli: people sign in through it too.
 	AutomationClients []string
 	Interval          time.Duration

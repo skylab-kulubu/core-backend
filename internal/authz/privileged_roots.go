@@ -51,7 +51,7 @@ func PrivilegedRootsFromEnv(getenv func(string) string) ([]string, error) {
 // PrivilegedReaderRootsEnv names the Privileged reader roots.
 const PrivilegedReaderRootsEnv = "AUTHZ_PRIVILEGED_READER_ROOTS"
 
-// DefaultPrivilegedReaderRoots are DK's two roots (grup-yonetimi GY1: DK
+// DefaultPrivilegedReaderRoots are DK's two roots (DK
 // reads everything and changes nothing).
 func DefaultPrivilegedReaderRoots() []string {
 	return []string{"/DK", "/UYELER/DK"}

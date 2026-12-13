@@ -1282,7 +1282,7 @@ func (s *PostgresStore) Publish(ctx context.Context, id uuid.UUID, by *uuid.UUID
 		return false, nil
 	}
 	// The draft's Tickets' Notifications, queued with the publication
-	// (Yusuf, 2026-11-22, K3): every Ticket the Event has now was written
+	// every Ticket the Event has now was written
 	// while it was a draft, since a published Event becomes a draft again
 	// only without active Tickets (a cancelled one stays cancelled and is
 	// not told). A row still queued is left as it is.
@@ -1352,7 +1352,7 @@ func (s *PostgresStore) Cancel(ctx context.Context, id uuid.UUID, by *uuid.UUID,
 		WHERE event_id = $1 AND archived_at IS NULL AND status <> 'cancelled'`, id, competitionReason); err != nil {
 		return false, err
 	}
-	// The Ticket holders' mail, queued with the cancellation (ticket 14).
+	// The Ticket holders' mail, queued with the cancellation.
 	if notify {
 		if _, err := tx.Exec(ctx, `INSERT INTO event_status_mails (id, event_id, kind) VALUES ($1, $2, 'cancelled')`, uuid.New(), id); err != nil {
 			return false, err
@@ -1370,7 +1370,7 @@ func (s *PostgresStore) Uncancel(ctx context.Context, id uuid.UUID, notify bool)
 		return false, err
 	}
 	defer tx.Rollback(ctx)
-	// The reinstated mail (ticket 14) follows the Event's latest
+	// The reinstated mail follows the Event's latest
 	// cancellation mail, only while that cancellation was mailed: read
 	// before the UPDATE clears the mark, under the same row lock.
 	var notified bool

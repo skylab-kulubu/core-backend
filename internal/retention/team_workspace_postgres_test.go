@@ -9,8 +9,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 )
 
-// The team workspace's rules (ADR 0096 karar 15, ADR-0062's addendum of
-// 2026-12-01): an absence notice goes 30 days after its meeting, a
+// The team workspace's rules (ADR 0096 and
+// ADR-0062): an absence notice goes 30 days after its meeting, a
 // manager's change a year after it, a wrong code a day after it, and a
 // person's attendance row loses the person once two Seasons after the
 // meeting's have ended; the row stays as a count. The dry run counts what

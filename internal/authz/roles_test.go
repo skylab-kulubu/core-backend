@@ -32,7 +32,7 @@ func asRoleHolder(p Principal) Principal {
 	case privileged:
 		out.Roles = append(slices.Clone(p.Roles), PermissionRoles()...)
 	case reader:
-		// DK's roles (grup-yonetimi GY1): reading only.
+		// DK's roles: reading only.
 		out.Roles = append(slices.Clone(p.Roles), RoleGlobalRead)
 	}
 	return out
@@ -132,7 +132,7 @@ func TestAuthorizer_RolesModeReadsTheRoleNotTheGroup(t *testing.T) {
 			if other == c.role || renamedRoles[c.role] == other {
 				continue
 			}
-			// global:read stands for every read (grup-yonetimi GY1).
+			// global:read stands for every read.
 			if other == RoleGlobalRead && (c.a == Read || c.a == List) {
 				continue
 			}

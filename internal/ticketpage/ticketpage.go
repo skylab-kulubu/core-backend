@@ -134,7 +134,7 @@ type Theme struct {
 }
 
 // SiteAccent is the club's purple: the ticket page's accent when the Event
-// gives none (Yusuf's order: the Event's ticket colour, then its cover's
+// gives none (in this order: the Event's ticket colour, then its cover's
 // first colour, then this).
 const SiteAccent = "#8B5CF6"
 

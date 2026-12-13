@@ -104,7 +104,7 @@ func (l *leaderLeavesLedger) Locked(ctx context.Context, write func(context.Cont
 
 // A Leader's write is decided again inside the lock, from Keycloak's
 // membership read fresh: one who stopped leading in between changes
-// nothing (TOCTOU, #227 review §4).
+// nothing (TOCTOU).
 func TestTeamStructureDecidedAgainInsideTheLock(t *testing.T) {
 	t.Parallel()
 	for _, write := range []string{"create", "code", "delete"} {
@@ -147,8 +147,7 @@ func TestTeamStructureDecidedAgainInsideTheLock(t *testing.T) {
 
 // A Leader's deletion refused with a reason inside the lock (the target
 // became protected after the decision outside it) closes its team.delete
-// row as failed: Keycloak was never asked, so the row is not left pending
-// (#319 review 05-2).
+// row as failed: Keycloak was never asked, so the row is not left pending.
 func TestTeamDeleteRefusedInsideTheLockClosesItsRow(t *testing.T) {
 	t.Parallel()
 	m, leader, front, _ := structureRealm(t)

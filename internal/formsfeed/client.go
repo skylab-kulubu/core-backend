@@ -24,7 +24,7 @@ const (
 	// urlFallbackEnv is the Erasure command's Forms address.
 	urlFallbackEnv = "ACCOUNT_ERASURE_FORMS_URL"
 	// ReadRole is Forms' client role core's service account (client core)
-	// needs for the internal reads (ADR-0071 karar 11). It is Forms': core
+	// needs for the internal reads (ADR-0071). It is Forms': core
 	// only names it.
 	ReadRole = "skyforms:responses:read-service"
 	// requestTimeout bounds one read, the token request included.
@@ -79,7 +79,7 @@ type Client struct {
 }
 
 // Response reads one answer, a guest's name and e-mail with it
-// (ADR-0071 karar 11, claim check):
+// (ADR-0071, claim check):
 //
 //	GET {base}/internal/v1/forms/{formId}/responses/{responseId}?fields=…
 //
@@ -333,7 +333,7 @@ const (
 // Sees reports whether the person whose subject is id is on the form's team
 // in Forms: its owner, an editor or a viewer. Who may link the form to an
 // Event, ask for its answers to be gathered again, and read its questions
-// and map it from core (Yusuf, 2026-11-26: a viewer too; Forms shows a
+// and map it from core (a viewer too; Forms shows a
 // viewer the answers already, and a mapping changes nothing in the form).
 // A Forms that lists nobody (AccessListed false) lets nobody in: the safe
 // side.

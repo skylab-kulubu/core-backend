@@ -14,8 +14,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 )
 
-// The privilege notice (docs/privilege-change-mail.md; grup-yonetimi 05,
-// Yusuf 2026-10-12: "UYELER'e mail gitmemeli; sektördeki gibi"):
+// The privilege notice (docs/privilege-change-mail.md; no mail goes
+// to all of UYELER, as is usual in the industry):
 //
 //   - A Group's role mappings changed (any Group, /UYELER too): ADMIN alone
 //     is told, never the Group's members (rule 1, as Microsoft PIM).
@@ -168,7 +168,7 @@ func roleNames(roles []identity.ClientRole) []string {
 }
 
 // adminRole reports whether a changed role is a known admin role by
-// authz's role classes (ADR 0065 decision 10): a client role on
+// authz's role classes (ADR 0065): a client role on
 // authz.AdminRoles (core's permission roles, audit:read, cms:access,
 // content:write, any client:admin, realm-management, …), or a realm role
 // (":ROLE", always an admin role). An app role, or a client role nobody has

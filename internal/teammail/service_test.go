@@ -127,7 +127,7 @@ func (f *fixture) change(t *testing.T, path string, added bool, actor string) {
 	})
 }
 
-// Every Group's membership is mailed (Yusuf, 2026-10-12): teams, the
+// Every Group's membership is mailed: teams, the
 // Privileged Groups and every other Group.
 func TestServiceNotifiesEveryGroup(t *testing.T) {
 	t.Parallel()
@@ -673,7 +673,7 @@ func TestServiceTellsTheCoordinatorRole(t *testing.T) {
 	}
 }
 
-// A row keeps the Group's id (ADR 0065 ticket 07): a Team moved, or given
+// A row keeps the Group's id (ADR 0065): a Team moved, or given
 // a new code, before its mail went is found by it, and the mail names the
 // Team where it is now; a row without one, or whose id Keycloak no longer
 // knows, is read by its path as before.

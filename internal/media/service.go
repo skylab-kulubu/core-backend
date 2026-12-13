@@ -313,7 +313,7 @@ func (s *service) purposeRefusal(ctx context.Context, p authz.Principal, purpose
 		}
 	}
 	if transport == TransportDirect && private {
-		// Encrypting a large file after its Direct upload is ticket 21.
+		// Encrypting a large file after its Direct upload is not built yet.
 		return &PurposeRefusal{Err: ErrDirectUploadPrivate, Purpose: purpose.Name}
 	}
 	if !s.attachable(purpose) {

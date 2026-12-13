@@ -1,6 +1,6 @@
 # Core's Keycloak Admin REST permissions
 
-Core calls Keycloak Admin REST with the client-credentials token of its own client (`KEYCLOAK_CLIENT_ID`, `core`), i.e. as `service-account-core`. That service account holds `realm-management` roles for users and groups and only **read** roles for clients: `view-clients` and `query-clients`. It does not hold `manage-clients`. ADR-0048 rejected that role for core because it lets core rewrite every client's redirect URIs and secrets.
+Core calls Keycloak Admin REST with the client-credentials token of its own client (`KEYCLOAK_CLIENT_ID`, `core`), i.e. as `service-account-core`. That service account holds `realm-management` roles for users and groups and only **read** roles for clients: `view-clients` and `query-clients`. It does not hold `manage-clients`. [ADR 0048](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0048-skyapp-to-web-handoff-lives-in-keycloak.md) rejected that role for core because it lets core rewrite every client's redirect URIs and secrets.
 
 ## Where the calls go (`KEYCLOAK_ADMIN_URL`)
 
@@ -34,7 +34,7 @@ At startup core only checks them (`MissingClientRoles`, GET only). When a role i
 
 ## Permission roles
 
-The roles that stand for the Privileged Groups (`event:manage`, `season:manage`, … ; ADR-0059) are also Keycloak's: e-skylab-keycloak creates them and seeds their group mappings once (`KEYCLOAK_RECONCILE_ONLY=core-roles`). At startup core checks them with the same two reads as the certificate roles and logs one line that starts with `authz permission roles` when some are missing. Which mode reads them (`AUTHZ_ROLE_MODE`) and what each grants: [`authz-roles.md`](authz-roles.md).
+The roles that stand for the Privileged Groups (`event:manage`, `season:manage`, … ; [ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md)) are also Keycloak's: e-skylab-keycloak creates them and seeds their group mappings once (`KEYCLOAK_RECONCILE_ONLY=core-roles`). At startup core checks them with the same two reads as the certificate roles and logs one line that starts with `authz permission roles` when some are missing. Which mode reads them (`AUTHZ_ROLE_MODE`) and what each grants: [`authz-roles.md`](authz-roles.md).
 
 Right after, core looks up each Privileged root (`AUTHZ_PRIVILEGED_ROOTS`) by its path (`GET /group-by-path/{path}`, the Group read above, nothing new) and logs one line that starts with `authz privileged roots`: the roots found with their Group ids and the missing ones ([`authz-roles.md`](authz-roles.md#privileged-roots-authz_privileged_roots)).
 
@@ -62,7 +62,7 @@ Before a Privileged member add or remove ([`team-delegation.md`](team-delegation
 
 ## Group count report
 
-`core-backend group-count-report` measures how many Group paths each user carries in a token, for the Group overage threshold of ADR-0059 (30 paths). It runs instead of the server, inside the running core container, whose environment already holds core's service account. It only reads: `GET /users`, then `GET /users/{id}/groups` for every enabled user. Disabled users get no token and are only counted.
+`core-backend group-count-report` measures how many Group paths each user carries in a token, for the Group overage threshold of [ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md) (30 paths). It runs instead of the server, inside the running core container, whose environment already holds core's service account. It only reads: `GET /users`, then `GET /users/{id}/groups` for every enabled user. Disabled users get no token and are only counted.
 
 It counts each user's direct memberships with their full paths, which is what Keycloak's Group Membership mapper writes into the `groups` claim. The report goes to standard output: the number of users, how many users have each number of paths, the most paths any user has, how many users are above 30, the size of the largest `groups` claim, and the average path length with the size a 30-path claim of that length would have. A claim's size is its JSON (`"groups":["/A","/B"]`: each path's UTF-8 bytes in quotes, commas between them) and about four thirds of that in the token, whose payload is base64url. Against Keycloak 26.7.4 with a full-path Group Membership mapper, the JSON size matched real access tokens byte for byte (2 and 105 paths, 2026-09-29).
 
@@ -77,7 +77,7 @@ docker exec <core container> ./core-backend group-count-report -list-overage
 
 ## Group overage
 
-A person in more than 30 Group paths gets tokens without a `groups` claim (ADR-0059). SKY LAB's Keycloak mapper writes Microsoft's marker instead: `"_claim_names": {"groups": "src1"}` and `"_claim_sources": {"src1": {"endpoint": …}}`. Core looks only at whether `_claim_names` names `groups`; it never reads or calls the endpoint. A token with the marker has no Group paths of its own in core, even if it also carries a `groups` or `group` claim.
+A person in more than 30 Group paths gets tokens without a `groups` claim ([ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md)). SKY LAB's Keycloak mapper writes Microsoft's marker instead: `"_claim_names": {"groups": "src1"}` and `"_claim_sources": {"src1": {"endpoint": …}}`. Core looks only at whether `_claim_names` names `groups`; it never reads or calls the endpoint. A token with the marker has no Group paths of its own in core, even if it also carries a `groups` or `group` claim.
 
 For such a token core reads the person's Groups with `GET /users/{id}/groups`, the call of the user card and the group count report, and decides from them exactly as from a `groups` claim. This happens after Bearer verification, the account access gate and the short-link hops (`/v1/go/…`, which use no Group), and before JIT and every other route. Tokens with their `groups` claim never cause a call.
 

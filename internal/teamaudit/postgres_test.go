@@ -119,7 +119,7 @@ func TestPostgresWriterPendingThenOutcome(t *testing.T) {
 		t.Fatalf("denied %d %v", denied, err)
 	}
 
-	// A caller with no basis for the change: denied only (ticket 04).
+	// A caller with no basis for the change: denied only.
 	nobody := memberAdd(uuid.New(), uuid.New())
 	nobody.Actor.Basis = teamaudit.BasisNone
 	if err := w.Deny(ctx, nobody, "forbidden"); err != nil {

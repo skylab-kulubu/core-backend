@@ -32,6 +32,13 @@ var (
 	listClock      = func() time.Time { return time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC) }
 )
 
+// Active lists use the store's clock (time.Now or PostgreSQL now()).
+// Keep the event open for both stores throughout the test.
+func upcomingListEvent() (start, end time.Time) {
+	start = time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second)
+	return start, start.Add(8 * time.Hour)
+}
+
 func newListWorld(t *testing.T) listWorld {
 	t.Helper()
 	ctx := context.Background()
@@ -39,7 +46,7 @@ func newListWorld(t *testing.T) listWorld {
 	svc := event.NewServiceWithOptions(store, authz.NewAuthorizer(authz.DefaultPolicy()), event.ServiceOptions{Teams: organizerTeams, CoOrganizersWrite: true, Now: listClock})
 	w := listWorld{store: store, svc: svc, personID: uuid.New()}
 	w.person = authz.Principal{ID: w.personID.String()}
-	start, end := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC), time.Date(2026, 12, 12, 18, 0, 0, 0, time.UTC)
+	start, end := upcomingListEvent()
 	create := func(owner string, status event.Status) event.Event {
 		t.Helper()
 		e, err := svc.Create(ctx, ykMember, event.Event{Name: "Hack " + owner, Location: "YTÜ", OwnerTeam: owner, Status: status, StartDate: &start, EndDate: &end})
@@ -174,7 +181,7 @@ func TestCopyCarriesTheCoOrganizers(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	w := newListWorld(t)
-	start := time.Date(2027, 12, 12, 10, 0, 0, 0, time.UTC)
+	start := w.published.StartDate.AddDate(1, 0, 0)
 	copyOf := func(p authz.Principal, in event.CopyInput) (event.Copied, error) {
 		t.Helper()
 		in.ID, in.Name, in.StartDate = uuid.New(), "Hack 2027", &start

@@ -27,7 +27,7 @@
 | `admin` | `{"panel": true}` | has a page in the admin panel (below) |
 | `forms` | `{"client": "forms", "roles": ["skyforms:access"]}` | the Forms seat |
 | `notify` | `{"client": "skynotify", "roles": ["skynotify:access"], "leaders": true}` | `skynotify:access`, or a Team's Leader (Notify's team seat) |
-| `mail` | `{"client": "skymail", "roles": ["skymail:use", "skymail:manage", "skymail:read", "skymail:addresses"], "clubEmail": true}` | a SkyMail role, or a Club e-mail (ADR-0100) |
+| `mail` | `{"client": "skymail", "roles": ["skymail:use", "skymail:manage", "skymail:read", "skymail:addresses"], "clubEmail": true}` | a SkyMail role, or a Club e-mail ([ADR 0100](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0100-skymail-gives-yk-members-a-club-address-as-an-alias-of-info-and-runs-as-its-own-product.md)) |
 | `account` | `{"everyone": true}` | everyone signed in; `"sandbox": null`, so not on the sandbox |
 
 **Deployment.** The addresses are the deployment's that `KEYCLOAK_REALM` names: a realm ending in `-sandbox` (`e-skylab-sandbox`) is the sandbox, any other production. No variable of its own; startup logs `apps launcher: N apps on production|sandbox`.

@@ -19,7 +19,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// The members' seat search (ekip-yetkileri ticket 04): a member without
+// The members' seat search: a member without
 // users:read finds Forms' seat holders who are members, at most ten, by
 // name, e-mail masked; and every seat search finds a holder through a
 // Group beyond Keycloak's first fifty, by core's profile name, Turkish
@@ -235,7 +235,7 @@ func TestMemberSeatSearchRefusesWhoIsNoMember(t *testing.T) {
 
 // A person whose token names /UYELER and /ROLLER/FORMS-ACCESS only is no
 // member, but holds the seat in effect: they search as a member does
-// (ekip-yetkileri ticket 16). Without the seat, or as a service account or
+// Without the seat, or as a service account or
 // a product, they are refused.
 func TestMemberSeatSearchSeatHolderSearchesAsAMember(t *testing.T) {
 	t.Parallel()

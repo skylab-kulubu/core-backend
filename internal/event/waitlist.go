@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// An Event's capacity and waiting list (kontenjan-iptal-hatirlatma 06, 07;
-// docs/event-capacity.md). Every write that may make a Ticket active, and
+// An Event's capacity and waiting list
+// (docs/event-capacity.md). Every write that may make a Ticket active, and
 // every change that may free a place, holds the Event's row (FOR UPDATE)
 // while it counts and writes: two registrations for the last place, or a
 // cancellation and a registration, never both get it.

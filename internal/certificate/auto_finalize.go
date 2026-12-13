@@ -24,7 +24,7 @@ import (
 
 const (
 	// AutoFinalizeDelay is how long after the last live Session ends the
-	// attendance closes by itself (K6).
+	// attendance closes by itself.
 	AutoFinalizeDelay = time.Hour
 	// AutoFinalizeWindow bounds the schedule, as the feedback mail's
 	// AutoWindow does: an Event whose due time is older than this is not
@@ -59,7 +59,7 @@ type AutoFinalizeStore interface {
 }
 
 // AutoFinalizedMailer tells an Event's publisher that its attendance closed
-// by itself and how many certificates it queued (S6), under the mail
+// by itself and how many certificates it queued, under the mail
 // outbox row's Idempotency-Key, and says what SkyNotify answered
 // (*mail.SkyNotify; docs/mail-outbox.md). The certificate Mailer may
 // implement it; one that does not sends no such mail.
@@ -180,7 +180,7 @@ var _ mailoutbox.Deliverer = (*service)(nil)
 
 // DeliverMail tells who published the Event of automatic finalization
 // batchID that its attendance closed by itself and how many certificates
-// are on their way (S6), under key: the mail outbox's worker calls it
+// are on their way, under key: the mail outbox's worker calls it
 // (mailoutbox.Deliverer, kind certificate_auto_finalized). The publisher,
 // the Event and the count are read now. Nothing is owed
 // (mailoutbox.ErrNothingToSend) when no one is known to have published the
@@ -227,7 +227,7 @@ func (s *service) DeliverMail(ctx context.Context, batchID uuid.UUID, key string
 
 // finalizeOpen reports whether attendance finalization may run at now: the
 // Event is published and has ended or is undated (event.FinalizeOpenAt), or
-// its last live Session has ended (K7, S4). The automatic finalization
+// its last live Session has ended. The automatic finalization
 // waits AutoFinalizeDelay more; the organizer need not.
 func finalizeOpen(ev event.Event, a Attendance, now time.Time) bool {
 	if ev.FinalizeOpenAt(now) {
@@ -257,7 +257,7 @@ type RescanResult struct {
 	Batch  *Batch `json:"batch,omitempty"`
 }
 
-// Rescan ("Uygunları yeniden tara", K8) queues, after the attendance has
+// Rescan ("Uygunları yeniden tara") queues, after the attendance has
 // closed, the Tickets that are eligible now and have never had a
 // certificate: not one with an active certificate, not one whose
 // certificate was revoked (a revocation is deliberate), not one with a job

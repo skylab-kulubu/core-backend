@@ -264,7 +264,7 @@ const currentSQL = `media.deleted_at IS NULL AND media.blob_purge_started_at IS 
 const unattachedCurrentSQL = `media.status <> 'attached' AND NOT EXISTS (SELECT 1 FROM media_attachments a WHERE a.media_id = media.id) AND ` + currentSQL
 
 // ExpireUnattachedAt sets the expiry; a Media whose detach expiry is held
-// (the legacy backfill, decision K2) keeps none, as a legacy one does.
+// (the legacy backfill) keeps none, as a legacy one does.
 func (s *PostgresStore) ExpireUnattachedAt(ctx context.Context, id uuid.UUID, at *time.Time) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE media SET expires_at = CASE WHEN media.detach_expiry_held THEN NULL ELSE $2::TIMESTAMPTZ END
@@ -344,8 +344,7 @@ const (
 	expiredQueue
 	// erasedQueue: account erasure recorded the Media, an upload of the
 	// person being erased (account_deletion_media). The person's own goes in
-	// whatever state it is in and whatever still uses it (media redesign
-	// ticket 07).
+	// whatever state it is in and whatever still uses it.
 	erasedQueue
 )
 
@@ -480,7 +479,7 @@ func lockMediaReferenceWriters(ctx context.Context, tx postgresMediaTx) error {
 
 // mediaReferenced reports whether anything still uses the Media: a Media
 // attachment, or one of core's own links. The links are checked directly
-// too, as a safety net, until the legacy backfill (media redesign ticket 08)
+// too, as a safety net, until the legacy backfill
 // has proven every link has its Media attachment: a Media is unused only when
 // both say so.
 func mediaReferenced(ctx context.Context, tx postgresMediaTx, id uuid.UUID) (bool, error) {

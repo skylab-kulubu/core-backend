@@ -12,7 +12,7 @@ const (
 	teamMailGroupIDDown    = teamMailGroupIDVersion + "_team_membership_mail_group_id.down.sql"
 )
 
-// The Group id of a queued membership mail (ADR 0065 ticket 07): down and
+// The Group id of a queued membership mail (ADR 0065): down and
 // up again keep working, and the fingerprint records a schema that has the
 // column.
 func TestTeamMembershipMailGroupIDMigration(t *testing.T) {

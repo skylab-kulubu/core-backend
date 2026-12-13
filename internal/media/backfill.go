@@ -149,7 +149,7 @@ func BackfillPass[T any](ctx context.Context, kind string, list func(ctx context
 // applyServingPolicy writes the item's serving metadata. The name it wrote
 // was read before the write, so it reads the Media again afterwards and
 // writes once more if the name changed meanwhile: an account erasure that
-// stripped the name (media redesign ticket 07) stays stripped.
+// stripped the name stays stripped.
 func applyServingPolicy(ctx context.Context, store Store, blobs BlobStore, item Media) error {
 	serving := ServingMetadataFor(item.Purpose, item.Type, item.Name)
 	if serving != (BlobMetadata{ContentType: item.Type}) {

@@ -76,7 +76,7 @@ type RespondentPage struct {
 	Incomplete CollectCounts
 }
 
-// CollectCounts are a gathering's answers that name nobody usable (K3): an
+// CollectCounts are a gathering's answers that name nobody usable: an
 // e-mail that is no plain address, no first and last name (a one-word full
 // name too), or no person at all (no sign-in, no named guest, no mapping).
 type CollectCounts struct {

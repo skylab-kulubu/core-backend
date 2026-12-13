@@ -1,13 +1,13 @@
-// Package teampagenotice sends the team page notice (docs/team-page-consent.md,
-// ekip-yetki-devri 21): when the team page consent's transition starts
+// Package teampagenotice sends the team page notice (docs/team-page-consent.md):
+// when the team page consent's transition starts
 // (TEAM_PAGE_CONSENT_GRACE_UNTIL), every member a public team page lists
 // who has not decided about the consent is told, once, that the pages will
 // show only those who consent. One mail per person, however many pages list
 // them; a ledger (team_page_notices) keeps anyone from getting it twice.
 //
-// It is a transactional mail (SkyNotify's islem stream, KVKK art. 10): it tells
-// a person of a change in how their own data is published. Nothing
-// promotional goes into it.
+// It is a transactional mail (SkyNotify's islem stream): it tells a person
+// of a change in how their own data is published. Nothing promotional goes
+// into it.
 package teampagenotice
 
 import (

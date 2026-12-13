@@ -26,7 +26,7 @@ var (
 	ErrScoreChanged = errors.New("competition: the score changed")
 	// ErrOwnEntrant is a score write or revocation for an Entrant the
 	// writer is in: nobody scores themselves, a Leader or Privileged
-	// neither (yarışma modülü A3).
+	// neither.
 	ErrOwnEntrant = errors.New("competition: the writer is in the entrant")
 	// ErrUnknownEntrant and ErrUnknownStage are a score for an Entrant or
 	// Stage that is not an active one of this Competition.

@@ -151,7 +151,7 @@ func (f autoFixture) guest(t *testing.T, ev event.Event, sess event.Session, fir
 }
 
 // Manual finalization opens once the last live Session has ended, before
-// the Event's end date (K7, S4): 409 while a live Session runs; a cancelled
+// the Event's end date: 409 while a live Session runs; a cancelled
 // Session that would end later does not hold it.
 func TestFinalizeOpensWhenTheLastLiveSessionEnds(t *testing.T) {
 	t.Parallel()

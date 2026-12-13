@@ -5,7 +5,7 @@
 # before scenario 1 and erasure is replayed into them for every completed request.
 #
 # CMS and Forms are restored while stopped. SkyNotify follows its own restore procedure
-# (skynotify-backend docs/data-lifecycle.md, "Backup and restore"; account-erasure ticket 16):
+# (skynotify-backend docs/data-lifecycle.md, "Backup and restore"):
 #   1. MAIL_SENDER=paused and a redeploy; GET /v1/mail_tasks/summary answers sender_paused true;
 #   2. pg_restore, with the restore instant written down just before it;
 #   3. a deploy on the restored database, still paused;
@@ -16,7 +16,7 @@
 # once, so a running sender would send them. One row queued after the restore is the control: it
 # must be left open by the close and go out once the sender is back.
 #
-# The replay (ADR-0053, account-erasure ticket 18). Scenario 1 dumped core, then Keycloak, then
+# The replay (ADR-0053). Scenario 1 dumped core, then Keycloak, then
 # the services (T_core <= T_keycloak <= T_service). The core and Keycloak dumps are restored into
 # snapshot-postgres, a throwaway Postgres on an internal network, and core's own
 #   CORE_SNAPSHOT_DATABASE_URL=… KEYCLOAK_SNAPSHOT_DATABASE_URL=… \
@@ -24,7 +24,7 @@
 # runs in core's container with the two DSNs in its environment, never in argv: a dry run, then
 # --apply. It reads each person's addresses from the pair and sends the normal Erasure command
 # with them, so it erases the e-mail-keyed rows (recipients, list memberships, the closed rows to
-# the person, Mail onayı recipients) that the §8 "emails": [] replay cannot find (ticket 17).
+# the person, Mail onayı recipients) that the §8 "emails": [] replay cannot find.
 #
 # A service answers a request it holds a receipt for with that receipt and does nothing again.
 # So the "emails": [] replay must not reach a restored service before replay-from-backup does:
@@ -158,7 +158,7 @@ rows_holding_erased() {
 }
 all_positive() { local IFS=/ n; for n in $1; do [[ $n =~ ^[1-9][0-9]*$ ]] || { log "        expected every count > 0, got [$1]"; return 1; }; done; }
 
-# --- core's replay-from-backup (ADR-0053, ticket 18) --------------------------------------------
+# --- core's replay-from-backup (ADR-0053) ----------------------------------------------------
 # dumped_at DB: the instant scenario 1 wrote down just before it dumped DB.
 dumped_at() { awk -F'\t' -v db="$1" '$1 == db { print $2 }' "$STATE/backups/$S11_BACKUP/dumped-at.tsv" 2>/dev/null; }
 # not_after A B...: every instant is at or after the one before it (same fixed-width format).

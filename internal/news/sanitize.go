@@ -30,7 +30,7 @@ var bodyPolicy = sync.OnceValue(func() *bluemonday.Policy {
 
 // SanitizeBody cleans a body to the allowlist. An image stays only when
 // image says its address is one of this version's own news_image Media
-// (ticket 11) and it has an alternative text; nil keeps no image. Readers
+// and it has an alternative text; nil keeps no image. Readers
 // clean again (spec §4.4): this is core's guard, not theirs.
 func SanitizeBody(raw string, image func(src string) bool) string {
 	clean, _ := sanitizeBody(raw, image)

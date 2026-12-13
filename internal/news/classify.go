@@ -44,7 +44,7 @@ type Change struct {
 func (c Change) None() bool { return len(c.Restrictive) == 0 && len(c.Expansive) == 0 }
 
 // OnlyRestrictive reports a change that only narrows: it goes live without
-// YK (spec §7.3, ADR 0099 karar 8).
+// YK (spec §7.3, ADR 0099).
 func (c Change) OnlyRestrictive() bool { return len(c.Restrictive) > 0 && len(c.Expansive) == 0 }
 
 // Classify sorts the change from live (its Terms) to next (spec §7.3).

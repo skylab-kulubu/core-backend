@@ -29,8 +29,8 @@ const (
 	StatusCancelled Status = "cancelled"
 )
 
-// Entrant modes. Only individual Entrants exist yet; teams come with
-// ticket 11.
+// Entrant modes. Only individual Entrants exist yet; teams come
+// later.
 const (
 	ModeIndividual = "individual"
 	ModeTeam       = "team"

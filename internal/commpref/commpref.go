@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-// Kind is a News kind (Karar D6): each source has a switch for each.
+// Kind is a News kind: each source has a switch for each.
 type Kind string
 
 const (
@@ -176,7 +176,7 @@ var (
 	// not follow (a hidden team outside their own teams).
 	ErrUnknownTeam = errors.New("communication preference: unknown team")
 	// ErrFollowMembersOnly is someone in no /UYELER Group turning a team
-	// on: only a Member follows (Karar D7).
+	// on: only a Member follows.
 	ErrFollowMembersOnly = errors.New("communication preference: only a Member follows a team")
 	// ErrLink is a link token that does not read.
 	ErrLink = errors.New("communication preference: invalid link")
@@ -194,7 +194,7 @@ var (
 // preferences are off and their routes answer 503.
 const KeyEnv = "COMMUNICATION_PREFERENCE_KEY"
 
-// The key ring (abonelik-cikisi 13, ADR 0072 Consequences): a link carries
+// The key ring (ADR 0072): a link carries
 // the version of the key that signed it, so a new key does not break the
 // links already mailed.
 const (
@@ -341,7 +341,7 @@ func httpURL(raw string) (string, error) {
 
 // AccountCenterLink is the Account center page for the category cat on
 // channel ch: AccountCenterURL with ?kategori=<category>&kanal=<channel>,
-// so the screen can show that row first (bilet 09). No token travels
+// so the screen can show that row first. No token travels
 // there: the person signs in to the Account center.
 func (c Config) AccountCenterLink(ch Channel, cat Category) string {
 	link, err := url.Parse(c.AccountCenterURL)

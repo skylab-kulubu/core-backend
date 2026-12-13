@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
@@ -34,6 +35,16 @@ func TestCheckScannedAt(t *testing.T) {
 // Ticket at that Session is ErrAlreadyCheckedIn (ErrConflict, as before).
 func TestOfflineSessionScanKeepsItsMoment(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// Advance the virtual clock to the second venue day. The Session
+		// entry belongs to the first day and the Event entry to the second.
+		time.Sleep(time.Until(time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)))
+		testOfflineSessionScanKeepsItsMoment(t)
+	})
+}
+
+func testOfflineSessionScanKeepsItsMoment(t *testing.T) {
+	t.Helper()
 	d := newVenueDoor(t, nil)
 	at := time.Now().Add(-20 * time.Minute).UTC().Truncate(time.Second)
 	ctx := ticket.WithScannedAt(context.Background(), at)
@@ -72,6 +83,9 @@ func TestOfflineSessionScanKeepsItsMoment(t *testing.T) {
 	in, err := d.svc.EnterUser(ticket.WithScannedAt(context.Background(), at.Add(2*time.Minute)), d.staff, d.ev.ID, d.memberID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if in.EntryDate != secondDay {
+		t.Fatalf("Event entry on %s, want %s", in.EntryDate, secondDay)
 	}
 	_, err = d.svc.EnterUser(ticket.WithScannedAt(context.Background(), at.Add(3*time.Minute)), d.staff, d.ev.ID, d.memberID)
 	if !errors.As(err, &dup) || dup.Kind != ticket.KindEntry || dup.Name != "Grace Hopper" || dup.ID != in.ID || dup.Resent ||

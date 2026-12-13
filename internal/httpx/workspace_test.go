@@ -230,7 +230,7 @@ type meetingAnswer struct {
 	Can      map[string]bool `json:"can"`
 }
 
-// Who may do what (ADR 0096 karar 11): the Team's Leaders and Privileged
+// Who may do what (ADR 0096): the Team's Leaders and Privileged
 // writers manage every record, a Sub-team's Leader only theirs; members
 // read their scope's records; DK reads all and writes nothing; an
 // outsider and a service account reach nothing.
