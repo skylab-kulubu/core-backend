@@ -88,6 +88,7 @@ type walkInBody struct {
 //	@Failure		403		{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı (event_closed; reason: event_not_published, event_cancelled, event_archived, event_ended)"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Bilet bekleme listesinde (ticket_waitlisted) ya da iptal (ticket_cancelled), etkinlik dolu (event_full; waitlistEnabled), bugün zaten girmiş (already_entered; name)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429		{object}	openapi.Problem	"Token öznesinin bütçesi aşıldı (walk_in_rate_limited)"
 //	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/entries/walk-in [post]

@@ -40,6 +40,7 @@ type eventMailListRequest struct {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Yetki yok; ya da SkyNotify core'un listeye yazmasına izin vermiyor (skynotify:lists:write)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Seçili biletlerin alıcısı yok"
 //	@Failure		502	{object}	openapi.Problem	"SkyNotify hata döndü"
 //	@Failure		503	{object}	openapi.Problem	"SkyNotify ya da seçili liste kaydı ayarlı değil"

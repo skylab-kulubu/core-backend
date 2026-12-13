@@ -74,6 +74,7 @@ func (h *EventHandler) Organizers(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Listeleri değiştirme yetkisi yok ya da yazımlar kapalı (co_organizers_disabled)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409	{object}	openapi.Problem	"Listeler ya da Owner team bu arada değişti (kodsuz)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Ekip denetim kaydı açılamadı, değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/events/{id}/organizers [put]
 func (h *EventHandler) SetOrganizers(c fiber.Ctx) error {

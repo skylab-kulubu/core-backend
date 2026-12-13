@@ -97,6 +97,7 @@ func (h *CompetitorHandler) List(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Geri alma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Kayıt ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409	{object}	openapi.Problem	"Etkinlik arşivde, yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled); kaydın kişisi yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitors/{id}/reinstate [post]
 func (h *CompetitorHandler) Reinstate(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -161,6 +162,7 @@ func (h *CompetitorHandler) Get(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem	"Başkasını ekleme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409		{object}	openapi.Problem	"Kişi bu etkinlikte zaten yarışmacı"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitors [post]
 func (h *CompetitorHandler) Create(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -197,6 +199,7 @@ func (h *CompetitorHandler) Create(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem	"Düzenleme yetkisi yok ya da kişinin kendi sonucu (own_competitor)"
 //	@Failure		404		{object}	openapi.Problem	"Kayıt ya da etkinlik yok, ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409		{object}	openapi.Problem	"Kişi hedef etkinlikte zaten yarışmacı, hedef etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitors/{id} [put]
 func (h *CompetitorHandler) Update(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -233,6 +236,7 @@ func (h *CompetitorHandler) Update(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Geri çekme yetkisi yok ya da çağıranın hesabı silinmekte"
 //	@Failure		404	{object}	openapi.Problem	"Kayıt ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitors/{id} [delete]
 func (h *CompetitorHandler) Delete(c fiber.Ctx) error {
 	p, err := caller(c)

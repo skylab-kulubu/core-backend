@@ -52,7 +52,7 @@ var errLookupBodyTooLarge = errors.New("handlers: the lookup body is larger than
 //	@Failure		400		{object}	openapi.Problem	"Gövde JSON değil, onBehalfOf ya da addresses yok; 100'den çok adres (media_lookup_too_many, maxAddresses)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da media:attach yok (media_attach_forbidden)"
-//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'tan büyük (media_lookup_too_large, maxBytes, maxAddresses)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'tan büyük (media_lookup_too_large, maxBytes, maxAddresses); gövde 1 MiB'den büyükse body_too_large (max)"
 //	@Failure		429		{object}	openapi.Problem	"Ürünün sorgu bütçesi aşıldı (media_lookup_rate_limited)"
 //	@Router			/media/lookup [post]
 func (h *MediaHandler) LookUp(c fiber.Ctx) error {

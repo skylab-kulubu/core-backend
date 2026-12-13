@@ -149,6 +149,7 @@ type communicationPreferenceUpdate struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde, kategori, kanal ya da değer geçersiz (communication_preference_invalid), ekip bilinmiyor (communication_preference_team_unknown)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabının token'ı (communication_preference_person_only), ekip takibi yalnız Üyelere (communication_preference_follow_members_only), hesap silinmekte ya da silinmiş (communication_preference_subject_inactive)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"Duyuru tercihleri kapalı (communication_preferences_unavailable) ya da ekipler okunamıyor (communication_preference_teams_unavailable)"
 //	@Router			/users/me/communication-preferences [put]
 func (h *CommunicationPreferenceHandler) Update(c fiber.Ctx) error {
@@ -324,6 +325,7 @@ func containsString(list []string, s string) bool {
 //	@Param			body	body		unsubscribeForm	false	"Sayfa düğmesi: t ve kapsam; tek tık: List-Unsubscribe=One-Click. application/x-www-form-urlencoded da okunur"
 //	@Success		200		{string}	string			"HTML sayfa ya da tek tıkta ok"
 //	@Failure		400		{string}	string			"Bağlantı ya da kapsam geçersiz (HTML sayfa ya da invalid link)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 600 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{string}	string			"Duyuru tercihleri kapalı (HTML sayfa ya da unavailable)"
 //	@Router			/communication-preferences/unsubscribe [post]

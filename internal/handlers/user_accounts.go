@@ -168,6 +168,7 @@ func (h *UserAccountHandler) run(c fiber.Ctx, do func(context.Context, authz.Pri
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id}/enabled [put]
 func (h *UserAccountHandler) SetEnabled(c fiber.Ctx) error {
@@ -201,6 +202,7 @@ func (h *UserAccountHandler) SetEnabled(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Parola politikaya uymuyor (password_policy)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id}/password [post]
@@ -242,6 +244,7 @@ func (h *UserAccountHandler) SetPassword(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da Birincil e-posta yok (no_email)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Birincil e-posta kulüp alan adında (club_domain)"
 //	@Failure		502	{object}	openapi.Problem	"E-posta gönderilemedi (mail_not_sent)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
@@ -267,6 +270,7 @@ func (h *UserAccountHandler) SendPasswordMail(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da Birincil e-posta yok (no_email)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Birincil e-posta kulüp alan adında (club_domain)"
 //	@Failure		502	{object}	openapi.Problem	"E-posta gönderilemedi (mail_not_sent)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
@@ -294,6 +298,7 @@ func (h *UserAccountHandler) SendVerificationMail(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da adres başka hesapta (email_taken)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Adres geçersiz (email_invalid), okul (school_domain) ya da kulüp alan adında (club_domain)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id}/email [put]
@@ -331,6 +336,7 @@ func (h *UserAccountHandler) ChangeEmail(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da adres yok (no_email, no_address)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Adres kulüp alan adında (club_domain)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id}/email/verify [post]
@@ -363,6 +369,7 @@ func (h *UserAccountHandler) VerifyEmail(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active), adres yok (no_address) ya da kanıtlanmamış (email_not_verified)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Adres kulüp alan adında (club_domain)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id}/email/primary [put]
@@ -395,6 +402,7 @@ func (h *UserAccountHandler) SetPrimary(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Bilinmeyen işlem (unknown_required_action)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id}/required-actions [put]
@@ -426,6 +434,7 @@ func (h *UserAccountHandler) SetRequiredActions(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok ya da kimlik bilgisi yok ya da bu türden değil (credential_not_found)"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id}/credentials/{credentialId} [delete]
 func (h *UserAccountHandler) DeleteCredential(c fiber.Ctx) error {
@@ -450,6 +459,7 @@ func (h *UserAccountHandler) DeleteCredential(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok ya da bu sağlayıcıyla bağı yok (provider_not_found)"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id}/identity-providers/{provider} [delete]
 func (h *UserAccountHandler) UnlinkIdentity(c fiber.Ctx) error {
@@ -473,6 +483,7 @@ func (h *UserAccountHandler) UnlinkIdentity(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id}/lockout [delete]
 func (h *UserAccountHandler) ClearLockout(c fiber.Ctx) error {

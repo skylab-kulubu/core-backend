@@ -49,6 +49,12 @@ type unusedRaffles struct{ handlers.Raffles }
 // services are never called.
 func openAPIApp(t *testing.T) *fiber.App {
 	t.Helper()
+	return httpx.New(openAPIDeps(t))
+}
+
+// openAPIDeps are openAPIApp's dependencies.
+func openAPIDeps(t *testing.T) httpx.Deps {
+	t.Helper()
 	deps := memoryDeps()
 	dir := identity.NewMemory()
 	delegation := identity.NewTeamDelegation(authz.DefaultPolicy(), dir, dir, identity.TeamDelegationOptions{})
@@ -91,7 +97,7 @@ func openAPIApp(t *testing.T) *fiber.App {
 		t.Fatal(err)
 	}
 	deps.AppPreferences = apppref.NewService(clients, apppref.NewMemoryStore())
-	return httpx.New(deps)
+	return deps
 }
 
 var fiberParam = regexp.MustCompile(`:([A-Za-z0-9_]+)`)

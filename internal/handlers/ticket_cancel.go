@@ -76,6 +76,7 @@ type ticketCancelBody struct {
 //	@Failure		403		{object}	openapi.Problem	"Bileti okuyabilir ama iptal edemez (ör. Privileged okuyucu)"
 //	@Failure		404		{object}	openapi.Problem	"Bilet yok, okunamıyor ya da görülemeyen taslağın"
 //	@Failure		409		{object}	openapi.Problem	"Sahibi için iptal süresi geçti (ticket_cancel_closed), etkinlik bitti (event_ended), yoklaması alınmış (ticket_checked_in) ya da yarışma katılımcısının (ticket_in_competition)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/tickets/{id}/cancel [post]
 func (h *TicketHandler) CancelTicket(c fiber.Ctx) error {
@@ -122,6 +123,7 @@ func (h *TicketHandler) CancelTicket(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Bilet yok ya da görülemeyen taslağın"
 //	@Failure		409	{object}	openapi.Problem	"Bilet bekleme listesinde (ticket_waitlisted) ya da etkinlik bitti (event_ended)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/tickets/{id}/restore [post]
 func (h *TicketHandler) RestoreTicket(c fiber.Ctx) error {
@@ -159,6 +161,7 @@ func (h *TicketHandler) RestoreTicket(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Bilet yok ya da görülemeyen taslağın"
 //	@Failure		409	{object}	openapi.Problem	"Bilet iptal (ticket_cancelled), etkinlik iptal edilmiş (event_cancelled) ya da bitti (event_ended)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable); bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/tickets/{id}/promote [post]
 func (h *TicketHandler) PromoteTicket(c fiber.Ctx) error {

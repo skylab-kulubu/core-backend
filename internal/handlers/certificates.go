@@ -232,6 +232,7 @@ type issueBody struct {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik ya da etkin bilet yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
 //	@Failure		409	{object}	openapi.Problem	"Biletin etkin sertifikası var (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{eventId}/certificates/issue [post]
 func (h *CertificateHandler) Issue(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -269,6 +270,7 @@ func (h *CertificateHandler) Issue(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
 //	@Failure		409	{object}	openapi.Problem	"Yoklama henüz kapanamaz ya da kapandı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Sertifika kuyruğu kurulu değil (certificate_queue_unavailable); şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/events/{eventId}/certificates/recompute [post]
 func (h *CertificateHandler) Recompute(c fiber.Ctx) error {
@@ -300,6 +302,7 @@ func (h *CertificateHandler) Recompute(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Sertifikayı iptal edemez"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/certificates/{serial}/revoke [post]
 func (h *CertificateHandler) Revoke(c fiber.Ctx) error {
 	p, err := caller(c)

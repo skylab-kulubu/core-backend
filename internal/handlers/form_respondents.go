@@ -181,6 +181,7 @@ func (h *FormRespondentHandler) selection(c fiber.Ctx) (formsfeed.Selection, boo
 //	@Failure		403		{object}	openapi.Problem	"Bilet gönderme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal (event_cancelled) ya da bitti (event_ended)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/respondents/tickets/preview [post]
 func (h *FormRespondentHandler) Preview(c fiber.Ctx) error {
 	p, eventID, err := h.event(c)
@@ -218,6 +219,7 @@ func (h *FormRespondentHandler) Preview(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem	"Bilet gönderme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal (event_cancelled) ya da bitti (event_ended)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı; bir şey yazılmadı (audit_unavailable)"
 //	@Router			/events/{id}/respondents/tickets [post]
 func (h *FormRespondentHandler) Send(c fiber.Ctx) error {

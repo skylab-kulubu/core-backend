@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 )
 
 // requestBody is the request body for reading within the handler, without
@@ -21,11 +22,35 @@ func requestBody(c fiber.Ctx) []byte {
 // bodyLen is the request body's length, without a copy (requestBody).
 func bodyLen(c fiber.Ctx) int { return len(requestBody(c)) }
 
-// MaxGuestCheckInBody is the largest body Guest check-in reads (16 KiB): an
-// e-mail, a ticket key and a door QR's value are far smaller. The route
+// The sizes a route's body limit (BodyLimit) is chosen from, each well
+// above the largest body its routes' own limits let through (fields,
+// lists, a handler's finer limit):
+const (
+	// SmallBody (16 KiB): a few fields, a token, a reason or a short
+	// list; most routes.
+	SmallBody = 16 << 10
+	// MediumBody (256 KiB): a text of up to 10 000 characters (a meeting's
+	// agenda, a task, a submission) or a list of up to 1000 ids.
+	MediumBody = 256 << 10
+	// LargeBody (1 MiB): a text without a length limit (an Event's or a
+	// Session's description), a certificate layout of up to 100 elements
+	// of 4000 bytes, a list of up to 1000 addresses, and the routes whose
+	// handler refuses a smaller body itself (a News write past 512 KiB, a
+	// media lookup or a text conversion past 256 KiB).
+	LargeBody = 1 << 20
+	// ListBody (4 MiB): an attendee list (the handler refuses past 2 MB
+	// and 1000 rows) or an export of up to 20 000 Tickets.
+	ListBody = 4 << 20
+	// UploadBody is the server's own limit: the largest Media file and
+	// room for the multipart envelope around it.
+	UploadBody = media.MaxUploadBytes + 1<<20
+)
+
+// MaxGuestCheckInBody is the largest body Guest check-in reads (SmallBody):
+// an e-mail, a ticket key and a door QR's value are far smaller. The route
 // needs no sign-in, so a body up to the server's upload-sized limit would
 // otherwise be parsed by the limiter and again by the handler.
-const MaxGuestCheckInBody = 16 << 10
+const MaxGuestCheckInBody = SmallBody
 
 // BodyLimit answers a body over max bytes 413 body_too_large before the
 // route reads it. The server's own limit is sized for uploads; a JSON route
