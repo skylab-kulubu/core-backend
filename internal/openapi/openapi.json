@@ -13523,6 +13523,16 @@
                         },
                         "description": "Anahtar başka bir istekle kullanılmış (idempotency_conflict)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -13640,6 +13650,16 @@
                             }
                         },
                         "description": "Makbuz yok, geçersiz ya da süresi dolmuş (account_deletion_receipt_not_found)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -13789,6 +13809,16 @@
                             }
                         },
                         "description": "Rol bu hedeften panelde alınamaz (role_placement)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -14003,6 +14033,16 @@
                             }
                         },
                         "description": "Rol bu hedefe verilemez (role_placement)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -14256,6 +14296,16 @@
                         },
                         "description": "Servis hesabı değil (recipients_resolve_service_only) ya da audience:read yok (recipients_resolve_role_missing)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB'den büyük (body_too_large, max)"
+                    },
                     "429": {
                         "content": {
                             "application/problem+json": {
@@ -14382,6 +14432,16 @@
                             }
                         },
                         "description": "Servis hesabı değil (audience_service_only) ya da audience:read yok (audience_role_missing)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -14858,7 +14918,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 256 KiB'tan büyük"
+                        "description": "Gövde 256 KiB'tan büyük; gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "503": {
                         "content": {
@@ -15047,6 +15107,16 @@
                             }
                         },
                         "description": "Partide başarısız iş yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -15234,6 +15304,16 @@
                         },
                         "description": "Ekibin aynı yüzü var (font_exists: fontId)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -15315,6 +15395,16 @@
                             }
                         },
                         "description": "Yazı tipi yok ya da kişi kullanamıyor"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -15543,6 +15633,16 @@
                         },
                         "description": "Şablon yok ya da yayımlanmış sürümü yok; etkinlik yok ya da kişi göremiyor"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -15636,6 +15736,16 @@
                             }
                         },
                         "description": "Kapsamın bağlaması yok; etkinlik yok ya da kişi göremiyor"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -15804,6 +15914,16 @@
                             }
                         },
                         "description": "Bu Owner team'de şablon oluşturma yetkisi yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -16003,6 +16123,16 @@
                         },
                         "description": "Şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB'den büyük (body_too_large, max)"
+                    },
                     "422": {
                         "content": {
                             "application/problem+json": {
@@ -16114,6 +16244,16 @@
                         },
                         "description": "Şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -16202,6 +16342,16 @@
                             }
                         },
                         "description": "Şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -16514,6 +16664,16 @@
                         },
                         "description": "Sertifika iptal edilmiş"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -16591,6 +16751,16 @@
                             }
                         },
                         "description": "Seri numarası bilinmiyor, etkinliği yok ya da kişi göremiyor (taslak) veya bağlı yayımlanmış şablon yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -16652,6 +16822,16 @@
                             }
                         },
                         "description": "Seri numarası bilinmiyor"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -16771,6 +16951,16 @@
                             }
                         },
                         "description": "Servis hesabı değil (tracking_resolve_service_only) ya da communication-preferences:read yok (tracking_resolve_role_missing)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -16943,6 +17133,16 @@
                             }
                         },
                         "description": "Bağlantı ya da kapsam geçersiz (HTML sayfa ya da invalid link)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -17142,6 +17342,16 @@
                             }
                         },
                         "description": "Yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -17214,6 +17424,16 @@
                             }
                         },
                         "description": "Yarışma ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -17315,6 +17535,16 @@
                             }
                         },
                         "description": "Yarışma zaten iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -17404,6 +17634,16 @@
                             }
                         },
                         "description": "Yarışmanın durumu bu geçişe izin vermiyor (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -17690,6 +17930,16 @@
                             }
                         },
                         "description": "Yarışmanın durumu izin vermiyor (competition_status) ya da bilet zaten katılımcı (ticket_taken)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -17883,6 +18133,16 @@
                             }
                         },
                         "description": "Satır zaten geri çekilmiş ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -18051,6 +18311,16 @@
                             }
                         },
                         "description": "Yarışmanın durumu bu geçişe izin vermiyor (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -18140,6 +18410,16 @@
                             }
                         },
                         "description": "Yarışmanın durumu bu geçişe izin vermiyor (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -18219,6 +18499,16 @@
                             }
                         },
                         "description": "Yarışma ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -18320,6 +18610,16 @@
                             }
                         },
                         "description": "Canlı puan değişmiş (score_changed; current: canlı puan), yarışma iptal edilmiş (competition_status) ya da aynı anda yazılan başka puan"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -18409,6 +18709,16 @@
                             }
                         },
                         "description": "Yarışmanın durumu bu geçişe izin vermiyor (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -18572,6 +18882,16 @@
                             }
                         },
                         "description": "Kişi bu etkinlikte zaten yarışmacı"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -18959,6 +19279,16 @@
                             }
                         },
                         "description": "Kayıt ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -19135,6 +19465,16 @@
                             }
                         },
                         "description": "Kişi hedef etkinlikte zaten yarışmacı, hedef etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -19224,6 +19564,16 @@
                             }
                         },
                         "description": "Etkinlik arşivde, yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled); kaydın kişisi yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -19303,6 +19653,16 @@
                             }
                         },
                         "description": "Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -19621,6 +19981,16 @@
                         },
                         "description": "Bağlantının süresi dolmuş ya da izin artık kayıtlı değil (HTML sayfa)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "429": {
                         "content": {
                             "application/problem+json": {
@@ -19710,6 +20080,16 @@
                             }
                         },
                         "description": "Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -19806,6 +20186,16 @@
                             }
                         },
                         "description": "Servis hesabı değil ya da consent:audience:read yok (consent_role_missing)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -19979,6 +20369,16 @@
                         },
                         "description": "Bağlantı geçersiz (HTML sayfa ya da invalid link)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "429": {
                         "content": {
                             "application/problem+json": {
@@ -20068,6 +20468,16 @@
                             }
                         },
                         "description": "Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -20368,6 +20778,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -20440,6 +20860,16 @@
                             }
                         },
                         "description": "Gün ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -20597,6 +21027,16 @@
                             }
                         },
                         "description": "Gün ya da etkinliği yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -20765,6 +21205,16 @@
                             }
                         },
                         "description": "Etkinlik arşivde ya da bir oturumun formu başka yerde (form_in_use)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -21177,6 +21627,16 @@
                         },
                         "description": "Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB'den büyük (body_too_large, max)"
+                    },
                     "422": {
                         "content": {
                             "application/problem+json": {
@@ -21420,6 +21880,16 @@
                         },
                         "description": "Etkinlik iptal edilmiş (event_cancelled)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "429": {
                         "content": {
                             "application/problem+json": {
@@ -21525,6 +21995,16 @@
                             }
                         },
                         "description": "Bilet zaten var (kodsuz), bekleme listesinde (ticket_waitlisted), etkinlik dolu (event_full; waitlistEnabled), taslak (event_not_published), iptal edilmiş (event_cancelled) ya da başvuru kapalı (registration_closed)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -21634,6 +22114,16 @@
                             }
                         },
                         "description": "Kişinin etkin bileti zaten var (kodsuz) ya da etkinlik iptal edilmiş (event_cancelled)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -21844,7 +22334,7 @@
                                 }
                             }
                         },
-                        "description": "Liste 2 MB'tan büyük (import_too_large; maxBytes) ya da 1000 satırdan uzun (import_too_many_rows; maxRows)"
+                        "description": "Liste 2 MB'tan büyük (import_too_large; maxBytes) ya da 1000 satırdan uzun (import_too_many_rows; maxRows); gövde 4 MiB'den büyükse body_too_large (max)"
                     },
                     "503": {
                         "content": {
@@ -21965,7 +22455,7 @@
                                 }
                             }
                         },
-                        "description": "Liste 2 MB'tan büyük (import_too_large; maxBytes) ya da 1000 satırdan uzun (import_too_many_rows; maxRows)"
+                        "description": "Liste 2 MB'tan büyük (import_too_large; maxBytes) ya da 1000 satırdan uzun (import_too_many_rows; maxRows); gövde 4 MiB'den büyükse body_too_large (max)"
                     },
                     "503": {
                         "content": {
@@ -22257,6 +22747,16 @@
                         },
                         "description": "Etkinliğin zaten Etkinlik şablonu var (template_event_exists: templateId)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB'den büyük (body_too_large, max)"
+                    },
                     "422": {
                         "content": {
                             "application/problem+json": {
@@ -22527,6 +23027,16 @@
                         },
                         "description": "Yoklama henüz kapanamaz ya da kapandı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -22637,6 +23147,16 @@
                             }
                         },
                         "description": "Biletin etkin sertifikası var (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -22728,6 +23248,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da kişi göremiyor (taslak)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -22829,6 +23359,16 @@
                         },
                         "description": "Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -22927,6 +23467,16 @@
                             }
                         },
                         "description": "Yoklama henüz kapanamaz ya da kapandı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -23036,6 +23586,16 @@
                             }
                         },
                         "description": "Yoklama kapanmadı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -23389,6 +23949,16 @@
                             }
                         },
                         "description": "Etkinlik yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -24018,6 +24588,16 @@
                             }
                         },
                         "description": "Bugün zaten girmiş (already_entered; name), birden çok eşleşme (ambiguous_match), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -24139,6 +24719,16 @@
                             }
                         },
                         "description": "Bilet yenilenmiş; eski QR (ticket_qr_superseded)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -24350,6 +24940,16 @@
                         },
                         "description": "Bilet bekleme listesinde (ticket_waitlisted) ya da iptal (ticket_cancelled), etkinlik dolu (event_full; waitlistEnabled), bugün zaten girmiş (already_entered; name)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "429": {
                         "content": {
                             "application/problem+json": {
@@ -24451,6 +25051,16 @@
                             }
                         },
                         "description": "Etkinlik ya da giriş yok, ya da görülemeyen taslak"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -24558,6 +25168,16 @@
                         },
                         "description": "Etkinlik ya da oturum yok, ya da görülemeyen taslak"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 4 MiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -24657,6 +25277,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da görülemeyen taslak"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -24766,6 +25396,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -24955,6 +25595,16 @@
                             }
                         },
                         "description": "Taslak değil, yalnız event:manage arşivler (event_not_draft)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -25123,6 +25773,16 @@
                         },
                         "description": "Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB'den büyük (body_too_large, max)"
+                    },
                     "422": {
                         "content": {
                             "application/problem+json": {
@@ -25241,6 +25901,16 @@
                             }
                         },
                         "description": "Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -25361,6 +26031,16 @@
                             }
                         },
                         "description": "Taslak (event_not_published), bitmiş (event_ended) ya da iptal edilirken değişti (kodsuz)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -25529,6 +26209,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da görülemeyen taslak"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -25640,6 +26330,16 @@
                             }
                         },
                         "description": "id başka bir etkinliğin ya da bu kaynağın başka ekipteki kopyasının (kodsuz)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -25808,6 +26508,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da görülemeyen taslak"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -25907,6 +26617,16 @@
                             }
                         },
                         "description": "Etkinliğin formu yok (feedback_form_missing) ya da gönderilemez: taslak ya da iptal edilmiş etkinlik (feedback_not_sendable)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -26001,6 +26721,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da Media listede değil; kişinin göremediği taslak etkinlik de 404"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -26093,6 +26823,16 @@
                             }
                         },
                         "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -26207,6 +26947,16 @@
                             }
                         },
                         "description": "Gövde listenin bütün öğelerini tam bir kez saymıyor (kodsuz)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -26317,6 +27067,16 @@
                         },
                         "description": "Etkinlik iptal (event_cancelled) ya da bitti (event_ended), form etkinlikte yok (form_not_listed) ya da başka etkinlikte (form_in_use)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "429": {
                         "content": {
                             "application/problem+json": {
@@ -26426,6 +27186,16 @@
                             }
                         },
                         "description": "Etkinlik yok, arşivde ya da düzenlenemeyen taslak; form etkinlikte yok (form_not_listed), ya da eşleme yok (mapping_not_found)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -26643,6 +27413,16 @@
                         },
                         "description": "Etkinlik yok, arşivde ya da düzenlenemeyen taslak; form etkinlikte yok (form_not_listed), ya da Forms'ta böyle form yok (form_not_found)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "422": {
                         "content": {
                             "application/problem+json": {
@@ -26855,6 +27635,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da Media galeride değil; kişinin göremediği taslak etkinlik de 404"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -26947,6 +27737,16 @@
                             }
                         },
                         "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -27136,6 +27936,16 @@
                         },
                         "description": "Listeler ya da Owner team bu arada değişti (kodsuz)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -27245,6 +28055,16 @@
                             }
                         },
                         "description": "Etkinlik iptal edilmiş (event_cancelled) ya da yayımlanırken değişti (kodsuz)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -27424,6 +28244,16 @@
                         },
                         "description": "Kazanan sayısından az aday (raffle_too_few_candidates, eligible)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -27532,6 +28362,16 @@
                             }
                         },
                         "description": "Etkinlik yok, arşivde ya da görülemeyen taslak"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -27750,6 +28590,16 @@
                             }
                         },
                         "description": "O yerde kazanan yok (raffle_entry_not_winner) ya da yedek kalmadı (raffle_no_alternates)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -28177,6 +29027,16 @@
                         },
                         "description": "Etkinlik iptal (event_cancelled) ya da bitti (event_ended)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -28287,6 +29147,16 @@
                             }
                         },
                         "description": "Etkinlik iptal (event_cancelled) ya da bitti (event_ended)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -28376,6 +29246,16 @@
                             }
                         },
                         "description": "Yayımlanmış ya da iptal edilmiş etkinliği yalnız event:manage geri alır (event_not_draft); formu başka yerde kullanılıyor (form_in_use: formId, görebilene event)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -28545,6 +29425,16 @@
                         },
                         "description": "Etkinlik yok ya da kişi taslağı göremiyor (event_not_found)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "422": {
                         "content": {
                             "application/problem+json": {
@@ -28654,6 +29544,16 @@
                             }
                         },
                         "description": "Taslak (event_not_cancelled) ya da geri alınırken değişti (kodsuz)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -28743,6 +29643,16 @@
                             }
                         },
                         "description": "Bileti var (event_has_tickets), güncel yarışmacısı var (event_has_competitors) ya da iptal edilmiş (event_cancelled)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -28837,6 +29747,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da Media listede değil; kişinin göremediği taslak etkinlik de 404"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -28929,6 +29849,16 @@
                             }
                         },
                         "description": "Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -29043,6 +29973,16 @@
                             }
                         },
                         "description": "Gövde listenin bütün öğelerini tam bir kez saymıyor (kodsuz)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -29132,6 +30072,16 @@
                             }
                         },
                         "description": "Etkinlik yok ya da video etkinliğin değil; kişinin göremediği taslak etkinlik de 404"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -29241,6 +30191,16 @@
                             }
                         },
                         "description": "Kapak aynı anda başka istekle değişip duruyor (kodsuz)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -29959,6 +30919,16 @@
                         },
                         "description": "Ad kullanımda (name_taken), Privileged kök (privileged_root) ya da rol grubunun altı (role_placement; reason alanında neden)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "422": {
                         "content": {
                             "application/problem+json": {
@@ -30049,6 +31019,16 @@
                             }
                         },
                         "description": "Grup boş değil (not_empty; members, children), kod kullanımda (code_in_use; records), Privileged kök (privileged_root) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -30244,6 +31224,16 @@
                         },
                         "description": "Ad kullanımda (name_taken), Privileged kök (privileged_root) ya da rol yerleşimi (role_placement; reason)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
                     "422": {
                         "content": {
                             "application/problem+json": {
@@ -30363,6 +31353,16 @@
                             }
                         },
                         "description": "Kod kullanımda (name_taken), Privileged kök (privileged_root), yapı sınırı (depth_limit, children_limit) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -30559,6 +31559,16 @@
                         },
                         "description": "Rol bu gruba eşlenemez (role_placement; reason)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -30668,6 +31678,16 @@
                             }
                         },
                         "description": "Kod kullanımda (name_taken), Privileged kök (privileged_root), eski kod kayıtlarda (code_in_use; records), yapı sınırı (depth_limit) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -30881,6 +31901,16 @@
                         },
                         "description": "Grup sınırı (group_limit), ad çakışması (team_code_not_unique) ya da ağaç uyuşmuyor (group_tree_mismatch)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "429": {
                         "content": {
                             "application/problem+json": {
@@ -30998,6 +32028,16 @@
                             }
                         },
                         "description": "Ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -31400,6 +32440,16 @@
                         },
                         "description": "Grup sınırı (group_limit), ad çakışması (team_code_not_unique) ya da ağaç uyuşmuyor (group_tree_mismatch)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "429": {
                         "content": {
                             "application/problem+json": {
@@ -31510,6 +32560,16 @@
                             }
                         },
                         "description": "Ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -31630,6 +32690,16 @@
                             }
                         },
                         "description": "Taşıma kuralı (privileged_root, invalid_move_source, cycle, leader_group_target, invalid_move_target, same_parent, depth_limit, children_limit, role_placement) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -31849,6 +32919,16 @@
                         },
                         "description": "Ağaç uyuşmuyor (group_tree_mismatch)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "429": {
                         "content": {
                             "application/problem+json": {
@@ -32065,6 +33145,16 @@
                         },
                         "description": "Dönemin süresi dolmamış (term_not_expired) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "429": {
                         "content": {
                             "application/problem+json": {
@@ -32185,6 +33275,16 @@
                             }
                         },
                         "description": "Grup ağacı uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -32316,6 +33416,16 @@
                             }
                         },
                         "description": "Üye eklenemedi: grup sınırı (group_limit), grup ağacı uyuşmuyor (group_tree_mismatch) ya da hesap engelli"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -32463,6 +33573,16 @@
                             }
                         },
                         "description": "Canlı bir bölgenin kutusu (map_region_exists)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -32542,6 +33662,16 @@
                             }
                         },
                         "description": "Durum izin vermiyor (map_region_state)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -32621,6 +33751,16 @@
                             }
                         },
                         "description": "Durum izin vermiyor (map_region_state) ya da kutu canlı bir bölgenin (map_region_exists)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -32892,7 +34032,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 256 KiB'tan büyük (media_lookup_too_large, maxBytes, maxAddresses)"
+                        "description": "Gövde 256 KiB'tan büyük (media_lookup_too_large, maxBytes, maxAddresses); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "429": {
                         "content": {
@@ -32982,6 +34122,16 @@
                             }
                         },
                         "description": "Medya yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -33142,6 +34292,16 @@
                         },
                         "description": "Servis hesabı değil ya da media:attach yok (media_attach_forbidden); kayıt başka ürünün (media_attach_wrong_service)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "422": {
                         "content": {
                             "application/problem+json": {
@@ -33230,6 +34390,16 @@
                             }
                         },
                         "description": "Servis hesabı değil ya da media:attach yok (media_attach_forbidden); ilişik başka ürünün (media_attach_wrong_service)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -33519,6 +34689,16 @@
                         },
                         "description": "Tarama dosyayı reddetti, dosya silindi (media_rejected, scanResult)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "422": {
                         "content": {
                             "application/problem+json": {
@@ -33637,6 +34817,16 @@
                             }
                         },
                         "description": "Dosyası silinmiş"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -33810,6 +35000,16 @@
                             }
                         },
                         "description": "Servis hesabı değil (members_service_only) ya da members:read yok (members_role_missing)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -34188,7 +35388,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -34341,7 +35541,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "503": {
                         "content": {
@@ -34659,7 +35859,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -34825,7 +36025,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -35092,7 +36292,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -35347,7 +36547,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -35608,7 +36808,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -35775,7 +36975,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -35942,7 +37142,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -36109,7 +37309,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -36276,7 +37476,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -36443,7 +37643,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -36610,7 +37810,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -36756,6 +37956,16 @@
                             }
                         },
                         "description": "Haber okunduktan sonra değişti ya da If-Match bir sürüm değil (news_version_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB'den büyük (body_too_large, max)"
                     },
                     "428": {
                         "content": {
@@ -36911,7 +38121,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -37077,7 +38287,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -37411,7 +38621,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -37577,7 +38787,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max)"
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -37921,6 +39131,16 @@
                             }
                         },
                         "description": "Sayfa kapandı (ticket_page_closed)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -38353,6 +39573,16 @@
                             }
                         },
                         "description": "season:manage yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -38425,6 +39655,16 @@
                             }
                         },
                         "description": "Dönem yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -38582,6 +39822,16 @@
                             }
                         },
                         "description": "Dönem yok ya da arşivde"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -38671,6 +39921,16 @@
                             }
                         },
                         "description": "Dönem yok ya da arşivde"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -38833,6 +40093,16 @@
                             }
                         },
                         "description": "Dönem ya da etkinlik yok; kişinin göremediği taslak etkinlik de 404"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -38912,6 +40182,16 @@
                             }
                         },
                         "description": "Dönem yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -39001,6 +40281,16 @@
                             }
                         },
                         "description": "Geri bildirim formu başka yerde kullanılıyor (form_in_use)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -39073,6 +40363,16 @@
                             }
                         },
                         "description": "Oturum, günü ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -39240,6 +40540,16 @@
                             }
                         },
                         "description": "Geri bildirim formu başka yerde kullanılıyor (form_in_use)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -39319,6 +40629,16 @@
                             }
                         },
                         "description": "Oturum, günü ya da etkinliği yok, ya da görülemeyen taslağın"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -39418,6 +40738,16 @@
                             }
                         },
                         "description": "Oturumun formu yok (feedback_form_missing) ya da gönderilemez: taslak, iptal edilmiş etkinlik ya da oturum (feedback_not_sendable)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -39595,6 +40925,16 @@
                             }
                         },
                         "description": "Etkinlik ya da gün arşivde, saatler geçersiz ya da form başka yerde (form_in_use)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -39817,6 +41157,16 @@
                             }
                         },
                         "description": "Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -39918,6 +41268,16 @@
                             }
                         },
                         "description": "Zaten yoklama alınmış (already_checked_in), birden çok eşleşme (ambiguous_match), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -40039,6 +41399,16 @@
                             }
                         },
                         "description": "Bilet yenilenmiş; eski QR (ticket_qr_superseded)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -40181,6 +41551,16 @@
                             }
                         },
                         "description": "Bilet yenilenmiş; eski QR (ticket_qr_superseded)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -40373,6 +41753,16 @@
                             }
                         },
                         "description": "Oturum, yoklama ya da bilet yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -40474,6 +41864,16 @@
                             }
                         },
                         "description": "Oturum yok ya da görülemeyen taslağın"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -40612,6 +42012,16 @@
                             }
                         },
                         "description": "Kişinin etkin kaydı yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -40699,6 +42109,16 @@
                             }
                         },
                         "description": "Kart başka bir kişiye bağlı"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -40779,6 +42199,16 @@
                             }
                         },
                         "description": "Kişinin etkin kaydı yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -40868,6 +42298,16 @@
                             }
                         },
                         "description": "Wallet kodu kullanılmış (skypass_wallet_code_used)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -40986,6 +42426,16 @@
                         },
                         "description": "Kişinin etkin kaydı yok"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "429": {
                         "content": {
                             "application/problem+json": {
@@ -41070,6 +42520,16 @@
                             }
                         },
                         "description": "Kişinin etkin kaydı yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -41217,6 +42677,16 @@
                             }
                         },
                         "description": "Yetki yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -41385,6 +42855,16 @@
                             }
                         },
                         "description": "Başvuru son okunandan beri değişti (subject_request_changed)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -41953,6 +43433,16 @@
                             }
                         },
                         "description": "Görülebilen bilet yok ve bilet okuma yetkisi yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -42234,6 +43724,16 @@
                         },
                         "description": "Bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), sahibi silinmiş (ticket_holder_erased); notify ile etkinlik taslak (event_not_published), iptal edilmiş (event_cancelled) ya da bitmiş (event_ended), bilet postaları kapalı (ticket_notification_off)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "429": {
                         "content": {
                             "application/problem+json": {
@@ -42354,6 +43854,16 @@
                         },
                         "description": "Sahibi için iptal süresi geçti (ticket_cancel_closed), etkinlik bitti (event_ended), yoklaması alınmış (ticket_checked_in) ya da yarışma katılımcısının (ticket_in_competition)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -42460,6 +43970,16 @@
                             }
                         },
                         "description": "Bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), sahibi silinmiş (ticket_holder_erased), etkinlik taslak (event_not_published), iptal edilmiş (event_cancelled) ya da bitmiş (event_ended), bilet postaları kapalı (ticket_notification_off)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -42570,6 +44090,16 @@
                         },
                         "description": "Bilet iptal (ticket_cancelled), etkinlik iptal edilmiş (event_cancelled) ya da bitti (event_ended)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -42669,6 +44199,16 @@
                         },
                         "description": "Bilet bekleme listesinde (ticket_waitlisted) ya da etkinlik bitti (event_ended)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -42760,6 +44300,16 @@
                             }
                         },
                         "description": "Bilet, oturum ya da yoklama yok, ya da görülemeyen taslak"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -42857,6 +44407,16 @@
                             }
                         },
                         "description": "Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -42935,7 +44495,7 @@
                                 }
                             }
                         },
-                        "description": "Boyut amacın ya da daraltılmış sınırın üstünde (media_too_large, maxBytes)"
+                        "description": "Boyut amacın ya da daraltılmış sınırın üstünde (media_too_large, maxBytes); gövde 16 KiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -43076,7 +44636,7 @@
                                 }
                             }
                         },
-                        "description": "Boyut amacın sınırının üstünde (media_too_large, maxBytes)"
+                        "description": "Boyut amacın sınırının üstünde (media_too_large, maxBytes); gövde 256 KiB'den büyükse body_too_large (max)"
                     },
                     "415": {
                         "content": {
@@ -43176,6 +44736,16 @@
                             }
                         },
                         "description": "Yükleme şu an tamamlanıyor (upload_completing, retryAfterSeconds)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -43362,6 +44932,16 @@
                             }
                         },
                         "description": "Takma ad alınmış"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -43686,6 +45266,16 @@
                             }
                         },
                         "description": "Takma ad alınmış"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -43775,6 +45365,16 @@
                             }
                         },
                         "description": "Boş takma ad bulunamadı"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -43926,6 +45526,16 @@
                             }
                         },
                         "description": "Bağlantıyı form ya da etkinlik yönetiyor (managed)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -44025,6 +45635,16 @@
                             }
                         },
                         "description": "Takma ad alınmış ya da bağlantıyı form yönetiyor (managed)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -44196,6 +45816,16 @@
                             }
                         },
                         "description": "Bağlantıyı form ya da etkinlik yönetiyor (managed)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -44451,6 +46081,16 @@
                             }
                         },
                         "description": "core kaydı başka bir hesapla çakışıyor"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -44665,6 +46305,16 @@
                             }
                         },
                         "description": "YTÜ girişinden gelen alan değişiyor (ytu_managed_field)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -44742,6 +46392,16 @@
                             }
                         },
                         "description": "YTÜ girişinden gelen alan değişiyor (ytu_managed_field)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -44850,6 +46510,16 @@
                             }
                         },
                         "description": "App APP_PREFERENCE_CLIENTS'ta yok (app_preference_unknown_app)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {
@@ -44996,6 +46666,16 @@
                             }
                         },
                         "description": "App APP_PREFERENCE_CLIENTS'ta yok (app_preference_unknown_app)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -45148,7 +46828,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 8 KiB'tan büyük (app_preference_body_too_large)"
+                        "description": "Gövde 8 KiB'tan büyük (app_preference_body_too_large); gövde 16 KiB'den büyükse body_too_large (max)"
                     },
                     "422": {
                         "content": {
@@ -45331,6 +47011,16 @@
                         },
                         "description": "Servis hesabının token'ı (communication_preference_person_only), ekip takibi yalnız Üyelere (communication_preference_follow_members_only), hesap silinmekte ya da silinmiş (communication_preference_subject_inactive)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -45475,6 +47165,16 @@
                         },
                         "description": "Servis hesabının token'ı (consent_person_only)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -45552,6 +47252,16 @@
                             }
                         },
                         "description": "Servis hesabının token'ı (consent_person_only)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -45632,6 +47342,16 @@
                             }
                         },
                         "description": "Token yok ya da geçersiz, ya da hesap silinmekte"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -45936,6 +47656,16 @@
                         },
                         "description": "Kendi hesabı (own_account), kişi zaten silinmiş ya da kaydı çakışıyor"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -46121,6 +47851,16 @@
                             }
                         },
                         "description": "Kendi hesabının adı (own_account), servis hesabı (service_account), YTÜ alanı (ytu_managed_field) ya da hesap durumu çakışıyor"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -46310,6 +48050,16 @@
                             }
                         },
                         "description": "Kişi, client ya da rol yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -46392,6 +48142,16 @@
                             }
                         },
                         "description": "Kişi, client ya da rol yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -46484,6 +48244,16 @@
                             }
                         },
                         "description": "Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -46588,6 +48358,16 @@
                             }
                         },
                         "description": "Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da adres başka hesapta (email_taken)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -46703,6 +48483,16 @@
                         },
                         "description": "Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active), adres yok (no_address) ya da kanıtlanmamış (email_not_verified)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "422": {
                         "content": {
                             "application/problem+json": {
@@ -46804,6 +48594,16 @@
                             }
                         },
                         "description": "Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da Birincil e-posta yok (no_email)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -46928,6 +48728,16 @@
                         },
                         "description": "Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da adres yok (no_email, no_address)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "422": {
                         "content": {
                             "application/problem+json": {
@@ -47042,6 +48852,16 @@
                         },
                         "description": "Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -47143,6 +48963,16 @@
                         },
                         "description": "Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -47235,6 +49065,16 @@
                         },
                         "description": "Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -47316,6 +49156,16 @@
                             }
                         },
                         "description": "Kişi yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -47416,6 +49266,16 @@
                             }
                         },
                         "description": "Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -47518,6 +49378,16 @@
                             }
                         },
                         "description": "Kendi hesabı (own_account), servis hesabı (service_account), silinmiş kişi (account_not_active) ya da Birincil e-posta yok (no_email)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -47642,6 +49512,16 @@
                             }
                         },
                         "description": "Kendi hesabı (own_account), servis hesabı (service_account) ya da silinmiş kişi (account_not_active)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -47852,6 +49732,16 @@
                             }
                         },
                         "description": "Toplantının yoklaması kapandı (meeting_closed), hesap silinmekte (not_expected) ya da kod iki toplantıda açık (ambiguous; options)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -48141,6 +50031,16 @@
                         },
                         "description": "Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -48221,6 +50121,16 @@
                             }
                         },
                         "description": "Seri yok, arşivde, kimlik geçersiz ya da okunamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -48329,6 +50239,16 @@
                             }
                         },
                         "description": "Seri yok, arşivde, kimlik geçersiz ya da okunamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -48583,6 +50503,16 @@
                         },
                         "description": "Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -48789,6 +50719,16 @@
                         },
                         "description": "Toplantı değiştirilemez (meeting_not_editable)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -48879,6 +50819,16 @@
                             }
                         },
                         "description": "Toplantının yoklaması kapandı ya da toplantı iptal (meeting_not_editable)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -48996,6 +50946,16 @@
                             }
                         },
                         "description": "Toplantının yoklaması kapandı ya da toplantı iptal (meeting_not_editable)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -49306,6 +51266,16 @@
                         },
                         "description": "Yoklama açık ya da kapalı değil (meeting_not_open) ya da kişi beklenmiyor (not_expected)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -49404,6 +51374,16 @@
                         },
                         "description": "Toplantı planlı değil (meeting_not_scheduled)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -49501,6 +51481,16 @@
                             }
                         },
                         "description": "Yoklama açık değil (meeting_not_open)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -49698,6 +51688,16 @@
                         },
                         "description": "Toplantı planlı değil (meeting_not_scheduled) ya da henüz erken (attendance_not_yet)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -49795,6 +51795,16 @@
                             }
                         },
                         "description": "Toplantı iptal edilmemiş (meeting_not_cancelled) ya da araya değişiklik girdi (meeting_not_scheduled)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -50022,6 +52032,16 @@
                         },
                         "description": "Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -50228,6 +52248,16 @@
                         },
                         "description": "Görev değiştirilemez (task_not_editable)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -50325,6 +52355,16 @@
                             }
                         },
                         "description": "Görev zaten arşivde (task_archived)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -50643,6 +52683,16 @@
                         },
                         "description": "Görev açık değil (task_not_open)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -50872,6 +52922,16 @@
                         },
                         "description": "Görev açık değil (task_not_open)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -50999,6 +53059,16 @@
                             }
                         },
                         "description": "Tarama dosyayı reddetti, silindi (media_rejected; scanResult)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -51140,6 +53210,16 @@
                         },
                         "description": "Görev açık değil (task_not_open), teslim yok (not_submitted) ya da yeni sürüm geldi (submission_changed)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -51260,6 +53340,16 @@
                         },
                         "description": "Görev açık değil (task_not_open)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -51358,6 +53448,16 @@
                         },
                         "description": "Görev taslak değil (task_not_draft), arşivde (task_archived) ya da teslim tarihi geçti (task_due_passed)"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -51455,6 +53555,16 @@
                             }
                         },
                         "description": "Görev arşivde değil (task_not_archived)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {
@@ -51575,6 +53685,16 @@
                             }
                         },
                         "description": "Görev açık değil (task_not_open), teslim kapandı (submission_closed), kişi muaf (assignment_excused) ya da teslim kabul edildi (assignment_accepted)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {

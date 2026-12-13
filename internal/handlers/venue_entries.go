@@ -46,6 +46,7 @@ func eventDoorTarget(c fiber.Ctx) (ticket.DoorCheckInTarget, string) {
 //	@Failure		403		{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı (event_closed; reason: event_not_published, event_cancelled, event_archived, event_ended)"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da bilet yok, ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Bugün zaten girmiş (already_entered; name), birden çok eşleşme (ambiguous_match), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{eventId}/entries/resolve [post]
 func (h *TicketHandler) ResolveEntry(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -82,6 +83,7 @@ func (h *TicketHandler) ResolveEntry(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı (event_closed; reason: event_not_published, event_cancelled, event_archived, event_ended)"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da giriş yok, ya da görülemeyen taslak"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{eventId}/entries/{entryId} [delete]
 func (h *TicketHandler) UndoEntry(c fiber.Ctx) error {
 	p, err := caller(c)

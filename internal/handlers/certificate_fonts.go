@@ -73,6 +73,7 @@ func (h *CertificateHandler) ListFonts(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Ekibin yazı tiplerini yönetme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Media yok, certificate_font değil ya da kişinin değil"
 //	@Failure		409	{object}	openapi.Problem	"Ekibin aynı yüzü var (font_exists: fontId)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable); yazı tipi deposu kurulu değil (certificate_fonts_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
 //	@Router			/certificate-fonts [post]
 func (h *CertificateHandler) CreateFont(c fiber.Ctx) error {
@@ -137,6 +138,7 @@ func (h *CertificateHandler) FontFile(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Yazı tipini kullanabiliyor ama yönetemiyor"
 //	@Failure		404	{object}	openapi.Problem	"Yazı tipi yok ya da kişi kullanamıyor"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Yazı tipi deposu kurulu değil (certificate_fonts_unavailable)"
 //	@Router			/certificate-fonts/{id} [delete]
 func (h *CertificateHandler) ArchiveFont(c fiber.Ctx) error {

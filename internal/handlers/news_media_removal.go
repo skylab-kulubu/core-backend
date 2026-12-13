@@ -27,7 +27,7 @@ import (
 //	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor; haberin hiçbir sürümü bu Medyayı bağlamıyor (news_media_not_found)"
 //	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed) ya da Medya zaten kaldırılmış (news_media_removed)"
 //	@Failure		412	{object}	openapi.Problem	"Haber okunduktan sonra değişti ya da If-Match bir sürüm değil (news_version_conflict)"
-//	@Failure		413	{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
 //	@Failure		422	{object}	openapi.Problem	"note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
 //	@Failure		428	{object}	openapi.Problem	"If-Match zayıf etiket ya da * (news_if_match_required)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"

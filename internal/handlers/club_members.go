@@ -158,6 +158,7 @@ type clubMembersResolveAnswer struct {
 //	@Failure		400		{object}	openapi.Problem				"Gövde geçersiz: subs yok, 100'den çok, tekrarlı ya da küçük harfli UUID değil (members_invalid; maxSubs, maxPage)"
 //	@Failure		401		{object}	openapi.Problem				"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem				"Servis hesabı değil (members_service_only) ya da members:read yok (members_role_missing)"
+//	@Failure		413		{object}	openapi.Problem				"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429		{object}	openapi.Problem				"İstemci başına bütçe aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem				"Üye sorusu kurulu değil (members_unavailable) ya da üye dizini cevap vermiyor (members_directory_unavailable)"
 //	@Router			/members/resolve [post]

@@ -105,6 +105,7 @@ func (h *SeasonHandler) List(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"season:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Dönem yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/seasons/{id}/restore [post]
 func (h *SeasonHandler) Restore(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -163,6 +164,7 @@ func (h *SeasonHandler) Get(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Gövde okunamadı ya da name boş"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"season:manage yok"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/seasons [post]
 func (h *SeasonHandler) Create(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -198,6 +200,7 @@ func (h *SeasonHandler) Create(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"season:manage yok"
 //	@Failure		404		{object}	openapi.Problem	"Dönem yok ya da arşivde"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/seasons/{id} [put]
 func (h *SeasonHandler) Update(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -236,6 +239,7 @@ func (h *SeasonHandler) Update(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"season:manage yok"
 //	@Failure		404		{object}	openapi.Problem	"Dönem yok ya da arşivde"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/seasons/{id} [patch]
 func (h *SeasonHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
 
@@ -252,6 +256,7 @@ func (h *SeasonHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"season:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Dönem yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/seasons/{id} [delete]
 func (h *SeasonHandler) Delete(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -318,6 +323,7 @@ func (h *SeasonHandler) ListEvents(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Dönem ya da etkinlik yok; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/seasons/{id}/events/{eventId} [post]
 func (h *SeasonHandler) AssignEvent(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -357,6 +363,7 @@ func (h *SeasonHandler) AssignEvent(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da arşivde; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{eventId}/season [delete]
 func (h *SeasonHandler) UnassignEvent(c fiber.Ctx) error {
 	p, err := caller(c)

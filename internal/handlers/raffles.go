@@ -95,6 +95,7 @@ type raffleList struct {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Çekiliş yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"Ekip dizini cevap vermiyor (raffle_directory_unavailable)"
 //	@Header			503		{string}	Retry-After	"raffle_directory_unavailable'da 5"
 //	@Router			/events/{id}/raffles/preview [post]
@@ -136,6 +137,7 @@ func (h *RaffleHandler) Preview(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem	"Çekiliş yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Kazanan sayısından az aday (raffle_too_few_candidates, eligible)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"Ekip dizini cevap vermiyor (raffle_directory_unavailable) ya da denetim kaydı açılamadı (audit_unavailable)"
 //	@Header			503		{string}	Retry-After	"raffle_directory_unavailable'da 5"
 //	@Router			/events/{id}/raffles [post]
@@ -262,6 +264,7 @@ func (h *RaffleHandler) Verification(c fiber.Ctx) error {
 //	@Failure		403			{object}	openapi.Problem	"Çekiliş yetkisi yok"
 //	@Failure		404			{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak, ya da çekiliş bu etkinliğin değil (raffle_not_found)"
 //	@Failure		409			{object}	openapi.Problem	"O yerde kazanan yok (raffle_entry_not_winner) ya da yedek kalmadı (raffle_no_alternates)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503			{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/events/{id}/raffles/{raffleId}/forfeits [post]
 func (h *RaffleHandler) Forfeit(c fiber.Ctx) error {

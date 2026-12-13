@@ -85,6 +85,7 @@ type mapRegionBody struct {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"media:manage yok"
 //	@Failure		409		{object}	openapi.Problem	"Canlı bir bölgenin kutusu (map_region_exists)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/map-regions [post]
 func (h *MapRegionHandler) Request(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -121,6 +122,7 @@ func (h *MapRegionHandler) Request(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"media:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Bölge yok ya da kimlik geçersiz"
 //	@Failure		409	{object}	openapi.Problem	"Durum izin vermiyor (map_region_state) ya da kutu canlı bir bölgenin (map_region_exists)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/map-regions/{id}/retry [post]
 func (h *MapRegionHandler) Retry(c fiber.Ctx) error {
 	return h.change(c, h.svc.Retry)
@@ -140,6 +142,7 @@ func (h *MapRegionHandler) Retry(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"media:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Bölge yok ya da kimlik geçersiz"
 //	@Failure		409	{object}	openapi.Problem	"Durum izin vermiyor (map_region_state)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/map-regions/{id}/retire [post]
 func (h *MapRegionHandler) Retire(c fiber.Ctx) error {
 	return h.change(c, h.svc.Retire)
