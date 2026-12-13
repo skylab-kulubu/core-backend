@@ -10,10 +10,12 @@ import (
 // requestBody is the request body for reading within the handler, without
 // a copy: the server runs Fiber with Immutable on, which makes every
 // c.Body() call a copy of the body (up to the 51 MiB body limit). Keep
-// nothing that shares these bytes past the handler. A compressed body still
-// goes through c.Body(), which decodes it, so its decoded bytes are read.
+// nothing that shares these bytes past the handler. A body with any
+// Content-Encoding field line still goes through c.Body(), which joins the
+// lines into one list and decodes it, so its decoded bytes are read: the
+// first line alone may be empty while a later one says gzip.
 func requestBody(c fiber.Ctx) []byte {
-	if len(c.Request().Header.ContentEncoding()) == 0 {
+	if len(c.Request().Header.PeekAll(fiber.HeaderContentEncoding)) == 0 {
 		return c.Request().Body()
 	}
 	return c.Body()
