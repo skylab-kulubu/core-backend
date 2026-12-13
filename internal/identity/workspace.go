@@ -95,8 +95,12 @@ func (d *TeamDelegation) WorkspaceGroup(ctx context.Context, id string) (Workspa
 	if out.TopTeamID == "" {
 		return WorkspaceGroup{}, ErrNotFound
 	}
+	// id is often a route parameter, whose bytes Fiber reuses for the next
+	// request: kept as the key itself, it would turn into another Group's
+	// id and answer for that Group.
+	key := strings.Clone(id)
 	d.keep(generation, func() {
-		d.workspaceGroups[id] = workspaceGroupEntry{group: out, expires: d.options.Now().Add(d.options.TTL)}
+		d.workspaceGroups[key] = workspaceGroupEntry{group: out, expires: d.options.Now().Add(d.options.TTL)}
 	})
 	return out, nil
 }
