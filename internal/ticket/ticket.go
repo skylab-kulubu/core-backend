@@ -230,7 +230,7 @@ type Ticket struct {
 	CancelledBy     CancelledBy `json:"cancelledBy,omitempty"`
 	CancelReason    string      `json:"cancelReason,omitempty"`
 	// FormsRejectedAt is when Forms declined the answer that wrote the
-	// Ticket (Yusuf, K6 2026-11-25): core no longer cancels such a Ticket
+	// Ticket (K6): core no longer cancels such a Ticket
 	// by itself; the panel shows "Forms'ta reddedildi" and offers to cancel
 	// it. A later acceptance of the answer, or of the holder's next answer,
 	// clears it (docs/form-response-tickets.md).

@@ -62,7 +62,7 @@ func copyTemplateOf(t *testing.T, d copyDatabase, copyID uuid.UUID) (copiedTempl
 	return c, true
 }
 
-// A copy of an Event with an Event template gets its own (K5): a new
+// A copy of an Event with an Event template gets its own: a new
 // template of the copy with the same draft, the latest version as version 1
 // (the same layout, asset copies and checksum), bound to the copy. Editing
 // it leaves the source's alone.

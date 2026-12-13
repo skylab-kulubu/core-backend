@@ -4,7 +4,7 @@ import "testing"
 
 // competitionAllowCases are the Competition decisions under today's Group
 // paths (the groups mode): an organizer is a Leader of the Event's Owner
-// team or Privileged; team membership alone manages nothing (spec §8, S6).
+// team or Privileged; team membership alone manages nothing.
 func competitionAllowCases() []allowCase {
 	agc := Resource{Type: TypeCompetition, OwnerTeam: "AGC"}
 	noOwner := Resource{Type: TypeCompetition}
@@ -20,7 +20,7 @@ func competitionAllowCases() []allowCase {
 			allowCase{name: "another team's Leader does not manage " + string(a),
 				p: Principal{ID: "u1", Groups: []string{"/UYELER/ARGE/WEBLAB/LIDERLER"}}, r: agc, a: a, want: false},
 			// Today's ownerLevels: a Leader of the team above is no Leader of
-			// AGC. The team authority handover (K3, ADR-0065) changes this
+			// AGC. The team authority handover (ADR-0065) changes this
 			// in one place for every resource, competitions included.
 			allowCase{name: "the parent team's Leader does not manage yet " + string(a),
 				p: Principal{ID: "u1", Groups: []string{"/UYELER/ARGE/ALGOLAB/LIDERLER"}}, r: agc, a: a, want: false},
@@ -117,7 +117,7 @@ type membersManage map[string]bool
 
 func (m membersManage) TeamCompetitionManage(team string) bool { return m[team] }
 
-// With WEBLAB's setting on (Yusuf, 2026-10-12 and 2026-10-31; KARAR §2.4,
+// With WEBLAB's setting on (KARAR §2.4,
 // A4): WEBLAB's members, its Sub-teams' members too, manage its
 // Competitions but do not archive or restore them; a member of the Team
 // above, a sibling Team's member or Leader, and anybody on a Team whose

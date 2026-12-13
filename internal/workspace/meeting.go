@@ -73,7 +73,7 @@ const (
 	StatusCancelled Status = "cancelled"
 )
 
-// Istanbul is where a series' day and time are read (ADR 0096 karar 3).
+// Istanbul is where a series' day and time are read (ADR 0096).
 var Istanbul = func() *time.Location {
 	loc, err := time.LoadLocation("Europe/Istanbul")
 	if err != nil {

@@ -28,7 +28,7 @@ type CoreReadLinks interface {
 	IssueCoreReadLink(ctx context.Context, id uuid.UUID, purpose string, onBehalfOf uuid.UUID) (media.ReadLink, error)
 }
 
-// taskAccess is what the caller may do on a task (ADR 0096 karar 5 and 11):
+// taskAccess is what the caller may do on a task (ADR 0096):
 // its scope's access, and the people a Sub-team's Leader reviews when they
 // do not manage the whole scope.
 type taskAccess struct {

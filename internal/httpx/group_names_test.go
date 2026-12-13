@@ -113,7 +113,7 @@ func TestGroupNamesHTTP(t *testing.T) {
 	wantProblem(t, post(`{"name":"WEBLAB","parentId":"g-arge"}`), fiber.StatusConflict, teamcode.NameTaken)
 }
 
-// The attack ticket 01 closes: membership of a Group named ADMIN, YK or DK
+// The attack this closes: membership of a Group named ADMIN, YK or DK
 // outside the roots grants nothing Privileged, through the whole app.
 func TestFakePrivilegedGroupsHTTP(t *testing.T) {
 	t.Parallel()

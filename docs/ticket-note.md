@@ -1,6 +1,6 @@
 # Ticket note ("Bilet duyurusu")
 
-`ticketNote` (Yusuf, 2026-11-26) is the organizer's short announcement for
+`ticketNote` is the organizer's short announcement for
 the Ticket holders: the event's WhatsApp group, say. Plain text, at most
 500 characters (`events.ticket_note`, a database check too), trimmed, line
 breaks kept; a longer text or a character the attendee note refuses (a
@@ -32,7 +32,7 @@ carry four more variables, always there:
 
 ### The button
 
-Kağan and Yusuf (2026-11-26) asked for the WhatsApp group to stand out: the
+The WhatsApp group stands out: the
 template draws the note in a box and, when `TicketNoteLink` is set, a
 table-based button under it, "WhatsApp grubuna katıl" for a WhatsApp
 address and "Bağlantıyı aç" for any other. Without an address there is no
@@ -52,7 +52,7 @@ ticket page does not show it (yet).
 ## In the PDF ticket
 
 The PDF ticket (ticket-page.md) shows it in a compact section "Duyuru"
-before "Etkinlik yeri" (the note before the map, Yusuf 2026-11-26), never
+before "Etkinlik yeri" (the note before the map), never
 split: the note's text, its https addresses links, and for the button's
 address (`TicketNoteLink`'s rule) a small QR on white with "WhatsApp grubuna
 katıl" ("Bağlantıyı aç" for another address) under it, underlined in the

@@ -12,7 +12,7 @@ import (
 
 // A draft is covered only for who may see it (its editors and a Privileged
 // reader, ADR 0066), with its status; it is never upcoming or live, nor is
-// a cancelled Event (PR #231 review B3).
+// a cancelled Event.
 func TestSummaryCoversDraftsOnlyForWhoMaySeeThem(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

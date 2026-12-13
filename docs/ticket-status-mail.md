@@ -1,6 +1,6 @@
 # "Biletin iptal edildi": the cancellation mail
 
-kontenjan-iptal-hatirlatma ticket 04 (SPEC §3.6). When a Ticket is
+When a Ticket is
 cancelled, its holder is told by `event.ticket-cancelled` (SkyNotify
 template, skynotify-frontend #179) while `TICKET_STATUS_MAIL` is on, the
 switch that also turns on the waiting list's mails
@@ -28,7 +28,7 @@ queue keeps one row per Ticket (`ticket_id` its key): a mail of the Ticket
 still waiting ("Biletin hazır", "Bekleme listesindesin") becomes the
 cancellation's, since it is no longer news; a cancellation that tells
 nobody drops it, as before. The row keeps no person: the address is read
-when the mail goes. SPEC §3.6 proposed a separate `ticket_mails` table;
+when the mail goes. The plan proposed a separate `ticket_mails` table;
 the waiting list (#409) had already given this queue its `kind`, so the
 cancellation is one more kind of it.
 

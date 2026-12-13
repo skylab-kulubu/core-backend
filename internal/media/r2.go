@@ -65,8 +65,8 @@ type R2 struct {
 }
 
 // PurgeCDNOnChange has every object this bucket deletes, or whose metadata
-// it replaces, queued for a CDN cache purge once storage has done it (media
-// redesign ticket 29). Only the public bucket, which the CDN serves, is
+// it replaces, queued for a CDN cache purge once storage has done it.
+// Only the public bucket, which the CDN serves, is
 // given one; core sets it at startup, before the bucket is used.
 func (r *R2) PurgeCDNOnChange(queue CDNKeyQueue) {
 	r.cdn = queue
@@ -101,7 +101,7 @@ func NewR2(cfg R2Config) *R2 {
 // Put stores data at key. A public key is written once: core writes every
 // object at a fresh key (an id), so a write needs no CDN purge. An image's
 // sizes are the exception: the size backfill writes them again when it runs
-// again (ticket 17), so a size written over one already stored is queued
+// again, so a size written over one already stored is queued
 // for a purge (PurgeCDNOnChange), as a delete is.
 func (r *R2) Put(ctx context.Context, key string, data []byte, meta BlobMetadata) error {
 	overwrites := false

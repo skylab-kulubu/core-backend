@@ -72,7 +72,7 @@ func TestCancelAndRestoreHTTP(t *testing.T) {
 	if status, body := call(app, fiber.MethodPost, "/v1/tickets/"+mine.ID.String()+"/cancel", ""); status != fiber.StatusOK || !strings.Contains(body, `"status":"cancelled"`) {
 		t.Fatalf("cancel again %d %s", status, body)
 	}
-	// Someone else's Ticket is no Ticket to a member (kontenjan-iptal-hatirlatma 03).
+	// Someone else's Ticket is no Ticket to a member.
 	if status, body := call(holderApp, fiber.MethodPost, "/v1/tickets/"+other.ID.String()+"/cancel", ""); status != fiber.StatusNotFound {
 		t.Fatalf("a member %d %s", status, body)
 	}

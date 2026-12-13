@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// grup-yonetimi GY1 (ticket 08): DK reads everything a Privileged member
+// DK reads everything a Privileged member
 // reads, the Team audit record included, and changes nothing.
 
 func TestPrivilegedReaderRootsFromEnv(t *testing.T) {
@@ -132,7 +132,7 @@ var readerReads = []decision{
 
 // readerShortcutReads are the short-link and form-link reads: the Group
 // shortcut in the groups and both modes, global:read in the both and roles
-// modes (Yusuf, 2026-10-13: DK reads them in every mode).
+// modes (DK reads them in every mode).
 var readerShortcutReads = []decision{
 	{"everyone's short links", Resource{Type: TypeURL}, Read},
 	{"my short links", Resource{Type: TypeURL}, ReadMe},
@@ -313,8 +313,8 @@ func TestCapabilities_PrivilegedReader(t *testing.T) {
 // DK's token as production's Keycloak seeds it today: every role of the
 // contract (CORE_PRIVILEGED_NAMES=(ADMIN YK DK)), url:moderator and
 // url:access included. In every mode DK still changes nothing a Privileged
-// member or a moderator changes; only what is its own (review of #244, A2:
-// defence in depth, the code does not rely on Keycloak removing them).
+// member or a moderator changes; only what is its own (defence
+// in depth: the code does not rely on Keycloak removing them).
 func TestPrivilegedReader_WriteRolesInTheTokenChangeNothing(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []RoleMode{RoleModeGroups, RoleModeBoth, RoleModeRoles} {

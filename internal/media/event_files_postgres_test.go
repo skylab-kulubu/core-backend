@@ -9,8 +9,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/media"
 )
 
-// An Event's files and videos are core's own links (media redesign ticket
-// 22), and the purge's safety net and the legacy report read them beside
+// An Event's files and videos are core's own links,
+// and the purge's safety net and the legacy report read them beside
 // the Media attachments: a file or video whose Media attachment is missing
 // is counted, and its Media is not purged while the Event lists it. Once
 // the Event lets it go, it is.
@@ -86,8 +86,8 @@ func TestPostgresAnEventsFilesAndVideosAreCoreLinks(t *testing.T) {
 	}
 }
 
-// A video's poster is one of core's own links too (media redesign ticket
-// 24): a poster whose Media attachment is missing is counted by the legacy
+// A video's poster is one of core's own links too:
+// a poster whose Media attachment is missing is counted by the legacy
 // report, and its Media is not purged while a video shows it. Once cleared,
 // it is.
 func TestPostgresAVideosPosterIsACoreLink(t *testing.T) {

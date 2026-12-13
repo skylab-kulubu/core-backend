@@ -441,7 +441,7 @@ func TestGroupDeleteTeamSubtreeChangedBetweenTransactions(t *testing.T) {
 
 // With Team delegation off a Team is deleted as main deletes any Group:
 // only an empty leaf. An empty Leader group or Sub-team under it refuses
-// the deletion (not_empty) and nothing is retired (#319 review 05-1).
+// the deletion (not_empty) and nothing is retired.
 func TestGroupDeleteTeamSubtreeOnlyWithDelegation(t *testing.T) {
 	for _, under := range []string{"LIDERLER", "BACK"} {
 		t.Run(under, func(t *testing.T) {

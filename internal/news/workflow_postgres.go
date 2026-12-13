@@ -297,7 +297,7 @@ func (w *wtx) supersede() error {
 	return nil
 }
 
-// publication writes a job for the publisher (ticket 10) in the
+// publication writes a job for the publisher in the
 // transition.
 func (w *wtx) publication(op, reason string, v *Version) error {
 	job := Publication{ID: uuid.New(), NewsID: w.n.ID, Op: op, Reason: reason, At: w.now}
@@ -407,7 +407,7 @@ func (s *PostgresStore) VersionByNumber(ctx context.Context, newsID uuid.UUID, n
 }
 
 // Version is one version by its id (the publisher reads the version a job
-// names, ticket 10).
+// names).
 func (s *PostgresStore) Version(ctx context.Context, id uuid.UUID) (Version, error) {
 	v, err := scanVersion(s.pool.QueryRow(ctx, `SELECT `+versionColumns+` FROM news_versions v WHERE v.id = $1`, id))
 	return versionWithout(ctx, s.pool, v, err)

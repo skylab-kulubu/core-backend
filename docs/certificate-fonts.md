@@ -1,7 +1,7 @@
 # Certificate fonts
 
 A team, or the club, uploads its own fonts for its certificate templates
-(certificate editor v2, ticket 18). A font is one face: a family, a weight and
+(certificate editor v2). A font is one face: a family, a weight and
 a style. pdf-tools checks the file and writes it as WOFF2; core keeps that file
 and embeds it in every page that sets text in it. Errors are RFC 9457 problems
 with a `code` ([certificate-template-errors.md](certificate-template-errors.md)).

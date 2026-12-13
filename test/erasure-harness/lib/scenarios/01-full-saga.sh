@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Scenario 1 — the full saga (audit gates 2 and 5): Sudo mode, intake, marker, worker and the
 # nine steps; then PII queries in every service database, receipts and counts, the preserved
-# records, the person's Media (media redesign ticket 07) and Keycloak's 404.
+# records, the person's Media and Keycloak's 404.
 
 # backup_databases NAME: custom-format dumps of every service database (scenario 11 restores them)
 # and of core's and Keycloak's, which scenario 11 hands core's replay-from-backup as the pair taken
-# with the service dumps. The pairing rule (ADR-0053, account-erasure ticket 18): core first, then
+# with the service dumps. The pairing rule (ADR-0053): core first, then
 # Keycloak, then the services, so T_core <= T_keycloak <= T_service; a core dump taken after the
 # service dump would miss the addresses of a request whose anonymize_core ran in between.
 # dumped-at.tsv records, per database, the instant just before its pg_dump started.
@@ -124,7 +124,7 @@ scenario_1() {
 }
 
 # check_preserved_records PERSON: the records the club keeps are still there, without the
-# person (ADR-0051, decision 3 and 5): Certificate name, serial and PDF; Ticket and Check-in;
+# person (ADR-0051): Certificate name, serial and PDF; Ticket and Check-in;
 # SkyNotify send rows; the CMS News byline.
 check_preserved_records() {
   local p=$1 name tag=${1^^}

@@ -83,7 +83,7 @@ func TestPostgresStoreSessionFeedbackForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := event.NewService(store, authz.NewAuthorizer(authz.DefaultPolicy()))
-	// The box comes along (review B4): Formsuz is not mailed, Açılış is.
+	// The box comes along: Formsuz is not mailed, Açılış is.
 	if _, err := pool.Exec(ctx, `UPDATE sessions SET feedback_auto_send = false WHERE id = $1`, sessions["Formsuz"].ID); err != nil {
 		t.Fatal(err)
 	}

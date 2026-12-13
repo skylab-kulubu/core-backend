@@ -8,7 +8,7 @@ import (
 )
 
 // DELETE /v1/events/{id}: a Leader deletes a draft, gets 409 event_not_draft
-// on a published Event; YK (event:manage) archives it (ticket 05).
+// on a published Event; YK (event:manage) archives it.
 func TestEventDeleteOnlyDraftHTTP(t *testing.T) {
 	t.Parallel()
 	store := event.NewMemoryStore()

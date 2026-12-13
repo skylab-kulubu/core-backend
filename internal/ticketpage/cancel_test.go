@@ -12,8 +12,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticketpage"
 )
 
-// The holder cancels from the page with its key (kontenjan-iptal-hatirlatma
-// 03): the answer names the state only; the Ticket is cancelled by the
+// The holder cancels from the page with its key:
+// the answer names the state only; the Ticket is cancelled by the
 // holder and the holder is told; again answers the same with no second
 // mail. The page says cancellable until the Event starts, and nothing of
 // the person is in the answer.

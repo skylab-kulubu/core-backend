@@ -17,7 +17,7 @@ var (
 
 const (
 	// DefaultTeamTreeTTL is how long core keeps the realm's Groups for the
-	// Owner team decisions (ekip-yetkileri ticket 12).
+	// Owner team decisions.
 	DefaultTeamTreeTTL = time.Minute
 	// DefaultTeamTreeFailureTTL keeps a failed read, so a Keycloak that is
 	// down is not asked on every decision.

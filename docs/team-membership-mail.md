@@ -1,7 +1,7 @@
 # Membership mail (team, role and group)
 
 A person added to a Group, or removed from one, through core's membership
-routes gets a mail (Yusuf, 2026-10-12: every Group, no exceptions). The
+routes gets a mail (every Group, no exceptions). The
 Group's kind picks the SkyNotify template:
 
 | Kind | Groups | Template | Subject |
@@ -52,12 +52,12 @@ role or the group mail, by the table above):
 
 The code is the team Group's name and the Turkish name its `display_name_tr`
 (the name the public team list shows); without a Turkish name, or with one
-equal to the code, the code alone (Yusuf, 2026-10-09). A leader subgroup is
+equal to the code, the code alone. A leader subgroup is
 named by its team; the role travels in `Role`. The team is read from the
 directory when the mail is sent, so a team renamed in between is mailed under
 its new name; one that is gone is mailed under the last segment of its path.
 A row keeps the Group's Keycloak id too (`group_id`, migration
-`20261027190000`; ADR 0065 ticket 07): the Group is found by it first, so a
+`20261027190000`; [ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)): the Group is found by it first, so a
 Team moved or given a new code within the 72 hours is mailed by where it is
 now (its kind, team and role read from the new path). A row without one (an
 older core's) or whose id is gone is read by its path as before.
@@ -285,7 +285,7 @@ the default `team`.
 
 ## Compared with other products
 
-What matches and where we differ (Yusuf's decision, 2026-10-12):
+What matches and where we differ:
 
 - Microsoft 365 Groups send a welcome mail when a member is added (it can be
   turned off per group); Google Groups can send an optional welcome message;

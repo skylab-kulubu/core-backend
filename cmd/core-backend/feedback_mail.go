@@ -10,20 +10,20 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// feedbackNotificationOn reads FEEDBACK_NOTIFICATION (docs/event-feedback.md,
-// ticket 13): unset or off is off, on is on.
+// feedbackNotificationOn reads FEEDBACK_NOTIFICATION (docs/event-feedback.md):
+// unset or off is off, on is on.
 func feedbackNotificationOn(getenv func(string) string) (bool, error) {
 	return onOff(getenv, "FEEDBACK_NOTIFICATION")
 }
 
 // startFeedbackMail starts the worker that plans and sends the feedback
-// mails (docs/event-feedback.md, ticket 06) until ctx is cancelled, and
+// mails (docs/event-feedback.md) until ctx is cancelled, and
 // answers a channel that closes once it has stopped. Without SkyNotify it is
 // off: nothing is planned, so a target ending meanwhile is planned once
 // SkyNotify is configured (within feedback.AutoWindow). A kind whose template
 // key is empty plans nothing until a key is set, the same way.
 //
-// notify (FEEDBACK_NOTIFICATION=on, ticket 13) sends a member's mail as a
+// notify (FEEDBACK_NOTIFICATION=on) sends a member's mail as a
 // Notification of the template's type, so it lands in their inbox too; it
 // waits for SkyNotify's type and Keycloak's skynotify:notifications:send.
 func startFeedbackMail(ctx context.Context, notify bool, queue *feedback.PostgresStore, tickets ticket.Store, users user.Store, events feedbackmail.Events, sky *mail.SkyNotify, logf func(string, ...any)) <-chan struct{} {

@@ -24,7 +24,7 @@ import (
 // Source is the source of an event of the provider before 3.4.0,
 // which publishes no CloudEvents attributes: with the event's id it is the
 // event's record in consumed_events. 3.4.0 publishes a CloudEvent in binary
-// mode whose source is the realm's issuer (ADR-0071, 2026-12-04 addendum);
+// mode whose source is the realm's issuer (ADR-0071);
 // the legacy format is read until the migration's last step drops it.
 const Source = "/keycloak"
 
@@ -73,7 +73,7 @@ type Event struct {
 
 // keycloakBody is the provider's JSON (Keycloak's Event or AdminEvent):
 // keycloak-to-rabbitmq as it is, or SKY LAB's fork that leaves out the
-// personal fields (hub ticket R07). Fields core does not read are ignored.
+// personal fields. Fields core does not read are ignored.
 type keycloakBody struct {
 	ID            *string         `json:"id"`
 	Type          *string         `json:"type"`
@@ -91,7 +91,7 @@ type keycloakBody struct {
 // §5): Keycloak's own Event or AdminEvent JSON, not CloudEvents. An admin
 // event has an operationType and a resourceType, a user event a type; each
 // is an upper-case Keycloak name. The id is the event's id, else the
-// message-id, else the body's SHA-256 (the provider before R07 sends none:
+// message-id, else the body's SHA-256 (an older provider sends none:
 // the same body is the same event). time, when it is Keycloak's
 // milliseconds, is kept, and so is an admin event's resourcePath when it is
 // users/<id>, groups/<id> or users/<id>/groups/<id> (any other path is left out, the event still

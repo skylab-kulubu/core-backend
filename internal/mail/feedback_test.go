@@ -50,7 +50,7 @@ func TestSkyNotifyFeedbackPostsItemsAsAList(t *testing.T) {
 }
 
 // With FeedbackNotification on, a member's feedback mail is a Notification of
-// the template's type (SkyNotify sends it by e-mail and to the inbox, ticket 13):
+// the template's type (SkyNotify sends it by e-mail and to the inbox):
 // the member's subject with the address core read, the same variables and
 // EventId for the inbox link, under the caller's Idempotency-Key. A guest,
 // who has no subject, still gets the template by address.

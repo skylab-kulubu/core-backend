@@ -1,6 +1,6 @@
 // Package faststart moves an MP4's moov box in front of its media data, so
-// a player can start before the whole file has arrived (media redesign
-// ticket 13). It is qt-faststart's method, in Go: no ffmpeg, no re-encode.
+// a player can start before the whole file has arrived.
+// It is qt-faststart's method, in Go: no ffmpeg, no re-encode.
 // The samples stay byte for byte; only the boxes move.
 //
 //   - The file's top-level boxes are read by bounded ranged reads (32- and

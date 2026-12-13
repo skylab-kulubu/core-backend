@@ -22,7 +22,7 @@ type Seasons interface {
 }
 
 // The Team settings the workspace reads from the Team's Group attributes
-// (docs/team-delegation.md "Team settings"; ADR 0096 karar 4 and 11),
+// (docs/team-delegation.md "Team settings"; ADR 0096),
 // written through PUT /v1/groups/{id}/settings.
 const (
 	AttrLateMinutes          = identity.TeamAttrMeetingLateMinutes
@@ -451,7 +451,7 @@ func (s *Service) CreateSeries(ctx context.Context, p authz.Principal, groupID s
 }
 
 // UpdateSeries changes a series and its meetings to come that it made and
-// nobody changed on their own (ADR 0096 karar 3), in place: each keeps its
+// nobody changed on their own (ADR 0096), in place: each keeps its
 // id and its absence notices; a day the series no longer has is taken away
 // and a new one made. What was held stays.
 func (s *Service) UpdateSeries(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID, in SeriesInput) (Series, error) {

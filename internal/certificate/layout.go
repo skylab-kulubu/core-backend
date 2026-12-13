@@ -44,8 +44,8 @@ func ValidateLayout(layout Layout) error {
 		return invalid(CodeLayoutElementCount)
 	}
 	// A layout must name its recipient. The Event's name is optional
-	// (ADR-0040 addendum 2026-11-25): a background may print it already. The
-	// verification QR is optional too (addendum 2026-11-24): the default
+	// (ADR-0040): a background may print it already. The
+	// verification QR is optional too: the default
 	// template keeps one, a template may drop it, and the certificate is
 	// still verified at its address by serial
 	// (yildizskylab.com/sertifika/{serial}). It must keep the QR or the

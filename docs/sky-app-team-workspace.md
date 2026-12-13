@@ -3,7 +3,7 @@
 What sky-app (Mobile Lab) calls to show a member their team work: "İşlerim",
 the attendance code (typed or from the meeting's QR), the absence notice,
 their tasks, a file upload and a submission, the conversation under it, and
-a read link to their own file (e-skylab ADR 0096 karar 13). The rules behind
+a read link to their own file ([ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)). The rules behind
 each answer are in [team-workspace.md](team-workspace.md); this page is the
 same API seen from the app, with what the app needs to rely on. Contract
 tests: `internal/httpx/workspace_sky_app_contract_test.go` and
@@ -376,9 +376,9 @@ not one of their versions'.
 
 Not in core yet; the fields are not decided, so the app must not guess them:
 
-- **Polls** (oylama, ticket 11): open polls in İşlerim and voting.
-- **Module progress** (öğrenme yolu, ticket 13).
-- **Notifications** (tickets 15 and 16): the `team.*` kinds come to the
+- **Polls** (oylama): open polls in İşlerim and voting.
+- **Module progress** (öğrenme yolu).
+- **Notifications**: the `team.*` kinds come to the
   SkyNotify inbox sky-app already reads; nothing new on core's side.
 
 This page and the contract tests grow with each of them.

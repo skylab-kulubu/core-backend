@@ -17,7 +17,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/news"
 )
 
-// The plan's News (ticket 19): the posts the reviewer made a haber or a
+// The plan's News: the posts the reviewer made a haber or a
 // duyuru. Each is written through the News service (news.Service.Import)
 // as the importing person, who holds news:manage and news:approve: created
 // with the plan's id, submitted and approved at once, live in core with

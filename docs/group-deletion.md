@@ -28,7 +28,7 @@ deleted only after these fresh checks pass:
 - It is not a reserved/Leader Group, below a system/Leader container, a Privileged root, an ancestor or descendant
   of a Privileged root, an Area, or any Group in the `/ROLLER` tree.
 
-**A Team** (ADR 0065 ticket 05; only while `TEAM_DELEGATION` is on, off a
+**A Team** ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md); only while `TEAM_DELEGATION` is on, off a
 Team is an empty leaf like any Group and `409 not_empty` stands): the same
 route deletes a Team with every Group under it when all of them are Sub-teams or Leader groups (a Leader
 group with a Group under it, or any other Group, refuses), nobody is in any
@@ -113,7 +113,7 @@ are on, is heard only by the preference cleanup):
 | `team_membership_mails`, `privilege_notice_mails` | `group_path` | pending notices (at most 72 hours), their contract above | untouched |
 | `management_membership_terms`, `management_term_mails` | `group_id`, `group_path` | open terms are ended by the next daily run ([management-membership-terms.md](management-membership-terms.md)); pending term mails (at most 72 hours) name the Group by its path | untouched |
 | `TeamTree`, `OverageGroups`, `TeamDelegation` caches | in process | refreshed within a minute | not emptied: competing consumers give the event to one replica only |
-| Delegation (ADR 0065): Leader sub-Groups, app role mappings, team profile attributes | Keycloak | gone with the Group | nothing in core |
+| Delegation ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)): Leader sub-Groups, app role mappings, team profile attributes | Keycloak | gone with the Group | nothing in core |
 
 ## Validation and local operation
 

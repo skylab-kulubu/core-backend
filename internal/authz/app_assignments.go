@@ -9,7 +9,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/config"
 )
 
-// App assignments (ekip-yetkileri ticket 15; Microsoft Entra's Enterprise
+// App assignments (Microsoft Entra's Enterprise
 // apps → an app → "Users and groups"): ADMIN and YK give an app role of an
 // app to a Team, a Sub-team, a Leader group or a person from the admin
 // panel, and take it off again; DK reads. Only app roles (AppRoles) are

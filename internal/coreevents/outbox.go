@@ -1,5 +1,5 @@
-// Package coreevents is core's own Integration events (ADR-0071's 2026-12-04
-// addendum, docs/core-events.md): what core writes to its outbox in the
+// Package coreevents is core's own Integration events (ADR-0071,
+// docs/core-events.md): what core writes to its outbox in the
 // transaction of the change an event reports, and the relay that publishes
 // the outbox on core.events with publisher confirms and deletes a row only
 // once the broker has confirmed it. The relay never gives up on a row: it
@@ -22,11 +22,11 @@ import (
 )
 
 const (
-	// Exchange is core's topic exchange (ADR-0071 karar 1); ops declares it.
+	// Exchange is core's topic exchange (ADR-0071); ops declares it.
 	Exchange = "core.events"
 	// Source is the CloudEvents source of every event core publishes: core's
-	// fixed, absolute URI, the same in every environment (ADR-0071's
-	// catalogue addendum of 2026-12-04: CloudEvents' MUST and SHOULD).
+	// fixed, absolute URI, the same in every environment (ADR-0071,
+	// following CloudEvents' MUST and SHOULD).
 	Source = "https://api.yildizskylab.com"
 	// TypePrefix makes a routing key the CloudEvents type (reverse DNS):
 	// core.member.joined goes out as com.yildizskylab.core.member.joined.
@@ -82,7 +82,7 @@ type Event struct {
 	TraceParent string
 }
 
-// envelope is CloudEvents 1.0 in structured JSON mode (ADR-0071 karar 5).
+// envelope is CloudEvents 1.0 in structured JSON mode (ADR-0071).
 type envelope struct {
 	SpecVersion     string          `json:"specversion"`
 	ID              string          `json:"id"`

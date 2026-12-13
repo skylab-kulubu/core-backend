@@ -15,7 +15,7 @@ import (
 )
 
 // Two writes that put the same form in two places at once are decided one
-// after the other (review B1): the one-place rule runs again inside each
+// after the other: the one-place rule runs again inside each
 // write under a lock per form, so exactly one of them wins. A trigger holds
 // each write open, which without the lock lets both checks pass.
 func TestFormPlacesAreDecidedOneWriteAtATime(t *testing.T) {

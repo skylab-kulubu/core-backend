@@ -37,7 +37,7 @@ func undoNewsPublisher(t *testing.T, pool *pgxpool.Pool) {
 
 var errKeepNothing = errors.New("rolled back on purpose")
 
-// A restrictive change only narrows (ticket 10, from 09's review): the
+// A restrictive change only narrows: the
 // version it narrows went out; its gallery, files and body images are a
 // part of that version's, its cover and share image the same or none, its
 // surfaces a part, its end the same or earlier, its featuring the same or
@@ -202,7 +202,7 @@ func TestNewsNarrowsMigration(t *testing.T) {
 	}
 }
 
-// The publisher's outbox (ticket 10): a job names only a version that may
+// The publisher's outbox: a job names only a version that may
 // go out (the database refuses a draft's, a version in review's), names a
 // version of its own News, an upsert names one; a job is written once
 // (its progress alone changes); one nightly check a night. Up runs again

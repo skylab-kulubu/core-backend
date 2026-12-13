@@ -26,7 +26,7 @@ const (
 // Respondent is who an answer names: what the Ticket rule writes a Ticket
 // for. Resolving it (ResolveRespondents) and writing the Ticket
 // (RecordRespondents) are apart, so that a later step may keep the
-// respondent and write the Ticket afterwards (hub bilet 04).
+// respondent and write the Ticket afterwards.
 type Respondent struct {
 	Source string
 	UserID *uuid.UUID
@@ -102,7 +102,7 @@ func ResolveRespondents(userID *uuid.UUID, guest *Guest, answers map[string]stri
 //   - the details of the mapping's questions (MappedDetails), each
 //     optional.
 //
-// K4 (Yusuf, 2026-11-25, as proposed): an e-mail that is a member's account's
+// An e-mail that is a member's account's
 // is still a guest, as every guest Ticket is; matching it to the member is
 // later work. This is the one place it would change.
 func MappedGuest(m Mapping, answers map[string]string) (ticket.GuestInfo, bool) {
@@ -134,7 +134,7 @@ func MappedGuest(m Mapping, answers map[string]string) (ticket.GuestInfo, bool) 
 }
 
 // Why a mapped answer gives no guest (MappedGuestProblem): the panel's
-// counts of the gathering (K3).
+// counts of the gathering.
 const (
 	ProblemMissingEmail = "missing_email"
 	ProblemMissingName  = "missing_name"
@@ -156,7 +156,7 @@ func MappedGuestProblem(m Mapping, answers map[string]string) string {
 // splitFullName splits a full name at its spaces: the last word is the last
 // name, the words before it the first name.
 //
-// K3 (Yusuf, 2026-11-25, as proposed): a single word gives no name, so the
+// A single word gives no name, so the
 // answer writes no Ticket and counts as mapping_incomplete. This is the one
 // place it would change.
 func splitFullName(full string) (first, last string, ok bool) {

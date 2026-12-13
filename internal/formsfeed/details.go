@@ -127,7 +127,7 @@ var (
 //   - other: anything else answered, a year past 4, or more than one of
 //     them.
 //
-// "" for no answer. The answer itself is not kept (Yusuf, 2026-11-26): the
+// "" for no answer. The answer itself is not kept: the
 // column holds the key alone; a free text is a stranger's and nothing reads
 // it.
 func GradeOf(answer string) string {

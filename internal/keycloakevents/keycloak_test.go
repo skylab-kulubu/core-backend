@@ -17,7 +17,7 @@ const keycloakRegisterToday = `{"@class":"com.github.aznamier.keycloak.event.pro
 	`"userId":"5f7c2a8e-0000-4000-8000-000000000001","sessionId":"s-1","ipAddress":"203.0.113.7",` +
 	`"error":null,"details":{"username":"ayse","email":"ayse@example.com","register_method":"form"}}`
 
-// What SKY LAB's fork sends (hub ticket R07): the personal fields left out,
+// What SKY LAB's fork sends: the personal fields left out,
 // Keycloak's event id.
 const keycloakRegisterFiltered = `{"id":"0b5e8f9e-1111-4111-8111-000000000002","time":1761213600123,"type":"REGISTER",` +
 	`"realmId":"e-skylab","clientId":"account","userId":"5f7c2a8e-0000-4000-8000-000000000001"}`
@@ -29,8 +29,8 @@ const keycloakAdminUpdate = `{"@class":"com.github.aznamier.keycloak.event.provi
 	`"userId":"a-1","ipAddress":"198.51.100.4"},"resourceType":"USER","operationType":"UPDATE",` +
 	`"resourcePath":"users/5f7c2a8e-0000-4000-8000-000000000001","representation":"{\"email\":\"ayse@example.com\"}","error":null}`
 
-// What SKY LAB's fork sends for a deleted Group (hub ticket rabbitmq-olaylar
-// 05): ids only. realmId is Keycloak's id of the realm, not its name.
+// What SKY LAB's fork sends for a deleted Group: ids
+// only. realmId is Keycloak's id of the realm, not its name.
 const keycloakGroupDelete = `{"id":"7d2f0c55-3333-4333-8333-000000000004","realmId":"5b0e2d9a-2222-4222-8222-000000000003",` +
 	`"resourceType":"GROUP","operationType":"DELETE","resourcePath":"groups/9a1c4e7b-4444-4444-8444-000000000005","time":1761213601000}`
 

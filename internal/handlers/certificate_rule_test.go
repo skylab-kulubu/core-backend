@@ -12,7 +12,7 @@ import (
 )
 
 // GET and PUT /v1/events/{id}/certificate-rule and the Session marks
-// (certificate × session ticket 01; docs/certificate-rule.md).
+// (docs/certificate-rule.md).
 func TestCertificateRuleHTTP(t *testing.T) {
 	t.Parallel()
 	events := event.NewMemoryStore()
@@ -78,7 +78,7 @@ func TestCertificateRuleHTTP(t *testing.T) {
 	if read["attendanceRule"] != "count" || read["attendanceMinCount"] != float64(3) {
 		t.Fatalf("event %v", read)
 	}
-	// The automatic finalization switch (ticket 03; "Sertifikaları
+	// The automatic finalization switch ("Sertifikaları
 	// otomatik gönder"): off on a new Event; on, then the Event says so;
 	// off again.
 	status, rule = sendEventJSON(t, app, fiber.MethodPut, path, `{"rule":"count","minCount":3,"sessions":[],"autoFinalize":true}`)

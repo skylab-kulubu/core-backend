@@ -10,7 +10,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 )
 
-// A copied Event uses its source's cover too (ticket 06): the copy's link
+// A copied Event uses its source's cover too: the copy's link
 // is written in the copy's transaction, by the trigger every cover link
 // goes through, and the source keeps its own.
 func TestPostgresEventCopyLinksTheCoverToo(t *testing.T) {

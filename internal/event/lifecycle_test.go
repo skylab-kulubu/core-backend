@@ -20,7 +20,7 @@ func TestServiceArchivesAndRestoresEventIdempotently(t *testing.T) {
 	leader := authz.Principal{ID: leaderID.String(), Groups: []string{"/UYELER/ARGE/WEBLAB/LIDERLER"}}
 	stranger := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/SKYSEC/LIDERLER"}}
 
-	// A Leader deletes a draft only (ticket 05).
+	// A Leader deletes a draft only.
 	created, err := svc.Create(ctx, leader, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB", Status: event.StatusDraft})
 	if err != nil {
 		t.Fatal(err)

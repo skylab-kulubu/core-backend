@@ -26,7 +26,7 @@ const (
 )
 
 // Names caches the Teams' Turkish names, so a public answer does not read
-// Keycloak's Group tree each time (Yusuf, 2026-11-23). The first use reads
+// Keycloak's Group tree each time. The first use reads
 // them; a read older than its TTL is read again in the background; a read
 // that fails leaves the names it had (none at first: the codes answer).
 type Names struct {

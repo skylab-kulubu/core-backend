@@ -15,7 +15,7 @@ import (
 	"github.com/skylab-kulubu/skykit-go/testkit/rabbitmq"
 )
 
-// core's user on the broker, with the 2026-12-04 addendum's permissions:
+// core's user on the broker, with the permissions ADR-0071 gives it:
 // no configure, write to core.events only with core.-prefixed routing keys,
 // read of core's own queues.
 const (

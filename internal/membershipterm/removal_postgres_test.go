@@ -35,7 +35,7 @@ func (f *fixture) members(t *testing.T, group uuid.UUID) []uuid.UUID {
 	return sorted(out...)
 }
 
-// ADR-0078 karar 3 (2026-11-24): 30 days after its end an expired term's
+// The term removal (ADR-0078): 30 days after its end an expired term's
 // holder leaves the Group. Off (the default) nobody does; a dry run counts;
 // apply takes each out through the audited system removal and ends the
 // term. A term extended in those 30 days stays, and so does its holder; a

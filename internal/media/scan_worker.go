@@ -128,7 +128,7 @@ var ErrScannerDown = errors.New("media: the malware scanner cannot be reached")
 // ErrPrivateZIPUnchecked is the scan of a private ZIP larger than
 // ScanLimits.MaxBuffer put off: the ZIP check decrypts a private file into
 // memory, and reads a larger one by ranged GETs only once private Direct
-// upload offers them (ticket 21). The Media is never scanned unchecked: it
+// upload offers them. The Media is never scanned unchecked: it
 // waits scanning, is tried again, and is rejected as scan_timeout at its
 // scan deadline.
 var ErrPrivateZIPUnchecked = errors.New("media: a private ZIP larger than the ZIP check keeps in memory cannot be checked yet, so it is not scanned")
@@ -206,7 +206,7 @@ type ScanWorkerConfig struct {
 	Limits ScanLimits
 }
 
-// ScanWorker is the malware scan (media redesign ticket 12): it streams the
+// ScanWorker is the malware scan: it streams the
 // plaintext of each Media waiting for its scan to clamd, a private one
 // decrypted as it streams (nothing is written to disk), and moves it on:
 //
@@ -409,8 +409,8 @@ func (w *ScanWorker) scan(ctx context.Context, m Media) (clamd.Result, error) {
 	return w.scanner.Scan(scanCtx, body)
 }
 
-// checkContent refuses a file clamd could not scan whole (zipcheck, media
-// redesign ticket 23): clamd reads an archive member that inflates past its
+// checkContent refuses a file clamd could not scan whole (zipcheck):
+// clamd reads an archive member that inflates past its
 // MaxFileSize only up to MaxFileSize, without a report, in a ZIP and in an
 // archive it finds inside another file (an Office document, a ZIP appended
 // to a PDF or an image).

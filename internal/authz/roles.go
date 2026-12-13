@@ -6,9 +6,8 @@ import (
 )
 
 // The roles of core's Keycloak client that stand for the Privileged Groups
-// (ADR-0059). The names are the contract with Keycloak (spec
-// .scratch/admin-token-authz "Sözleşme: core'un kaynak rolleri", ticket 03):
-// whoever renames one changes that table first. Tokens carry them in
+// (ADR-0059). The names are the contract with Keycloak:
+// whoever renames one agrees the new name with Keycloak's side first. Tokens carry them in
 // resource_access.core.roles. See docs/authz-roles.md.
 const (
 	// RoleEventManage: Events, EventDays and Sessions of every Owner team
@@ -46,21 +45,21 @@ const (
 	// not read it; Keycloak maps it to ADMIN and YK alone.
 	RoleSubjectRequestManage = "subject-request:manage"
 	// RoleWorkspaceManage: every Team's workspace (docs/team-workspace.md,
-	// ADR taslağı 0096 karar 11): its meetings, series and attendance, as
+	// ADR 0096): its meetings, series and attendance, as
 	// the Team's own Leaders manage theirs. Keycloak maps it to ADMIN and
 	// YK; DK reads through global:read and is never given it.
 	RoleWorkspaceManage = "workspace:manage"
 	// RoleNewsManage: every Team's and the club's News (docs/news-workflow.md,
-	// ADR 0099 karar 6): writing their drafts, and later archiving them, as
+	// ADR 0099): writing their drafts, and later archiving them, as
 	// a Team's own Leaders write theirs. Keycloak maps it to ADMIN and YK;
 	// DK reads through global:read and is never given it.
 	RoleNewsManage = "news:manage"
-	// RoleNewsApprove: approving a News version for publishing (ADR 0099
-	// karar 7; the approval itself is the workflow's, ticket 09), and reading
+	// RoleNewsApprove: approving a News version for publishing (ADR 0099;
+	// the approval itself is the workflow's), and reading
 	// every News to do it. Keycloak maps it to ADMIN and YK.
 	RoleNewsApprove = "news:approve"
 	// RoleGlobalRead: every read a Privileged check stands for, and no
-	// write (grup-yonetimi GY1; Entra's Global Reader). Keycloak maps it to
+	// write (as Entra's Global Reader). Keycloak maps it to
 	// DK. The Team audit record is audit:read's alone.
 	RoleGlobalRead = "global:read"
 	// RoleURLModerator existed before: everyone's short links and form links.

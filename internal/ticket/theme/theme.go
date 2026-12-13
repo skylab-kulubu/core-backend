@@ -3,7 +3,7 @@
 //
 // A theme is a set of colours and typefaces on a fixed layout: the QR keeps
 // its place and size in every theme, so the door reads it the same way.
-// Kurumsal is the plain document of the PDF ticket v5 (Yusuf, 2026-11-22),
+// Kurumsal is the plain document of the PDF ticket v5,
 // black text on white, the club's purple for its rules, set in Manrope, the
 // club site's typeface. What proves a Ticket is the signature in its QR, not
 // the look.

@@ -12,7 +12,7 @@ import (
 )
 
 // An application or extra form is on one current Event only, a draft or an
-// ended one too (ADR 0069, addendum of 2026-11-22): a second binding is
+// ended one too (ADR 0069): a second binding is
 // 409 form_in_use, naming the Event that holds it to who may see it.
 
 func formHolder(t *testing.T, err error) *event.FormHolder {
@@ -117,7 +117,7 @@ func TestApplicationFormOnOneEvent(t *testing.T) {
 
 // A form two current Events listed before the rule stays on both: their
 // writes go through as before (a PUT sends the form back), only a third
-// binding is refused (ADR 0069, addendum of 2026-11-22: no data changes).
+// binding is refused (ADR 0069: no data changes).
 func TestApplicationFormSharedBeforeTheRuleIsKept(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

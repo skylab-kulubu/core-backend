@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local full erasure harness (account-erasure ticket 10): one command builds what is missing,
+# Local full erasure harness: one command builds what is missing,
 # brings the stack up, seeds it and runs the scenarios, each printing PASS or FAIL.
 #
 #   test/erasure-harness/run.sh                 # everything, default scenario order

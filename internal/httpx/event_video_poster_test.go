@@ -514,7 +514,7 @@ func TestAVideoAnswersItsPosterOnlyWhileTheImageCanBeServedHTTP(t *testing.T) {
 	}
 }
 
-// Account erasure keeps a video's poster (media redesign ticket 07: an
+// Account erasure keeps a video's poster (an
 // Event photo is a club purpose): an erased organizer's poster stays on the
 // video, attached and served at its address with its sizes, with neither
 // their name as its uploader nor its file name.

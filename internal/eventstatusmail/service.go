@@ -1,5 +1,5 @@
-// Package eventstatusmail sends the Event status mails (ADR 0066 addendum
-// 2026-10-19, decision 1; ticket 14): an Event's Ticket holders are told of
+// Package eventstatusmail sends the Event status mails (ADR 0066):
+// an Event's Ticket holders are told of
 // its cancellation when the organizer asks for it, and told again that it
 // is back when the cancellation is undone. The cancellation and its undoing
 // queue the mail in their own write (event.StatusMailQueue); this worker

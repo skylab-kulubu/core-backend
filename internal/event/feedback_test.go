@@ -10,7 +10,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 )
 
-// The Event's feedback form (etkinlik geri bildirim formu, ticket 02).
+// The Event's feedback form.
 
 func formURL(id uuid.UUID) string {
 	return "https://forms.yildizskylab.com/" + id.String()
@@ -112,8 +112,7 @@ func TestFeedbackFormOnePlace(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}
-	// The application form is not shared either (ADR 0069, addendum of
-	// 2026-11-22).
+	// The application form is not shared either (ADR 0069).
 	if _, err := svc.Create(ctx, copyLeader, event.Event{Name: "İkinci", Location: "YTÜ", OwnerTeam: "WEBLAB", FormURL: formURL(shared)}); !errors.Is(err, event.ErrFormInUse) {
 		t.Fatalf("shared application form: %v", err)
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 )
 
-// "Görseli kaldır" (docs/news-workflow.md "Media", spec §10.6, ticket 11):
+// "Görseli kaldır" (docs/news-workflow.md "Media", spec §10.6):
 // YK takes a Media off a News at once, without approval. A submitted
 // version's content stays frozen, so the removal is a row of its own
 // (news_media_removals): every version of the News is read without the

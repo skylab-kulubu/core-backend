@@ -15,7 +15,7 @@ import (
 
 // Two Events that take the same application form at once: the one-place
 // rule runs again inside each write under the form's lock, so one wins
-// (ADR 0069, addendum of 2026-11-22). A form two Events listed before the
+// (ADR 0069). A form two Events listed before the
 // rule stays on both, and their writes go through.
 func TestApplicationFormOnOneEventInPostgres(t *testing.T) {
 	pool := testpostgres.Start(t)

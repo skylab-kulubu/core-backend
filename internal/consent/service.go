@@ -513,8 +513,8 @@ func (s *Service) Confirm(ctx context.Context, token string) (LinkOutcome, error
 // link's purpose of the person the link's grant mails ends. The link names a
 // grant, but it withdraws what is open now, so a link from an old invitation
 // still works after the person granted again. A person holds one grant of a
-// purpose (s6 §5.8), even when two rows record it, so one click ends all of
-// them, whichever grant a mail was sent on:
+// purpose, even when two rows record it, so one click ends all of them,
+// whichever grant a mail was sent on:
 //
 //   - the link of an account's own grant ends it and every grant given for
 //     one of the account's addresses, Keycloak's Personal e-mail included
@@ -911,7 +911,7 @@ func (s *Service) WithdrawForAddress(ctx context.Context, purpose Purpose, rawEm
 }
 
 // WithdrawByStaff ends, on a request the person sent the club by mail
-// (info@yildizskylab.com, aydınlatma s6 §6), every open grant of each of
+// (info@yildizskylab.com), every open grant of each of
 // purposes of the person holding the address (personTarget: the grants
 // given for it, and the own grant of every account holding it with the
 // grants for that account's addresses), as ended by staff (ended_via staff:

@@ -21,8 +21,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// GET /v1/team-audit-records (docs/team-audit.md, ekip-yetki-devri ticket
-// 10): the audit:read role reads the record, nobody else.
+// GET /v1/team-audit-records (docs/team-audit.md):
+// the audit:read role reads the record, nobody else.
 
 const auditRecordsPath = "/v1/team-audit-records"
 
@@ -131,7 +131,7 @@ func withoutKey(t *testing.T, body []byte, key string) []byte {
 }
 
 // The role alone decides, in every role mode: ADMIN, YK and DK read with
-// it; ADMIN or DK without it, global:read, a Leader (S7), a member and a
+// it; ADMIN or DK without it, global:read, a Leader, a member and a
 // service account holding it do not. A filter the route cannot read is 400
 // only for a reader. can["audit.read"] says the same.
 func TestTeamAuditRecordsReaders(t *testing.T) {

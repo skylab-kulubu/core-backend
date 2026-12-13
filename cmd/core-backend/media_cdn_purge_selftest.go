@@ -24,7 +24,7 @@ import (
 
 // mediaCDNPurgeSelfTestCommandName checks the CDN cache and its purge
 // instead of running the server: `core-backend media-cdn-purge-selftest
-// [-wait 90s]` (media redesign ticket 29). Inside core's container it
+// [-wait 90s]`. Inside core's container it
 // stores a 1x1 PNG in the public bucket at a fresh key
 // (selftest/cdn-purge-<unix time>-<uuid>.png), fetches it from the CDN until the CDN
 // answers it from its cache (cf-cache-status HIT) and reads the

@@ -77,6 +77,12 @@ var lead = authz.Principal{ID: "lead", Groups: []string{"/UYELER/ARGE/AILAB/LIDE
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	// Registration and cancellation check the wall clock in the stores.
+	return newFixtureStarting(t, time.Now().UTC().Add(24*time.Hour).Truncate(time.Second))
+}
+
+func newFixtureStarting(t *testing.T, start time.Time) *fixture {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -84,12 +90,11 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{
 		t: t, store: &countingStore{MemoryStore: ticket.NewMemoryStore()}, events: event.NewMemoryStore(), users: user.NewMemoryStore(),
 		signer: ticketqr.NewSigner(ticketqr.DeriveKey(key), ticketqr.Config{}), render: &fakeRenderer{},
-		now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC),
+		now: start.Add(-24 * time.Hour),
 	}
 	az := authz.NewAuthorizer(authz.DefaultPolicy())
 	f.tickets = ticket.NewService(f.store, f.events, az, f.users, f.signer)
-	start := time.Date(2026, 12, 12, 7, 0, 0, 0, time.UTC)
-	end := time.Date(2026, 12, 12, 15, 0, 0, 0, time.UTC)
+	end := start.Add(8 * time.Hour)
 	f.ev, err = f.events.Create(t.Context(), event.Event{Name: "Yapay Zeka Kampı", Location: "YTÜ Davutpaşa", OwnerTeam: "AILAB", StartDate: &start, EndDate: &end})
 	if err != nil {
 		t.Fatal(err)
@@ -161,8 +166,7 @@ func TestPageAnswersOnlyWhatThePageShows(t *testing.T) {
 }
 
 // An Event of the Board (YK), DK or ADMIN is the club's: the page and the
-// PDF name the club as its organizer, and the page keeps ownerTeam (Yusuf,
-// 2026-11-23).
+// PDF name the club as its organizer, and the page keeps ownerTeam.
 func TestClubEventNamesTheClub(t *testing.T) {
 	t.Parallel()
 	for _, team := range []string{"YK", "DK", "ADMIN"} {
@@ -195,7 +199,7 @@ func TestClubEventNamesTheClub(t *testing.T) {
 }
 
 // Another team's Event says the team's code and Turkish name, as core's
-// mails name a Team (Yusuf, 2026-11-23). Not parallel: organizer.UseNames is
+// mails name a Team. Not parallel: organizer.UseNames is
 // the process's one setting.
 func TestTeamEventNamesTheTeam(t *testing.T) {
 	organizer.UseNames(organizer.NewNames(func(context.Context) (map[string]string, error) {
@@ -244,6 +248,7 @@ func TestPageStates(t *testing.T) {
 	ctx := t.Context()
 
 	// The Event ended: the page still answers, until a week after it.
+	before := f.now
 	f.now = f.ev.EndDate.Add(6 * 24 * time.Hour)
 	if view, err := f.svc.Page(ctx, g.AccessKey); err != nil || view.State != ticketpage.StateEnded || view.QRToken == "" {
 		t.Fatalf("ended: %+v %v", view, err)
@@ -260,7 +265,7 @@ func TestPageStates(t *testing.T) {
 	}
 
 	// Cancelled: the Ticket shows, without QR or PDF; those are gone.
-	f.now = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	f.now = before
 	if _, err := f.events.Cancel(ctx, f.ev.ID, nil, "Salon", false); err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +417,7 @@ func TestQRPNGIsTheToken(t *testing.T) {
 // the code and the page. The file is named after the Event, not the person.
 func TestPDF(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
+	f := newFixtureStarting(t, time.Date(2026, 12, 12, 7, 0, 0, 0, time.UTC))
 	g := f.guest("elif@example.com")
 	name, pdf, err := f.svc.PDF(t.Context(), g.AccessKey)
 	if err != nil {
@@ -450,6 +455,7 @@ func TestPDF(t *testing.T) {
 		t.Fatalf("Gotenberg unreachable: %v", err)
 	}
 	noRenderer := ticketpage.New(f.store, f.events, f.users, f.signer, nil, nil, ticketpage.Config{})
+	noRenderer.Now = f.svc.Now
 	if _, _, err := noRenderer.PDF(t.Context(), g.AccessKey); !errors.Is(err, ticketpage.ErrUnavailable) {
 		t.Fatalf("no renderer: %v", err)
 	}
@@ -522,7 +528,7 @@ func (f *fakeImages) Image(_ context.Context, id uuid.UUID, size string) ([]byte
 // cover's page size; the place has its address and directions to its point.
 func TestPDFReadsTheEvent(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
+	f := newFixtureStarting(t, time.Date(2026, 12, 12, 7, 0, 0, 0, time.UTC))
 	ctx := t.Context()
 	lat, lng := 41.025376, 28.889648
 	cover := uuid.New()

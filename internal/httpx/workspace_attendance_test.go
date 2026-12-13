@@ -59,7 +59,7 @@ func otherCode(code string) string {
 	return strconv.Itoa(100000 + (n+1)%900000)
 }
 
-// A meeting's attendance end to end (ADR 0096 karar 4): the Team's late
+// A meeting's attendance end to end (ADR 0096): the Team's late
 // setting, absence notices, the Leader opens and reads the turning code,
 // members check in (Present, Late past the setting), wrong, old and
 // closed codes, the per-person budget, the live list (members see only

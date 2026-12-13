@@ -6,7 +6,7 @@ import (
 
 // DefaultCertificateAutoFinalizedTemplateKey is the SkyNotify template that
 // tells an Event's publisher its attendance closed by itself
-// (docs/certificate-rule.md, S6). Variables FirstName, EventName, EventId,
+// (docs/certificate-rule.md). Variables FirstName, EventName, EventId,
 // CertificateCount (the certificates queued) and OwnerTeam (the organizer
 // as the club shows it).
 const DefaultCertificateAutoFinalizedTemplateKey = "core.certificate-auto-finalized"

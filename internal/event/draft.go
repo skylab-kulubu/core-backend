@@ -21,7 +21,7 @@ var (
 	ErrHasCompetitors = fmt.Errorf("event: has competitors: %w", ErrConflict)
 	// ErrNotDraft refuses to delete (archive) a published or cancelled
 	// Event for who does not hold event:manage (problem code
-	// event_not_draft; ADR 0066, decision 3).
+	// event_not_draft; ADR 0066).
 	ErrNotDraft = fmt.Errorf("event: not a draft: %w", ErrConflict)
 )
 
@@ -146,7 +146,7 @@ func (s *service) statusChange(ctx context.Context, p authz.Principal, id uuid.U
 // is; a cancelled one is refused (ErrCancelled); a draft without a name, a
 // location or a start date is refused with what it lacks. With
 // notifyTickets the publication queues the Notification of the Tickets the
-// draft has (Yusuf, 2026-11-22, K3; the cancel dialog's "Bilet sahiplerine
+// draft has (the cancel dialog's "Bilet sahiplerine
 // bildir" pattern): only when it publishes the draft, and only while the
 // new Ticket's Notification is on. Without it (an older client, sky-app)
 // nobody is told.

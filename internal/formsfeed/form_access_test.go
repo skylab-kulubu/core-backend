@@ -24,7 +24,7 @@ func (c *countingForm) Form(ctx context.Context, id uuid.UUID) (Form, error) {
 }
 
 // Linking a form to an Event: the person writing it must be on the form's
-// team in Forms, an owner, an editor or a viewer (Yusuf, 2026-11-26); a
+// team in Forms, an owner, an editor or a viewer; a
 // Forms that cannot tell is 503, never a link made unasked.
 func TestFormAccessSeesForm(t *testing.T) {
 	form := uuid.New()

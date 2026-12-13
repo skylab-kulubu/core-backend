@@ -11,11 +11,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// The feedback mail (ticket 06, docs/event-feedback.md): which targets are
+// The feedback mail (docs/event-feedback.md): which targets are
 // due, the queue of mails, one per Ticket, and the targets each carries.
 
 const (
-	// SendDelay is how long after a target ends its form is mailed (K3).
+	// SendDelay is how long after a target ends its form is mailed.
 	SendDelay = 2 * time.Hour
 	// AutoWindow bounds the schedule: a target that ended longer ago than
 	// this is not mailed by itself (a form added to an old Event does not
@@ -49,7 +49,7 @@ type Mail struct {
 	ID       uuid.UUID
 	EventID  uuid.UUID
 	TicketID uuid.UUID
-	// Kind is KindRequest, the form's mail, or KindReminder (ticket 07).
+	// Kind is KindRequest, the form's mail, or KindReminder.
 	Kind string
 	// EventDayID is the day the schedule's mail gathers (nil for a manual
 	// mail, or the Event's form of an Event without a day).
@@ -93,7 +93,7 @@ type dueTarget struct {
 	EndsAt  time.Time
 }
 
-// eventEndsSQL is an Event's end (bilet 02's expression): its end date,
+// eventEndsSQL is an Event's end: its end date,
 // else a day after its start; NULL when it has neither.
 const eventEndsSQL = `COALESCE(e.end_date, e.start_date + interval '24 hours')`
 
@@ -106,7 +106,7 @@ const sessionEndsSQL = `COALESCE(s.end_time, d.end_date, ` + eventEndsSQL + `)`
 // published and current, a Session not cancelled, not sent yet). Each
 // target is recorded as sent, once; each Ticket that checked in to it gets
 // it in their mail of its EventDay, which goes SendDelay after the last
-// Session they checked in to that day ends (S2). One replica plans at a
+// Session they checked in to that day ends. One replica plans at a
 // time; another one skips. Answers how many targets it queued.
 func (s *PostgresStore) Plan(ctx context.Context, now time.Time) (int, error) {
 	tx, err := s.pool.Begin(ctx)
@@ -176,7 +176,7 @@ func takeTarget(ctx context.Context, tx pgx.Tx, t Target, formID uuid.UUID, trig
 }
 
 // audienceSQL are the target's Tickets that checked in: to the Session, or
-// to any Session of the Event ($2 NULL). Guests too (K2).
+// to any Session of the Event ($2 NULL). Guests too.
 const audienceSQL = `
 	SELECT DISTINCT c.ticket_id FROM ticket_checkins c
 	JOIN tickets t ON t.id = c.ticket_id AND t.status = 'active'
@@ -479,7 +479,7 @@ func formIDFromURL(raw string) (uuid.UUID, bool) {
 	return uuid.Nil, false
 }
 
-// DayDue is when the day's mail of the Tickets goes (S2): SendDelay plus the
+// DayDue is when the day's mail of the Tickets goes: SendDelay plus the
 // grace after the last of the day's current Sessions any of them checked in
 // to ends; nil when they checked in to none that has an end. The worker
 // asks it for the Tickets of one address, so that a person with a member

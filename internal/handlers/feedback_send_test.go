@@ -32,7 +32,7 @@ func (s *sender) SendNow(_ context.Context, t feedback.Target, _ time.Time) (boo
 	return true, 3, nil
 }
 
-// "Şimdi gönder" (ticket 06): who may edit the Event; once; 409 with a code
+// "Şimdi gönder": who may edit the Event; once; 409 with a code
 // when there is no form or it may not go.
 func TestFeedbackSendNowEndpoints(t *testing.T) {
 	t.Parallel()

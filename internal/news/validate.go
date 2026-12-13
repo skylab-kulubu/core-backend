@@ -28,7 +28,7 @@ type Seasons interface {
 }
 
 // MediaRef is a Media a version names, as the check answers it for the
-// caller (ticket 11).
+// caller.
 type MediaRef struct {
 	ID uuid.UUID
 	// Image: a news_image; else a news_file.
@@ -57,7 +57,7 @@ type MediaQuery struct {
 }
 
 // MediaCheck answers the Media of the query the caller may put on a
-// version (ticket 11, MediaLookup): a news_image or news_file Media they
+// version (MediaLookup): a news_image or news_file Media they
 // uploaded themselves, or one a version of the same News already links. A
 // Media it leaves out of its answer is refused (422 news_media_invalid),
 // whatever the reason: the answer tells nothing of another's Media.
@@ -91,7 +91,7 @@ type check struct {
 // validate cleans next and checks every field (spec §4.1, §4.4, §5): the
 // limits, the surfaces the caller may target, the links' schemes, a
 // published Event, a Season, Teams that are Teams, the schedule, a
-// duyuru's end, and the Media (none before ticket 11). What the caller may
+// duyuru's end, and the Media. What the caller may
 // not set (another surface, a featured time, a past publication) is
 // refused only when they change it: a Leader's edit keeps what YK set.
 func (k check) validate(ctx context.Context, next Content) (Content, []Warning, error) {
@@ -451,7 +451,7 @@ func email(e *Email) error {
 
 // mediaTexts checks the texts beside the Media: alternative texts,
 // captions, labels. A missing cover alt is the submission's refusal
-// (news_alt_required, ticket 09), not a draft's.
+// (news_alt_required), not a draft's.
 func mediaTexts(c *Content) error {
 	var err error
 	if c.Cover != nil {
@@ -639,7 +639,7 @@ func shownImages(body string, ids []uuid.UUID, refs map[uuid.UUID]MediaRef) []uu
 }
 
 // AltRequired refuses a version whose cover has no alternative text
-// (spec §4.1; 422 news_alt_required): the submission's check (ticket 09),
+// (spec §4.1; 422 news_alt_required): the submission's check,
 // never a draft's.
 func AltRequired(c Content) error {
 	if c.Cover != nil && strings.TrimSpace(c.Cover.Alt) == "" {

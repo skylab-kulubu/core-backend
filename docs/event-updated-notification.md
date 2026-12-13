@@ -1,6 +1,6 @@
 # An Event's new time or place (`event.updated`)
 
-iletişim-servisi 06; ADR 0070 (core says what happened and to whom, SkyNotify
+iletişim-servisi 06; [ADR 0070](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0070-communication-is-one-service-core-says-what-and-to-whom-the-service-picks-the-channel.md) (core says what happened and to whom, SkyNotify
 says by which channel and with which text). When a published Event gets a new
 start, end or location, everyone holding a Ticket of it is told: by the in-app
 inbox and by e-mail, as SkyNotify's Notification type `event.updated` says. It
@@ -171,14 +171,14 @@ Event update ──(same transaction)──▶ event_update_notifications ──
   (`/events/{{.EventId}}`). The template's `EventUrl` is not sent: the site
   has no Event page, and the template leaves the button out when it is
   empty.
-- **The holder's Ticket** (ADR 0082; bilet-qr-ve-pdf ticket 04, addendum),
+- **The holder's Ticket** ([ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md)),
   while `TICKET_PAGE_URL` is set ([ticket-page.md](ticket-page.md)):
   `TicketUrl`, the Ticket's page, whose QR is signed with the Event's new
   dates, and `TicketCode`. One holder, one Ticket: a registered holder's
   own before a guest Ticket under their address. Unset, the variables of
   before. A sensitive variable in the template (the link is a bearer key);
   optional there, since core sends it only with the page on. A mail
-  attachment (bilet-qr-ve-pdf ticket 09) is not sent again with the change.
+  attachment is not sent again with the change.
 
 ## Retries
 
