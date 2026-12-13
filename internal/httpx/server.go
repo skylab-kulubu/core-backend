@@ -365,6 +365,13 @@ func New(deps Deps) *fiber.App {
 		// cookies ran over it: every call answered 431. 16 KiB matches
 		// Node's default, which the Next.js frontends already accept.
 		ReadBufferSize: 16 << 10,
+		// Fiber hands out route parameters, query values, headers and bodies
+		// that share the request's bytes, which it reuses for the next
+		// request: one kept in a cache or a counter past the handler turned
+		// into another request's value. Immutable makes them copies. Uploads
+		// are not copied (FormFile and MultipartForm read the request
+		// itself); a JSON body is copied once per c.Body() call.
+		Immutable: true,
 	})
 	// First, before recover: it sees a recovered panic's 500, and its
 	// X-Request-Id (the caller's when valid, else a new one) is the
