@@ -165,12 +165,30 @@ func (t *TeamTree) ForgetAll() {
 	t.mu.Unlock()
 }
 
+// LookUp is the path of the one Group named team, from one read of the
+// tree: found false when no Group or more than one has the name, read false
+// when the Groups could not be read (ownerteam.Looker).
+func (t *TeamTree) LookUp(team string) (path string, found, read bool) {
+	groups, read := t.read()
+	if !read {
+		return "", false, false
+	}
+	g, found := onlyNamed(groups, team)
+	return g.Path, found, true
+}
+
 // only is the one Group named team, compared without case and blanks.
 func (t *TeamTree) only(team string) (Group, bool) {
 	groups, ok := t.read()
 	if !ok {
 		return Group{}, false
 	}
+	return onlyNamed(groups, team)
+}
+
+// onlyNamed is the one of groups named team, compared without case and
+// blanks.
+func onlyNamed(groups []Group, team string) (Group, bool) {
 	team = strings.TrimSpace(team)
 	var found Group
 	n := 0

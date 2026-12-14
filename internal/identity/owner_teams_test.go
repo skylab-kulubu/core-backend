@@ -9,6 +9,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
+	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -181,4 +182,45 @@ type countingGroups struct {
 func (c *countingGroups) ListGroups(ctx context.Context) ([]identity.Group, error) {
 	c.reads++
 	return c.Memory.ListGroups(ctx)
+}
+
+// ownerTeamReplica is one core process with the Owner team tree, joined to
+// the others through bus.
+func ownerTeamReplica(dir *identity.Memory, bus *notifyBus, ledger *teamcode.MemoryLedger, origin string) (identity.Service, *identity.SharedGroupCache) {
+	groups := identity.NewOverageGroups(dir, identity.OverageOptions{})
+	shared := identity.NewSharedGroupCache(groups, bus, noConnect, identity.SharedGroupCacheOptions{Origin: origin})
+	tree := identity.NewTeamTree(dir, identity.TeamTreeOptions{})
+	az := authz.NewAuthorizer(authz.DefaultPolicy(), authz.WithTeamTree(tree))
+	svc := identity.NewServiceWithOptions(dir, user.NewMemoryStore(), az, identity.Options{GroupCache: shared, TeamTree: tree, TeamCodes: ledger})
+	return svc, shared
+}
+
+// A Team opened with "Grup ekle" (POST /v1/groups) is in the Owner team
+// list at once, on the core that wrote it and on every other: their kept
+// trees are forgotten, not left for their minute.
+func TestService_OwnerTeamsSeeAGroupCreatedOnAnyReplica(t *testing.T) {
+	t.Parallel()
+	dir := identity.NewMemory()
+	seedOwnerTeams(dir)
+	bus := &notifyBus{}
+	ledger := teamcode.NewMemoryLedger()
+	writer, writerShared := ownerTeamReplica(dir, bus, ledger, "writer")
+	other, otherShared := ownerTeamReplica(dir, bus, ledger, "other")
+	bus.caches = []*identity.SharedGroupCache{writerShared, otherShared}
+	yk := authz.Principal{ID: "00000000-0000-0000-0000-0000000000a9", Groups: []string{"/UYELER/YK"}}
+	ctx := context.Background()
+	for _, svc := range []identity.Service{writer, other} {
+		if teams, err := svc.OwnerTeams(ctx, yk); err != nil || len(teams) != 3 {
+			t.Fatalf("before: %v %v", ownerTeamCodes(teams), err)
+		}
+	}
+	if _, err := writer.CreateGroup(ctx, yk, "g-arge", "ROBOTLAB"); err != nil {
+		t.Fatal(err)
+	}
+	for name, svc := range map[string]identity.Service{"writer": writer, "other": other} {
+		teams, err := svc.OwnerTeams(ctx, yk)
+		if err != nil || !slices.Contains(ownerTeamCodes(teams), "ROBOTLAB") {
+			t.Fatalf("%s after: %v %v", name, ownerTeamCodes(teams), err)
+		}
+	}
 }

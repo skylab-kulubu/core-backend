@@ -46,6 +46,23 @@ func Unreadable(teams authz.TeamTree) bool {
 	return ok && !r.Readable()
 }
 
+// Looker is the Group tree that answers a code from one read: its path, or
+// that no one Group holds it, or that the tree could not be read
+// (identity.TeamTree).
+type Looker interface {
+	LookUp(team string) (path string, found, read bool)
+}
+
+// lookUp is teams' answer for code from one read when it can give one, else
+// TeamPath then Unreadable.
+func lookUp(teams authz.TeamTree, code string) (path string, found, read bool) {
+	if l, ok := teams.(Looker); ok {
+		return l.LookUp(code)
+	}
+	path, found = teams.TeamPath(code)
+	return path, found, found || !Unreadable(teams)
+}
+
 // Rule checks Owner teams against a Group tree and the policy's Privileged
 // roots and leader subgroups.
 type Rule struct {
@@ -78,11 +95,11 @@ func (r *Rule) Check(code string) (string, error) {
 	if strings.Contains(code, "/") {
 		return "", &Error{Reason: InvalidCode}
 	}
-	path, ok := r.Teams.TeamPath(code)
-	if !ok {
-		if Unreadable(r.Teams) {
-			return "", ErrUnavailable
-		}
+	path, found, read := lookUp(r.Teams, code)
+	if !read {
+		return "", ErrUnavailable
+	}
+	if !found {
 		return "", &Error{Reason: UnknownTeam}
 	}
 	if authz.PrivilegedRoot(r.Roots, path) != "" {
