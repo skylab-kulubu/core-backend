@@ -375,7 +375,7 @@ func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 // UpdateGroup answers PATCH /v1/groups/{groupId} {name, attributes}.
 //
 //	@Summary		Grubu değiştir
-//	@Description	Grubun adını ve özniteliklerini yazar. attributes verilirse grubun özniteliklerinin tamamının yerine geçer; verilmezse öznitelikler kalır. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.
+//	@Description	Grubun adını ve özniteliklerini yazar. attributes verilirse grubun özniteliklerinin tamamının yerine geçer; verilmezse öznitelikler kalır. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni) eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.
 //	@ID				updateGroup
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -388,7 +388,7 @@ func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Ad kullanımda (name_taken), Privileged kök (privileged_root) ya da rol yerleşimi (role_placement; reason)"
+//	@Failure		409	{object}	openapi.Problem	"Ad kullanımda (name_taken), Privileged kök (privileged_root), eski kod kayıtlarda (code_in_use; records) ya da rol yerleşimi (role_placement; reason)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Ad Ekip kodu değil (invalid_name) ya da ayrılmış (reserved_name)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı; değişiklik yapılmadı (audit_unavailable)"

@@ -208,6 +208,56 @@ func TestService_RenameKeepsWhatIsNotANewCode(t *testing.T) {
 	_ = dir
 }
 
+// A rename on the Group's own route (PATCH, the panel's Settings) is
+// refused while core's records name the old code, as a Team code change
+// is: they would keep the old code and lose their Group. A Group that is no
+// Team (under a Privileged root) is refused the same way. A change of case
+// and the same name keep the code and are not asked; nothing names a code
+// that renames freely.
+func TestService_RenameRefusedWhileRecordsNameTheOldCode(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, group, to string
+		kind, held      string
+		records         []string
+	}{
+		{name: "a team an Event names", group: "g-weblab", to: "WEB", kind: teamcode.RecordEvent, held: "WEBLAB", records: []string{teamcode.RecordEvent}},
+		{name: "a certificate in another case", group: "g-weblab", to: "WEB", kind: teamcode.RecordCertificate, held: "weblab", records: []string{teamcode.RecordCertificate}},
+		{name: "a Sub-team a template binding names", group: "g-agc", to: "AGC-YENI", kind: teamcode.RecordTemplateBinding, held: "AGC", records: []string{teamcode.RecordTemplateBinding}},
+		{name: "a Co-organizer team", group: "g-skysec", to: "SKYSEC-X", kind: teamcode.RecordEventCoOrganizer, held: "SKYSEC", records: []string{teamcode.RecordEventCoOrganizer}},
+		{name: "a Group under a Privileged root", group: "g-baskan", to: "BASKAN-YRD", kind: teamcode.RecordCertificateTemplate, held: "BASKAN", records: []string{teamcode.RecordCertificateTemplate}},
+		{name: "a change of case", group: "g-lower", to: "ARTLAB", kind: teamcode.RecordEvent, held: "artlab"},
+		{name: "the same name", group: "g-weblab", to: " WEBLAB ", kind: teamcode.RecordEvent, held: "WEBLAB"},
+		{name: "another code named", group: "g-weblab", to: "WEB", kind: teamcode.RecordEvent, held: "SKYSEC"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, ledger, svc := namesTree(t)
+			ledger.HoldAs(tc.kind, tc.held)
+			before, err := dir.GetGroup(context.Background(), tc.group)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir.Ops = nil
+			_, err = svc.UpdateGroup(context.Background(), privileged(), tc.group, tc.to, nil)
+			after, _ := dir.GetGroup(context.Background(), tc.group)
+			if tc.records == nil {
+				if err != nil {
+					t.Fatalf("rename %s to %s: %v", before.Name, tc.to, err)
+				}
+				return
+			}
+			var structure *identity.TeamStructureError
+			if !errors.As(err, &structure) || structure.Status != 409 || structure.Code != identity.CodeCodeInUse || !slices.Equal(structure.Records, tc.records) {
+				t.Fatalf("rename %s to %s: %v; want code_in_use %v", before.Name, tc.to, err, tc.records)
+			}
+			if retired := ledger.Retired(); after.Name != before.Name || len(retired) != 0 || slices.Contains(dir.Ops, "UpdateGroup") {
+				t.Fatalf("a refused rename changed something: %+v, retired %v, ops %v", after, retired, dir.Ops)
+			}
+		})
+	}
+}
+
 // A member creates and renames nothing: the rule comes after the decision.
 func TestService_GroupNamesAfterTheDecision(t *testing.T) {
 	t.Parallel()

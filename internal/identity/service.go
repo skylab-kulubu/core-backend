@@ -440,8 +440,10 @@ func (s *service) CreateGroup(ctx context.Context, p authz.Principal, parentRef,
 
 // UpdateGroup writes the Group's attributes, and its name when name is a new
 // one. A new name passes the Team code rule as a create's does, and the old
-// one is retired with the write: no new Group takes it again. The same name,
-// blanks aside, is no rename, whatever rule the name predates.
+// one is retired with the write: no new Group takes it again. A rename is
+// refused with code_in_use while core's records still name the old code, as
+// a Team code change is. The same name, blanks aside, is no rename, whatever
+// rule the name predates; a change of case keeps the code.
 func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, name string, attrs map[string]string) (Group, error) {
 	if err := s.allow(p, authz.TypeGroup, authz.Update); err != nil {
 		return Group{}, err
@@ -486,6 +488,12 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 		checked := scope
 		if sameCode {
 			checked = teamcode.AtPath
+		}
+		if !sameCode {
+			// The records that name the old code would lose their Group.
+			if err := codeInUse(ctx, records, old); err != nil {
+				return err
+			}
 		}
 		path := g.Path[:strings.LastIndex(g.Path, "/")+1] + name
 		if err := s.nameFree(ctx, records, checked, path, name, g.ID); err != nil {
