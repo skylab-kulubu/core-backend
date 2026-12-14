@@ -13,6 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 )
 
@@ -160,6 +161,8 @@ func eventError(c fiber.Ctx, err error) error {
 	var inUse *event.FormInUseError
 	var owner *event.OwnerTeamError
 	switch {
+	case errors.Is(err, ownerteam.ErrUnavailable):
+		return directoryUnavailable(c)
 	case errors.As(err, &owner):
 		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "event_owner_team_invalid",
 			fiber.Map{"reason": owner.Reason})
@@ -771,7 +774,7 @@ type copyBody struct {
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409	{object}	openapi.Problem	"id başka bir etkinliğin ya da bu kaynağın başka ekipteki kopyasının (kodsuz)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
-//	@Failure		503	{object}	openapi.Problem	"Ekip denetim kaydı yazılamadı, kopya yapılmadı (audit_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Ekip denetim kaydı yazılamadı, kopya yapılmadı (audit_unavailable) ya da sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/events/{id}/copy [post]
 func (h *EventHandler) Copy(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -843,7 +846,7 @@ func (h *EventHandler) statusChange(c fiber.Ctx, change func(ctx context.Context
 //	@Failure		409	{object}	openapi.Problem	"Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 1 MiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
-//	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable) ya da yeni sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/events [post]
 func (h *EventHandler) Create(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -880,7 +883,7 @@ func (h *EventHandler) Create(c fiber.Ctx) error {
 //	@Failure		409	{object}	openapi.Problem	"Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 1 MiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
-//	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable) ya da yeni sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/events/{id} [put]
 func (h *EventHandler) Update(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -922,7 +925,7 @@ func (h *EventHandler) Update(c fiber.Ctx) error {
 //	@Failure		409	{object}	openapi.Problem	"Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 1 MiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
-//	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable) ya da yeni sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/events/{id} [patch]
 func (h *EventHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
 

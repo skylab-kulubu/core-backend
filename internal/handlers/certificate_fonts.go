@@ -68,13 +68,13 @@ func (h *CertificateHandler) ListFonts(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			body	body	certificate.FontInput	true	"Yüklenen dosyanın Media id'si ve ekip"
 //	@Success		201	{object}	certificate.Font
-//	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz ya da mediaId yok; dosya okunamıyor (font_unreadable), çok büyük (font_too_large), desteklenmiyor (font_unsupported) ya da gömülmesine izin vermiyor (font_embedding_restricted); pdf-tools başka bir nedenle reddetti (render_failed)"
+//	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz ya da mediaId yok; dosya okunamıyor (font_unreadable), çok büyük (font_too_large), desteklenmiyor (font_unsupported) ya da gömülmesine izin vermiyor (font_embedding_restricted); pdf-tools başka bir nedenle reddetti (render_failed); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Ekibin yazı tiplerini yönetme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Media yok, certificate_font değil ya da kişinin değil"
 //	@Failure		409	{object}	openapi.Problem	"Ekibin aynı yüzü var (font_exists: fontId)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
-//	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable); yazı tipi deposu kurulu değil (certificate_fonts_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable); yazı tipi deposu kurulu değil (certificate_fonts_unavailable); varlık deposu kurulu değil (asset_storage_unavailable); sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/certificate-fonts [post]
 func (h *CertificateHandler) CreateFont(c fiber.Ctx) error {
 	p, err := caller(c)

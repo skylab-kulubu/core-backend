@@ -268,6 +268,12 @@ func (s *service) Copy(ctx context.Context, p authz.Principal, sourceID uuid.UUI
 		if team, err = s.ownerTeam(target); err != nil {
 			return Copied{}, false, err
 		}
+	} else if _, err := s.ownerTeam(team); err != nil {
+		// A copy is a new Event: into its source's Owner team too, it
+		// follows the rule. A source of a Group the rule refuses now (an
+		// Event made before it, owned by BASKAN) is copied into a Team, not
+		// into that Group; the copy keeps the source's spelling otherwise.
+		return Copied{}, false, err
 	}
 	// A Co-organizer of the source who may not create Events in its Owner
 	// team copies it into that team, never into their own

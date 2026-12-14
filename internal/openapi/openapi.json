@@ -15279,7 +15279,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde geçersiz ya da mediaId yok; dosya okunamıyor (font_unreadable), çok büyük (font_too_large), desteklenmiyor (font_unsupported) ya da gömülmesine izin vermiyor (font_embedding_restricted); pdf-tools başka bir nedenle reddetti (render_failed)"
+                        "description": "Gövde geçersiz ya da mediaId yok; dosya okunamıyor (font_unreadable), çok büyük (font_too_large), desteklenmiyor (font_unsupported) ya da gömülmesine izin vermiyor (font_embedding_restricted); pdf-tools başka bir nedenle reddetti (render_failed); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -15339,7 +15339,7 @@
                                 }
                             }
                         },
-                        "description": "pdf-tools cevap vermiyor (pdf_tools_unavailable); yazı tipi deposu kurulu değil (certificate_fonts_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
+                        "description": "pdf-tools cevap vermiyor (pdf_tools_unavailable); yazı tipi deposu kurulu değil (certificate_fonts_unavailable); varlık deposu kurulu değil (asset_storage_unavailable); sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [
@@ -15618,7 +15618,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde, scope, scopeKey ya da templateId geçersiz; şablon başka bir ekibin; Etkinlik şablonu başka kapsama (template_event_scoped)"
+                        "description": "Gövde, scope, scopeKey ya da templateId geçersiz; şablon başka bir ekibin; Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -15668,7 +15668,7 @@
                                 }
                             }
                         },
-                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable)"
+                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable); sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [
@@ -15910,7 +15910,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde geçersiz; ad boş ya da 160 bayttan uzun (template_name_invalid); sourceKind, sourceRef ya da sourceEditUrl geçersiz (template_source_invalid); düzen geçersiz (layout_size_invalid, layout_orientation_invalid, layout_color_invalid, layout_element_count, layout_element_id_invalid, layout_element_kind_unknown, layout_element_out_of_bounds, layout_element_style_invalid, layout_text_too_long, layout_image_missing, layout_recipient_name_missing, layout_not_verifiable, layout_background_placement_invalid); yazı tipi şablonun ekibinin ya da kulübün değil (layout_font_out_of_scope); görsel yerinde yazı tipi dosyası (asset_type_unsupported)"
+                        "description": "Gövde geçersiz; ad boş ya da 160 bayttan uzun (template_name_invalid); sourceKind, sourceRef ya da sourceEditUrl geçersiz (template_source_invalid); düzen geçersiz (layout_size_invalid, layout_orientation_invalid, layout_color_invalid, layout_element_count, layout_element_id_invalid, layout_element_kind_unknown, layout_element_out_of_bounds, layout_element_style_invalid, layout_text_too_long, layout_image_missing, layout_recipient_name_missing, layout_not_verifiable, layout_background_placement_invalid); yazı tipi şablonun ekibinin ya da kulübün değil (layout_font_out_of_scope); görsel yerinde yazı tipi dosyası (asset_type_unsupported); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -15960,7 +15960,7 @@
                                 }
                             }
                         },
-                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable)"
+                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable); sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [
@@ -16108,7 +16108,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil; Gövde geçersiz; ad boş ya da 160 bayttan uzun (template_name_invalid); sourceKind, sourceRef ya da sourceEditUrl geçersiz (template_source_invalid); düzen geçersiz (layout_size_invalid, layout_orientation_invalid, layout_color_invalid, layout_element_count, layout_element_id_invalid, layout_element_kind_unknown, layout_element_out_of_bounds, layout_element_style_invalid, layout_text_too_long, layout_image_missing, layout_recipient_name_missing, layout_not_verifiable, layout_background_placement_invalid); yazı tipi şablonun ekibinin ya da kulübün değil (layout_font_out_of_scope); görsel yerinde yazı tipi dosyası (asset_type_unsupported)"
+                        "description": "id uuid değil; Gövde geçersiz; ad boş ya da 160 bayttan uzun (template_name_invalid); sourceKind, sourceRef ya da sourceEditUrl geçersiz (template_source_invalid); düzen geçersiz (layout_size_invalid, layout_orientation_invalid, layout_color_invalid, layout_element_count, layout_element_id_invalid, layout_element_kind_unknown, layout_element_out_of_bounds, layout_element_style_invalid, layout_text_too_long, layout_image_missing, layout_recipient_name_missing, layout_not_verifiable, layout_background_placement_invalid); yazı tipi şablonun ekibinin ya da kulübün değil (layout_font_out_of_scope); görsel yerinde yazı tipi dosyası (asset_type_unsupported); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -16168,7 +16168,7 @@
                                 }
                             }
                         },
-                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable)"
+                        "description": "Şablon deposu kurulu değil (certificate_templates_unavailable); sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [
@@ -21672,7 +21672,7 @@
                                 }
                             }
                         },
-                        "description": "Forms okunamadı (forms_unavailable)"
+                        "description": "Forms okunamadı (forms_unavailable) ya da yeni sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [
@@ -25818,7 +25818,7 @@
                                 }
                             }
                         },
-                        "description": "Forms okunamadı (forms_unavailable)"
+                        "description": "Forms okunamadı (forms_unavailable) ya da yeni sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [
@@ -25947,7 +25947,7 @@
                                 }
                             }
                         },
-                        "description": "Forms okunamadı (forms_unavailable)"
+                        "description": "Forms okunamadı (forms_unavailable) ya da yeni sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [
@@ -26366,7 +26366,7 @@
                                 }
                             }
                         },
-                        "description": "Ekip denetim kaydı yazılamadı, kopya yapılmadı (audit_unavailable)"
+                        "description": "Ekip denetim kaydı yazılamadı, kopya yapılmadı (audit_unavailable) ya da sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [
@@ -27971,7 +27971,7 @@
                                 }
                             }
                         },
-                        "description": "Ekip denetim kaydı açılamadı, değişiklik yapılmadı (audit_unavailable)"
+                        "description": "Ekip denetim kaydı açılamadı, değişiklik yapılmadı (audit_unavailable) ya da ekipler denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [
@@ -38886,7 +38886,7 @@
         },
         "/owner-teams": {
             "get": {
-                "description": "Etkinliğin, sertifikanın, sertifika şablonunun ya da yazı tipinin sahip ekibi ya da etkinliğin ortak düzenleyeni olabilecek bütün ekipler: kimlik, kod (team; kayıtlara yazılan değer), yol ve görünen ad. Sitelerde listelenme ayarından (public_listing) bağımsızdır. Ekip, /UYELER altında en az üç derinlikte ve yönetim kökü (ADMIN, YK, DK) altında olmayan gruptur; lider grupları (LIDERLER, KOORDINATORLER), alanlar, yönetim kökleri ve altlarındaki gruplar (ör. BASKAN) listede yoktur, birden çok grubun taşıdığı kod da yoktur. Sıra yola göredir: alt ekip üst ekibinden sonra gelir. Yetki: herhangi bir ekipte etkinlik oluşturabilen (event:manage ya da ADMIN, YK grubu; ekibin Lideri; etkinlik izin tablosu üyelere açık ekipte üye) ya da Privileged okuyucu (DK, global:read); başkasına 403. Liste yalnız seçim içindir; her yazma kendi rotasında yeniden karar verilir.",
+                "description": "Etkinliğin, sertifikanın, sertifika şablonunun ya da yazı tipinin sahip ekibi ya da etkinliğin ortak düzenleyeni olabilecek bütün ekipler: kimlik, kod (team; kayıtlara yazılan değer), yol ve görünen ad. Sitelerde listelenme ayarından (public_listing) bağımsızdır. Ekip, /UYELER altında en az üç derinlikte ve yönetim kökü (ADMIN, YK, DK) altında olmayan gruptur; lider grupları (LIDERLER, KOORDINATORLER), alanlar, yönetim kökleri ve altlarındaki gruplar (ör. BASKAN) listede yoktur, birden çok grubun taşıdığı kod da yoktur. Sıra yola göredir: alt ekip üst ekibinden sonra gelir. Yetki: herhangi bir ekipte etkinlik oluşturabilen (event:manage ya da ADMIN, YK grubu; ekibin Lideri; etkinlik izin tablosu üyelere açık ekipte üye) ya da grupları okuyabilen (groups:manage ya da Privileged okuyucu: DK, global:read); başkasına 403. Karar token'dan, Keycloak okunmadan verilir. Gruplar sahip ekip ağacından (bir dakika tutulur, her core'un grup yazımında unutulur) okunur; okunamazsa 503 directory_unavailable. Liste yalnız seçim içindir; her yazma kendi rotasında yeniden karar verilir.",
                 "operationId": "listOwnerTeams",
                 "responses": {
                     "200": {
@@ -38921,6 +38921,16 @@
                             }
                         },
                         "description": "Hiçbir ekipte etkinlik oluşturma yetkisi yok ve Privileged okuyucu değil"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [

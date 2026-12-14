@@ -426,6 +426,10 @@ func (s *service) CreateGroup(ctx context.Context, p authz.Principal, parentRef,
 	if err := s.nothingUnderLeaderGroups(parentPath); err != nil {
 		return Group{}, err
 	}
+	// A new Group is a new Team for the Owner team list and decisions on
+	// every core process; forgotten even when the write fails: it may have
+	// reached Keycloak.
+	defer s.forgetAllGroups()
 	var created Group
 	err = s.codes.Locked(ctx, func(ctx context.Context, records teamcode.Records) error {
 		if err := s.nameFree(ctx, records, scope, parentPath+"/"+name, name, ""); err != nil {

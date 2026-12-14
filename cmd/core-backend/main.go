@@ -63,6 +63,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 	"github.com/skylab-kulubu/core-backend/internal/season"
@@ -1246,6 +1247,7 @@ func main() {
 		MailPDF:          certificatePDFAttachment,
 		PDFTools:         pdfTools,
 		Uploads:          mediaSvc,
+		OwnerTeams:       ownerteam.New(teamTree, authzPolicy),
 	})
 	worker("certificate issuance worker", certificate.MaintainIssuance(workers, certSvc, 2*time.Second, 10, func(err error) {
 		log.Printf("certificate issuance worker: %v", err)
