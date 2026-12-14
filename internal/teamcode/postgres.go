@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -128,6 +129,7 @@ func (r *postgresRecords) Retire(ctx context.Context, code, groupID, reason stri
 	if id, err := uuid.Parse(groupID); err == nil {
 		group = &id
 	}
+	code = strings.TrimSpace(code)
 	if code == "" {
 		return errors.New("teamcode: retire: no code")
 	}
@@ -209,6 +211,7 @@ func (l *PostgresLedger) SeedRetired(ctx context.Context, codes func(ctx context
 			return err
 		}
 		for _, code := range want {
+			code = strings.TrimSpace(code)
 			if code == "" {
 				continue
 			}

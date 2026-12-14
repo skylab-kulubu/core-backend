@@ -40,8 +40,8 @@ type Records interface {
 	// nil. Retired codes are left out: deleting a Group may be retried
 	// after its code was durably retired. A kind, never a record's id.
 	References(ctx context.Context, code string) ([]string, error)
-	// Retire records code as given up by the Group groupID for reason: no
-	// new Group gets it again. groupID is the Keycloak id, recorded only
+	// Retire records code, blanks around it trimmed, as given up by the
+	// Group groupID for reason: no new Group gets it again. groupID is the Keycloak id, recorded only
 	// when it is a UUID. Retiring a retired code again changes nothing.
 	Retire(ctx context.Context, code, groupID, reason string) error
 }
@@ -163,6 +163,6 @@ func (r *memoryRecords) References(_ context.Context, code string) ([]string, er
 }
 
 func (r *memoryRecords) Retire(_ context.Context, code, _, reason string) error {
-	r.retired[code] = reason
+	r.retired[strings.TrimSpace(code)] = reason
 	return nil
 }

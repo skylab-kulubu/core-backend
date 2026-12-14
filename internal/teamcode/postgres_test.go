@@ -122,6 +122,38 @@ func references(t *testing.T, ledger teamcode.Ledger, code string) []string {
 	return got
 }
 
+// A code is retired blanks aside, by every writer (a rename, a deletion,
+// the seed): a name from before the Team code rule may carry them, and the
+// name a later Group asks for does not.
+func TestPostgresLedgerRetiresBlanksAside(t *testing.T) {
+	pool := migrated(t)
+	ctx := context.Background()
+	ledger := teamcode.NewPostgresLedger(pool)
+	if err := ledger.Locked(ctx, func(ctx context.Context, records teamcode.Records) error {
+		return records.Retire(ctx, " PADDED ", uuid.NewString(), teamcode.ReasonRenamed)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	written, err := ledger.SeedRetired(ctx, func(context.Context) ([]string, error) { return []string{" SEEDED", "padded ", "  "}, nil })
+	if err != nil || !slices.Equal(written, []string{"SEEDED"}) {
+		t.Fatalf("seed wrote %q, %v", written, err)
+	}
+	for _, code := range []string{"PADDED", "SEEDED"} {
+		if !held(t, ledger, code) {
+			t.Errorf("%s is not held", code)
+		}
+	}
+	codes, err := ledger.RetiredCodes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range codes {
+		if code != strings.TrimSpace(code) {
+			t.Errorf("retired with blanks: %q", code)
+		}
+	}
+}
+
 // A retired code is kept once the write succeeds, idempotently, with the
 // Group's id when it is a UUID; a write that fails retires nothing.
 func TestPostgresLedgerRetire(t *testing.T) {
