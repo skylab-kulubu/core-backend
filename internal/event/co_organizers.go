@@ -351,12 +351,11 @@ func (s *service) coOrganizerTeams(ownerTeam string, in []OrganizerTeamInput) ([
 		if s.privilegedTeam(code) {
 			return nil, teamsError(i, OrganizersPrivilegedTeam)
 		}
-		code, ok := s.teamCode(code)
+		code, ok, err := s.teamCode(code)
+		if err != nil {
+			return nil, err
+		}
 		if !ok {
-			// Not knowing the Groups is not "no such team": 503, try later.
-			if s.teams != nil && ownerteam.Unreadable(s.teams) {
-				return nil, ErrTeamsUnavailable
-			}
 			return nil, teamsError(i, OrganizersUnknownTeam)
 		}
 		if strings.EqualFold(code, strings.TrimSpace(ownerTeam)) {
@@ -380,22 +379,27 @@ func (s *service) privilegedTeam(code string) bool {
 }
 
 // teamCode is the Team code of the one Team whose Group is named code
-// (compared without case): the Group's own name. False when there is none,
-// the Group is no Team (an area, a Leader group, a Privileged root), or the
-// Groups cannot be read.
-func (s *service) teamCode(code string) (string, bool) {
+// (compared without case): the Group's own name. False when there is none
+// or the Group is no Team (an area, a Leader group, a Privileged root);
+// ErrTeamsUnavailable when the Groups cannot be read: not knowing the
+// Groups is not "no such team" (503, try later). One read answers both,
+// as the Owner team rule's (ownerteam.LookUp).
+func (s *service) teamCode(code string) (string, bool, error) {
 	if s.teams == nil {
-		return "", false
+		return "", false, nil
 	}
-	path, ok := s.teams.TeamPath(code)
-	if !ok {
-		return "", false
+	path, found, read := ownerteam.LookUp(s.teams, code)
+	if !read {
+		return "", false, ErrTeamsUnavailable
+	}
+	if !found {
+		return "", false, nil
 	}
 	team, role, ok := authz.TeamOf(path, s.policy.PrivilegedRoots, s.policy.LeaderSubgroups)
 	if !ok || role != "" || team != path {
-		return "", false
+		return "", false, nil
 	}
-	return path[strings.LastIndex(path, "/")+1:], true
+	return path[strings.LastIndex(path, "/")+1:], true, nil
 }
 
 func coOrganizerPeople(in []uuid.UUID) ([]uuid.UUID, error) {

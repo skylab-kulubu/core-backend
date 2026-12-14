@@ -50,7 +50,7 @@ RFC 7807 problems with a `code` member and a `detail` saying why:
 
 A caller who may not manage Groups gets 403 first, whatever the name.
 
-Empty-leaf deletion uses the same lock in two transactions: durable retirement first, then fresh checks and DELETE. Privileged member adds and Group role writes also take it, as delegated membership already does. This prevents a core write from populating a checked empty Group just before its deletion; see [group-deletion.md](group-deletion.md) for the failure and external-writer limits.
+Empty-leaf deletion uses the same lock in two transactions: durable retirement first, then fresh checks and DELETE. Privileged member adds and Group role writes also take it, as delegated membership already does, and so do the Group attribute writes (`PATCH /v1/groups/{id}` with the same name or none, a Team's settings): Keycloak's Group write sends every attribute, so each reads the Group again inside the lock and never writes back over another core write that landed meanwhile. They already need the database for their Team audit row, so the lock adds no new way to fail: without it they answer 503 `audit_unavailable` and Keycloak is not asked. This prevents a core write from populating a checked empty Group just before its deletion; see [group-deletion.md](group-deletion.md) for the failure and external-writer limits.
 
 ## When a path or a code changes
 
