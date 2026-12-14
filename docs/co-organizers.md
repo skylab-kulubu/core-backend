@@ -66,6 +66,14 @@ For each organizer team the authorizer reads the person's levels in it (`ownerLe
 
 The problem names what to fix: `{"code": "event_organizers_invalid", "field": "teams" | "people", "index": 2, "reason": "unknown_team"}`. A team's code is stored as its Group is named. A body with a field not named below, or a person given as anything but an id, is a plain `400`.
 
+## The Owner team
+
+An Event's Owner team is checked as a Co-organizer team is, with one difference: no Owner team, or a Privileged root's name (`YK`, `DK`, `ADMIN`), is the club's own Event (outside the panel it shows the club's name) and is taken. Anything else must be a Team: a Group under a Privileged root (`BASKAN`) is `privileged_team`; a Leader group (`LIDERLER`), an area, a code no Group or two Groups hold, or a Group tree core cannot read is `unknown_team`; a path is `invalid_code`. The code is stored as its Group is named (`weblab` → `WEBLAB`).
+
+The check runs on `POST /v1/events`, on `PUT` and `PATCH /v1/events/{id}` only when they change the Owner team, and on `POST /v1/events/{id}/copy` into another team. The refusal is `400 {"code": "event_owner_team_invalid", "reason": "privileged_team"}`. An Event whose stored Owner team the check would refuse now (one made before it, owned by `BASKAN`) stays readable and editable while its Owner team does not change. A core without Keycloak's Group tree (a test) stores the code as given.
+
+The panel's Owner team and Co-organizer pickers read `GET /v1/owner-teams`: every Team, whether the sites list it (`public_listing`) or not, with its id, code, path and Turkish name, in path order; no Leader group, area, Privileged root, Group under one, or code two Groups hold. Who may create an Event in some Team reads it, and so does a Privileged reader (DK, `global:read`); anyone else gets `403`. `GET /v1/teams` stays the sites' list.
+
 ## `GET /v1/events/{id}/organizers`
 
 For who may edit the Event (`authz.Update`, its Co-organizers included); `403` to anyone else, `404` for a draft the caller may not see.

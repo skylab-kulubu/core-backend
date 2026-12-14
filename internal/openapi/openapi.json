@@ -7621,6 +7621,23 @@
                 },
                 "type": "object"
             },
+            "identity.OwnerTeam": {
+                "properties": {
+                    "displayName": {
+                        "$ref": "#/components/schemas/identity.LocalizedText"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "type": "string"
+                    },
+                    "team": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "identity.PasswordResult": {
                 "properties": {
                     "generated": {
@@ -21562,7 +21579,7 @@
                 ]
             },
             "post": {
-                "description": "Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.",
+                "description": "Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. ownerTeam bir ekibin kodudur (GET /owner-teams listesindekiler); boş ya da yönetim kökünün adı (YK, DK, ADMIN) kulübün kendi etkinliğidir; lider grubu, yönetim kökünün altındaki grup (ör. BASKAN) ya da bilinmeyen kod 400 event_owner_team_invalid. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.",
                 "operationId": "createEvent",
                 "requestBody": {
                     "content": {
@@ -21595,7 +21612,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde geçersiz; ad ya da yer eksik, status, sertifika kuralı, feedbackMode ya da entryMode geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz"
+                        "description": "Gövde geçersiz; ad ya da yer eksik, status, sertifika kuralı, feedbackMode ya da entryMode geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -25731,7 +25748,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz"
+                        "description": "Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -25860,7 +25877,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz"
+                        "description": "Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -26289,7 +26306,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz; id, name ya da startDate eksik"
+                        "description": "Kimlik ya da gövde geçersiz; id, name ya da startDate eksik; başka ekibe kopyada ownerTeam ekip değil (event_owner_team_invalid: reason)"
                     },
                     "401": {
                         "content": {
@@ -38864,6 +38881,56 @@
                 "summary": "OpenAPI belgesi",
                 "tags": [
                     "Durum"
+                ]
+            }
+        },
+        "/owner-teams": {
+            "get": {
+                "description": "Etkinliğin, sertifikanın, sertifika şablonunun ya da yazı tipinin sahip ekibi ya da etkinliğin ortak düzenleyeni olabilecek bütün ekipler: kimlik, kod (team; kayıtlara yazılan değer), yol ve görünen ad. Sitelerde listelenme ayarından (public_listing) bağımsızdır. Ekip, /UYELER altında en az üç derinlikte ve yönetim kökü (ADMIN, YK, DK) altında olmayan gruptur; lider grupları (LIDERLER, KOORDINATORLER), alanlar, yönetim kökleri ve altlarındaki gruplar (ör. BASKAN) listede yoktur, birden çok grubun taşıdığı kod da yoktur. Sıra yola göredir: alt ekip üst ekibinden sonra gelir. Yetki: herhangi bir ekipte etkinlik oluşturabilen (event:manage ya da ADMIN, YK grubu; ekibin Lideri; etkinlik izin tablosu üyelere açık ekipte üye) ya da Privileged okuyucu (DK, global:read); başkasına 403. Liste yalnız seçim içindir; her yazma kendi rotasında yeniden karar verilir.",
+                "operationId": "listOwnerTeams",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/identity.OwnerTeam"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Hiçbir ekipte etkinlik oluşturma yetkisi yok ve Privileged okuyucu değil"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sahip olabilecek ekipleri listele",
+                "tags": [
+                    "Ekipler"
                 ]
             }
         },

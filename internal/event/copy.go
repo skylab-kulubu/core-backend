@@ -264,7 +264,10 @@ func (s *service) Copy(ctx context.Context, p authz.Principal, sourceID uuid.UUI
 		if !s.authz.Allow(p, resource(team), authz.Update) {
 			return Copied{}, false, ErrForbidden
 		}
-		team = target
+		// Checked as a new Event's Owner team (ownerTeam).
+		if team, err = s.ownerTeam(target); err != nil {
+			return Copied{}, false, err
+		}
 	}
 	// A Co-organizer of the source who may not create Events in its Owner
 	// team copies it into that team, never into their own

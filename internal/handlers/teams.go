@@ -34,6 +34,32 @@ func (h *TeamHandler) List(c fiber.Ctx) error {
 	return c.JSON(teams)
 }
 
+// OwnerTeams answers GET /v1/owner-teams: the Teams a record may name as its
+// Owner team or as a Co-organizer, for the panel's pickers.
+//
+//	@Summary		Sahip olabilecek ekipleri listele
+//	@Description	Etkinliğin, sertifikanın, sertifika şablonunun ya da yazı tipinin sahip ekibi ya da etkinliğin ortak düzenleyeni olabilecek bütün ekipler: kimlik, kod (team; kayıtlara yazılan değer), yol ve görünen ad. Sitelerde listelenme ayarından (public_listing) bağımsızdır. Ekip, /UYELER altında en az üç derinlikte ve yönetim kökü (ADMIN, YK, DK) altında olmayan gruptur; lider grupları (LIDERLER, KOORDINATORLER), alanlar, yönetim kökleri ve altlarındaki gruplar (ör. BASKAN) listede yoktur, birden çok grubun taşıdığı kod da yoktur. Sıra yola göredir: alt ekip üst ekibinden sonra gelir. Yetki: herhangi bir ekipte etkinlik oluşturabilen (event:manage ya da ADMIN, YK grubu; ekibin Lideri; etkinlik izin tablosu üyelere açık ekipte üye) ya da Privileged okuyucu (DK, global:read); başkasına 403. Liste yalnız seçim içindir; her yazma kendi rotasında yeniden karar verilir.
+//	@ID				listOwnerTeams
+//	@Tags			Ekipler
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{array}		identity.OwnerTeam
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Hiçbir ekipte etkinlik oluşturma yetkisi yok ve Privileged okuyucu değil"
+//	@Router			/owner-teams [get]
+func (h *TeamHandler) OwnerTeams(c fiber.Ctx) error {
+	p, err := caller(c)
+	if err != nil {
+		return identityError(c, err)
+	}
+	teams, err := h.svc.OwnerTeams(c.Context(), p)
+	if err != nil {
+		return identityError(c, err)
+	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.JSON(teams)
+}
+
 // Members answers GET /v1/teams/{team}/members: the public roster of a
 // listed Team.
 //

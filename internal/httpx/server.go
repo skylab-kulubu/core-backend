@@ -925,6 +925,9 @@ func New(deps Deps) *fiber.App {
 	app.Get("/v1/teams", teamsLimit, teams.List)
 	app.Get("/v1/teams/:team/members", teamsLimit, teams.Members)
 	app.Get("/v1/teams/:team/leaders", teamsLimit, teams.Leaders)
+	// The panel's Owner team pickers: every Team, listed on the sites or
+	// not, for who may create an Event or reads as Privileged.
+	app.Get("/v1/owner-teams", teams.OwnerTeams)
 
 	// The Event themes' catalogue (docs/event-theme.md): public, the same
 	// for everyone.

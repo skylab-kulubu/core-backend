@@ -44,6 +44,9 @@ type Service interface {
 	RemoveUserExtraRole(ctx context.Context, p authz.Principal, id uuid.UUID, role ClientRole) error
 	LogoutAllSessions(ctx context.Context, p authz.Principal, id uuid.UUID) error
 	ListPublicTeams(ctx context.Context) ([]PublicTeam, error)
+	// OwnerTeams are the Teams a record may name as its Owner team or as a
+	// Co-organizer (GET /v1/owner-teams), listed on the sites or not.
+	OwnerTeams(ctx context.Context, p authz.Principal) ([]OwnerTeam, error)
 	PublicMembers(ctx context.Context, team string) (Roster, error)
 	PublicLeaders(ctx context.Context, team string) (Roster, error)
 	// ManagedGroups is the caller's managed tree (docs/team-delegation.md).
