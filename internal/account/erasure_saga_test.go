@@ -235,6 +235,15 @@ func (f *sagaFixture) checkpoints() []user.DeletionStep {
 	return steps
 }
 
+// sentTo is the addresses the command of service carries: none for a service
+// that keeps nothing under them (SkyMail), the person's otherwise.
+func sentTo(service erasure.Service, emails ...string) []string {
+	if service.NoAddresses {
+		return []string{}
+	}
+	return emails
+}
+
 func (f *sagaFixture) sentEmails(step user.DeletionStep, call int) []string {
 	f.t.Helper()
 	s := f.services[step]
@@ -276,7 +285,7 @@ func TestErasureSagaErasesTheServicesAfterLogoutAndBeforeCoreAndTheIdentity(t *t
 		t.Fatalf("checkpoints = %v, want all fourteen", got)
 	}
 	for _, service := range erasure.Registry() {
-		if got := f.sentEmails(service.Step, 0); !slices.Equal(got, []string{sagaPersonal, sagaSchool}) {
+		if got := f.sentEmails(service.Step, 0); !slices.Equal(got, sentTo(service, sagaPersonal, sagaSchool)) {
 			t.Fatalf("%s got addresses %v", service.Step, got)
 		}
 		// Services answer 404 to anything that looks like it came through
@@ -443,7 +452,7 @@ func TestErasureSagaGoesOnWithCoresRowWhenKeycloakNoLongerKnowsThePerson(t *test
 		t.Fatalf("worked=%v err=%v", worked, err)
 	}
 	for _, service := range erasure.Registry() {
-		if got := f.sentEmails(service.Step, 0); !slices.Equal(got, []string{sagaPersonal, sagaSchool}) {
+		if got := f.sentEmails(service.Step, 0); !slices.Equal(got, sentTo(service, sagaPersonal, sagaSchool)) {
 			t.Fatalf("%s got %v, want core's row", service.Step, got)
 		}
 	}
@@ -521,7 +530,7 @@ func TestErasureSagaSendsTheUnionOfKeycloakAndCoreAddresses(t *testing.T) {
 			t.Fatalf("%s: worked=%v err=%v", tc.name, worked, err)
 		}
 		for _, service := range erasure.Registry() {
-			if got := f.sentEmails(service.Step, 0); !slices.Equal(got, tc.want) {
+			if got := f.sentEmails(service.Step, 0); !slices.Equal(got, sentTo(service, tc.want...)) {
 				t.Fatalf("%s: %s got %v, want %v", tc.name, service.Step, got, tc.want)
 			}
 		}
