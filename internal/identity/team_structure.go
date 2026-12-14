@@ -230,8 +230,9 @@ func (s *service) changeTeamCode(ctx context.Context, records teamcode.Records, 
 	if err := s.nameFree(ctx, records, scope, path, code, g.ID); err != nil {
 		return Group{}, err
 	}
-	if !sameCode && !s.names.Reserved(g.Name) {
-		if err := records.Retire(ctx, g.Name, g.ID, teamcode.ReasonRenamed); err != nil {
+	if old := strings.TrimSpace(g.Name); !sameCode && !s.names.Reserved(old) {
+		// Retired blanks aside, as the name a later Group asks for is.
+		if err := records.Retire(ctx, old, g.ID, teamcode.ReasonRenamed); err != nil {
 			return Group{}, err
 		}
 	}
@@ -246,9 +247,10 @@ func (s *service) changeTeamCode(ctx context.Context, records teamcode.Records, 
 // keep the old code and lose their Group. Both renames ask it, the Team
 // structure route (PUT /v1/groups/{id}/code) and the Group's own
 // (PATCH /v1/groups/{id}), inside the Team code lock; a change of case
-// keeps the code and does not ask.
+// keeps the code and does not ask. code is compared blanks aside: a name
+// from before the Team code rule may carry them, and the records do not.
 func codeInUse(ctx context.Context, records teamcode.Records, code string) error {
-	kinds, err := records.References(ctx, code)
+	kinds, err := records.References(ctx, strings.TrimSpace(code))
 	if err != nil {
 		return err
 	}

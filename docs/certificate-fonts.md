@@ -13,7 +13,7 @@ with a `code` ([certificate-template-errors.md](certificate-template-errors.md))
 | Column | |
 |---|---|
 | `id` | |
-| `owner_team` | The team whose templates use it; `''` for the club's, which every template may use. Upper case. |
+| `owner_team` | The team whose templates use it; `''` for the club's, which every template may use. Upper case. A team's code its fonts name is not renamed or given up while they do (`409 code_in_use`, [team-codes.md](team-codes.md)). |
 | `family` | The font's family (name ID 16, else 1), 1–80 characters. |
 | `weight` | OS/2 `usWeightClass`, 1–1000. |
 | `style` | `normal` or `italic`. |
