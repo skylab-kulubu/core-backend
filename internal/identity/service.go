@@ -466,10 +466,17 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || name == strings.TrimSpace(g.Name) {
-		// Attributes only, without the lock: no name is sent, so the one
-		// Keycloak has stays, even if a rename landed since g was read.
-		g.Name = ""
-		return s.dir.UpdateGroup(ctx, g)
+		// Attributes only, under the Team code lock as every other Group
+		// write of core: Keycloak's write sends every attribute, so a Team
+		// settings write or a rename that ran meanwhile is read again by
+		// id inside the lock and not written back over. No name is sent:
+		// the one Keycloak has stays.
+		return s.lockedAttributes(ctx, g.ID, func(fresh Group) Group {
+			if attrs != nil {
+				fresh.Attributes = attrs
+			}
+			return fresh
+		})
 	}
 	// A new name is a new path for the Group and everything under it;
 	// forgotten even when the write fails: it may have reached Keycloak.
@@ -487,6 +494,30 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 			fresh.Attributes = attrs
 		}
 		updated, err = s.renameGroup(ctx, records, fresh, name)
+		return err
+	})
+	if err != nil {
+		return Group{}, err
+	}
+	return updated, nil
+}
+
+// lockedAttributes writes the attributes change makes of the Group id,
+// read again inside the Team code lock: no core write of the Group can land
+// between the read and the write. No name is sent, so the one Keycloak has
+// stays. A lock the database cannot give is teamcode.ErrUnavailable (503
+// audit_unavailable): the write was not made, as when the Team audit record
+// cannot open its row, which this write needs anyway.
+func (s *service) lockedAttributes(ctx context.Context, id string, change func(Group) Group) (Group, error) {
+	var updated Group
+	err := s.codes.Locked(ctx, func(ctx context.Context, _ teamcode.Records) error {
+		fresh, err := s.dir.GetGroup(ctx, id)
+		if err != nil {
+			return err
+		}
+		g := change(fresh)
+		g.Name = ""
+		updated, err = s.dir.UpdateGroup(ctx, g)
 		return err
 	})
 	if err != nil {

@@ -53,9 +53,12 @@ type Looker interface {
 	LookUp(team string) (path string, found, read bool)
 }
 
-// lookUp is teams' answer for code from one read when it can give one, else
-// TeamPath then Unreadable.
-func lookUp(teams authz.TeamTree, code string) (path string, found, read bool) {
+// LookUp is teams' answer for code from one read when it can give one, else
+// TeamPath then Unreadable: the path of the one Group named code, found
+// false when there is none, read false when the tree could not be read.
+// Every check that tells "no such Team" from "cannot tell now" asks it, so
+// a tree that fails between two reads is never taken as read.
+func LookUp(teams authz.TeamTree, code string) (path string, found, read bool) {
 	if l, ok := teams.(Looker); ok {
 		return l.LookUp(code)
 	}
@@ -95,7 +98,7 @@ func (r *Rule) Check(code string) (string, error) {
 	if strings.Contains(code, "/") {
 		return "", &Error{Reason: InvalidCode}
 	}
-	path, found, read := lookUp(r.Teams, code)
+	path, found, read := LookUp(r.Teams, code)
 	if !read {
 		return "", ErrUnavailable
 	}

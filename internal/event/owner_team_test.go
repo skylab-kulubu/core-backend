@@ -149,6 +149,38 @@ func TestOwnerAndCoOrganizerTeamsWithAnUnreadableTree(t *testing.T) {
 	}
 }
 
+// flakyTeams is a tree whose read failed and whose next read passes: its
+// TeamPath came from the failed read, Readable from the next, and LookUp
+// gives the one read's answer (identity.TeamTree between FailureTTL's end
+// and a new read).
+type flakyTeams struct{ unreadTeams }
+
+func (flakyTeams) Readable() bool { return true }
+func (flakyTeams) LookUp(string) (string, bool, bool) {
+	return "", false, false
+}
+
+// A Co-organizer team is checked from one read of the tree, as the Owner
+// team is: a read that failed is 503, not "no such team", even when the
+// tree reads again before the check could ask whether it was readable.
+func TestCoOrganizerTeamFromOneRead(t *testing.T) {
+	t.Parallel()
+	svc := event.NewServiceWithOptions(event.NewMemoryStore(), authz.NewAuthorizer(authz.DefaultPolicy()), event.ServiceOptions{Teams: flakyTeams{}, CoOrganizersWrite: true})
+	ctx := context.Background()
+	club, err := svc.Create(ctx, ykMember, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "YK", Status: event.StatusDraft})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.SetOrganizers(ctx, ykMember, club.ID, event.OrganizersInput{Teams: []event.OrganizerTeamInput{{Code: "WEBLAB"}}})
+	if !errors.Is(err, event.ErrTeamsUnavailable) {
+		t.Fatalf("co-organizers: %v, want ErrTeamsUnavailable", err)
+	}
+	_, err = svc.Create(ctx, ykMember, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB", Status: event.StatusDraft})
+	if !errors.Is(err, event.ErrTeamsUnavailable) {
+		t.Fatalf("owner team: %v, want ErrTeamsUnavailable", err)
+	}
+}
+
 // A copy is a new Event: into its source's own Owner team too it follows
 // the rule, so a source of a Group the rule refuses now is copied into a
 // Team, not into that Group.
