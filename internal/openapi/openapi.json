@@ -31138,7 +31138,7 @@
                 ]
             },
             "patch": {
-                "description": "Grubun adını ve özniteliklerini yazar. attributes verilirse grubun özniteliklerinin tamamının yerine geçer; verilmezse öznitelikler kalır. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.",
+                "description": "Grubun adını ve özniteliklerini yazar. attributes verilirse grubun özniteliklerinin tamamının yerine geçer; verilmezse öznitelikler kalır. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni) eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.",
                 "operationId": "updateGroup",
                 "parameters": [
                     {
@@ -31222,7 +31222,7 @@
                                 }
                             }
                         },
-                        "description": "Ad kullanımda (name_taken), Privileged kök (privileged_root) ya da rol yerleşimi (role_placement; reason)"
+                        "description": "Ad kullanımda (name_taken), Privileged kök (privileged_root), eski kod kayıtlarda (code_in_use; records) ya da rol yerleşimi (role_placement; reason)"
                     },
                     "413": {
                         "content": {

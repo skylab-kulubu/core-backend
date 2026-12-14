@@ -355,7 +355,8 @@ func TestPostgresLedgerUnavailable(t *testing.T) {
 }
 
 // Through the service with the database (ADR 0065): a Team whose
-// code an Event names keeps it (code_in_use, naming the kind), a Team whose
+// code an Event names keeps it (code_in_use, naming the kind) on both
+// renames, the code change and the Group's own, a Team whose
 // Sub-team's code an Event names is not deleted, and a deletion retires the
 // codes of the Team and of every Sub-team under it.
 func TestTeamStructureWithPostgres(t *testing.T) {
@@ -385,6 +386,11 @@ func TestTeamStructureWithPostgres(t *testing.T) {
 	var structure *identity.TeamStructureError
 	if !errors.As(err, &structure) || structure.Code != identity.CodeCodeInUse || !slices.Equal(structure.Records, []string{teamcode.RecordEvent}) {
 		t.Fatalf("change a code an Event names: %v", err)
+	}
+	// The Group's own rename (PATCH) asks the same records.
+	_, err = svc.UpdateGroup(ctx, yk, inner, "INNER2", nil)
+	if !errors.As(err, &structure) || structure.Code != identity.CodeCodeInUse || !slices.Equal(structure.Records, []string{teamcode.RecordEvent}) {
+		t.Fatalf("rename a Group whose code an Event names: %v", err)
 	}
 	err = svc.DeleteGroup(ctx, yk, front)
 	var deletion *identity.GroupDeleteError

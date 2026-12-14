@@ -2,7 +2,7 @@
 
 A Group's Keycloak name is its **Team code** (`WEBLAB`). Core uses it as a key: an Event's, a certificate's and a certificate template's Owner team, a template's Owner team binding and the CMS's Teams record all name the code, Forms' template match looks for it in a template's title, and core's Leader and Owner team decisions read it from the group paths in the token. Whoever could give a Group any name could take another team's records, make themselves its Leader, or (before the Privileged roots, [authz-roles.md](authz-roles.md#privileged-roots-authz_privileged_roots)) make themselves Privileged. So every Group core creates or renames passes one rule, for every caller, Privileged included (`internal/teamcode`).
 
-Routes: `POST /v1/groups` (`name`, `parentId`) and `PATCH /v1/groups/{id}` when `name` is a new name; `POST /v1/groups/{id}/children` (`code`) and `PUT /v1/groups/{id}/code` (`code`), the Team structure routes a Leader reaches too (a code change only with `TEAM_DELEGATION_LEADER_CODES=on`; by default it is YK's) ([team-delegation.md](team-delegation.md#team-structure)), which also refuse a leader subgroup's name and every name that starts like one (`LIDERLER-ESKI`), and refuse changing a code core's records still name (`409 code_in_use`). A `PATCH` whose `name` is the Group's own name, blanks aside, is no rename: the panel sends it with every save, and a name from before the rule stays as it is. Only a rename follows the rule.
+Routes: `POST /v1/groups` (`name`, `parentId`) and `PATCH /v1/groups/{id}` when `name` is a new name; `POST /v1/groups/{id}/children` (`code`) and `PUT /v1/groups/{id}/code` (`code`), the Team structure routes a Leader reaches too (a code change only with `TEAM_DELEGATION_LEADER_CODES=on`; by default it is YK's) ([team-delegation.md](team-delegation.md#team-structure)), which also refuse a leader subgroup's name and every name that starts like one (`LIDERLER-ESKI`). Both renames, `PUT /v1/groups/{id}/code` and `PATCH /v1/groups/{id}`, refuse giving up a code core's records still name (`409 code_in_use`, rule 5), whether the Group is a Team or not. A `PATCH` whose `name` is the Group's own name, blanks aside, is no rename: the panel sends it with every save, and a name from before the rule stays as it is. Only a rename follows the rule.
 
 ## The rule
 
@@ -20,8 +20,9 @@ Routes: `POST /v1/groups` (`name`, `parentId`) and `PATCH /v1/groups/{id}` when 
 
    Core reads neither the CMS's Teams nor the sites' `TEAM_META` (Forms stores no code: its templates have a free title, matched by substring): a code only they name is taken once the team structure report ([team-structure-report.md](team-structure-report.md)) has written it to `retired_team_codes` ([`team-structure-report -seed-retired`](team-structure-report.md), from lists given with `-codes`), which is a condition for switching team delegation on (review of #227, Y2).
 4. **Privileged roots stay put.** A rename of a Privileged root, of a Group above one (`/UYELER`), or to a root's path is refused: its members would gain or lose Privileged with a name.
+5. **The old code is not named.** A rename gives the old code up, so it is refused while, compared without case, `events.owner_team`, `certificates.owner_team`, `certificate_templates.owner_team`, `certificate_template_bindings.scope_key` (`scope = 'ownerTeam'`) or `event_co_organizers.team_code` holds it: those records would keep the old code and lose their Group. The answer names the kinds of record in `records` (`event`, `certificate`, `certificate_template`, `certificate_template_binding`, `event_co_organizer`), never a record. The check runs under the lock, in the transaction of the rename's other checks, on both rename routes and for every Group, a Group under a Privileged root (`/UYELER/YK/BASKAN`) too; a Group no record names renames as before. To rename a Group the records name, move the records to another code first.
 
-A rename that only changes case (`artlab` → `ARTLAB`) keeps the code: only the path must be free, and nothing is retired.
+A rename that only changes case (`artlab` → `ARTLAB`) keeps the code: only the path must be free, core's records are not asked (they hold this Group's own code), and nothing is retired.
 
 ## Retired codes
 
@@ -45,6 +46,7 @@ RFC 7807 problems with a `code` member and a `detail` saying why:
 | 422 | `reserved_name` | a reserved name outside its place (rule 2) |
 | 409 | `name_taken` | another Group, a record or a retired code holds it (rule 3), or the path is taken |
 | 409 | `privileged_root` | a rename would move or make a Privileged root (rule 4) |
+| 409 | `code_in_use` | a rename would give up a code core's records still name (rule 5); `records` lists their kinds |
 
 A caller who may not manage Groups gets 403 first, whatever the name.
 
