@@ -15,6 +15,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 	"github.com/skylab-kulubu/core-backend/internal/qr"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -73,6 +74,10 @@ type Options struct {
 	// (docs/certificate-fonts.md). Nil takes the store's (PostgresStore,
 	// MemoryStore).
 	Fonts FontStore
+	// OwnerTeams is the Owner team rule a template's new Owner team, a new
+	// team binding's key and a new font's team follow, as an Event's
+	// (docs/co-organizers.md "The Owner team"). Nil stores them as given.
+	OwnerTeams *ownerteam.Rule
 }
 
 type service struct {
@@ -104,6 +109,7 @@ type service struct {
 	pdfToolsErrors   pdfToolsMetrics
 	uploads          AssetUploader
 	fonts            FontStore
+	ownerTeams       *ownerteam.Rule
 }
 
 // NewService preserves the original synchronous contract for existing embedders.
@@ -160,7 +166,7 @@ func NewServiceWithOptions(store Store, tickets ticket.Store, events event.Store
 		assets: opts.Assets, legacyImmediate: opts.LegacyImmediate, media: opts.Media, privateArtifacts: opts.PrivateArtifacts,
 		attendance: opts.Attendance, autoFinalize: opts.AutoFinalize, mails: opts.Mails,
 		mailPDFOn: opts.MailPDF, pdfTools: opts.PDFTools, pdfCache: newPDFCaches(),
-		uploads: opts.Uploads, fonts: opts.Fonts,
+		uploads: opts.Uploads, fonts: opts.Fonts, ownerTeams: opts.OwnerTeams,
 	}
 }
 

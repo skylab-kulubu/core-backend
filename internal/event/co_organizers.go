@@ -12,6 +12,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 )
 
 // Co-organizers (docs/co-organizers.md): the teams and people who manage an
@@ -352,6 +353,10 @@ func (s *service) coOrganizerTeams(ownerTeam string, in []OrganizerTeamInput) ([
 		}
 		code, ok := s.teamCode(code)
 		if !ok {
+			// Not knowing the Groups is not "no such team": 503, try later.
+			if s.teams != nil && ownerteam.Unreadable(s.teams) {
+				return nil, ErrTeamsUnavailable
+			}
 			return nil, teamsError(i, OrganizersUnknownTeam)
 		}
 		if strings.EqualFold(code, strings.TrimSpace(ownerTeam)) {

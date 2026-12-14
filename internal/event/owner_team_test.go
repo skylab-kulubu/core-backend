@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 )
 
 // ownerTeams is organizerTeams with what the panel's old list offered as
@@ -112,5 +113,58 @@ func TestOwnerTeamWithoutATree(t *testing.T) {
 	e, err := svc.Create(context.Background(), ykMember, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB", Status: event.StatusDraft})
 	if err != nil || e.OwnerTeam != "WEBLAB" {
 		t.Fatalf("%q %v", e.OwnerTeam, err)
+	}
+}
+
+// unreadTeams is a Group tree that could not be read.
+type unreadTeams struct{}
+
+func (unreadTeams) TeamPath(string) (string, bool) { return "", false }
+func (unreadTeams) SubTeams(string) []string       { return nil }
+func (unreadTeams) Readable() bool                 { return false }
+
+// A Group tree that cannot be read is not "no such team": a new Owner team
+// and a Co-organizer team are ErrTeamsUnavailable (503), the club's names
+// still pass, and an Event whose Owner team stays is still saved.
+func TestOwnerAndCoOrganizerTeamsWithAnUnreadableTree(t *testing.T) {
+	t.Parallel()
+	store := event.NewMemoryStore()
+	svc := event.NewServiceWithOptions(store, authz.NewAuthorizer(authz.DefaultPolicy()), event.ServiceOptions{Teams: unreadTeams{}, CoOrganizersWrite: true})
+	ctx := context.Background()
+	_, err := svc.Create(ctx, ykMember, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB", Status: event.StatusDraft})
+	if !errors.Is(err, event.ErrTeamsUnavailable) || !errors.Is(err, ownerteam.ErrUnavailable) {
+		t.Fatalf("create: %v", err)
+	}
+	club, err := svc.Create(ctx, ykMember, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "YK", Status: event.StatusDraft})
+	if err != nil {
+		t.Fatal(err)
+	}
+	club.Name = "Hack 2"
+	if _, err := svc.Update(ctx, ykMember, club.ID, club); err != nil {
+		t.Fatalf("update keeping YK: %v", err)
+	}
+	_, err = svc.SetOrganizers(ctx, ykMember, club.ID, event.OrganizersInput{Teams: []event.OrganizerTeamInput{{Code: "WEBLAB"}}})
+	if !errors.Is(err, event.ErrTeamsUnavailable) {
+		t.Fatalf("co-organizers: %v", err)
+	}
+}
+
+// A copy is a new Event: into its source's own Owner team too it follows
+// the rule, so a source of a Group the rule refuses now is copied into a
+// Team, not into that Group.
+func TestCopyIntoTheSourcesTeamChecksIt(t *testing.T) {
+	t.Parallel()
+	store, svc := ownerTeamSetup(t)
+	ctx := context.Background()
+	old, err := store.Create(ctx, event.Event{ID: uuid.New(), Name: "Seçim", Location: "YTÜ", OwnerTeam: "BASKAN", Status: event.StatusPublished})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2027, 1, 10, 10, 0, 0, 0, time.UTC)
+	_, _, err = svc.Copy(ctx, ykMember, old.ID, event.CopyInput{ID: uuid.New(), Name: "Kopya", StartDate: &start})
+	wantOwnerTeamRefused(t, "a copy into its own BASKAN", err, event.OrganizersPrivilegedTeam)
+	webEvent := createEvent(t, svc, "WEBLAB", event.StatusPublished)
+	if copied, _, err := svc.Copy(ctx, ykMember, webEvent.ID, event.CopyInput{ID: uuid.New(), Name: "Kopya", StartDate: &start}); err != nil || copied.Event.OwnerTeam != "WEBLAB" {
+		t.Fatalf("a copy into its own WEBLAB: %+v %v", copied, err)
 	}
 }

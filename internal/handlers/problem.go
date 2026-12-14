@@ -144,3 +144,12 @@ func loggedPath(path string) string {
 	}
 	return prefix + ticketpage.LogKey(key) + tail
 }
+
+// directoryUnavailable is 503 directory_unavailable: Keycloak's Groups could
+// not be read, so a Team could not be checked or listed; a later try may
+// pass (as the News routes answer it).
+func directoryUnavailable(c fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	c.Set(fiber.HeaderRetryAfter, "30")
+	return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "directory_unavailable")
+}

@@ -283,3 +283,28 @@ func TestEventOwnerTeamRefusal(t *testing.T) {
 		t.Fatalf("WEBLAB: %d %s", got.status, got.raw)
 	}
 }
+
+// unreadTree is a Group tree that could not be read.
+type unreadTree struct{}
+
+func (unreadTree) TeamPath(string) (string, bool) { return "", false }
+func (unreadTree) SubTeams(string) []string       { return nil }
+func (unreadTree) Readable() bool                 { return false }
+
+// Groups that cannot be read are 503 directory_unavailable, try again in 30
+// seconds: not a refusal of the team.
+func TestEventOwnerTeamUnreadable(t *testing.T) {
+	t.Parallel()
+	svc := event.NewServiceWithOptions(event.NewMemoryStore(), authz.NewAuthorizer(authz.DefaultPolicy()), event.ServiceOptions{Teams: unreadTree{}})
+	app := organizersApp(t, yk(), svc)
+	req := httptest.NewRequest(fiber.MethodPost, "/v1/events", strings.NewReader(`{"name":"Hack","location":"YTÜ","ownerTeam":"WEBLAB"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != fiber.StatusServiceUnavailable || !strings.Contains(string(raw), `"directory_unavailable"`) || resp.Header.Get(fiber.HeaderRetryAfter) != "30" {
+		t.Fatalf("%d %s %q", resp.StatusCode, raw, resp.Header.Get(fiber.HeaderRetryAfter))
+	}
+}

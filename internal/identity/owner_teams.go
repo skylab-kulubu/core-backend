@@ -2,10 +2,12 @@ package identity
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 )
 
 // OwnerTeam is one Team of GET /v1/owner-teams: a Team a record may name as
@@ -29,18 +31,24 @@ type OwnerTeam struct {
 // Who may create an Event in some Team reads it (event:manage, ADMIN or YK,
 // a Team's Leader, a member where the Event permission table lets members
 // create), and so does a Privileged reader (DK, global:read); anyone else
-// gets ErrForbidden. The list grants nothing: the record's own route still
-// decides each write.
+// gets ErrForbidden. That is decided from the token before any Group is
+// read. The Groups are the Owner team tree's (identity.TeamTree: kept a
+// minute and forgotten on every core's Group writes); without one,
+// Keycloak's. Groups that cannot be read are ownerteam.ErrUnavailable. The
+// list grants nothing: the record's own route still decides each write.
 func (s *service) OwnerTeams(ctx context.Context, p authz.Principal) ([]OwnerTeam, error) {
-	groups, err := s.dir.ListGroups(ctx)
-	if err != nil {
-		return nil, err
-	}
 	roots := s.privilegedRoots
 	if len(roots) == 0 {
 		roots = authz.DefaultPrivilegedRoots()
 	}
 	leaders := authz.DefaultPolicy().LeaderSubgroups
+	if !s.readsOwnerTeams(p, roots, leaders) {
+		return nil, ErrForbidden
+	}
+	groups, err := s.ownerTeamGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
 	held := make(map[string]int, len(groups))
 	for _, g := range groups {
 		held[strings.ToUpper(strings.TrimSpace(g.Name))]++
@@ -53,24 +61,50 @@ func (s *service) OwnerTeams(ctx context.Context, p authz.Principal) ([]OwnerTea
 		}
 		out = append(out, OwnerTeam{ID: g.ID, Team: g.Name, Path: g.Path, DisplayName: displayName(g)})
 	}
-	if !s.readsOwnerTeams(p, out) {
-		return nil, ErrForbidden
-	}
 	slices.SortFunc(out, func(a, b OwnerTeam) int { return strings.Compare(a.Path, b.Path) })
 	return out, nil
 }
 
-// readsOwnerTeams reports whether p may read the Owner team list: a
-// Privileged reader, or who may create an Event without an Owner team or in
-// one of teams.
-func (s *service) readsOwnerTeams(p authz.Principal, teams []OwnerTeam) bool {
+// ownerTeamGroups are the realm's Groups: the Owner team tree's kept ones
+// when the service has that tree, else read from Keycloak.
+func (s *service) ownerTeamGroups(ctx context.Context) ([]Group, error) {
+	if tree, ok := s.teamTree.(interface{ Groups() ([]Group, bool) }); ok {
+		groups, read := tree.Groups()
+		if !read {
+			return nil, ownerteam.ErrUnavailable
+		}
+		return groups, nil
+	}
+	groups, err := s.dir.ListGroups(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ownerteam.ErrUnavailable, err)
+	}
+	return groups, nil
+}
+
+// readsOwnerTeams reports whether p may read the Owner team list, from the
+// token alone: a Privileged reader, who may create an Event without an
+// Owner team, or who may create one in a Team on the path of one of p's
+// Groups (a Team p is a member of, leads, or sits in a Sub-team of).
+func (s *service) readsOwnerTeams(p authz.Principal, roots, leaders []string) bool {
 	if s.allow(p, authz.TypeGroup, authz.Read) == nil {
 		return true
 	}
 	if s.authz.Allow(p, authz.Resource{Type: authz.TypeEvent}, authz.Create) {
 		return true
 	}
-	return slices.ContainsFunc(teams, func(t OwnerTeam) bool {
-		return s.authz.Allow(p, authz.Resource{Type: authz.TypeEvent, OwnerTeam: t.Team}, authz.Create)
-	})
+	for _, path := range p.Groups {
+		for i := len(path); i > 0; i = strings.LastIndex(path[:i], "/") {
+			prefix := path[:i]
+			team, role, ok := authz.TeamOf(prefix, roots, leaders)
+			if !ok || role != "" || team != prefix {
+				continue
+			}
+			code := prefix[strings.LastIndex(prefix, "/")+1:]
+			if s.authz.Allow(p, authz.Resource{Type: authz.TypeEvent, OwnerTeam: code}, authz.Create) {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -1,8 +1,11 @@
 package handlers
 
 import (
+	"errors"
+
 	"github.com/gofiber/fiber/v3"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 )
 
 type TeamHandler struct {
@@ -38,7 +41,7 @@ func (h *TeamHandler) List(c fiber.Ctx) error {
 // Owner team or as a Co-organizer, for the panel's pickers.
 //
 //	@Summary		Sahip olabilecek ekipleri listele
-//	@Description	Etkinliğin, sertifikanın, sertifika şablonunun ya da yazı tipinin sahip ekibi ya da etkinliğin ortak düzenleyeni olabilecek bütün ekipler: kimlik, kod (team; kayıtlara yazılan değer), yol ve görünen ad. Sitelerde listelenme ayarından (public_listing) bağımsızdır. Ekip, /UYELER altında en az üç derinlikte ve yönetim kökü (ADMIN, YK, DK) altında olmayan gruptur; lider grupları (LIDERLER, KOORDINATORLER), alanlar, yönetim kökleri ve altlarındaki gruplar (ör. BASKAN) listede yoktur, birden çok grubun taşıdığı kod da yoktur. Sıra yola göredir: alt ekip üst ekibinden sonra gelir. Yetki: herhangi bir ekipte etkinlik oluşturabilen (event:manage ya da ADMIN, YK grubu; ekibin Lideri; etkinlik izin tablosu üyelere açık ekipte üye) ya da Privileged okuyucu (DK, global:read); başkasına 403. Liste yalnız seçim içindir; her yazma kendi rotasında yeniden karar verilir.
+//	@Description	Etkinliğin, sertifikanın, sertifika şablonunun ya da yazı tipinin sahip ekibi ya da etkinliğin ortak düzenleyeni olabilecek bütün ekipler: kimlik, kod (team; kayıtlara yazılan değer), yol ve görünen ad. Sitelerde listelenme ayarından (public_listing) bağımsızdır. Ekip, /UYELER altında en az üç derinlikte ve yönetim kökü (ADMIN, YK, DK) altında olmayan gruptur; lider grupları (LIDERLER, KOORDINATORLER), alanlar, yönetim kökleri ve altlarındaki gruplar (ör. BASKAN) listede yoktur, birden çok grubun taşıdığı kod da yoktur. Sıra yola göredir: alt ekip üst ekibinden sonra gelir. Yetki: herhangi bir ekipte etkinlik oluşturabilen (event:manage ya da ADMIN, YK grubu; ekibin Lideri; etkinlik izin tablosu üyelere açık ekipte üye) ya da grupları okuyabilen (groups:manage ya da Privileged okuyucu: DK, global:read); başkasına 403. Karar token'dan, Keycloak okunmadan verilir. Gruplar sahip ekip ağacından (bir dakika tutulur, her core'un grup yazımında unutulur) okunur; okunamazsa 503 directory_unavailable. Liste yalnız seçim içindir; her yazma kendi rotasında yeniden karar verilir.
 //	@ID				listOwnerTeams
 //	@Tags			Ekipler
 //	@Security		keycloak
@@ -46,6 +49,7 @@ func (h *TeamHandler) List(c fiber.Ctx) error {
 //	@Success		200	{array}		identity.OwnerTeam
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Hiçbir ekipte etkinlik oluşturma yetkisi yok ve Privileged okuyucu değil"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/owner-teams [get]
 func (h *TeamHandler) OwnerTeams(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -53,6 +57,9 @@ func (h *TeamHandler) OwnerTeams(c fiber.Ctx) error {
 		return identityError(c, err)
 	}
 	teams, err := h.svc.OwnerTeams(c.Context(), p)
+	if errors.Is(err, ownerteam.ErrUnavailable) {
+		return directoryUnavailable(c)
+	}
 	if err != nil {
 		return identityError(c, err)
 	}

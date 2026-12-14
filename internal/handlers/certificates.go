@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/obslog"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 	"github.com/skylab-kulubu/core-backend/internal/qr"
 )
 
@@ -29,7 +30,13 @@ func certError(c fiber.Ctx, err error) error {
 	var unavailable *certificate.UnavailableError
 	var eventTemplateExists *certificate.EventTemplateExistsError
 	var fontExists *certificate.FontExistsError
+	var owner *ownerteam.Error
 	switch {
+	case errors.As(err, &owner):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "owner_team_invalid",
+			fiber.Map{"reason": owner.Reason})
+	case errors.Is(err, ownerteam.ErrUnavailable):
+		return directoryUnavailable(c)
 	case errors.As(err, &fontExists):
 		return problemWithFields(c, fiber.StatusConflict, "Conflict", "Conflict", certificate.CodeFontExists,
 			fiber.Map{"fontId": fontExists.FontID})
