@@ -158,7 +158,11 @@ func eventError(c fiber.Ctx, err error) error {
 	}
 	var incomplete *event.IncompleteError
 	var inUse *event.FormInUseError
+	var owner *event.OwnerTeamError
 	switch {
+	case errors.As(err, &owner):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "event_owner_team_invalid",
+			fiber.Map{"reason": owner.Reason})
 	case errors.As(err, &incomplete):
 		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "event_incomplete",
 			fiber.Map{"missing": incomplete.Missing})
@@ -761,7 +765,7 @@ type copyBody struct {
 //	@Param			body	body		copyBody	true	"Kopyanın kimliği, adı, başlangıcı ve alınacak parçalar"
 //	@Success		200	{object}	event.Copied	"Aynı id ile yapılmış kopya"
 //	@Success		201	{object}	event.Copied	"Kopya oluşturuldu"
-//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; id, name ya da startDate eksik"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; id, name ya da startDate eksik; başka ekibe kopyada ownerTeam ekip değil (event_owner_team_invalid: reason)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kaynak ya da hedef ekipte yetki yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
@@ -825,7 +829,7 @@ func (h *EventHandler) statusChange(c fiber.Ctx, change func(ctx context.Context
 // Create is POST /v1/events.
 //
 //	@Summary		Etkinlik oluştur
-//	@Description	Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. ownerTeam bir ekibin kodudur (GET /owner-teams listesindekiler); boş ya da yönetim kökünün adı (YK, DK, ADMIN) kulübün kendi etkinliğidir; lider grubu, yönetim kökünün altındaki grup (ör. BASKAN) ya da bilinmeyen kod 400 event_owner_team_invalid. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				createEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -833,7 +837,7 @@ func (h *EventHandler) statusChange(c fiber.Ctx, change func(ctx context.Context
 //	@Produce		json
 //	@Param			body	body		eventBody	true	"Etkinlik"
 //	@Success		201	{object}	event.Event
-//	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz; ad ya da yer eksik, status, sertifika kuralı, feedbackMode ya da entryMode geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz; ad ya da yer eksik, status, sertifika kuralı, feedbackMode ya da entryMode geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Owner team'de oluşturma yetkisi yok; formun Forms'taki ekibinde değil (forms_access_denied); kapak görseli başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
 //	@Failure		409	{object}	openapi.Problem	"Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
@@ -869,7 +873,7 @@ func (h *EventHandler) Create(c fiber.Ctx) error {
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Param			body	body		eventPatchRequest	true	"Değişecek alanlar"
 //	@Success		200	{object}	event.Event
-//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği ya da yeni Owner team'i düzenleme yetkisi yok; Ortak düzenleyici kişi haklarının bitişini ileri alıyor (co_organizer_person_dates); formun Forms'taki ekibinde değil (forms_access_denied); görsel başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
@@ -911,7 +915,7 @@ func (h *EventHandler) Update(c fiber.Ctx) error {
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Param			body	body		eventPatchRequest	true	"Değişecek alanlar"
 //	@Success		200	{object}	event.Event
-//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği ya da yeni Owner team'i düzenleme yetkisi yok; Ortak düzenleyici kişi haklarının bitişini ileri alıyor (co_organizer_person_dates); formun Forms'taki ekibinde değil (forms_access_denied); görsel başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"

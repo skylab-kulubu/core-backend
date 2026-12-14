@@ -431,6 +431,9 @@ func (s *service) Create(ctx context.Context, p authz.Principal, in Event) (_ Ev
 	if in.FeedbackMode = feedbackMode(in.FeedbackMode); !in.FeedbackMode.Valid() || !validEntryMode(in.EntryMode) {
 		return Event{}, ErrInvalid
 	}
+	if in.OwnerTeam, err = s.ownerTeam(in.OwnerTeam); err != nil {
+		return Event{}, err
+	}
 	if !s.authz.Allow(p, resource(in.OwnerTeam), authz.Create) {
 		return Event{}, ErrForbidden
 	}
@@ -503,6 +506,13 @@ func (s *service) update(ctx context.Context, p authz.Principal, id uuid.UUID, b
 	}
 	in, err := build(existing)
 	if err != nil {
+		return Event{}, err
+	}
+	// A new Owner team is checked as a new Event's; the stored one is kept
+	// as it is, whatever the rule says of it now.
+	if strings.TrimSpace(in.OwnerTeam) == existing.OwnerTeam {
+		in.OwnerTeam = existing.OwnerTeam
+	} else if in.OwnerTeam, err = s.ownerTeam(in.OwnerTeam); err != nil {
 		return Event{}, err
 	}
 	// Moving the Event to another Owner team is the Owner team's: who may

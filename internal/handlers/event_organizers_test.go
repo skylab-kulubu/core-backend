@@ -264,3 +264,22 @@ func TestEventCoOrganizerPersonDatesHTTP(t *testing.T) {
 		t.Errorf("startDate null: %d %s", got.status, got.raw)
 	}
 }
+
+// An Owner team that is no Team is 400 event_owner_team_invalid naming why,
+// as a Co-organizer team is refused.
+func TestEventOwnerTeamRefusal(t *testing.T) {
+	t.Parallel()
+	svc := event.NewServiceWithOptions(event.NewMemoryStore(), authz.NewAuthorizer(authz.DefaultPolicy()), event.ServiceOptions{Teams: organizerTree{
+		"WEBLAB": "/UYELER/ARGE/WEBLAB", "BASKAN": "/UYELER/YK/BASKAN", "LIDERLER": "/UYELER/ARGE/WEBLAB/LIDERLER",
+	}})
+	app := organizersApp(t, yk(), svc)
+	for owner, reason := range map[string]string{"BASKAN": "privileged_team", "LIDERLER": "unknown_team"} {
+		got := organizersCall(t, app, fiber.MethodPost, "/v1/events", `{"name":"Hack","location":"YTÜ","ownerTeam":"`+owner+`"}`)
+		if got.status != fiber.StatusBadRequest || got.body["code"] != "event_owner_team_invalid" || got.body["reason"] != reason {
+			t.Fatalf("%s: %d %s", owner, got.status, got.raw)
+		}
+	}
+	if got := organizersCall(t, app, fiber.MethodPost, "/v1/events", `{"name":"Hack","location":"YTÜ","ownerTeam":"weblab"}`); got.status != fiber.StatusCreated || got.body["ownerTeam"] != "WEBLAB" {
+		t.Fatalf("WEBLAB: %d %s", got.status, got.raw)
+	}
+}
