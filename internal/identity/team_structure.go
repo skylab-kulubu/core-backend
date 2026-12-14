@@ -230,8 +230,9 @@ func (s *service) changeTeamCode(ctx context.Context, records teamcode.Records, 
 	if err := s.nameFree(ctx, records, scope, path, code, g.ID); err != nil {
 		return Group{}, err
 	}
-	if !sameCode && !s.names.Reserved(g.Name) {
-		if err := records.Retire(ctx, g.Name, g.ID, teamcode.ReasonRenamed); err != nil {
+	if old := strings.TrimSpace(g.Name); !sameCode && !s.names.Reserved(old) {
+		// Retired blanks aside, as the name a later Group asks for is.
+		if err := records.Retire(ctx, old, g.ID, teamcode.ReasonRenamed); err != nil {
 			return Group{}, err
 		}
 	}

@@ -523,8 +523,9 @@ func (s *service) renameGroup(ctx context.Context, records teamcode.Records, g G
 	if err := s.nameFree(ctx, records, checked, path, name, g.ID); err != nil {
 		return Group{}, err
 	}
-	if !sameCode && !s.names.Reserved(g.Name) {
-		if err := records.Retire(ctx, g.Name, g.ID, teamcode.ReasonRenamed); err != nil {
+	if !sameCode && !s.names.Reserved(old) {
+		// Retired blanks aside, as the name a later Group asks for is.
+		if err := records.Retire(ctx, old, g.ID, teamcode.ReasonRenamed); err != nil {
 			return Group{}, err
 		}
 	}

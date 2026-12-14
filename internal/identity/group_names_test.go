@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
@@ -257,6 +258,38 @@ func TestService_RenameRefusedWhileRecordsNameTheOldCode(t *testing.T) {
 			}
 			if retired := ledger.Retired(); after.Name != before.Name || len(retired) != 0 || slices.Contains(dir.Ops, "UpdateGroup") {
 				t.Fatalf("a refused rename changed something: %+v, retired %v, ops %v", after, retired, dir.Ops)
+			}
+		})
+	}
+}
+
+// A name from before the rule, with blanks around it, is retired blanks
+// aside on both renames (the Group's own and a Team code change): no Group
+// gets the code again, however it is asked for.
+func TestService_RenameRetiresTheOldCodeBlanksAside(t *testing.T) {
+	t.Parallel()
+	for _, route := range []string{"PATCH", "PUT code"} {
+		t.Run(route, func(t *testing.T) {
+			t.Parallel()
+			dir, ledger, svc := namesTree(t)
+			ctx := context.Background()
+			// The Team code route takes a Keycloak id only.
+			id := uuid.NewString()
+			dir.PutGroup(identity.Group{ID: id, Name: " BLANK ", Path: "/UYELER/ARGE/ BLANK "})
+			var err error
+			if route == "PATCH" {
+				_, err = svc.UpdateGroup(ctx, privileged(), id, "BLANKLAB", nil)
+			} else {
+				_, err = svc.ChangeTeamCode(ctx, privileged(), id, "BLANKLAB")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if retired := ledger.Retired(); len(retired) != 1 || retired["BLANK"] != teamcode.ReasonRenamed {
+				t.Fatalf("retired %q, want BLANK", retired)
+			}
+			if _, err := svc.CreateGroup(ctx, privileged(), "g-orga", "BLANK"); refusal(err) != teamcode.NameTaken {
+				t.Fatalf("the retired code given again: %v", err)
 			}
 		})
 	}
