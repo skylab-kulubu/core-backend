@@ -32,6 +32,7 @@ package openapi
 //	@scope.consent:audience:read			İzinli alıcı listesi ve yenileme isteği (SkyNotify)
 //	@scope.media:attach						Medyayı ürünün kaydına bağlama, adres sorgusu, okuma bağlantısı
 //	@scope.ticket:forms						Forms yanıtı bildirimi (eski)
+//	@scope.account-erasures:read			Silme olayındaki kişi ve adresleri (SkyNotify, Forms)
 //	@description							Uygulama izni (yalnız servis hesabı): Keycloak client credentials. The scopes are core client roles (resource_access.core.roles), not OAuth scopes. Only a service account's token (client_id = azp) is accepted; a person's token is refused whatever roles it holds (ADR-0101).
 
 //	@tag.name			Durum

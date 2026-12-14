@@ -283,6 +283,11 @@ type Deps struct {
 	// /v1/members/yk and GET /v1/members 503.
 	ClubMembers *identity.ClubMembers
 
+	// AccountErasureClaims answers a service's claim check of an erasure
+	// event (docs/account-erasure-command.md §12). Nil answers GET
+	// /v1/account-erasures/{request_id} 503.
+	AccountErasureClaims handlers.AccountErasureClaimSource
+
 	// TrackingWithdrawalMetrics are the tracking withdrawals' counters and
 	// backlog (docs/communication-preferences.md, "Tracking"), served on
 	// /v1/metrics. Nil leaves them out.
@@ -644,6 +649,11 @@ func New(deps Deps) *fiber.App {
 	app.Post("/v1/consents/lookup", consentsLimit, consents.Lookup)
 	app.Get("/v1/consents/audience", consentsLimit, consents.Audience)
 	app.Post("/v1/consents/renewal-requests", consentsLimit, consents.RequestRenewal)
+	// SkyNotify's and Forms' service accounts with account-erasures:read:
+	// the person and addresses of an erasure event, the claim check
+	// (docs/account-erasure-command.md §12).
+	app.Get(handlers.AccountErasureClaimPath, handlers.LimitServiceClient(handlers.AccountErasureClaimsPerClientMinute, "erasure_rate_limited"),
+		handlers.NewAccountErasureClaimHandler(deps.AccountErasureClaims).Get)
 	// SkyNotify's service account with audience:read: who a News send goes
 	// to (docs/news-audience.md).
 	app.Post("/v1/audiences/resolve", handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "audience_resolve_rate_limited"),

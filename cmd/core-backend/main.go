@@ -1598,6 +1598,10 @@ func main() {
 	if shellDir == nil {
 		log.Print("apps launcher: Keycloak is not configured: only the apps everyone opens are answered")
 	}
+	// The claim check of an erasure event (docs/account-erasure-command.md
+	// §12): the person's addresses come from the saga's own source, read
+	// afresh for every call and kept nowhere.
+	erasureClaims := account.NewErasureClaims(users, account.NewErasureAddresses(identity.NewAccountIdentity(dir), users))
 	app := httpx.New(httpx.Deps{
 		Observability: obs.NewHTTP(obs.HTTPOptions{}),
 		Users:         user.NewService(users, dir),
@@ -1680,6 +1684,7 @@ func main() {
 		Audience:                  newsAudience,
 		Recipients:                recipients,
 		ClubMembers:               clubMembers,
+		AccountErasureClaims:      erasureClaims,
 		TrackingWithdrawalMetrics: communicationPreferenceMetrics{communicationPreferences},
 		OutboxMetrics:             outboxGauges,
 		Readiness:                 readiness,

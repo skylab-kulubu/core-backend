@@ -314,3 +314,53 @@ func TestPostgresRecordOperatorErasureStepKeepsAnExistingCheckpoint(t *testing.T
 		t.Fatalf("request = %+v err=%v", again, err)
 	}
 }
+
+// The claim check's state of a request: whose it is, whether the asking
+// service's step is checkpointed and whether it is finished. No request is
+// dispatched while core publishes no erasure event.
+func TestPostgresErasureClaimState(t *testing.T) {
+	pool := testpostgres.Start(t)
+	ctx := context.Background()
+	if err := migrate.Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	store := user.NewPostgresStore(pool)
+	if _, err := store.ErasureClaimState(ctx, uuid.New(), user.DeletionStepEraseSkyNotify); !errors.Is(err, user.ErrNotFound) {
+		t.Fatalf("unknown request error = %v", err)
+	}
+	subjectID := uuid.New()
+	if _, _, err := user.NewService(store).Ensure(ctx, subjectID, user.Profile{Email: "claim@example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	request, err := store.RequestDeletion(ctx, subjectID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkDeletionPlatformBlocked(ctx, request.ID, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	state, err := store.ErasureClaimState(ctx, request.ID, user.DeletionStepEraseSkyNotify)
+	if err != nil || state != (user.ErasureClaimState{SubjectID: subjectID}) {
+		t.Fatalf("open request state = %+v err=%v", state, err)
+	}
+	claimed, ok, err := store.ClaimDeletionRequest(ctx, request.NextAttemptAt, time.Minute)
+	if err != nil || !ok {
+		t.Fatalf("claim ok=%v err=%v", ok, err)
+	}
+	at := request.NextAttemptAt.Truncate(time.Microsecond)
+	if err := store.CompleteServiceErasureStep(ctx, request.ID, *claimed.LeaseToken, user.DeletionStepEraseSkyNotify, at, map[string]int64{"recipients_deleted": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := store.ErasureClaimState(ctx, request.ID, user.DeletionStepEraseSkyNotify); err != nil || !state.StepCompleted || state.Finished || state.Dispatched {
+		t.Fatalf("checkpointed step state = %+v err=%v", state, err)
+	}
+	if state, err := store.ErasureClaimState(ctx, request.ID, user.DeletionStepEraseForms); err != nil || state.StepCompleted {
+		t.Fatalf("other step state = %+v err=%v", state, err)
+	}
+	if err := store.CompleteDeletionRequest(ctx, request.ID, *claimed.LeaseToken, at); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := store.ErasureClaimState(ctx, request.ID, user.DeletionStepEraseForms); err != nil || !state.Finished || state.SubjectID != subjectID {
+		t.Fatalf("finished request state = %+v err=%v", state, err)
+	}
+}
