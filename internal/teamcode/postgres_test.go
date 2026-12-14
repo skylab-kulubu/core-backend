@@ -65,8 +65,11 @@ func TestPostgresLedgerHeld(t *testing.T) {
 	exec(t, pool, `INSERT INTO retired_team_codes (code, reason) VALUES ('OLDTEAM', 'seeded')`)
 	// An Event's Co-organizer team names its code too (docs/co-organizers.md).
 	exec(t, pool, `INSERT INTO event_co_organizers (event_id, team_code, management, visibility) VALUES ($1, 'CoTeam', 'leaders', 'helper')`, event)
+	// A team's certificate font names its code too; the club's ('') none.
+	fontMedia(t, pool, "FontTeam")
+	fontMedia(t, pool, "")
 
-	for _, code := range []string{"EVENTTEAM", "eventteam", "CERTTEAM", "TEMPLATETEAM", "BOUNDTEAM", "OLDTEAM", "oldteam", "COTEAM"} {
+	for _, code := range []string{"EVENTTEAM", "eventteam", "CERTTEAM", "TEMPLATETEAM", "BOUNDTEAM", "OLDTEAM", "oldteam", "COTEAM", "FONTTEAM"} {
 		if !held(t, ledger, code) {
 			t.Errorf("%s is not held", code)
 		}
@@ -85,6 +88,7 @@ func TestPostgresLedgerHeld(t *testing.T) {
 		"TEMPLATETEAM": {teamcode.RecordEvent, teamcode.RecordCertificateTemplate},
 		"BOUNDTEAM":    {teamcode.RecordTemplateBinding},
 		"coteam":       {teamcode.RecordEventCoOrganizer},
+		"fontteam":     {teamcode.RecordCertificateFont},
 		"OLDTEAM":      nil,
 		"EVENTSCOPE":   nil,
 	} {
@@ -92,6 +96,17 @@ func TestPostgresLedgerHeld(t *testing.T) {
 			t.Errorf("References(%s) = %v, want %v", code, got, want)
 		}
 	}
+}
+
+// fontMedia puts a certificate font of team (with its WOFF2 Media) in the
+// database.
+func fontMedia(t *testing.T, pool *pgxpool.Pool, team string) {
+	t.Helper()
+	media := uuid.New()
+	exec(t, pool, `INSERT INTO media (id, file_name, file_type, file_url, file_size, kind, purpose, status)
+		VALUES ($1, 'f.woff2', 'font/woff2', $2, 8, 'FILE', 'certificate_font', 'pending')`, media, "files/"+media.String())
+	exec(t, pool, `INSERT INTO certificate_fonts (id, owner_team, family, weight, style, media_id) VALUES ($1, $2, 'Inter', 700, 'normal', $3)`,
+		uuid.New(), team, media)
 }
 
 func references(t *testing.T, ledger teamcode.Ledger, code string) []string {
@@ -431,6 +446,8 @@ func TestPostgresLedgerSeedRetired(t *testing.T) {
 	exec(t, pool, `INSERT INTO certificate_template_bindings (id, scope, scope_key, template_id) VALUES ($1, 'event', 'EVENTSCOPE', $2)`, uuid.New(), template)
 	exec(t, pool, `INSERT INTO retired_team_codes (code, reason) VALUES ('Old', 'renamed')`)
 	exec(t, pool, `INSERT INTO event_co_organizers (event_id, team_code, management, visibility) VALUES ($1, 'WEBLAB', 'members', 'co_organizer')`, event)
+	fontMedia(t, pool, " WEBLAB")
+	fontMedia(t, pool, "")
 
 	records, err := ledger.RecordCodes(ctx)
 	if err != nil {
@@ -438,7 +455,7 @@ func TestPostgresLedgerSeedRetired(t *testing.T) {
 	}
 	want := map[string][]string{
 		"GONE":   {teamcode.RecordEvent, teamcode.RecordCertificate},
-		"WEBLAB": {teamcode.RecordCertificateTemplate, teamcode.RecordEventCoOrganizer},
+		"WEBLAB": {teamcode.RecordCertificateTemplate, teamcode.RecordEventCoOrganizer, teamcode.RecordCertificateFont},
 		"OLD":    {teamcode.RecordTemplateBinding},
 	}
 	if len(records) != len(want) {
