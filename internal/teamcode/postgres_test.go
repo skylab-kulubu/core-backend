@@ -79,6 +79,14 @@ func TestPostgresLedgerHeld(t *testing.T) {
 			t.Errorf("%s is held", code)
 		}
 	}
+	// A record's code and the code asked for compare blanks aside.
+	exec(t, pool, `INSERT INTO events (id, name, location, owner_team) VALUES ($1, 'Pad', 'YTÜ', ' PADTEAM ')`, uuid.New())
+	if !held(t, ledger, "PADTEAM") || !held(t, ledger, " padteam") {
+		t.Error("a code with blanks around it in a record is not held")
+	}
+	if got := references(t, ledger, "padteam "); !slices.Equal(got, []string{teamcode.RecordEvent}) {
+		t.Errorf("References(padteam) = %v", got)
+	}
 	// References names the kinds of record that hold a code, never a
 	// record's id, and leaves retired codes out.
 	exec(t, pool, `INSERT INTO events (id, name, location, owner_team) VALUES ($1, 'Jam', 'YTÜ', 'templateteam')`, uuid.New())

@@ -459,6 +459,9 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || name == strings.TrimSpace(g.Name) {
+		// Attributes only, without the lock: no name is sent, so the one
+		// Keycloak has stays, even if a rename landed since g was read.
+		g.Name = ""
 		return s.dir.UpdateGroup(ctx, g)
 	}
 	// A new name is a new path for the Group and everything under it;

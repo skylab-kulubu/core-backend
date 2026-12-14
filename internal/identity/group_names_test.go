@@ -295,6 +295,58 @@ func TestService_RenameRetiresTheOldCodeBlanksAside(t *testing.T) {
 	}
 }
 
+// renamedBeforeWrite is a directory where another rename lands between a
+// write's read of the Group and its write: the rename that held the lock
+// while an attribute write, which takes none, read the Group.
+type renamedBeforeWrite struct {
+	*identity.Memory
+	once   sync.Once
+	before func()
+}
+
+func (d *renamedBeforeWrite) UpdateGroup(ctx context.Context, g identity.Group) (identity.Group, error) {
+	d.once.Do(d.before)
+	return d.Memory.UpdateGroup(ctx, g)
+}
+
+// A write of attributes only (the Group's PATCH with its own name, a Team's
+// settings) sends no name: a rename that landed since it read the Group
+// stays, rather than being turned back to the name it read.
+func TestService_AttributeWritesKeepARenameThatLandedMeanwhile(t *testing.T) {
+	t.Parallel()
+	members := identity.CompetitionManagersMembers
+	for name, write := range map[string]func(identity.Service) error{
+		"PATCH with its own name": func(svc identity.Service) error {
+			_, err := svc.UpdateGroup(context.Background(), privileged(), "g-skysec", "SKYSEC", map[string]string{"public_listing": "false"})
+			return err
+		},
+		"PATCH without a name": func(svc identity.Service) error {
+			_, err := svc.UpdateGroup(context.Background(), privileged(), "g-skysec", "", map[string]string{"public_listing": "false"})
+			return err
+		},
+		"Team settings": func(svc identity.Service) error {
+			_, err := svc.SetTeamSettings(context.Background(), privileged(), "g-skysec", identity.TeamSettingsChange{CompetitionManagers: &members})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			mem, _, _ := namesTree(t)
+			dir := &renamedBeforeWrite{Memory: mem, before: func() {
+				mem.PutGroup(identity.Group{ID: "g-skysec", Name: "SKYSEC2", Path: "/UYELER/ARGE/SKYSEC2"})
+			}}
+			svc := identity.NewServiceWithOptions(dir, user.NewMemoryStore(), authz.NewAuthorizer(authz.DefaultPolicy()), identity.Options{TeamCodes: teamcode.NewMemoryLedger()})
+			if err := write(svc); err != nil {
+				t.Fatal(err)
+			}
+			after, _ := mem.GetGroup(context.Background(), "g-skysec")
+			if after.Name != "SKYSEC2" || after.Path != "/UYELER/ARGE/SKYSEC2" {
+				t.Fatalf("the rename was turned back: %+v", after)
+			}
+		})
+	}
+}
+
 // renamedMeanwhile is a Ledger whose lock, when first taken, lets another
 // rename land first: the one that held the lock while this one waited.
 type renamedMeanwhile struct {

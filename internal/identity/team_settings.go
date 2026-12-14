@@ -209,6 +209,10 @@ func (s *service) SetTeamSettings(ctx context.Context, p authz.Principal, groupR
 		}
 		change.writeTo(attrs)
 		g.Attributes = attrs
+		// Attributes only: no name is sent, so the one Keycloak has stays,
+		// even if a rename landed since g was read (a Privileged write
+		// takes no lock).
+		g.Name = ""
 		updated, err := s.dir.UpdateGroup(ctx, g)
 		if err != nil {
 			return TeamSettings{}, err

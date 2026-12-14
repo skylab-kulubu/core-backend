@@ -443,8 +443,8 @@ func TestGroupDeleteTeamSubtreeChangedBetweenTransactions(t *testing.T) {
 // checked against core's records and retired blanks aside when a Team goes
 // with its Sub-team: no Group gets the codes again.
 func TestGroupDeleteTeamCodesBlanksAside(t *testing.T) {
-	for _, held := range []bool{false, true} {
-		t.Run(map[bool]string{false: "retired", true: "named by a record"}[held], func(t *testing.T) {
+	for _, held := range []string{"", "BACK", "FRONT"} {
+		t.Run("named: "+held, func(t *testing.T) {
 			dir, _, ledger, audit := deleteTree(t)
 			for _, g := range []Group{
 				{ID: uuid.NewString(), Name: "UYELER", Path: "/UYELER"},
@@ -456,15 +456,15 @@ func TestGroupDeleteTeamCodesBlanksAside(t *testing.T) {
 			team := Group{ID: uuid.NewString(), Name: " FRONT ", Path: "/UYELER/ARGE/WEBLAB/ FRONT "}
 			dir.PutGroup(team)
 			dir.PutGroup(Group{ID: uuid.NewString(), Name: " BACK", Path: team.Path + "/ BACK"})
-			if held {
-				ledger.Hold("BACK")
+			if held != "" {
+				ledger.Hold(held)
 			}
 			p := deletePrincipal()
 			svc := deleteServiceOn(dir, ledger, audit)
 			err := svc.DeleteGroup(deleteContext(p), p, team.ID)
-			if held {
+			if held != "" {
 				if deleteCode(err) != "code_in_use" || len(ledger.Retired()) != 0 {
-					t.Fatalf("a Sub-team's code a record names: %v, retired %v", err, ledger.Retired())
+					t.Fatalf("a code a record names: %v, retired %v", err, ledger.Retired())
 				}
 				return
 			}
@@ -476,6 +476,32 @@ func TestGroupDeleteTeamCodesBlanksAside(t *testing.T) {
 			}
 			if _, err := svc.CreateGroup(deleteContext(p), p, "", "BACK"); err == nil {
 				t.Fatal("a deleted code was given again")
+			}
+		})
+	}
+}
+
+// An empty leaf named before the rule, with blanks around its name, is
+// checked against core's records and retired blanks aside.
+func TestGroupDeleteLeafCodeBlanksAside(t *testing.T) {
+	for _, held := range []bool{false, true} {
+		t.Run(map[bool]string{false: "retired", true: "named by a record"}[held], func(t *testing.T) {
+			dir, _, ledger, audit := deleteTree(t)
+			leaf := Group{ID: uuid.NewString(), Name: " LEAFLAB ", Path: "/ LEAFLAB "}
+			dir.PutGroup(leaf)
+			if held {
+				ledger.HoldAs(teamcode.RecordCertificate, "LEAFLAB")
+			}
+			p := deletePrincipal()
+			err := deleteService(dir, ledger, audit).DeleteGroup(deleteContext(p), p, leaf.ID)
+			if held {
+				if deleteCode(err) != "code_in_use" || len(ledger.Retired()) != 0 {
+					t.Fatalf("a code a record names: %v, retired %v", err, ledger.Retired())
+				}
+				return
+			}
+			if r := ledger.Retired(); err != nil || len(r) != 1 || r["LEAFLAB"] != teamcode.ReasonDeleted {
+				t.Fatalf("delete: %v, retired %q", err, r)
 			}
 		})
 	}

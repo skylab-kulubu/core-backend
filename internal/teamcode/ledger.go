@@ -2,6 +2,7 @@ package teamcode
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 )
@@ -30,13 +31,14 @@ type Ledger interface {
 
 // Records are the codes core's own records hold.
 type Records interface {
-	// Held reports whether an Owner team record of core (an Event, a
+	// Held reports, blanks aside, whether an Owner team record of core (an Event, a
 	// certificate, a certificate template or its Owner team binding, an
 	// Event's Co-organizer team, a certificate font) or a retired code holds
 	// code, compared without case.
 	Held(ctx context.Context, code string) (bool, error)
 	// References are the kinds of Owner team record of core that hold
-	// code (RecordEvent, …, in that order), compared without case; none is
+	// code (RecordEvent, …, in that order), compared without case and
+	// blanks aside; none is
 	// nil. Retired codes are left out: deleting a Group may be retried
 	// after its code was durably retired. A kind, never a record's id.
 	References(ctx context.Context, code string) ([]string, error)
@@ -88,7 +90,7 @@ func (l *MemoryLedger) HoldAs(kind string, codes ...string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, code := range codes {
-		key := strings.ToLower(code)
+		key := strings.ToLower(strings.TrimSpace(code))
 		if l.held[key] == nil {
 			l.held[key] = map[string]bool{}
 		}
@@ -132,6 +134,7 @@ type memoryRecords struct {
 }
 
 func (r *memoryRecords) Held(_ context.Context, code string) (bool, error) {
+	code = strings.TrimSpace(code)
 	r.ledger.mu.Lock()
 	defer r.ledger.mu.Unlock()
 	if len(r.ledger.held[strings.ToLower(code)]) > 0 {
@@ -151,6 +154,7 @@ func (r *memoryRecords) Held(_ context.Context, code string) (bool, error) {
 }
 
 func (r *memoryRecords) References(_ context.Context, code string) ([]string, error) {
+	code = strings.TrimSpace(code)
 	r.ledger.mu.Lock()
 	defer r.ledger.mu.Unlock()
 	var out []string
@@ -163,6 +167,10 @@ func (r *memoryRecords) References(_ context.Context, code string) ([]string, er
 }
 
 func (r *memoryRecords) Retire(_ context.Context, code, _, reason string) error {
-	r.retired[strings.TrimSpace(code)] = reason
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return errors.New("teamcode: retire: no code")
+	}
+	r.retired[code] = reason
 	return nil
 }
