@@ -521,6 +521,10 @@ func New(deps Deps) *fiber.App {
 	}
 	app.Get("/v1/ready", serveReady(deps))
 	app.Get("/v1/go/:alias/qr", urls.QR)
+	// skyl.app's files for the mobile app (docs/app-links.md), ahead of
+	// /v1/go/:alias/:channel, which would take them for a link.
+	app.Get(handlers.AppLinksApplePath, handlers.AppLinksApple)
+	app.Get(handlers.AppLinksAndroidPath, handlers.AppLinksAndroid)
 	if certs != nil {
 		// These routes are unauthenticated, so the budget has to follow the
 		// person holding the certificate link (perClientLimit).

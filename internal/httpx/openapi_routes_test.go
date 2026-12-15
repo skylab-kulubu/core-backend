@@ -31,12 +31,15 @@ import (
 )
 
 // hiddenFromOpenAPI are the routes the API reference leaves out on purpose
-// (ADR-0102): Prometheus' metrics, internal only; and skyl.app's bare root,
+// (ADR-0102): Prometheus' metrics, internal only; skyl.app's bare root,
 // which only the short-link host reaches (api.yildizskylab.com/ is the API
-// reference itself).
+// reference itself); and skyl.app's files for the mobile app, which only the
+// phones read (docs/app-links.md).
 var hiddenFromOpenAPI = map[string]bool{
 	"GET /v1/metrics": true,
 	"GET /":           true,
+	"GET /v1/go/.well-known/apple-app-site-association": true,
+	"GET /v1/go/.well-known/assetlinks.json":            true,
 }
 
 // unusedRaffles is never called: the app is only read for its routes.
