@@ -5607,7 +5607,7 @@
                         "uniqueItems": false
                     },
                     "incomplete": {
-                        "description": "Incomplete are the covered published Events the caller may edit that\nrun now or start today or tomorrow and lack a place, a form or a\nSession.",
+                        "description": "Incomplete are the covered published Events the caller may edit that\nrun now or start today or tomorrow and lack a place, a form (none\nis missing beside an external registration link) or a Session.",
                         "items": {
                             "$ref": "#/components/schemas/dashboard.IncompleteEvent"
                         },

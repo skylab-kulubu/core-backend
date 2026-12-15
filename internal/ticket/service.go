@@ -1736,16 +1736,17 @@ func (s *service) checkInMemberByEmail(ctx context.Context, sessionID, eventID u
 }
 
 // registrationLink is where to register for ev while it takes
-// registrations: its form, else its external registration link; "" once
-// registration has closed.
+// registrations: its external registration link, else its form, the order
+// every "Kayıt ol" follows (docs/attendee-import.md); "" once registration
+// has closed.
 func registrationLink(ev event.Event) string {
 	if !ev.RegistrationOpen {
 		return ""
 	}
-	if ev.FormURL != "" {
-		return ev.FormURL
+	if ev.ExternalRegistrationURL != "" {
+		return ev.ExternalRegistrationURL
 	}
-	return ev.ExternalRegistrationURL
+	return ev.FormURL
 }
 
 // admitDoorQR applies a self check-in mode (GUEST_SELF_CHECKIN_MODE for

@@ -51,9 +51,10 @@ carries only ids, the status and the outcome, never who answered.
 A form does not close the Event's other ways in: no way to register looks
 at `formUrl`, `extraFormUrls` or `externalRegistrationUrl`. Core reads them
 to tie Forms' answers to the Event (the forms), to show someone without a
-Ticket at the guest self check-in where to register (`formUrl`, else
-`externalRegistrationUrl`, [guest-self-check-in.md](guest-self-check-in.md))
-and to say on the dashboard whether the Event has a form.
+Ticket at the guest self check-in where to register
+(`externalRegistrationUrl`, else `formUrl`,
+[guest-self-check-in.md](guest-self-check-in.md)) and to say on the
+dashboard whether the Event has a form, or lacks any of them.
 
 - **Member apply** (`POST /v1/events/{eventId}/applications/me`, the app's
   "Katıl") writes the Ticket at once on an Event with a form too, by the

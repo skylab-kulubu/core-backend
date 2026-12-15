@@ -103,8 +103,8 @@ type GuestCheckIn struct {
 }
 
 // GuestNotFoundError is a self check-in that found no Ticket: ErrNotFound,
-// with where to register while the Event takes registrations (its form,
-// or its external registration link). The page shows the link.
+// with where to register while the Event takes registrations (its
+// external registration link, else its form). The page shows the link.
 type GuestNotFoundError struct {
 	RegistrationURL string
 }

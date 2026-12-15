@@ -29,7 +29,8 @@ without one leaves the field out. A copy of the Event does not take it: a
 new form for each Event, as the Skyforms form (event-copy.md).
 
 The link and a Skyforms form may both be set; a "Kayıt ol" goes to the link
-when there is one. (The site's event cards are CMS entries with a link of
+when there is one, and so does the guest self check-in's `registrationUrl`
+([guest-self-check-in.md](guest-self-check-in.md)). (The site's event cards are CMS entries with a link of
 their own and do not read core's Events, 2026-11-25.)
 
 ## The attendee import
