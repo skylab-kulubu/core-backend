@@ -27,6 +27,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/clamd"
+	"github.com/skylab-kulubu/core-backend/internal/clientconfig"
 	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
@@ -63,6 +64,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 	"github.com/skylab-kulubu/core-backend/internal/season"
@@ -326,6 +328,12 @@ func main() {
 	// The apps launcher's catalogue (docs/shell.md): one that does not
 	// read stops startup.
 	shellCatalogue, err := shell.LoadCatalogue()
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// The mobile app's configuration (docs/client-config.md): one that does
+	// not read stops startup.
+	clientConfig, err := clientconfig.Load()
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -1246,6 +1254,7 @@ func main() {
 		MailPDF:          certificatePDFAttachment,
 		PDFTools:         pdfTools,
 		Uploads:          mediaSvc,
+		OwnerTeams:       ownerteam.New(teamTree, authzPolicy),
 	})
 	worker("certificate issuance worker", certificate.MaintainIssuance(workers, certSvc, 2*time.Second, 10, func(err error) {
 		log.Printf("certificate issuance worker: %v", err)
@@ -1662,6 +1671,7 @@ func main() {
 		Authz:                     az,
 		EditableSites:             editableSites,
 		Shell:                     shellLauncher,
+		ClientConfig:              &clientConfig,
 		ShellProfiles:             users,
 		ManagedTeams:              delegation,
 		AttendanceMail:            tickets,

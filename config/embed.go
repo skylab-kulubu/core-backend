@@ -31,3 +31,11 @@ var NewsSurfaces []byte
 //
 //go:embed shell-apps.json
 var ShellApps []byte
+
+// ClientConfig is the mobile app's configuration (client-config.json,
+// docs/client-config.md): the oldest build that may go on and the newest
+// in the stores, per platform, the store addresses and the app's flags.
+// Core checks it at startup (clientconfig.Load).
+//
+//go:embed client-config.json
+var ClientConfig []byte

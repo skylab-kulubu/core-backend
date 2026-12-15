@@ -154,7 +154,7 @@ func (s *service) checkGroupDelete(ctx context.Context, original Group, records 
 		}
 	}
 	path := strings.ToUpper(g.Path)
-	if s.names.Reserved(g.Name) || path == authz.RolesRoot || strings.HasPrefix(path, authz.RolesRoot+"/") ||
+	if s.names.Reserved(strings.TrimSpace(g.Name)) || path == authz.RolesRoot || strings.HasPrefix(path, authz.RolesRoot+"/") ||
 		(strings.HasPrefix(path, "/UYELER/") && strings.Count(path, "/") < 3) {
 		return Group{}, nil, deleteRefused(http.StatusForbidden, "group_delete_protected", "Structural, role and Leader Groups cannot be deleted here.")
 	}
@@ -223,7 +223,7 @@ func (s *service) checkGroupDelete(ctx context.Context, original Group, records 
 		if len(kinds) > 0 {
 			return Group{}, nil, &GroupDeleteError{Status: http.StatusConflict, Code: "code_in_use", Detail: "Core records still reference this Group's code.", Records: kinds}
 		}
-		return g, []string{g.Name}, nil
+		return g, []string{strings.TrimSpace(g.Name)}, nil
 	}
 	codes, err := s.checkTeamSubtree(ctx, g, records)
 	if err != nil {
@@ -246,7 +246,7 @@ func (s *service) checkTeamSubtree(ctx context.Context, g Group, records teamcod
 		return nil, err
 	}
 	members := 0
-	codes := []string{g.Name}
+	codes := []string{strings.TrimSpace(g.Name)}
 	for _, group := range append([]Group{g}, below...) {
 		if group.ID != g.ID {
 			if _, _, ok := authz.TeamOf(group.Path, s.privilegedRoots, authz.DefaultPolicy().LeaderSubgroups); !ok {
@@ -266,8 +266,10 @@ func (s *service) checkTeamSubtree(ctx context.Context, g Group, records teamcod
 			if len(roles) != 0 {
 				return nil, deleteRefused(http.StatusForbidden, "group_delete_protected", "Remove the role mappings of the Groups under it before deleting it.")
 			}
-			if !s.names.Reserved(group.Name) {
-				codes = append(codes, group.Name)
+			// Blanks aside: a name from before the Team code rule may
+			// carry them, and the records and retired codes do not.
+			if code := strings.TrimSpace(group.Name); !s.names.Reserved(code) {
+				codes = append(codes, code)
 			}
 		}
 		people, err := s.dir.Members(ctx, group.ID)

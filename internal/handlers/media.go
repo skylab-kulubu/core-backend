@@ -347,6 +347,7 @@ func (h *MediaHandler) List(c fiber.Ctx) error {
 //	@Failure		404	{object}	openapi.Problem	"Medya yok"
 //	@Failure		409	{object}	openapi.Problem	"Dosyası silinmekte"
 //	@Failure		410	{object}	openapi.Problem	"Dosyası silinmiş"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/media/{id}/restore [post]
 func (h *MediaHandler) Restore(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -378,6 +379,7 @@ func (h *MediaHandler) Restore(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Medya yönetme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Medya yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/media/{id} [delete]
 func (h *MediaHandler) Delete(c fiber.Ctx) error {
 	p, err := caller(c)

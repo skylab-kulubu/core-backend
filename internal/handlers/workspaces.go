@@ -198,6 +198,7 @@ func (h *WorkspaceHandler) ListSeries(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meeting-series [post]
 func (h *WorkspaceHandler) CreateSeries(c fiber.Ctx) error {
@@ -233,6 +234,7 @@ func (h *WorkspaceHandler) CreateSeries(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Seriyi ya da yeni kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Seri yok, arşivde, kimlik geçersiz ya da okunamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meeting-series/{seriesId} [patch]
 func (h *WorkspaceHandler) UpdateSeries(c fiber.Ctx) error {
@@ -269,6 +271,7 @@ func (h *WorkspaceHandler) UpdateSeries(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Seriyi yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Seri yok, arşivde, kimlik geçersiz ya da okunamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meeting-series/{seriesId} [delete]
 func (h *WorkspaceHandler) ArchiveSeries(c fiber.Ctx) error {
@@ -375,6 +378,7 @@ func (h *WorkspaceHandler) ListMeetings(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meetings [post]
 func (h *WorkspaceHandler) CreateMeeting(c fiber.Ctx) error {
@@ -453,6 +457,7 @@ func (h *WorkspaceHandler) GetMeeting(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı ya da yeni kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Toplantı değiştirilemez (meeting_not_editable)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId} [patch]
 func (h *WorkspaceHandler) UpdateMeeting(c fiber.Ctx) error {
@@ -486,6 +491,7 @@ func (h *WorkspaceHandler) UpdateMeeting(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Toplantı yok, arşivde, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Toplantı planlı değil (meeting_not_scheduled)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/cancel [post]
 func (h *WorkspaceHandler) CancelMeeting(c fiber.Ctx) error {
@@ -515,6 +521,7 @@ func (h *WorkspaceHandler) CancelMeeting(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Toplantı yok, arşivde, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Toplantı iptal edilmemiş (meeting_not_cancelled) ya da araya değişiklik girdi (meeting_not_scheduled)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/restore [post]
 func (h *WorkspaceHandler) RestoreMeeting(c fiber.Ctx) error {
@@ -546,6 +553,7 @@ func (h *WorkspaceHandler) RestoreMeeting(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Servis hesabı ya da kişi toplantının kapsamında değil (not_in_scope)"
 //	@Failure		404	{object}	openapi.Problem	"TEAM_WORKSPACE off (rota yok)"
 //	@Failure		409	{object}	openapi.Problem	"Toplantının yoklaması kapandı (meeting_closed), hesap silinmekte (not_expected) ya da kod iki toplantıda açık (ambiguous; options)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Kod geçersiz (code_invalid) ya da eski dilimin kodu (code_expired)"
 //	@Failure		429	{object}	openapi.Problem	"Son on dakikada beş yanlış kod (rate_limited; retryAfterSeconds)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
@@ -581,6 +589,7 @@ func (h *WorkspaceHandler) CheckIn(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Toplantı planlı değil (meeting_not_scheduled) ya da henüz erken (attendance_not_yet)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/open [post]
 func (h *WorkspaceHandler) OpenAttendance(c fiber.Ctx) error {
@@ -610,6 +619,7 @@ func (h *WorkspaceHandler) OpenAttendance(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Yoklama açık değil (meeting_not_open)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/close [post]
 func (h *WorkspaceHandler) CloseAttendance(c fiber.Ctx) error {
@@ -732,6 +742,7 @@ type markBody struct {
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Yoklama açık ya da kapalı değil (meeting_not_open) ya da kişi beklenmiyor (not_expected)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/attendance/{userId} [put]
 func (h *WorkspaceHandler) Mark(c fiber.Ctx) error {
@@ -776,6 +787,7 @@ type noticeBody struct {
 //	@Failure		403	{object}	openapi.Problem	"Kişi toplantının kapsamında değil, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Toplantının yoklaması kapandı ya da toplantı iptal (meeting_not_editable)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/absence-notice [put]
 func (h *WorkspaceHandler) PutNotice(c fiber.Ctx) error {
@@ -784,7 +796,7 @@ func (h *WorkspaceHandler) PutNotice(c fiber.Ctx) error {
 		return err
 	}
 	var body noticeBody
-	if len(bytes.TrimSpace(c.Body())) > 0 {
+	if len(bytes.TrimSpace(requestBody(c))) > 0 {
 		if err := decodeStrict(c.Body(), &body); err != nil {
 			return problem(c, fiber.StatusBadRequest, "Bad Request")
 		}
@@ -811,6 +823,7 @@ func (h *WorkspaceHandler) PutNotice(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Kişi toplantının kapsamında değil, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Mazeret yok, toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Toplantının yoklaması kapandı ya da toplantı iptal (meeting_not_editable)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/absence-notice [delete]
 func (h *WorkspaceHandler) DeleteNotice(c fiber.Ctx) error {

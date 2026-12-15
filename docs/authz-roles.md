@@ -53,7 +53,7 @@ The names are a contract with Keycloak: the role list in e-skylab-keycloak's rec
 
 | Role (`core`) | Check sites (`internal/authz/authorizer.go`) | Requests behind them (examples) |
 |---|---|---|
-| `event:manage` | `allowEvent`: Create, Update, Delete of `TypeEvent`, `TypeEventDay`, `TypeSession` for every Owner team and none; `Assign` (door staff; also the Owner team's Leaders, [co-organizers.md](co-organizers.md)) | `POST/PUT/DELETE /v1/events…`, `/v1/event-days…`, `/v1/sessions…`; Event media uploads (upload rule `event_editor`); Guest apply trust (Event update) |
+| `event:manage` | `allowEvent`: Create, Update, Delete of `TypeEvent`, `TypeEventDay`, `TypeSession` for every Owner team and none; `Assign` (door staff; also the Owner team's Leaders, [co-organizers.md](co-organizers.md)) | `POST/PUT/DELETE /v1/events…`, `/v1/event-days…`, `/v1/sessions…`; Event media uploads (upload rule `event_editor`); Guest apply trust (Event update); `GET /v1/owner-teams` (the Owner team pickers: also a Team's Leader, a member where the Event permission table lets members create, and `groups:manage` or a Privileged reader; [co-organizers.md](co-organizers.md#the-owner-team)) |
 | `season:manage` | `Allow` `TypeSeason`: every action but Read | `POST/PUT/DELETE /v1/seasons…`, restore, archived Seasons (assigning an Event to a Season is the Event update decision) |
 | `ticket:manage` | `allowTicket`: Read and Assign | `GET /v1/events/{id}/tickets`, `GET /v1/events/{id}/assignable-users`, `POST …/applications/users/{id}`, dashboard summary scope, Guest apply trust (Ticket assign) |
 | `ticket:validate` | `allowDoorCheckIn` (`Validate`) | door check-in routes, guest door QR (`/v1/sessions/{id}/door-qr`), `POST /v1/skypass/verify`, `GET /v1/skypass/card` |
@@ -63,7 +63,7 @@ The names are a contract with Keycloak: the role list in e-skylab-keycloak's rec
 | `media:private:read` | `TypeMediaReadLink` Read, people only | a private core Media opened by an admin (certificate assets) |
 | `certificate:manage` | `allowCertificate` (Read; Issue/Revoke), `allowCertificateTemplate` (every action) for every Owner team and none | `/v1/events/{id}/certificates…`, `/v1/certificate-templates…`, `/v1/certificate-template-bindings…`; certificate template media uploads |
 | `users:manage` | `TypeUser`: every action (`users:read` still reads the limited card; `ReadFull`, the full card, is this role's or a reader's) | `/v1/users…` incl. `DELETE /v1/users/{id}` (account erasure request), user client roles; dashboard Members with every team |
-| `groups:manage` | `TypeGroup`: every action | `/v1/groups…` incl. group members and group client-role mappings |
+| `groups:manage` | `TypeGroup`: every action | `/v1/groups…` incl. group members and group client-role mappings; `GET /v1/owner-teams` |
 | `github:activity:read` | `TypeGithubActivity` Read, people only | `GET /v1/dashboard/github-activity` |
 | `subject-request:manage` | `TypeSubjectRequest`: every action, a read too, decided as a write (never a Privileged reader, never `global:read`), people only | `/v1/subject-requests…` ([subject-requests.md](subject-requests.md)) |
 | `workspace:manage` | `TypeWorkspace`: every action but Read and List, people only (Read and List: Privileged readers too) | every Team's workspace managed as its Leaders manage it: meeting series, meetings ([team-workspace.md](team-workspace.md)) |

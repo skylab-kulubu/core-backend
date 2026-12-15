@@ -21,6 +21,25 @@ func code(err error) string {
 	return ""
 }
 
+// The memory ledger retires as the Postgres one does: blanks trimmed, an
+// empty code refused, and its records compared blanks aside.
+func TestMemoryLedgerBlanksAside(t *testing.T) {
+	l := NewMemoryLedger()
+	l.HoldAs(RecordCertificateFont, " FONTLAB ")
+	err := l.Locked(context.Background(), func(ctx context.Context, records Records) error {
+		if kinds, err := records.References(ctx, "fontlab "); err != nil || !slices.Equal(kinds, []string{RecordCertificateFont}) {
+			t.Errorf("References = %v, %v", kinds, err)
+		}
+		if held, err := records.Held(ctx, " FONTLAB"); err != nil || !held {
+			t.Errorf("Held = %v, %v", held, err)
+		}
+		return records.Retire(ctx, "  ", "", ReasonRenamed)
+	})
+	if err == nil || len(l.Retired()) != 0 {
+		t.Fatalf("an empty code retired: %v, %v", err, l.Retired())
+	}
+}
+
 func TestValid(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]bool{

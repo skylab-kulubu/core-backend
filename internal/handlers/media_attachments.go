@@ -43,6 +43,7 @@ type attachBody struct {
 //	@Failure		400		{object}	openapi.Problem		"Kimlik, gövde, owner ya da onBehalfOf geçersiz; rol ürünün kayıtlarının rolü değil (media_role_unknown, role)"
 //	@Failure		401		{object}	openapi.Problem		"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem		"Servis hesabı değil ya da media:attach yok (media_attach_forbidden); kayıt başka ürünün (media_attach_wrong_service)"
+//	@Failure		413		{object}	openapi.Problem		"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422		{object}	openapi.Problem		"Medya bağlanamaz (media_not_linkable) ya da amacı bu role uymuyor (media_purpose_mismatch, purpose); gövde mediaId ve role taşır"
 //	@Router			/media/{id}/attachments [post]
 func (h *MediaHandler) Attach(c fiber.Ctx) error {
@@ -89,6 +90,7 @@ func (h *MediaHandler) Attach(c fiber.Ctx) error {
 //	@Failure		400				{object}	openapi.Problem	"Kimlik geçersiz"
 //	@Failure		401				{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403				{object}	openapi.Problem	"Servis hesabı değil ya da media:attach yok (media_attach_forbidden); ilişik başka ürünün (media_attach_wrong_service)"
+//	@Failure		413				{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/media/{id}/attachments/{attachmentId} [delete]
 func (h *MediaHandler) Detach(c fiber.Ctx) error {
 	p, err := caller(c)

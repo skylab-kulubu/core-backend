@@ -214,7 +214,10 @@ func (s *service) CreateFont(ctx context.Context, p authz.Principal, in FontInpu
 	if in.MediaID == uuid.Nil {
 		return Font{}, ErrInvalid
 	}
-	team := normalizeTeam(in.OwnerTeam)
+	team, err := s.ownerTeam(in.OwnerTeam)
+	if err != nil {
+		return Font{}, err
+	}
 	if !s.mayManageFonts(p, team) {
 		return Font{}, ErrForbidden
 	}

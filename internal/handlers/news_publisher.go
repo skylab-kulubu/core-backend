@@ -26,7 +26,7 @@ import (
 //	@Failure		400		{object}	openapi.Problem	"Gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Kişi değil ya da news:manage yok (news_not_manager)"
-//	@Failure		413		{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
 //	@Failure		503		{object}	openapi.Problem	"Yayıncı kurulmamış (news_publisher_off) ya da inscribed okunamadı (news_inscribed_unavailable; report, Retry-After 60)"
 //	@Router			/news/consistency-check [post]
 func (h *NewsHandler) ConsistencyCheck(c fiber.Ctx) error {
@@ -38,7 +38,7 @@ func (h *NewsHandler) ConsistencyCheck(c fiber.Ctx) error {
 	if newsBodyTooLarge(c) {
 		return tooLarge(c)
 	}
-	if len(c.Body()) > 0 {
+	if bodyLen(c) > 0 {
 		if err := decodeStrict(c.Body(), &in); err != nil {
 			return problemCode(c, fiber.StatusBadRequest, "Bad Request", "invalid_body")
 		}

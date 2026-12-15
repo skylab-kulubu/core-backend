@@ -98,6 +98,7 @@ type extendTermBody struct {
 //	@Failure		403		{object}	openapi.Problem	"Grubun üyeliğini değiştirme yetkisi yok ya da kendi dönemi (self_extension)"
 //	@Failure		404		{object}	openapi.Problem	"Dönem yok, kapanmış ya da grup yok"
 //	@Failure		409		{object}	openapi.Problem	"Grup ağacı uyuşmuyor (group_tree_mismatch)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422		{object}	openapi.Problem	"Bitiş izin verilenden sonra (term_too_long)"
 //	@Failure		429		{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
 //	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
@@ -150,6 +151,7 @@ type handoverTermBody struct {
 //	@Failure		403		{object}	openapi.Problem	"Grubun üyeliğini değiştirme yetkisi yok, korumalı grup ya da kendine devir (self_extension)"
 //	@Failure		404		{object}	openapi.Problem	"Dönem yok, kapanmış, ya da grup ya da kişi yok"
 //	@Failure		409		{object}	openapi.Problem	"Üye eklenemedi: grup sınırı (group_limit), grup ağacı uyuşmuyor (group_tree_mismatch) ya da hesap engelli"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422		{object}	openapi.Problem	"Bitiş izin verilenden sonra (term_too_long)"
 //	@Failure		429		{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
 //	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
@@ -194,6 +196,7 @@ func (h *ManagementTermsHandler) Handover(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem	"Grubun üyeliğini değiştirme yetkisi yok ya da korumalı grup"
 //	@Failure		404		{object}	openapi.Problem	"Dönem yok, kapanmış ya da kişi grupta değil"
 //	@Failure		409		{object}	openapi.Problem	"Dönemin süresi dolmamış (term_not_expired) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429		{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
 //	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
 //	@Router			/management-memberships/{termId} [delete]

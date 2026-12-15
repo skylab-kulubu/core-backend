@@ -40,6 +40,7 @@ type eventMailListRequest struct {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Yetki yok; ya da SkyNotify core'un listeye yazmasına izin vermiyor (skynotify:lists:write)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Seçili biletlerin alıcısı yok"
 //	@Failure		502	{object}	openapi.Problem	"SkyNotify hata döndü"
 //	@Failure		503	{object}	openapi.Problem	"SkyNotify ya da seçili liste kaydı ayarlı değil"
@@ -56,7 +57,7 @@ func (h *EventMailHandler) Sync(c fiber.Ctx) error {
 	var body struct {
 		TicketIDs []uuid.UUID `json:"ticketIds"`
 	}
-	if len(c.Body()) > 0 {
+	if bodyLen(c) > 0 {
 		if err := c.Bind().Body(&body); err != nil || body.TicketIDs == nil || len(body.TicketIDs) == 0 || len(body.TicketIDs) > 1000 {
 			return problem(c, fiber.StatusBadRequest, "Bad Request")
 		}

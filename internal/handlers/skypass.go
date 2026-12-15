@@ -215,6 +215,7 @@ func (h *SkyPassHandler) DoorJWKS(c fiber.Ctx) error { return h.JWKS(c) }
 //	@Failure		403		{object}	openapi.Problem	"Başkasının kartına dokunma yetkisi yok ya da başkasına kart bağlanmak istendi"
 //	@Failure		404		{object}	openapi.Problem	"Kişi yok ya da hesabı etkin değil"
 //	@Failure		409		{object}	openapi.Problem	"Kart başka bir kişiye bağlı"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/skypass/card-bind [post]
 func (h *SkyPassHandler) BindCard(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -243,6 +244,7 @@ func (h *SkyPassHandler) BindCard(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Token'ın öznesi kimlik değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		404	{object}	openapi.Problem	"Kişinin etkin kaydı yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/skypass/card-bind [delete]
 func (h *SkyPassHandler) UnbindCard(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -295,6 +297,7 @@ func (h *SkyPassHandler) LookupCard(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Token'ın öznesi kimlik değil ya da imza anahtarı yok"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		404	{object}	openapi.Problem	"Kişinin etkin kaydı yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/skypass/qr [post]
 func (h *SkyPassHandler) Mint(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -325,6 +328,7 @@ func (h *SkyPassHandler) Mint(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem	"ticket:validate yok"
 //	@Failure		404		{object}	openapi.Problem	"Sahibi yok ya da hesabı etkin değil"
 //	@Failure		409		{object}	openapi.Problem	"Wallet kodu kullanılmış (skypass_wallet_code_used)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429		{object}	openapi.Problem	"Yanlış Wallet kodu bütçesi aşıldı (skypass_wallet_rate_limited)"
 //	@Router			/skypass/verify [post]
 func (h *SkyPassHandler) Verify(c fiber.Ctx) error {
@@ -363,6 +367,7 @@ func (h *SkyPassHandler) Verify(c fiber.Ctx) error {
 //	@Failure		404			{object}	openapi.Problem	"Oturum, kişi ya da bilet yok, ya da görülemeyen taslağın"
 //	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in) ya da bugün girmiş (already_entered), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
 //	@Failure		410			{object}	openapi.Problem	"Bilet yenilenmiş; eski QR (ticket_qr_superseded)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422			{object}	openapi.Problem	"scannedAt sunucu saatinden ileride (scanned_at_in_future) ya da çok eski (scanned_at_too_old)"
 //	@Failure		429			{object}	openapi.Problem	"Yanlış Wallet kodu bütçesi aşıldı (skypass_wallet_rate_limited)"
 //	@Router			/sessions/{sessionId}/check-in/scan [post]
@@ -443,6 +448,7 @@ func (h *SkyPassHandler) CheckInSession(c fiber.Ctx) error {
 //	@Failure		404			{object}	openapi.Problem	"Oturum, kişi ya da bilet yok, ya da görülemeyen taslağın"
 //	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in) ya da bugün girmiş (already_entered), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
 //	@Failure		410			{object}	openapi.Problem	"Bilet yenilenmiş; eski QR (ticket_qr_superseded)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422			{object}	openapi.Problem	"scannedAt sunucu saatinden ileride (scanned_at_in_future) ya da çok eski (scanned_at_too_old)"
 //	@Failure		429			{object}	openapi.Problem	"Yanlış Wallet kodu bütçesi aşıldı (skypass_wallet_rate_limited)"
 //	@Router			/sessions/{sessionId}/check-in/skypass [post]
@@ -469,6 +475,7 @@ func (h *SkyPassHandler) CheckInSessionSkyPass(c fiber.Ctx) error { return h.Che
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik, kişi ya da bilet yok, ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Bugün zaten girmiş (already_entered; name), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), Wallet kodu kullanılmış (skypass_wallet_code_used)"
 //	@Failure		410		{object}	openapi.Problem	"Bilet yenilenmiş; eski QR (ticket_qr_superseded)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422		{object}	openapi.Problem	"scannedAt sunucu saatinden ileride (scanned_at_in_future) ya da çok eski (scanned_at_too_old)"
 //	@Failure		429		{object}	openapi.Problem	"Yanlış Wallet kodu bütçesi aşıldı (skypass_wallet_rate_limited)"
 //	@Router			/events/{eventId}/entries/scan [post]
@@ -573,6 +580,7 @@ func (h *SkyPassHandler) WalletStatus(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Token'ın öznesi kimlik değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		404	{object}	openapi.Problem	"Kişinin etkin kaydı yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"Kişi başına bütçe aşıldı (skypass_wallet_link_rate_limited)"
 //	@Failure		502	{object}	openapi.Problem	"Google Wallet cevap vermedi (skypass_google_wallet_unavailable)"
 //	@Failure		503	{object}	openapi.Problem	"Google Wallet kurulu değil (skypass_google_wallet_off)"
@@ -601,6 +609,7 @@ func (h *SkyPassHandler) GoogleWalletLink(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"Token'ın öznesi kimlik değil"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		404	{object}	openapi.Problem	"Kişinin etkin kaydı yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"Kişi başına bütçe aşıldı (skypass_wallet_link_rate_limited)"
 //	@Failure		502	{object}	openapi.Problem	"Google Wallet cevap vermedi (skypass_google_wallet_unavailable)"
 //	@Failure		503	{object}	openapi.Problem	"Google Wallet kurulu değil ya da paslar Google'dan geri çekilmeyi bekliyor (skypass_google_wallet_off)"

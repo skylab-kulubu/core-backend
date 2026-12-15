@@ -2,7 +2,10 @@ package httpx_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -239,4 +242,155 @@ func TestNewsFeaturedAndSurfacesHTTP(t *testing.T) {
 		}
 	}
 	wantStatus(t, "no token", e.send("", fiber.MethodGet, "/v1/news/surfaces", "").rawResponse, 401, "")
+}
+
+// GET /v1/news/featured?surface=: a surface's featured News, read signed
+// in or out, the same to anyone. Only what is on the surface already: not
+// a featuring approved for later, not one ended, not a News on other
+// surfaces, not one the publisher has not written yet. A key the register
+// does not have is 400; any cache may keep the answer.
+func TestNewsPublicFeaturedHTTP(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	ctx := context.Background()
+	featured := func(id, surfaces, extra string) {
+		t.Helper()
+		e.mustAction("yk", id, "submit", "")
+		wantStatus(t, "approve "+id, e.approve("yk", id, `,"surfaces":`+surfaces+`,"featuredUntil":"`+
+			at(newsNow.Add(5*24*time.Hour))+`"`+extra).rawResponse, 200, "")
+	}
+	live, _ := e.mustCreate("yk", "", fullHaber)
+	featured(live, `["ana-site","uygulama"]`, "")
+	later, _ := e.mustCreate("yk", "", fullHaber)
+	featured(later, `["uygulama"]`, `,"publishAt":"`+at(newsNow.Add(2*time.Hour))+`"`)
+	elsewhere, _ := e.mustCreate("yk", "", fullHaber)
+	featured(elsewhere, `["ana-site"]`, "")
+	unwritten, _ := e.mustCreate("yk", "", fullHaber)
+	featured(unwritten, `["uygulama"]`, "")
+	// The publisher wrote the records of three: their pages' slugs.
+	for slug, id := range map[string]string{"canli": live, "baska-yer": elsewhere, "sonra": later} {
+		if _, err := e.pool.Exec(ctx, `UPDATE news SET published_slug = $2, inscribed_state = 'live' WHERE id = $1`, id, slug); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	read := func(token, query string) (int, map[string]any, http.Header) {
+		t.Helper()
+		req := httptest.NewRequest(fiber.MethodGet, "/v1/news/featured"+query, nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := e.app.Test(req, fiber.TestConfig{Timeout: 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var doc map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&doc)
+		return resp.StatusCode, doc, resp.Header
+	}
+	for _, who := range []string{"", "member", "yk"} {
+		status, doc, header := read(e.token(who), "?surface=uygulama")
+		if status != 200 {
+			t.Fatalf("%q reads the app's featured: %d %v", who, status, doc)
+		}
+		items := doc["items"].([]any)
+		if len(items) != 1 {
+			t.Fatalf("%q: the app's featured %v", who, items)
+		}
+		item := items[0].(map[string]any)
+		if item["id"] != live || item["slug"] != "canli" || item["publication"] != news.PublicationLive ||
+			item["kind"] != "haber" || item["title"] != "Yapay zekâ atölyesi" || item["featuredUntil"] != at(newsNow.Add(5*24*time.Hour)) ||
+			doc["limit"] != float64(news.MaxFeaturedAtOnce) {
+			t.Errorf("%q: the app's featured %v", who, doc)
+		}
+		if got := header.Get(fiber.HeaderCacheControl); got != "public, max-age=300" {
+			t.Errorf("%q: Cache-Control %q", who, got)
+		}
+		if header.Get(fiber.HeaderETag) == "" {
+			t.Errorf("%q: no ETag", who)
+		}
+	}
+	if _, doc, _ := read("", "?surface=ana-site"); len(doc["items"].([]any)) != 2 {
+		t.Errorf("the main site's featured: %v", doc)
+	}
+	if _, doc, _ := read("", "?surface=artlab"); len(doc["items"].([]any)) != 0 {
+		t.Errorf("ARTLAB's featured: %v", doc)
+	}
+	status, doc, _ := read("", "?surface=yok")
+	if status != 400 || doc["code"] != "invalid_query" || doc["param"] != "surface" {
+		t.Errorf("an unknown surface: %d %v", status, doc)
+	}
+	// YK's list on the same path still counts the scheduled one, kept by
+	// no cache.
+	if _, doc, header := read(e.token("yk"), ""); len(doc["items"].([]any)) != 4 || header.Get(fiber.HeaderCacheControl) != "no-store" {
+		t.Errorf("YK's list: %v %v", doc, header)
+	}
+	// Ending the featuring takes it off the surface's list.
+	wantStatus(t, "end the featuring", e.action("yk", live, "restrict", `{"endFeatured":true}`).rawResponse, 200, "")
+	if _, doc, _ := read("", "?surface=uygulama"); len(doc["items"].([]any)) != 0 {
+		t.Errorf("after the end: %v", doc)
+	}
+}
+
+// A News leaves the surface's featured list with the surface: taken off the
+// readers (unpublished), archived, past its end (before the scheduler's
+// pass and after it), and while its record in inscribed is archived, until
+// the publisher restores it.
+func TestNewsPublicFeaturedLeavesWithTheRecordHTTP(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	shown := func() []string {
+		t.Helper()
+		r := e.send("", fiber.MethodGet, "/v1/news/featured?surface=uygulama", "")
+		if r.status != 200 {
+			t.Fatalf("featured: %d %s", r.status, r.body)
+		}
+		ids := []string{}
+		for _, item := range newsDoc(t, r)["items"].([]any) {
+			ids = append(ids, item.(map[string]any)["id"].(string))
+		}
+		return ids
+	}
+	record := func(id, state string) {
+		t.Helper()
+		if _, err := e.pool.Exec(context.Background(), `UPDATE news SET published_slug = 'haber-' || id, inscribed_state = $2 WHERE id = $1`,
+			id, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	featured := func(body string) string {
+		t.Helper()
+		id, _ := e.mustCreate("yk", "", body)
+		e.mustAction("yk", id, "submit", "")
+		wantStatus(t, "approve", e.approve("yk", id, `,"featuredUntil":"`+at(newsNow.Add(5*24*time.Hour))+`"`).rawResponse, 200, "")
+		record(id, news.InscribedLive)
+		if got := shown(); !slices.Equal(got, []string{id}) {
+			t.Fatalf("featured %v, want %s", got, id)
+		}
+		return id
+	}
+	gone := func(name string) {
+		t.Helper()
+		if got := shown(); len(got) != 0 {
+			t.Errorf("%s: featured %v", name, got)
+		}
+	}
+
+	archived := featured(fullHaber)
+	record(archived, news.InscribedArchived)
+	gone("the record archived in inscribed")
+	record(archived, news.InscribedLive)
+	e.mustAction("yk", archived, "archive", "")
+	gone("archived")
+	e.mustAction("yk", featured(fullHaber), "unpublish", "")
+	gone("unpublished")
+	ends := newsNow.Add(24 * time.Hour)
+	featured(strings.TrimSuffix(fullHaber, "}") + `,"expiresAt":"` + at(ends) + `"}`)
+	e.clock.Lock()
+	e.shift = 25 * time.Hour
+	e.clock.Unlock()
+	gone("past its end, before the scheduler")
+	e.pass(25 * time.Hour)
+	gone("expired")
 }

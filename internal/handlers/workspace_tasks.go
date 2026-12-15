@@ -139,6 +139,7 @@ func (h *WorkspaceHandler) ListTasks(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/tasks [post]
 func (h *WorkspaceHandler) CreateTask(c fiber.Ctx) error {
@@ -203,6 +204,7 @@ func (h *WorkspaceHandler) GetTask(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Görevi ya da yeni kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Görev değiştirilemez (task_not_editable)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId} [patch]
 func (h *WorkspaceHandler) UpdateTask(c fiber.Ctx) error {
@@ -236,6 +238,7 @@ func (h *WorkspaceHandler) UpdateTask(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Görevi yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Görev taslak değil (task_not_draft), arşivde (task_archived) ya da teslim tarihi geçti (task_due_passed)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/publish [post]
 func (h *WorkspaceHandler) PublishTask(c fiber.Ctx) error {
@@ -265,6 +268,7 @@ func (h *WorkspaceHandler) PublishTask(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Görevi yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Görev zaten arşivde (task_archived)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/archive [post]
 func (h *WorkspaceHandler) ArchiveTask(c fiber.Ctx) error {
@@ -294,6 +298,7 @@ func (h *WorkspaceHandler) ArchiveTask(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Görevi yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Görev arşivde değil (task_not_archived)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/restore [post]
 func (h *WorkspaceHandler) RestoreTask(c fiber.Ctx) error {
@@ -326,6 +331,7 @@ func (h *WorkspaceHandler) RestoreTask(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Görevi yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Görev açık değil (task_not_open)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/extensions [post]
 func (h *WorkspaceHandler) ExtendTask(c fiber.Ctx) error {
@@ -362,6 +368,7 @@ func (h *WorkspaceHandler) ExtendTask(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Atama yok (not_assigned), kişi kapsamda değil (not_in_scope), çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Görev açık değil (task_not_open), teslim kapandı (submission_closed), kişi muaf (assignment_excused) ya da teslim kabul edildi (assignment_accepted)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Dosya çağıranın bu göreve yüklediği dosya değil (file_invalid)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/submission [post]
@@ -458,6 +465,7 @@ func (h *WorkspaceHandler) GetAssignment(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"İnceleyici değil, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Görev ya da atama yok, kimlik geçersiz, ya da çağıran atamanın kişisi, inceleyicisi ya da Privileged okuyucu değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Görev açık değil (task_not_open)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/assignments/{userId} [patch]
 func (h *WorkspaceHandler) UpdateAssignment(c fiber.Ctx) error {
@@ -496,6 +504,7 @@ func (h *WorkspaceHandler) UpdateAssignment(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"İnceleyici değil, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Görev ya da atama yok, kimlik geçersiz, ya da çağıran atamanın kişisi, inceleyicisi ya da Privileged okuyucu değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Görev açık değil (task_not_open), teslim yok (not_submitted) ya da yeni sürüm geldi (submission_changed)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/assignments/{userId}/review [post]
 func (h *WorkspaceHandler) Review(c fiber.Ctx) error {
@@ -567,6 +576,7 @@ type commentBody struct {
 //	@Failure		403	{object}	openapi.Problem	"Kişi ya da inceleyici değil, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Görev ya da atama yok, kimlik geçersiz, ya da çağıran atamanın kişisi, inceleyicisi ya da Privileged okuyucu değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Görev açık değil (task_not_open)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/assignments/{userId}/comments [post]
 func (h *WorkspaceHandler) AddComment(c fiber.Ctx) error {
@@ -605,6 +615,7 @@ func (h *WorkspaceHandler) AddComment(c fiber.Ctx) error {
 //	@Failure		404	{object}	openapi.Problem	"Dosya bu atamanın değil, görev ya da atama yok, kimlik geçersiz ya da çağıran okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
 //	@Failure		409	{object}	openapi.Problem	"Dosya taranıyor (media_scanning; retryAfterSeconds)"
 //	@Failure		410	{object}	openapi.Problem	"Tarama dosyayı reddetti, silindi (media_rejected; scanResult)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Özel Media kapalı (private_media_disabled)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/tasks/{taskId}/assignments/{userId}/files/{mediaId}/link [post]

@@ -136,6 +136,27 @@ func TestOpenAPISampleTeams(t *testing.T) {
 	wantDocumented(t, usersSampleCall(t, app, "not-a-token", fiber.MethodGet, "/v1/teams", ""), fiber.StatusUnauthorized, fiber.MethodGet, "/teams")
 }
 
+// Who may create an Event reads every Team for the panel's Owner team
+// pickers; a plain member is refused, no token is 401.
+func TestOpenAPISampleOwnerTeams(t *testing.T) {
+	t.Parallel()
+	e := newDelegationEnv(t, delegationSetup{on: true})
+	for _, who := range []string{"yk", "webLeader"} {
+		body := wantDocumented(t, usersSampleCall(t, e.app, e.token(who), fiber.MethodGet, "/v1/owner-teams", ""), fiber.StatusOK, fiber.MethodGet, "/owner-teams")
+		var teams []identity.OwnerTeam
+		if err := json.Unmarshal(body, &teams); err != nil || len(teams) == 0 {
+			t.Fatalf("%s: %s %v", who, body, err)
+		}
+		for _, team := range teams {
+			if team.Team == "LIDERLER" || team.Team == "YK" || team.Team == "ARGE" {
+				t.Fatalf("%s: %+v is no Team", who, team)
+			}
+		}
+	}
+	wantDocumented(t, usersSampleCall(t, e.app, e.token("member"), fiber.MethodGet, "/v1/owner-teams", ""), fiber.StatusForbidden, fiber.MethodGet, "/owner-teams")
+	wantDocumented(t, usersSampleCall(t, e.app, "", fiber.MethodGet, "/v1/owner-teams", ""), fiber.StatusUnauthorized, fiber.MethodGet, "/owner-teams")
+}
+
 // The forms service's old report is 204 for Forms' account with
 // ticket:forms, 403 for a person.
 func TestOpenAPISampleFormResponses(t *testing.T) {

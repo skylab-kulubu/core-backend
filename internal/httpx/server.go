@@ -14,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
+	"github.com/skylab-kulubu/core-backend/internal/clientconfig"
 	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
@@ -217,6 +218,9 @@ type Deps struct {
 	// Shell answers the apps of GET /v1/users/me/shell, the launcher of
 	// every product's header (docs/shell.md). Nil answers no app.
 	Shell *shell.Launcher
+	// ClientConfig is the mobile app's configuration (GET /v1/client-config,
+	// docs/client-config.md). Nil serves the file carried in the binary.
+	ClientConfig *clientconfig.Config
 
 	// ShellProfiles reads the profile picture GET /v1/users/me/shell
 	// answers, without writing the person's record (the user store). Nil
@@ -359,12 +363,21 @@ func New(deps Deps) *fiber.App {
 		ErrorHandler: handlers.ErrorHandler,
 		// Fiber's 4 MiB default rejected media the service accepts. Leave room
 		// for the multipart envelope around the largest allowed file.
-		BodyLimit: media.MaxUploadBytes + 1<<20,
+		BodyLimit: handlers.UploadBody,
 		// Fiber's 4 KiB read buffer also caps the request headers, and an
 		// admin's bearer (past 3 KB) plus the browser's .yildizskylab.com
 		// cookies ran over it: every call answered 431. 16 KiB matches
 		// Node's default, which the Next.js frontends already accept.
 		ReadBufferSize: 16 << 10,
+		// Fiber hands out route parameters, query values, headers and bodies
+		// that share the request's bytes, which it reuses for the next
+		// request: one kept in a cache or a counter past the handler turned
+		// into another request's value. Immutable makes them copies. Uploads
+		// are not copied (FormFile and MultipartForm read the request
+		// itself); a JSON body is copied on every c.Body() call, so a check
+		// that only needs the body's length or bytes within the handler
+		// reads it without a copy (handlers.requestBody).
+		Immutable: true,
 	})
 	// First, before recover: it sees a recovered panic's 500, and its
 	// X-Request-Id (the caller's when valid, else a new one) is the
@@ -375,6 +388,16 @@ func New(deps Deps) *fiber.App {
 	}
 	app.Use(httpObs.Middleware())
 	app.Use(recover.New())
+	// Every route that takes a body names the most it reads, ahead of its
+	// budgets and its handler: the server's limit above is sized for
+	// uploads, and Immutable makes each c.Body() call a copy. A route whose
+	// handler has a finer limit of its own (an attendee import, a News
+	// write) takes the next size up, so the handler's own answer stays.
+	body16K := handlers.BodyLimit(handlers.SmallBody)
+	body256K := handlers.BodyLimit(handlers.MediumBody)
+	body1M := handlers.BodyLimit(handlers.LargeBody)
+	body4M := handlers.BodyLimit(handlers.ListBody)
+	bodyUpload := handlers.BodyLimit(handlers.UploadBody)
 
 	me := handlers.NewMeHandler(deps.Users, deps.Media)
 	ident := handlers.NewIdentityHandler(deps.Identity)
@@ -385,7 +408,12 @@ func New(deps Deps) *fiber.App {
 	events := handlers.NewEventHandler(deps.Events)
 	seasons := handlers.NewSeasonHandler(deps.Seasons, deps.Events)
 	schedule := handlers.NewScheduleHandler(deps.Events)
-	tickets := handlers.NewTicketHandler(deps.Tickets)
+	tickets := handlers.NewTicketHandler(deps.Tickets).WithMediaAddresses(func() media.Addresses {
+		if deps.Media == nil {
+			return media.Addresses{}
+		}
+		return deps.Media.Addresses()
+	})
 	competitors := handlers.NewCompetitorHandler(deps.Competitors)
 	mediaH := handlers.NewMediaHandler(deps.Media).TrustProxies(trustedProxies)
 	urls := handlers.NewURLHandler(deps.URLs, deps.ParseToken, deps.URLAttributionGuard).TrustProxies(trustedProxies)
@@ -417,6 +445,13 @@ func New(deps Deps) *fiber.App {
 	app.Get("/v1/health", serveHealth)
 	// The OpenAPI document (ADR-0102), public: a budget per client, an ETag.
 	app.Get("/v1/openapi.json", perClientLimit(trustedProxies), etag.New(), serveOpenAPI(openapi.Document(deps.OpenAPIIssuer)))
+	// The mobile app's configuration (docs/client-config.md): public and the
+	// same to anyone, ahead of Bearer so an expired token never stands
+	// between an old build and its update screen. A budget per client, an
+	// ETag.
+	if clientConfig, ok := clientConfigOf(deps.ClientConfig); ok {
+		app.Get(handlers.ClientConfigPath, perClientLimit(trustedProxies), etag.New(), handlers.NewClientConfigHandler(clientConfig).Get)
+	}
 	if deps.AccountAccessMetrics != nil || deps.AccountErasureMetrics != nil || deps.GroupOverage != nil || deps.GuestApplyMetrics != nil ||
 		deps.GuestCheckInMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil ||
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
@@ -502,6 +537,10 @@ func New(deps Deps) *fiber.App {
 	}
 	app.Get("/v1/ready", serveReady(deps))
 	app.Get("/v1/go/:alias/qr", urls.QR)
+	// skyl.app's files for the mobile app (docs/app-links.md), ahead of
+	// /v1/go/:alias/:channel, which would take them for a link.
+	app.Get(handlers.AppLinksApplePath, handlers.AppLinksApple)
+	app.Get(handlers.AppLinksAndroidPath, handlers.AppLinksAndroid)
 	if certs != nil {
 		// These routes are unauthenticated, so the budget has to follow the
 		// person holding the certificate link (perClientLimit).
@@ -530,7 +569,7 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/public/tickets/:key/check-ins", perClientLimitOf(trustedProxies, handlers.TicketCheckInsPerClientMinute, nil), handlers.TicketCheckInsLimit(), page.CheckIns)
 		// The holder cancels from the page (kontenjan-iptal-hatirlatma 03):
 		// the key is the right, a small budget per client.
-		app.Post("/v1/public/tickets/:key/cancel", perClientLimitOf(trustedProxies, handlers.TicketCancelsPerClientMinute, nil), page.Cancel)
+		app.Post("/v1/public/tickets/:key/cancel", body16K, perClientLimitOf(trustedProxies, handlers.TicketCancelsPerClientMinute, nil), page.Cancel)
 	}
 	// The calendar feed (docs/public-events.md): no sign-in, the same to
 	// anyone. A budget per client address, and an ETag a subscriber's
@@ -544,9 +583,9 @@ func New(deps Deps) *fiber.App {
 	}
 	if deps.SelfDeletion != nil {
 		selfDeletion := handlers.NewAccountDeletionHandler(deps.SelfDeletion, deps.ParseSelfDeleteContext, deps.ParseSelfDeleteSudo, deps.ParseSelfDeleteBearer)
-		app.Post("/v1/account-deletion-requests/self", selfDeletion.Begin)
+		app.Post("/v1/account-deletion-requests/self", body16K, selfDeletion.Begin)
 		app.Get("/v1/account-deletion-requests/status", selfDeletion.Status)
-		app.Post("/v1/account-deletion-requests/status/retry", selfDeletion.Retry)
+		app.Post("/v1/account-deletion-requests/status/retry", body16K, selfDeletion.Retry)
 	}
 	// Guest apply takes a token but does not require one on the internal
 	// network (docs/guest-apply.md): an invalid token leaves the request
@@ -561,6 +600,9 @@ func New(deps Deps) *fiber.App {
 		middlewares.AccountAccessGate(deps.AccountAccessGate, deps.AccountAccessMetrics),
 		middlewares.GroupOverage(deps.GroupOverage),
 		guestApply.HideFromEdge,
+		// After HideFromEdge: the edge's request without a token is still
+		// answered 404 like an internal route, whatever its size.
+		body16K,
 	}
 	for _, limit := range guestApply.Limits() {
 		guestApplyRoute = append(guestApplyRoute, limit)
@@ -574,9 +616,9 @@ func New(deps Deps) *fiber.App {
 	consents := handlers.NewConsentHandler(deps.Consents)
 	consentPageLimit := perClientLimit(trustedProxies)
 	app.Get(consent.WithdrawPath, consentPageLimit, consents.WithdrawPage)
-	app.Post(consent.WithdrawPath, perClientLimitOf(trustedProxies, consentWithdrawLimit, nil), consents.Withdraw)
+	app.Post(consent.WithdrawPath, body16K, perClientLimitOf(trustedProxies, consentWithdrawLimit, nil), consents.Withdraw)
 	app.Get(consent.ConfirmPath, consentPageLimit, consents.ConfirmPage)
-	app.Post(consent.ConfirmPath, consentPageLimit, consents.Confirm)
+	app.Post(consent.ConfirmPath, body16K, consentPageLimit, consents.Confirm)
 	guestApplyRoute = append(guestApplyRoute, consents.GuestApplyConsents)
 	// The unsubscribe link of every News mail (docs/communication-preferences.md):
 	// no sign-in, the signed token in the link is the permission. The same
@@ -584,7 +626,7 @@ func New(deps Deps) *fiber.App {
 	// one-click POSTs come from a few of its addresses).
 	communicationPreferences := handlers.NewCommunicationPreferenceHandler(deps.CommunicationPreferences)
 	app.Get(commpref.UnsubscribePath, perClientLimit(trustedProxies), communicationPreferences.UnsubscribePage)
-	app.Post(commpref.UnsubscribePath, perClientLimitOf(trustedProxies, consentWithdrawLimit, nil), communicationPreferences.Unsubscribe)
+	app.Post(commpref.UnsubscribePath, body16K, perClientLimitOf(trustedProxies, consentWithdrawLimit, nil), communicationPreferences.Unsubscribe)
 	app.Post("/v1/events/:eventId/applications/guest", guestApply.Observe, append(guestApplyRoute, tickets.ApplyGuest)...)
 	// A read link opens a private Media without a sign-in: the token in it is
 	// the permission (docs/media-lifecycle.md). The budget follows the
@@ -601,12 +643,12 @@ func New(deps Deps) *fiber.App {
 	//
 	// SkyNotify's service account with communication-preferences:read: whom a
 	// send may track (docs/communication-preferences.md, "Tracking").
-	app.Post(handlers.TrackingResolvePath, handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "tracking_resolve_rate_limited"),
+	app.Post(handlers.TrackingResolvePath, body256K, handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "tracking_resolve_rate_limited"),
 		handlers.NewTrackingResolveHandler(deps.Audience).Resolve)
 	// SkyNotify's service account with audience:read: which recipients a
 	// sender chose are a person, and whether the mail may go to each (ADR
 	// 0072 karar 3).
-	app.Post(handlers.RecipientsResolvePath, handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "recipients_resolve_rate_limited"),
+	app.Post(handlers.RecipientsResolvePath, body1M, handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "recipients_resolve_rate_limited"),
 		handlers.NewRecipientsResolveHandler(deps.Recipients).Resolve)
 	// SkyNotify's service account with audience:read (Team mail, ADR-0067
 	// addendum of 2026-11-08) and Forms' with users:read (owner team,
@@ -623,21 +665,21 @@ func New(deps Deps) *fiber.App {
 	// (docs/club-members.md); one budget per client for the three routes.
 	clubMembers := handlers.NewClubMembersHandler(deps.ClubMembers)
 	clubMembersLimit := handlers.LimitClubMembers(0)
-	app.Post(handlers.ClubMembersResolvePath, clubMembersLimit, clubMembers.Resolve)
+	app.Post(handlers.ClubMembersResolvePath, body16K, clubMembersLimit, clubMembers.Resolve)
 	app.Get(handlers.ClubMembersYKPath, clubMembersLimit, clubMembers.YK)
 	app.Get(handlers.ClubMembersSearchPath, clubMembersLimit, clubMembers.Search)
 	// A product's service account with consent:record; SkyNotify's with
 	// consent:audience:read (docs/contact-consents.md). One budget per
 	// client for the five routes.
 	consentsLimit := handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "consents_rate_limited")
-	app.Post("/v1/consents", consentsLimit, consents.Record)
-	app.Post("/v1/consents/withdrawals", consentsLimit, consents.WithdrawForAddress)
-	app.Post("/v1/consents/lookup", consentsLimit, consents.Lookup)
+	app.Post("/v1/consents", body16K, consentsLimit, consents.Record)
+	app.Post("/v1/consents/withdrawals", body16K, consentsLimit, consents.WithdrawForAddress)
+	app.Post("/v1/consents/lookup", body1M, consentsLimit, consents.Lookup)
 	app.Get("/v1/consents/audience", consentsLimit, consents.Audience)
-	app.Post("/v1/consents/renewal-requests", consentsLimit, consents.RequestRenewal)
+	app.Post("/v1/consents/renewal-requests", body256K, consentsLimit, consents.RequestRenewal)
 	// SkyNotify's service account with audience:read: who a News send goes
 	// to (docs/news-audience.md).
-	app.Post("/v1/audiences/resolve", handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "audience_resolve_rate_limited"),
+	app.Post("/v1/audiences/resolve", body16K, handlers.LimitServiceClient(handlers.ServiceRoutePerClientMinute, "audience_resolve_rate_limited"),
 		handlers.NewAudienceHandler(deps.Audience).Resolve)
 	app.Get("/", handlers.ShortLinkBareRoot)
 	app.Get("/v1/go", handlers.ShortLinkRoot)
@@ -660,17 +702,17 @@ func New(deps Deps) *fiber.App {
 	app.Use(jit.Handle)
 
 	if pass != nil {
-		app.Post("/v1/skypass/card-bind", pass.BindCard)
-		app.Delete("/v1/skypass/card-bind", pass.UnbindCard)
+		app.Post("/v1/skypass/card-bind", body16K, pass.BindCard)
+		app.Delete("/v1/skypass/card-bind", body16K, pass.UnbindCard)
 		app.Get("/v1/skypass/card", pass.LookupCard)
-		app.Post("/v1/skypass/qr", pass.Mint)
-		app.Post("/v1/skypass/verify", pass.Verify)
+		app.Post("/v1/skypass/qr", body16K, pass.Mint)
+		app.Post("/v1/skypass/verify", body16K, pass.Verify)
 		// SkyPass in Google Wallet (docs/skypass-google-wallet.md): off
 		// answers the status with available false and the rest 503.
 		app.Get("/v1/skypass/wallet", pass.WalletStatus)
 		walletLimit := handlers.SkyPassWalletLimit()
-		app.Post("/v1/skypass/wallet/google", walletLimit, pass.GoogleWalletLink)
-		app.Delete("/v1/skypass/wallet/google", walletLimit, pass.RevokeGoogleWallet)
+		app.Post("/v1/skypass/wallet/google", body16K, walletLimit, pass.GoogleWalletLink)
+		app.Delete("/v1/skypass/wallet/google", body16K, walletLimit, pass.RevokeGoogleWallet)
 	}
 
 	if deps.GithubActivity != nil {
@@ -680,16 +722,16 @@ func New(deps Deps) *fiber.App {
 	if deps.SubjectRequests != nil {
 		requests := handlers.NewSubjectRequestHandler(deps.SubjectRequests)
 		app.Get("/v1/subject-requests", requests.List)
-		app.Post("/v1/subject-requests", requests.Create)
+		app.Post("/v1/subject-requests", body16K, requests.Create)
 		app.Get("/v1/subject-requests/:id", requests.Get)
-		app.Patch("/v1/subject-requests/:id", requests.Update)
+		app.Patch("/v1/subject-requests/:id", body16K, requests.Update)
 	}
 
 	app.Get("/v1/users/me/consents", consents.Mine)
-	app.Post("/v1/users/me/consents", consents.GrantMine)
-	app.Delete("/v1/users/me/consents/:purpose", consents.WithdrawMine)
+	app.Post("/v1/users/me/consents", body16K, consents.GrantMine)
+	app.Delete("/v1/users/me/consents/:purpose", body16K, consents.WithdrawMine)
 	app.Get("/v1/users/me/communication-preferences", communicationPreferences.Mine)
-	app.Put("/v1/users/me/communication-preferences", communicationPreferences.Update)
+	app.Put("/v1/users/me/communication-preferences", body256K, communicationPreferences.Update)
 	// App preferences (ADR 0081): a person's token only; the token's azp
 	// picks the namespace. Off, none is served.
 	if deps.AppPreferences.Enabled() {
@@ -698,14 +740,14 @@ func New(deps Deps) *fiber.App {
 		appPreferences := handlers.NewAppPreferenceHandler(deps.AppPreferences)
 		app.Get(handlers.AppPreferencePath, appPreferences.Summary)
 		app.Get(handlers.AppPreferencePath+"/:app", appPreferences.Get)
-		app.Delete(handlers.AppPreferencePath+"/:app", appPreferences.Reset)
-		app.Put(handlers.AppPreferencePath+"/:app/:key", appPreferences.Put)
-		app.Delete(handlers.AppPreferencePath+"/:app/:key", appPreferences.DeleteKey)
+		app.Delete(handlers.AppPreferencePath+"/:app", body16K, appPreferences.Reset)
+		app.Put(handlers.AppPreferencePath+"/:app/:key", body16K, appPreferences.Put)
+		app.Delete(handlers.AppPreferencePath+"/:app/:key", body16K, appPreferences.DeleteKey)
 	}
 
 	app.Get("/v1/users/me", me.GetMe)
-	app.Put("/v1/users/me", me.PutMe)
-	app.Patch("/v1/users/me", me.PatchMe)
+	app.Put("/v1/users/me", body16K, me.PutMe)
+	app.Patch("/v1/users/me", body16K, me.PatchMe)
 	if deps.Authz != nil {
 		capabilities := handlers.NewCapabilitiesHandler(deps.Authz, editableSitesSource(deps.EditableSites))
 		if deps.ManagedTeams != nil {
@@ -729,154 +771,159 @@ func New(deps Deps) *fiber.App {
 	// on, so off answers every route 404.
 	if deps.News != nil && deps.News.Enabled() {
 		nh := handlers.NewNewsHandler(deps.News)
-		app.Post("/v1/news", nh.Create)
+		app.Post("/v1/news", body1M, nh.Create)
 		app.Get("/v1/news", nh.List)
 		// The publisher's consistency check (ticket 10), ahead of /:id.
 		app.Get("/v1/news/consistency-check", nh.LastConsistencyCheck)
-		app.Post("/v1/news/consistency-check", nh.ConsistencyCheck)
+		app.Post("/v1/news/consistency-check", body1M, nh.ConsistencyCheck)
 		// The five-at-once count and the surfaces' register, ahead of /:id.
-		app.Get("/v1/news/featured", nh.Featured)
+		// A surface's featured News (?surface=) are a public read: a budget
+		// per client address and an ETag, as the sites' ended Events; YK's
+		// list on the same path keeps neither.
+		notPublicFeatured := func(c fiber.Ctx) bool { return !handlers.PublicFeaturedQuery(c) }
+		app.Get("/v1/news/featured", perClientLimitOf(trustedProxies, perClientMinute, notPublicFeatured),
+			etag.New(etag.Config{Next: notPublicFeatured}), nh.Featured)
 		app.Get("/v1/news/surfaces", nh.Surfaces)
 		app.Get("/v1/news/:id", nh.Get)
-		app.Patch("/v1/news/:id/draft", nh.PatchDraft)
-		app.Post("/v1/news/:id/trash", nh.Trash)
+		app.Patch("/v1/news/:id/draft", body1M, nh.PatchDraft)
+		app.Post("/v1/news/:id/trash", body1M, nh.Trash)
 		app.Get("/v1/news/:id/preview", nh.Preview)
 		// The workflow (ticket 09).
-		app.Post("/v1/news/:id/submit", nh.Submit)
-		app.Post("/v1/news/:id/withdraw", nh.Withdraw)
-		app.Post("/v1/news/:id/review/forward", nh.Forward)
-		app.Post("/v1/news/:id/review/return", nh.LeaderReturn)
-		app.Post("/v1/news/:id/review/reject", nh.LeaderReject)
-		app.Post("/v1/news/:id/approve", nh.Approve)
-		app.Post("/v1/news/:id/return", nh.Return)
-		app.Post("/v1/news/:id/reject", nh.Reject)
-		app.Post("/v1/news/:id/restrict", nh.Restrict)
-		app.Post("/v1/news/:id/unpublish", nh.Unpublish)
-		app.Post("/v1/news/:id/archive", nh.Archive)
-		app.Post("/v1/news/:id/unarchive", nh.Unarchive)
+		app.Post("/v1/news/:id/submit", body1M, nh.Submit)
+		app.Post("/v1/news/:id/withdraw", body1M, nh.Withdraw)
+		app.Post("/v1/news/:id/review/forward", body1M, nh.Forward)
+		app.Post("/v1/news/:id/review/return", body1M, nh.LeaderReturn)
+		app.Post("/v1/news/:id/review/reject", body1M, nh.LeaderReject)
+		app.Post("/v1/news/:id/approve", body1M, nh.Approve)
+		app.Post("/v1/news/:id/return", body1M, nh.Return)
+		app.Post("/v1/news/:id/reject", body1M, nh.Reject)
+		app.Post("/v1/news/:id/restrict", body1M, nh.Restrict)
+		app.Post("/v1/news/:id/unpublish", body1M, nh.Unpublish)
+		app.Post("/v1/news/:id/archive", body1M, nh.Archive)
+		app.Post("/v1/news/:id/unarchive", body1M, nh.Unarchive)
 		app.Get("/v1/news/:id/versions", nh.Versions)
 		app.Get("/v1/news/:id/versions/:n", nh.Version)
-		app.Post("/v1/news/:id/versions/:n/restore", nh.RestoreVersion)
+		app.Post("/v1/news/:id/versions/:n/restore", body1M, nh.RestoreVersion)
 		app.Get("/v1/news/:id/diff", nh.Diff)
 		app.Get("/v1/news/:id/events", nh.Events)
 		// "Görseli kaldır" (ticket 11).
-		app.Post("/v1/news/:id/media/:mediaId/remove", nh.RemoveMedia)
+		app.Post("/v1/news/:id/media/:mediaId/remove", body1M, nh.RemoveMedia)
 	}
 	// The team workspace (docs/team-workspace.md): mounted only while
 	// TEAM_WORKSPACE is pilot or on, so off answers every route 404.
 	if deps.Workspace != nil && deps.Workspace.Config().Enabled() {
 		ws := handlers.NewWorkspaceHandler(deps.Workspace)
 		app.Get("/v1/users/me/work", ws.MyWork)
-		app.Post("/v1/workspaces/check-in", ws.CheckIn)
+		app.Post("/v1/workspaces/check-in", body16K, ws.CheckIn)
 		app.Get("/v1/workspaces/:groupId", ws.Get)
 		app.Get("/v1/workspaces/:groupId/meeting-series", ws.ListSeries)
-		app.Post("/v1/workspaces/:groupId/meeting-series", ws.CreateSeries)
-		app.Patch("/v1/workspaces/:groupId/meeting-series/:seriesId", ws.UpdateSeries)
-		app.Delete("/v1/workspaces/:groupId/meeting-series/:seriesId", ws.ArchiveSeries)
+		app.Post("/v1/workspaces/:groupId/meeting-series", body16K, ws.CreateSeries)
+		app.Patch("/v1/workspaces/:groupId/meeting-series/:seriesId", body16K, ws.UpdateSeries)
+		app.Delete("/v1/workspaces/:groupId/meeting-series/:seriesId", body16K, ws.ArchiveSeries)
 		app.Get("/v1/workspaces/:groupId/meetings", ws.ListMeetings)
-		app.Post("/v1/workspaces/:groupId/meetings", ws.CreateMeeting)
+		app.Post("/v1/workspaces/:groupId/meetings", body256K, ws.CreateMeeting)
 		app.Get("/v1/workspaces/:groupId/meetings/:meetingId", ws.GetMeeting)
-		app.Patch("/v1/workspaces/:groupId/meetings/:meetingId", ws.UpdateMeeting)
-		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/cancel", ws.CancelMeeting)
-		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/restore", ws.RestoreMeeting)
-		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/open", ws.OpenAttendance)
-		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/close", ws.CloseAttendance)
+		app.Patch("/v1/workspaces/:groupId/meetings/:meetingId", body256K, ws.UpdateMeeting)
+		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/cancel", body16K, ws.CancelMeeting)
+		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/restore", body16K, ws.RestoreMeeting)
+		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/open", body16K, ws.OpenAttendance)
+		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/close", body16K, ws.CloseAttendance)
 		app.Get("/v1/workspaces/:groupId/meetings/:meetingId/code", ws.Code)
 		app.Get("/v1/workspaces/:groupId/meetings/:meetingId/attendance", ws.Attendance)
 		app.Get("/v1/workspaces/:groupId/meetings/:meetingId/attendance/changes", ws.AttendanceChanges)
-		app.Put("/v1/workspaces/:groupId/meetings/:meetingId/attendance/:userId", ws.Mark)
-		app.Put("/v1/workspaces/:groupId/meetings/:meetingId/absence-notice", ws.PutNotice)
-		app.Delete("/v1/workspaces/:groupId/meetings/:meetingId/absence-notice", ws.DeleteNotice)
+		app.Put("/v1/workspaces/:groupId/meetings/:meetingId/attendance/:userId", body16K, ws.Mark)
+		app.Put("/v1/workspaces/:groupId/meetings/:meetingId/absence-notice", body16K, ws.PutNotice)
+		app.Delete("/v1/workspaces/:groupId/meetings/:meetingId/absence-notice", body16K, ws.DeleteNotice)
 		app.Get("/v1/workspaces/:groupId/tasks", ws.ListTasks)
-		app.Post("/v1/workspaces/:groupId/tasks", ws.CreateTask)
+		app.Post("/v1/workspaces/:groupId/tasks", body256K, ws.CreateTask)
 		app.Get("/v1/workspaces/:groupId/tasks/:taskId", ws.GetTask)
-		app.Patch("/v1/workspaces/:groupId/tasks/:taskId", ws.UpdateTask)
-		app.Post("/v1/workspaces/:groupId/tasks/:taskId/publish", ws.PublishTask)
-		app.Post("/v1/workspaces/:groupId/tasks/:taskId/archive", ws.ArchiveTask)
-		app.Post("/v1/workspaces/:groupId/tasks/:taskId/restore", ws.RestoreTask)
-		app.Post("/v1/workspaces/:groupId/tasks/:taskId/extensions", ws.ExtendTask)
-		app.Post("/v1/workspaces/:groupId/tasks/:taskId/submission", ws.Submit)
+		app.Patch("/v1/workspaces/:groupId/tasks/:taskId", body256K, ws.UpdateTask)
+		app.Post("/v1/workspaces/:groupId/tasks/:taskId/publish", body16K, ws.PublishTask)
+		app.Post("/v1/workspaces/:groupId/tasks/:taskId/archive", body16K, ws.ArchiveTask)
+		app.Post("/v1/workspaces/:groupId/tasks/:taskId/restore", body16K, ws.RestoreTask)
+		app.Post("/v1/workspaces/:groupId/tasks/:taskId/extensions", body16K, ws.ExtendTask)
+		app.Post("/v1/workspaces/:groupId/tasks/:taskId/submission", body256K, ws.Submit)
 		app.Get("/v1/workspaces/:groupId/tasks/:taskId/assignments", ws.ListAssignments)
 		app.Get("/v1/workspaces/:groupId/tasks/:taskId/assignments/:userId", ws.GetAssignment)
-		app.Patch("/v1/workspaces/:groupId/tasks/:taskId/assignments/:userId", ws.UpdateAssignment)
-		app.Post("/v1/workspaces/:groupId/tasks/:taskId/assignments/:userId/review", ws.Review)
+		app.Patch("/v1/workspaces/:groupId/tasks/:taskId/assignments/:userId", body16K, ws.UpdateAssignment)
+		app.Post("/v1/workspaces/:groupId/tasks/:taskId/assignments/:userId/review", body16K, ws.Review)
 		app.Get("/v1/workspaces/:groupId/tasks/:taskId/assignments/:userId/comments", ws.Comments)
-		app.Post("/v1/workspaces/:groupId/tasks/:taskId/assignments/:userId/comments", ws.AddComment)
-		app.Post("/v1/workspaces/:groupId/tasks/:taskId/assignments/:userId/files/:mediaId/link", ws.FileLink)
+		app.Post("/v1/workspaces/:groupId/tasks/:taskId/assignments/:userId/comments", body16K, ws.AddComment)
+		app.Post("/v1/workspaces/:groupId/tasks/:taskId/assignments/:userId/files/:mediaId/link", body16K, ws.FileLink)
 	}
 	app.Get("/v1/users/me/managed-groups", ident.ManagedGroups)
 	// The Team audit record, for the audit:read role (docs/team-audit.md).
 	app.Get("/v1/team-audit-records", ident.TeamAuditRecords)
-	app.Post("/v1/users/me/profile-picture", limitUploads, me.ProfilePicture)
-	app.Delete("/v1/users/me/profile-picture", me.DeleteProfilePicture)
+	app.Post("/v1/users/me/profile-picture", bodyUpload, limitUploads, me.ProfilePicture)
+	app.Delete("/v1/users/me/profile-picture", body16K, me.DeleteProfilePicture)
 	app.Get("/v1/users", ident.ListUsers)
 	// The panel's paged user list from core's own rows
 	// (docs/user-accounts.md "The user list"); ahead of /v1/users/:id.
 	app.Get("/v1/users/directory", ident.UserDirectory)
-	app.Post("/v1/users", ident.CreateUser)
+	app.Post("/v1/users", body16K, ident.CreateUser)
 	app.Get("/v1/users/:id", ident.GetUser)
-	app.Patch("/v1/users/:id", ident.PatchUser)
-	app.Delete("/v1/users/:id", ident.DeleteUser)
-	app.Post("/v1/users/:id/logout", ident.LogoutAllSessions)
-	app.Post("/v1/users/:id/client-roles", ident.AddUserExtraRole)
-	app.Delete("/v1/users/:id/client-roles", ident.RemoveUserExtraRole)
+	app.Patch("/v1/users/:id", body16K, ident.PatchUser)
+	app.Delete("/v1/users/:id", body16K, ident.DeleteUser)
+	app.Post("/v1/users/:id/logout", body16K, ident.LogoutAllSessions)
+	app.Post("/v1/users/:id/client-roles", body16K, ident.AddUserExtraRole)
+	app.Delete("/v1/users/:id/client-roles", body16K, ident.RemoveUserExtraRole)
 	// The person's Keycloak account from the person card
 	// (docs/user-accounts.md): read by users:manage and Privileged readers,
 	// changed by users:manage alone, never on the caller's own account.
 	if deps.UserAccounts != nil {
 		accounts := handlers.NewUserAccountHandler(deps.UserAccounts)
 		app.Get("/v1/users/:id/account", accounts.Account)
-		app.Put("/v1/users/:id/enabled", accounts.SetEnabled)
-		app.Post("/v1/users/:id/password", accounts.SetPassword)
-		app.Post("/v1/users/:id/password-reset-mail", accounts.SendPasswordMail)
-		app.Put("/v1/users/:id/email", accounts.ChangeEmail)
-		app.Post("/v1/users/:id/email/verify", accounts.VerifyEmail)
-		app.Post("/v1/users/:id/email/verification-mail", accounts.SendVerificationMail)
-		app.Put("/v1/users/:id/email/primary", accounts.SetPrimary)
-		app.Put("/v1/users/:id/required-actions", accounts.SetRequiredActions)
-		app.Delete("/v1/users/:id/credentials/:credentialId", accounts.DeleteCredential)
-		app.Delete("/v1/users/:id/identity-providers/:provider", accounts.UnlinkIdentity)
-		app.Delete("/v1/users/:id/lockout", accounts.ClearLockout)
+		app.Put("/v1/users/:id/enabled", body16K, accounts.SetEnabled)
+		app.Post("/v1/users/:id/password", body16K, accounts.SetPassword)
+		app.Post("/v1/users/:id/password-reset-mail", body16K, accounts.SendPasswordMail)
+		app.Put("/v1/users/:id/email", body16K, accounts.ChangeEmail)
+		app.Post("/v1/users/:id/email/verify", body16K, accounts.VerifyEmail)
+		app.Post("/v1/users/:id/email/verification-mail", body16K, accounts.SendVerificationMail)
+		app.Put("/v1/users/:id/email/primary", body16K, accounts.SetPrimary)
+		app.Put("/v1/users/:id/required-actions", body16K, accounts.SetRequiredActions)
+		app.Delete("/v1/users/:id/credentials/:credentialId", body16K, accounts.DeleteCredential)
+		app.Delete("/v1/users/:id/identity-providers/:provider", body16K, accounts.UnlinkIdentity)
+		app.Delete("/v1/users/:id/lockout", body16K, accounts.ClearLockout)
 	}
 	app.Get("/v1/client-roles", ident.ListClientRoles)
 
 	app.Get("/v1/groups", ident.ListGroups)
-	app.Post("/v1/groups", ident.CreateGroup)
+	app.Post("/v1/groups", body16K, ident.CreateGroup)
 	app.Get("/v1/groups/:groupId", ident.GetGroup)
-	app.Patch("/v1/groups/:groupId", ident.UpdateGroup)
-	app.Delete("/v1/groups/:groupId", ident.DeleteGroup)
-	app.Put("/v1/groups/:groupId/settings", ident.SetTeamSettings)
-	app.Post("/v1/groups/:groupId/children", ident.CreateSubTeam)
-	app.Put("/v1/groups/:groupId/code", ident.ChangeTeamCode)
+	app.Patch("/v1/groups/:groupId", body256K, ident.UpdateGroup)
+	app.Delete("/v1/groups/:groupId", body16K, ident.DeleteGroup)
+	app.Put("/v1/groups/:groupId/settings", body16K, ident.SetTeamSettings)
+	app.Post("/v1/groups/:groupId/children", body16K, ident.CreateSubTeam)
+	app.Put("/v1/groups/:groupId/code", body16K, ident.ChangeTeamCode)
 	app.Get("/v1/groups/:groupId/leaders", ident.TeamLeaders)
-	app.Post("/v1/groups/:groupId/leaders", ident.AddTeamLeader)
-	app.Delete("/v1/groups/:groupId/leaders/:userId", ident.RemoveTeamLeader)
-	app.Post("/v1/groups/:groupId/move", ident.MoveTeam)
+	app.Post("/v1/groups/:groupId/leaders", body16K, ident.AddTeamLeader)
+	app.Delete("/v1/groups/:groupId/leaders/:userId", body16K, ident.RemoveTeamLeader)
+	app.Post("/v1/groups/:groupId/move", body16K, ident.MoveTeam)
 	app.Get("/v1/groups/:groupId/move-preview", ident.MoveTeamPreview)
 	app.Get("/v1/groups/:groupId/members", ident.Members)
 	app.Get("/v1/groups/:groupId/member-candidates", ident.MemberCandidates)
 	app.Get("/v1/groups/:groupId/member-check/:userId", ident.MemberCheck)
-	app.Post("/v1/groups/:groupId/members", ident.AddMember)
-	app.Delete("/v1/groups/:groupId/members/:userId", ident.RemoveMember)
+	app.Post("/v1/groups/:groupId/members", body16K, ident.AddMember)
+	app.Delete("/v1/groups/:groupId/members/:userId", body16K, ident.RemoveMember)
 	app.Get("/v1/groups/:groupId/client-roles", ident.GroupClientRoles)
-	app.Put("/v1/groups/:groupId/client-roles", ident.SetGroupClientRoles)
+	app.Put("/v1/groups/:groupId/client-roles", body16K, ident.SetGroupClientRoles)
 
 	// Management membership terms (docs/management-membership-terms.md):
 	// served only while they are kept (MANAGEMENT_TERMS_MODE=apply).
 	if deps.ManagementTerms != nil && deps.ManagementTerms.Mode() == membershipterm.ModeApply {
 		terms := handlers.NewManagementTermsHandler(deps.ManagementTerms)
 		app.Get("/v1/management-memberships", terms.List)
-		app.Post("/v1/management-memberships/:termId/extend", terms.Extend)
-		app.Post("/v1/management-memberships/:termId/handover", terms.Handover)
-		app.Delete("/v1/management-memberships/:termId", terms.Remove)
+		app.Post("/v1/management-memberships/:termId/extend", body16K, terms.Extend)
+		app.Post("/v1/management-memberships/:termId/handover", body16K, terms.Handover)
+		app.Delete("/v1/management-memberships/:termId", body16K, terms.Remove)
 	}
 
 	if deps.AppAssignments {
 		apps := handlers.NewAppsHandler(deps.Identity)
 		app.Get("/v1/apps", apps.List)
 		app.Get("/v1/apps/:clientId/assignments", apps.Assignments)
-		app.Post("/v1/apps/:clientId/assignments", apps.Assign)
-		app.Delete("/v1/apps/:clientId/assignments", apps.Unassign)
+		app.Post("/v1/apps/:clientId/assignments", body16K, apps.Assign)
+		app.Delete("/v1/apps/:clientId/assignments", body16K, apps.Unassign)
 		app.Get("/v1/apps/:clientId/audit", apps.Audit)
 		app.Get("/v1/apps/:clientId/targets", apps.Targets)
 	}
@@ -892,9 +939,9 @@ func New(deps Deps) *fiber.App {
 	if deps.MapRegions != nil {
 		regions := handlers.NewMapRegionHandler(deps.MapRegions)
 		app.Get("/v1/map-regions", regions.List)
-		app.Post("/v1/map-regions", regions.Request)
-		app.Post("/v1/map-regions/:id/retry", regions.Retry)
-		app.Post("/v1/map-regions/:id/retire", regions.Retire)
+		app.Post("/v1/map-regions", body16K, regions.Request)
+		app.Post("/v1/map-regions/:id/retry", body16K, regions.Retry)
+		app.Post("/v1/map-regions/:id/retire", body16K, regions.Retire)
 	}
 
 	// The team routes are public and each read reaches Keycloak: one budget
@@ -903,6 +950,9 @@ func New(deps Deps) *fiber.App {
 	app.Get("/v1/teams", teamsLimit, teams.List)
 	app.Get("/v1/teams/:team/members", teamsLimit, teams.Members)
 	app.Get("/v1/teams/:team/leaders", teamsLimit, teams.Leaders)
+	// The panel's Owner team pickers: every Team, listed on the sites or
+	// not, for who may create an Event or reads as Privileged.
+	app.Get("/v1/owner-teams", teams.OwnerTeams)
 
 	// The Event themes' catalogue (docs/event-theme.md): public, the same
 	// for everyone.
@@ -915,188 +965,188 @@ func New(deps Deps) *fiber.App {
 	app.Get("/v1/events", perClientLimitOf(trustedProxies, perClientMinute, notPast), etag.New(etag.Config{Next: notPast}), events.List)
 	app.Get("/v1/events/active", events.ListActive)
 	app.Get("/v1/events/places", events.Places)
-	app.Post("/v1/events", events.Create)
+	app.Post("/v1/events", body1M, events.Create)
 	app.Get("/v1/events/:id", events.Get)
-	app.Put("/v1/events/:id", events.Update)
-	app.Patch("/v1/events/:id", events.Patch)
-	app.Delete("/v1/events/:id", events.Delete)
-	app.Post("/v1/events/:id/restore", events.Restore)
-	app.Post("/v1/events/:id/publish", events.Publish)
-	app.Post("/v1/events/:id/unpublish", events.Unpublish)
-	app.Post("/v1/events/:id/cancel", events.Cancel)
-	app.Post("/v1/events/:id/uncancel", events.Uncancel)
-	app.Post("/v1/events/:id/copy", events.Copy)
+	app.Put("/v1/events/:id", body1M, events.Update)
+	app.Patch("/v1/events/:id", body1M, events.Patch)
+	app.Delete("/v1/events/:id", body16K, events.Delete)
+	app.Post("/v1/events/:id/restore", body16K, events.Restore)
+	app.Post("/v1/events/:id/publish", body16K, events.Publish)
+	app.Post("/v1/events/:id/unpublish", body16K, events.Unpublish)
+	app.Post("/v1/events/:id/cancel", body16K, events.Cancel)
+	app.Post("/v1/events/:id/uncancel", body16K, events.Uncancel)
+	app.Post("/v1/events/:id/copy", body16K, events.Copy)
 	app.Get("/v1/events/:id/certificate-rule", events.CertificateRule)
-	app.Put("/v1/events/:id/certificate-rule", events.SetCertificateRule)
+	app.Put("/v1/events/:id/certificate-rule", body16K, events.SetCertificateRule)
 	app.Get("/v1/events/:id/organizers", events.Organizers)
-	app.Put("/v1/events/:id/organizers", events.SetOrganizers)
+	app.Put("/v1/events/:id/organizers", body16K, events.SetOrganizers)
 	if deps.FeedbackInvites != nil && deps.Authz != nil {
 		feedbackH := handlers.NewFeedbackHandler(deps.Events, deps.Authz, deps.FeedbackInvites)
 		app.Get("/v1/events/:id/feedback", feedbackH.Counts)
 		if deps.FeedbackSender != nil {
 			feedbackH.SendWith(deps.FeedbackSender)
-			app.Post("/v1/events/:id/feedback/send", feedbackH.SendEventNow)
-			app.Post("/v1/sessions/:id/feedback/send", feedbackH.SendSessionNow)
+			app.Post("/v1/events/:id/feedback/send", body16K, feedbackH.SendEventNow)
+			app.Post("/v1/sessions/:id/feedback/send", body16K, feedbackH.SendSessionNow)
 		}
 		if deps.FeedbackReminders != nil {
 			feedbackH.RemindWith(deps.FeedbackReminders)
-			app.Post("/v1/events/:id/feedback/close", feedbackH.CloseEvent)
-			app.Post("/v1/sessions/:id/feedback/close", feedbackH.CloseSession)
+			app.Post("/v1/events/:id/feedback/close", body16K, feedbackH.CloseEvent)
+			app.Post("/v1/sessions/:id/feedback/close", body16K, feedbackH.CloseSession)
 		}
 	}
 	if deps.FormBackfills != nil {
-		app.Post("/v1/events/:id/forms/:formId/backfill", handlers.NewFormBackfillHandler(deps.FormBackfills, log.Default()).Request)
+		app.Post("/v1/events/:id/forms/:formId/backfill", body16K, handlers.NewFormBackfillHandler(deps.FormBackfills, log.Default()).Request)
 	}
 	if deps.FormMappings != nil {
 		formMappings := handlers.NewFormMappingHandler(deps.FormMappings, log.Default())
 		app.Get("/v1/events/:id/forms/:formId/questions", formMappings.Questions)
 		app.Get("/v1/events/:id/forms/:formId/mapping", formMappings.Get)
-		app.Put("/v1/events/:id/forms/:formId/mapping", formMappings.Put)
-		app.Delete("/v1/events/:id/forms/:formId/mapping", formMappings.Delete)
+		app.Put("/v1/events/:id/forms/:formId/mapping", body16K, formMappings.Put)
+		app.Delete("/v1/events/:id/forms/:formId/mapping", body16K, formMappings.Delete)
 	}
 	if deps.Raffles != nil {
 		raffles := handlers.NewRaffleHandler(deps.Raffles)
-		app.Post("/v1/events/:id/raffles/preview", raffles.Preview)
+		app.Post("/v1/events/:id/raffles/preview", body256K, raffles.Preview)
 		app.Get("/v1/events/:id/raffles", raffles.List)
-		app.Post("/v1/events/:id/raffles", raffles.Draw)
+		app.Post("/v1/events/:id/raffles", body256K, raffles.Draw)
 		app.Get("/v1/events/:id/raffles/:raffleId", raffles.Get)
 		app.Get("/v1/events/:id/raffles/:raffleId/verification", raffles.Verification)
-		app.Post("/v1/events/:id/raffles/:raffleId/forfeits", raffles.Forfeit)
+		app.Post("/v1/events/:id/raffles/:raffleId/forfeits", body16K, raffles.Forfeit)
 	}
 	if deps.FormRespondents != nil {
 		respondents := handlers.NewFormRespondentHandler(deps.FormRespondents)
 		app.Get("/v1/events/:id/respondents", respondents.List)
-		app.Post("/v1/events/:id/respondents/tickets/preview", respondents.Preview)
-		app.Post("/v1/events/:id/respondents/tickets", respondents.Send)
+		app.Post("/v1/events/:id/respondents/tickets/preview", body256K, respondents.Preview)
+		app.Post("/v1/events/:id/respondents/tickets", body256K, respondents.Send)
 		app.Get("/v1/events/:id/respondents/ticket-jobs/:jobId", respondents.Job)
 	}
-	app.Post("/v1/events/:id/images", events.AddImages)
-	app.Delete("/v1/events/:id/images", events.RemoveImages)
-	app.Post("/v1/events/:id/files", events.AddEventFiles)
-	app.Delete("/v1/events/:id/files", events.RemoveEventFiles)
-	app.Put("/v1/events/:id/files/order", events.OrderEventFiles)
-	app.Post("/v1/events/:id/videos", events.AddEventVideos)
-	app.Delete("/v1/events/:id/videos", events.RemoveEventVideos)
-	app.Put("/v1/events/:id/videos/order", events.OrderEventVideos)
-	app.Put("/v1/events/:id/videos/:mediaId/poster", events.SetVideoPoster)
-	app.Delete("/v1/events/:id/videos/:mediaId/poster", events.ClearVideoPoster)
+	app.Post("/v1/events/:id/images", body256K, events.AddImages)
+	app.Delete("/v1/events/:id/images", body256K, events.RemoveImages)
+	app.Post("/v1/events/:id/files", body256K, events.AddEventFiles)
+	app.Delete("/v1/events/:id/files", body256K, events.RemoveEventFiles)
+	app.Put("/v1/events/:id/files/order", body256K, events.OrderEventFiles)
+	app.Post("/v1/events/:id/videos", body256K, events.AddEventVideos)
+	app.Delete("/v1/events/:id/videos", body256K, events.RemoveEventVideos)
+	app.Put("/v1/events/:id/videos/order", body256K, events.OrderEventVideos)
+	app.Put("/v1/events/:id/videos/:mediaId/poster", body16K, events.SetVideoPoster)
+	app.Delete("/v1/events/:id/videos/:mediaId/poster", body16K, events.ClearVideoPoster)
 	if deps.TicketImages != nil {
 		ticketImages := handlers.NewTicketImageHandler(deps.TicketImages)
 		app.Get("/v1/events/:id/ticket-image", ticketImages.Get)
-		app.Put("/v1/events/:id/ticket-image", ticketImages.Put)
+		app.Put("/v1/events/:id/ticket-image", body16K, ticketImages.Put)
 	}
 	app.Get("/v1/events/:eventId/days", schedule.ListDays)
-	app.Post("/v1/events/:eventId/applications/me", tickets.Apply)
-	app.Post("/v1/events/:eventId/applications/users/:userId", tickets.ApplyForOther)
+	app.Post("/v1/events/:eventId/applications/me", body16K, tickets.Apply)
+	app.Post("/v1/events/:eventId/applications/users/:userId", body16K, tickets.ApplyForOther)
 	app.Get("/v1/events/:eventId/assignable-users", tickets.ListAssignableUsers)
 	app.Get("/v1/events/:eventId/tickets", tickets.ListByEvent)
 	app.Get("/v1/door/events", tickets.ListDoorEvents)
 	app.Get("/v1/events/:eventId/door-attendees", tickets.SearchDoorAttendees)
 	if deps.EventMail != nil {
 		mailList := handlers.NewEventMailHandler(deps.EventMail)
-		app.Post("/v1/events/:eventId/mail-list", mailList.Sync)
+		app.Post("/v1/events/:eventId/mail-list", body256K, mailList.Sync)
 	}
 	if certs != nil {
 		app.Get("/v1/events/:eventId/certificates", certs.ListByEvent)
 		app.Get("/v1/events/:eventId/certificates/summary", certs.Summary)
 		app.Get("/v1/events/:eventId/certificates/attendance", certs.Attendance)
-		app.Post("/v1/events/:eventId/certificates/rescan", certs.Rescan)
-		app.Post("/v1/events/:eventId/certificates/mail/resend", certs.ResendEventMails)
+		app.Post("/v1/events/:eventId/certificates/rescan", body16K, certs.Rescan)
+		app.Post("/v1/events/:eventId/certificates/mail/resend", body16K, certs.ResendEventMails)
 		app.Get("/v1/events/:eventId/certificates/template", certs.Resolve)
 		app.Get("/v1/events/:eventId/certificate-template", certs.EventTemplate)
-		app.Post("/v1/events/:eventId/certificate-template", certs.CreateEventTemplate)
-		app.Post("/v1/events/:eventId/certificates/preview", certs.PreviewEvent)
+		app.Post("/v1/events/:eventId/certificate-template", body1M, certs.CreateEventTemplate)
+		app.Post("/v1/events/:eventId/certificates/preview", body16K, certs.PreviewEvent)
 		app.Get("/v1/events/:eventId/certificate-batches", certs.ListBatches)
-		app.Post("/v1/events/:eventId/certificates/issue", certs.Issue)
-		app.Post("/v1/events/:eventId/certificates/finalize", certs.Finalize)
-		app.Post("/v1/events/:eventId/certificates/recompute", certs.Recompute)
+		app.Post("/v1/events/:eventId/certificates/issue", body16K, certs.Issue)
+		app.Post("/v1/events/:eventId/certificates/finalize", body16K, certs.Finalize)
+		app.Post("/v1/events/:eventId/certificates/recompute", body16K, certs.Recompute)
 		app.Get("/v1/certificates/me", certs.Mine)
 		app.Get("/v1/certificate-templates", certs.ListTemplates)
-		app.Post("/v1/certificate-templates", certs.CreateTemplate)
+		app.Post("/v1/certificate-templates", body1M, certs.CreateTemplate)
 		app.Get("/v1/certificate-templates/:id", certs.GetTemplate)
-		app.Put("/v1/certificate-templates/:id", certs.UpdateTemplate)
-		app.Post("/v1/certificate-templates/:id/publish", certs.PublishTemplate)
-		app.Post("/v1/certificate-templates/:id/preview", certs.PreviewTemplate)
+		app.Put("/v1/certificate-templates/:id", body1M, certs.UpdateTemplate)
+		app.Post("/v1/certificate-templates/:id/publish", body16K, certs.PublishTemplate)
+		app.Post("/v1/certificate-templates/:id/preview", body16K, certs.PreviewTemplate)
 		app.Get("/v1/certificate-assets/:id/info", certs.AssetInfo)
 		app.Get("/v1/certificate-assets/:id/preview", certs.AssetPreview)
 		app.Get("/v1/certificate-assets/:id/text", certs.AssetText)
-		app.Post("/v1/certificate-assets/:id/text-conversion", certs.ConvertAssetText)
+		app.Post("/v1/certificate-assets/:id/text-conversion", body1M, certs.ConvertAssetText)
 		app.Get("/v1/certificate-fonts", certs.ListFonts)
-		app.Post("/v1/certificate-fonts", certs.CreateFont)
+		app.Post("/v1/certificate-fonts", body16K, certs.CreateFont)
 		app.Get("/v1/certificate-fonts/:id/file", certs.FontFile)
-		app.Delete("/v1/certificate-fonts/:id", certs.ArchiveFont)
+		app.Delete("/v1/certificate-fonts/:id", body16K, certs.ArchiveFont)
 		app.Get("/v1/certificate-template-bindings", certs.ListBindings)
-		app.Put("/v1/certificate-template-bindings", certs.SetBinding)
-		app.Delete("/v1/certificate-template-bindings/:scope/:scopeKey", certs.ClearBinding)
+		app.Put("/v1/certificate-template-bindings", body16K, certs.SetBinding)
+		app.Delete("/v1/certificate-template-bindings/:scope/:scopeKey", body16K, certs.ClearBinding)
 		app.Get("/v1/certificate-batches/:id", certs.GetBatch)
-		app.Post("/v1/certificate-batches/:id/retry", certs.RetryBatch)
-		app.Post("/v1/certificates/:serial/revoke", certs.Revoke)
-		app.Post("/v1/certificates/:serial/reissue", certs.Reissue)
-		app.Post("/v1/certificates/:serial/mail/resend", certs.ResendMail)
+		app.Post("/v1/certificate-batches/:id/retry", body16K, certs.RetryBatch)
+		app.Post("/v1/certificates/:serial/revoke", body16K, certs.Revoke)
+		app.Post("/v1/certificates/:serial/reissue", body16K, certs.Reissue)
+		app.Post("/v1/certificates/:serial/mail/resend", body16K, certs.ResendMail)
 	}
 	app.Get("/v1/events/:eventId/competitors", competitors.ListByEvent)
 	app.Get("/v1/events/:eventId/competitors/winner", competitors.Winner)
-	app.Delete("/v1/events/:eventId/season", seasons.UnassignEvent)
+	app.Delete("/v1/events/:eventId/season", body16K, seasons.UnassignEvent)
 
 	app.Get("/v1/seasons", seasons.List)
-	app.Post("/v1/seasons", seasons.Create)
+	app.Post("/v1/seasons", body16K, seasons.Create)
 	app.Get("/v1/seasons/:id", seasons.Get)
-	app.Put("/v1/seasons/:id", seasons.Update)
-	app.Patch("/v1/seasons/:id", seasons.Patch)
-	app.Delete("/v1/seasons/:id", seasons.Delete)
-	app.Post("/v1/seasons/:id/restore", seasons.Restore)
+	app.Put("/v1/seasons/:id", body16K, seasons.Update)
+	app.Patch("/v1/seasons/:id", body16K, seasons.Patch)
+	app.Delete("/v1/seasons/:id", body16K, seasons.Delete)
+	app.Post("/v1/seasons/:id/restore", body16K, seasons.Restore)
 	app.Get("/v1/seasons/:id/events", seasons.ListEvents)
-	app.Post("/v1/seasons/:id/events/:eventId", seasons.AssignEvent)
+	app.Post("/v1/seasons/:id/events/:eventId", body16K, seasons.AssignEvent)
 
-	app.Post("/v1/event-days", schedule.CreateDay)
+	app.Post("/v1/event-days", body16K, schedule.CreateDay)
 	app.Get("/v1/event-days/:id", schedule.GetDay)
-	app.Put("/v1/event-days/:id", schedule.UpdateDay)
-	app.Delete("/v1/event-days/:id", schedule.DeleteDay)
-	app.Post("/v1/event-days/:id/restore", schedule.RestoreDay)
+	app.Put("/v1/event-days/:id", body16K, schedule.UpdateDay)
+	app.Delete("/v1/event-days/:id", body16K, schedule.DeleteDay)
+	app.Post("/v1/event-days/:id/restore", body16K, schedule.RestoreDay)
 	app.Get("/v1/event-days/:id/sessions", schedule.ListSessions)
 	app.Get("/v1/event-days/:id/current-session", schedule.CurrentSession)
 
-	app.Post("/v1/sessions", schedule.CreateSession)
+	app.Post("/v1/sessions", body1M, schedule.CreateSession)
 	app.Get("/v1/sessions/:id/qr", schedule.SessionQR)
 	app.Get("/v1/sessions/:id", schedule.GetSession)
-	app.Put("/v1/sessions/:id", schedule.UpdateSession)
-	app.Delete("/v1/sessions/:id", schedule.DeleteSession)
-	app.Post("/v1/sessions/:id/restore", schedule.RestoreSession)
+	app.Put("/v1/sessions/:id", body1M, schedule.UpdateSession)
+	app.Delete("/v1/sessions/:id", body16K, schedule.DeleteSession)
+	app.Post("/v1/sessions/:id/restore", body16K, schedule.RestoreSession)
 
 	app.Get("/v1/tickets/me", tickets.Mine)
 	app.Get("/v1/tickets/user/:userId/event/:eventId", tickets.ByUserEvent)
 	app.Get("/v1/tickets/:id", tickets.Get)
 	// The panel's "Bileti yeniden gönder" and "Bağlantıyı yenile"
 	// (docs/ticket-resend.md).
-	app.Post("/v1/tickets/:id/notification", tickets.ResendTicket)
-	app.Post("/v1/tickets/:id/access-key/rotate", tickets.RenewTicketLink)
+	app.Post("/v1/tickets/:id/notification", body16K, tickets.ResendTicket)
+	app.Post("/v1/tickets/:id/access-key/rotate", body16K, tickets.RenewTicketLink)
 	// An operator's cancellation and its taking back
 	// (docs/ticket-cancellation.md).
-	app.Post("/v1/tickets/:id/cancel", tickets.CancelTicket)
-	app.Post("/v1/tickets/:id/restore", tickets.RestoreTicket)
+	app.Post("/v1/tickets/:id/cancel", body16K, tickets.CancelTicket)
+	app.Post("/v1/tickets/:id/restore", body16K, tickets.RestoreTicket)
 	// An operator's "Öne al" off the waiting list (docs/event-capacity.md).
-	app.Post("/v1/tickets/:id/promote", tickets.PromoteTicket)
+	app.Post("/v1/tickets/:id/promote", body16K, tickets.PromoteTicket)
 	// An operator's attendee import: a list from another product's form
 	// turned into Tickets, previewed first (docs/attendee-import.md).
-	app.Post("/v1/events/:eventId/attendee-imports/preview", tickets.PreviewImport)
-	app.Post("/v1/events/:eventId/attendee-imports", tickets.ImportAttendees)
+	app.Post("/v1/events/:eventId/attendee-imports/preview", body4M, tickets.PreviewImport)
+	app.Post("/v1/events/:eventId/attendee-imports", body4M, tickets.ImportAttendees)
 	// The attendee export: a report of the Event's attendees as an XLSX or
 	// CSV file, for a reader of its Tickets (docs/attendee-export.md).
 	var standings handlers.StandingsReader
 	if deps.Certificates != nil {
 		standings = deps.Certificates
 	}
-	app.Post("/v1/events/:eventId/exports", handlers.NewExportHandler(deps.Tickets, standings).Export)
+	app.Post("/v1/events/:eventId/exports", body4M, handlers.NewExportHandler(deps.Tickets, standings).Export)
 	app.Get("/v1/tickets", tickets.List)
-	app.Post(handlers.TicketSearchPath, tickets.Search)
+	app.Post(handlers.TicketSearchPath, body16K, tickets.Search)
 	// Deprecated: the forms service's old HTTP report, checked and answered
 	// 204, never read. Forms' core.forms events write the Tickets; the route
 	// and ticket:forms go once Forms stops sending it
 	// (docs/form-response-tickets.md).
-	app.Post("/v1/forms/:formId/responses", tickets.RecordFormResponse)
-	app.Post("/v1/tickets/:ticketId/sessions/:sessionId/check-in", tickets.CheckIn)
-	app.Delete("/v1/tickets/:ticketId/sessions/:sessionId/check-in", tickets.UndoCheckIn)
-	app.Post("/v1/sessions/:sessionId/check-in/me", tickets.CheckInMe)
+	app.Post("/v1/forms/:formId/responses", bodyUpload, tickets.RecordFormResponse)
+	app.Post("/v1/tickets/:ticketId/sessions/:sessionId/check-in", body16K, tickets.CheckIn)
+	app.Delete("/v1/tickets/:ticketId/sessions/:sessionId/check-in", body16K, tickets.UndoCheckIn)
+	app.Post("/v1/sessions/:sessionId/check-in/me", body16K, tickets.CheckInMe)
 	// Guest check-in takes no sign-in; failures are budgeted per address and
 	// e-mail, then per address, and the door QR caps how many guests one
 	// token lets in (docs/guest-self-check-in.md).
@@ -1104,29 +1154,32 @@ func New(deps Deps) *fiber.App {
 	if deps.DoorQRLimits != nil {
 		doorQRLimits = *deps.DoorQRLimits
 	}
-	app.Post("/v1/sessions/:sessionId/check-in/guest", doorQRLimits.GuestCheckInEmailLimit(trustedProxies),
+	app.Post("/v1/sessions/:sessionId/check-in/guest", body16K,
+		doorQRLimits.GuestCheckInEmailLimit(trustedProxies),
 		doorQRLimits.GuestCheckInLimit(trustedProxies), tickets.CheckInGuest)
-	app.Post("/v1/sessions/:sessionId/door-qr", doorQRLimits.MintLimit(), tickets.MintDoorQR)
-	app.Post("/v1/sessions/:sessionId/check-in/resolve", tickets.ResolveAndCheckIn)
+	app.Post("/v1/sessions/:sessionId/door-qr", body16K, doorQRLimits.MintLimit(), tickets.MintDoorQR)
+	app.Post("/v1/sessions/:sessionId/check-in/resolve", body16K, tickets.ResolveAndCheckIn)
 	app.Get("/v1/sessions/:sessionId/check-ins", tickets.DoorActivity)
-	app.Delete("/v1/sessions/:sessionId/check-ins/:checkInId", tickets.UndoCheckInByID)
+	app.Delete("/v1/sessions/:sessionId/check-ins/:checkInId", body16K, tickets.UndoCheckInByID)
 	// The Event's door without a Session: Venue entry (docs/venue-entry.md).
-	app.Post("/v1/events/:eventId/entries/resolve", tickets.ResolveEntry)
+	app.Post("/v1/events/:eventId/entries/resolve", body16K, tickets.ResolveEntry)
 	app.Get("/v1/events/:eventId/entries/summary", tickets.EntrySummary)
 	app.Get("/v1/events/:eventId/door-staff/stats", tickets.DoorStaffStats)
+	// The door staff with their names, for who assigns them.
+	app.Get("/v1/events/:eventId/door-staff", tickets.DoorStaff)
 	app.Get("/v1/events/:eventId/entries", tickets.ListEntries)
-	app.Delete("/v1/events/:eventId/entries/:entryId", tickets.UndoEntry)
+	app.Delete("/v1/events/:eventId/entries/:entryId", body16K, tickets.UndoEntry)
 	// Walk-in at the door (docs/walk-in.md): a person with no Ticket
 	// registered by who may take check-ins there, budgeted per subject.
 	walkInLimits := handlers.DefaultWalkInLimits().Handlers()
-	app.Post(handlers.WalkInPath, walkInLimits[0], append(walkInLimits[1:], tickets.WalkIn)...)
+	app.Post(handlers.WalkInPath, body16K, append(walkInLimits, tickets.WalkIn)...)
 	if pass != nil {
 		// One route for whatever the door scanned (docs/ticket-qr.md):
 		// check-in/scan is its name, check-in/skypass the old one the
 		// released sky-app calls, kept as is.
-		app.Post("/v1/sessions/:sessionId/check-in/skypass", pass.CheckInSessionSkyPass)
-		app.Post("/v1/sessions/:sessionId/check-in/scan", pass.CheckInSession)
-		app.Post("/v1/events/:eventId/entries/scan", pass.EnterEvent)
+		app.Post("/v1/sessions/:sessionId/check-in/skypass", body16K, pass.CheckInSessionSkyPass)
+		app.Post("/v1/sessions/:sessionId/check-in/scan", body16K, pass.CheckInSession)
+		app.Post("/v1/events/:eventId/entries/scan", body16K, pass.EnterEvent)
 	}
 
 	app.Get("/v1/competitors", competitors.List)
@@ -1135,69 +1188,69 @@ func New(deps Deps) *fiber.App {
 	app.Get("/v1/competitors/leaderboard/season/:seasonId/team/:ownerTeam", competitors.LeaderboardBySeason)
 	app.Get("/v1/competitors/user/:userId", competitors.ListByUser)
 	app.Get("/v1/competitors/team/:ownerTeam", competitors.ListByOwnerTeam)
-	app.Post("/v1/competitors", competitors.Create)
+	app.Post("/v1/competitors", body16K, competitors.Create)
 	app.Get("/v1/competitors/:id", competitors.Get)
-	app.Put("/v1/competitors/:id", competitors.Update)
-	app.Delete("/v1/competitors/:id", competitors.Delete)
-	app.Post("/v1/competitors/:id/reinstate", competitors.Reinstate)
+	app.Put("/v1/competitors/:id", body16K, competitors.Update)
+	app.Delete("/v1/competitors/:id", body16K, competitors.Delete)
+	app.Post("/v1/competitors/:id/reinstate", body16K, competitors.Reinstate)
 
 	// The competition module (ADR-0068, docs/competitions.md); nil serves
 	// none of its routes.
 	if deps.Competitions != nil {
 		comps := handlers.NewCompetitionHandler(deps.Competitions)
 		app.Get("/v1/events/:eventId/competitions", comps.ListByEvent)
-		app.Post("/v1/events/:eventId/competitions", comps.Create)
+		app.Post("/v1/events/:eventId/competitions", body256K, comps.Create)
 		app.Get("/v1/competitions/:id", comps.Get)
-		app.Patch("/v1/competitions/:id", comps.Update)
-		app.Post("/v1/competitions/:id/open", comps.OpenCompetition)
-		app.Post("/v1/competitions/:id/start", comps.StartCompetition)
-		app.Post("/v1/competitions/:id/close", comps.CloseCompetition)
-		app.Post("/v1/competitions/:id/reopen", comps.ReopenCompetition)
-		app.Post("/v1/competitions/:id/cancel", comps.CancelCompetition)
-		app.Post("/v1/competitions/:id/archive", comps.Archive)
-		app.Post("/v1/competitions/:id/restore", comps.Restore)
+		app.Patch("/v1/competitions/:id", body256K, comps.Update)
+		app.Post("/v1/competitions/:id/open", body16K, comps.OpenCompetition)
+		app.Post("/v1/competitions/:id/start", body16K, comps.StartCompetition)
+		app.Post("/v1/competitions/:id/close", body16K, comps.CloseCompetition)
+		app.Post("/v1/competitions/:id/reopen", body16K, comps.ReopenCompetition)
+		app.Post("/v1/competitions/:id/cancel", body16K, comps.CancelCompetition)
+		app.Post("/v1/competitions/:id/archive", body16K, comps.Archive)
+		app.Post("/v1/competitions/:id/restore", body16K, comps.Restore)
 		app.Get("/v1/competitions/:id/entrants", comps.Entrants)
-		app.Post("/v1/competitions/:id/entrants", comps.AddEntrants)
+		app.Post("/v1/competitions/:id/entrants", body256K, comps.AddEntrants)
 		app.Get("/v1/competitions/:id/entrant-candidates", comps.EntrantCandidates)
-		app.Post("/v1/competitions/:id/scores", comps.SetScore)
+		app.Post("/v1/competitions/:id/scores", body16K, comps.SetScore)
 		app.Get("/v1/competitions/:id/entries", comps.Entries)
-		app.Post("/v1/competitions/:id/entries/:entryId/revoke", comps.RevokeEntry)
+		app.Post("/v1/competitions/:id/entries/:entryId/revoke", body16K, comps.RevokeEntry)
 		app.Get("/v1/competitions/:id/leaderboard", comps.Leaderboard)
 	}
 
-	app.Post("/v1/media", limitUploads, mediaH.Upload)
+	app.Post("/v1/media", bodyUpload, limitUploads, mediaH.Upload)
 	// The address lookup: a product's service account asks which Media the
 	// addresses its content stores name (docs/media-lifecycle.md).
-	app.Post("/v1/media/lookup", handlers.LimitMediaLookups(deps.MediaLookupsPerMinute), mediaH.LookUp)
+	app.Post("/v1/media/lookup", body1M, handlers.LimitMediaLookups(deps.MediaLookupsPerMinute), mediaH.LookUp)
 	app.Get("/v1/media", mediaH.List)
 	app.Get("/v1/media/:id", mediaH.Get)
-	app.Delete("/v1/media/:id", mediaH.Delete)
-	app.Post("/v1/media/:id/restore", mediaH.Restore)
+	app.Delete("/v1/media/:id", body16K, mediaH.Delete)
+	app.Post("/v1/media/:id/restore", body16K, mediaH.Restore)
 	// The service attach API: another product's service account links Media
 	// to its own records (docs/media-lifecycle.md).
-	app.Post("/v1/media/:id/attachments", mediaH.Attach)
+	app.Post("/v1/media/:id/attachments", body16K, mediaH.Attach)
 	// The owning product's five-minute read link to one of its private Media.
-	app.Post("/v1/media/:id/links", mediaH.IssueReadLink)
-	app.Delete("/v1/media/:id/attachments/:attachmentId", mediaH.Detach)
+	app.Post("/v1/media/:id/links", body16K, mediaH.IssueReadLink)
+	app.Delete("/v1/media/:id/attachments/:attachmentId", body16K, mediaH.Detach)
 	// Direct upload of large Media: the browser sends the parts straight to
 	// storage (docs/media-lifecycle.md).
-	app.Post("/v1/uploads", mediaH.StartUpload)
-	app.Post("/v1/uploads/:id/parts", mediaH.UploadParts)
-	app.Post("/v1/uploads/:id/complete", mediaH.CompleteUpload)
+	app.Post("/v1/uploads", body16K, mediaH.StartUpload)
+	app.Post("/v1/uploads/:id/parts", body16K, mediaH.UploadParts)
+	app.Post("/v1/uploads/:id/complete", body256K, mediaH.CompleteUpload)
 
-	app.Post("/v1/urls", urls.Create)
+	app.Post("/v1/urls", body16K, urls.Create)
 	app.Get("/v1/urls", urls.ListMine)
 	app.Get("/v1/urls/all", urls.ListAll)
 	app.Get("/v1/urls/availability", urls.Availability)
 	app.Get("/v1/urls/forms/:formId", urls.FormLink)
-	app.Put("/v1/urls/forms/:formId", urls.EnsureFormLink)
-	app.Patch("/v1/urls/forms/:formId", urls.RenameFormLink)
+	app.Put("/v1/urls/forms/:formId", body16K, urls.EnsureFormLink)
+	app.Patch("/v1/urls/forms/:formId", body16K, urls.RenameFormLink)
 	app.Get("/v1/urls/forms/:formId/stats", urls.FormStats)
 	app.Get("/v1/urls/:id/hits", urls.ListHits)
 	app.Get("/v1/urls/:id/stats", urls.LinkStats)
-	app.Patch("/v1/urls/:id", urls.Update)
-	app.Delete("/v1/urls/:id", urls.Delete)
-	app.Post("/v1/urls/:id/restore", urls.Restore)
+	app.Patch("/v1/urls/:id", body16K, urls.Update)
+	app.Delete("/v1/urls/:id", body16K, urls.Delete)
+	app.Post("/v1/urls/:id/restore", body16K, urls.Restore)
 
 	return app
 }
@@ -1242,6 +1295,17 @@ func editableSitesSource(sites *editablesites.Sites) handlers.EditableSitesSourc
 		return nil
 	}
 	return sites
+}
+
+// clientConfigOf is the mobile app's configuration: deps', or the file
+// carried in the binary when deps has none (a test). main reads it and
+// stops startup on a file it cannot read.
+func clientConfigOf(c *clientconfig.Config) (clientconfig.Config, bool) {
+	if c != nil {
+		return *c, true
+	}
+	loaded, err := clientconfig.Load()
+	return loaded, err == nil
 }
 
 // shellAppsSource keeps an unset Deps.Shell a nil interface, so the shell
