@@ -46,6 +46,30 @@ same answer earned (below). Core neither stores nor logs an answer that no
 Event lists: it writes nothing for it, and the answer's log line (below)
 carries only ids, the status and the outcome, never who answered.
 
+## Registering directly on an Event with a form
+
+A form does not close the Event's other ways in. Core reads an Event's
+`formUrl` and `extraFormUrls` only to tie Forms' answers to it; nothing
+else looks at them, `externalRegistrationUrl` neither.
+
+- **Member apply** (`POST /v1/events/{eventId}/applications/me`, the app's
+  "Katıl") writes the Ticket at once on an Event with a form too, by the
+  same rules as on any Event: published, applying open (`registrationOpen`),
+  room left or the waitlist. No answer is asked for and none is waited
+  for: the form's review does not stand in its way.
+- That Ticket has no answer (`formsStatus` none). An accepted answer of the
+  same person that comes later finds it already there and writes nothing
+  (above): it does not take the Ticket over, so a decline afterwards does
+  not mark it. The person holds one Ticket either way.
+- The panel's "Katılımcı ekle" and the operators' Guest apply do the same.
+- Applying closed (`registrationOpen: false`) stops Member apply, not the
+  form's answers ([event-registration-closure.md](event-registration-closure.md)).
+
+So on an Event whose form must be answered (a review, a question the
+organizer needs), a client shows the form as the one way in and no
+"Katıl" beside it: `formUrl` set means "apply through the form". The
+Event answer has no field that turns Member apply off.
+
 ## Deprecated: the HTTP report
 
 `POST /v1/forms/{formId}/responses` was Forms' first way in

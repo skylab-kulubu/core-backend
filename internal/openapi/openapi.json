@@ -21937,7 +21937,7 @@
         },
         "/events/{eventId}/applications/me": {
             "post": {
-                "description": "Girişli kişi kendi adına etkinliğe kaydolur; bilet yayımlanmış ve başvurusu açık etkinlikte yazılır. Gövde isteğe bağlı: joinWaitlist true dolu etkinlikte bekleme listesine yazar; gönderilmezse dolu etkinlik 409 event_full (waitlistEnabled istemciye bekleme listesini önerip öneremeyeceğini söyler). Kişinin iptal edilmiş bileti yeniden açılır (yeni bağlantı ve QR, posta yeniden). Bilet zaten varsa kodsuz 409 (yayımlanmış sky-app bunu \"zaten kayıtlı\" okur), bekleme listesindeyse 409 ticket_waitlisted. Yetki: girişli her kişi.",
+                "description": "Girişli kişi kendi adına etkinliğe kaydolur; bilet yayımlanmış ve başvurusu açık etkinlikte yazılır. Gövde isteğe bağlı: joinWaitlist true dolu etkinlikte bekleme listesine yazar; gönderilmezse dolu etkinlik 409 event_full (waitlistEnabled istemciye bekleme listesini önerip öneremeyeceğini söyler). Kişinin iptal edilmiş bileti yeniden açılır (yeni bağlantı ve QR, posta yeniden). Bilet zaten varsa kodsuz 409 (yayımlanmış sky-app bunu \"zaten kayıtlı\" okur), bekleme listesindeyse 409 ticket_waitlisted. Etkinliğin formu (formUrl, extraFormUrls) ya da dış kayıt bağlantısı bu ucu kapatmaz: formlu etkinlikte de bilet hemen, formun yanıtı ve incelemesi beklenmeden yazılır; aynı kişinin sonradan kabul edilen form yanıtı yeni bilet yazmaz, bu bileti de üstlenmez. Formu doldurulması gereken etkinlikte istemci \"Katıl\" yerine yalnız formu göstermelidir. Yetki: girişli her kişi.",
                 "operationId": "applyToEvent",
                 "parameters": [
                     {
