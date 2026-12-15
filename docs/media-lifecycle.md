@@ -329,7 +329,7 @@ The initial entries:
 | `team_submission` | team_workspace (a person, no service account, while `TEAM_WORKSPACE` is pilot or on) | PDF, JPEG, PNG, DOCX, ZIP (a ZIP that is no DOCX; a notebook goes inside one), scanned | 50 MiB | private | single-step | core (a team task submission's files; [team-workspace.md](team-workspace.md#tasks)) |
 | `news_image` | news_author (a person who writes News now, while `NEWS_WORKFLOW` is on) | JPEG, PNG, WebP, GIF | 10 MiB | public | single-step | core (a News version's cover, gallery, body images and share image; [news-workflow.md](news-workflow.md#media)) |
 | `news_file` | news_author | PDF | 50 MiB | public, scanned | direct | core (a News version's attachments) |
-| `cms_image` | authenticated | JPEG, PNG, WebP, GIF, SVG | 10 MiB | public | single-step | cms (no service client yet: kept, see above) |
+| `cms_image` | cms_editor (a person who edits some site in the CMS) | JPEG, PNG, WebP, GIF, SVG | 10 MiB | public | single-step | cms (no service client yet: kept, see above) |
 | `cms_file` | authenticated | PDF | 20 MiB | public | single-step | cms (no service client yet) |
 | `answer_file` | authenticated | PDF, JPEG, PNG, DOCX | 50 MiB | private, scanned | single-step | forms |
 | `answer_file_guest` | service_only (Skyforms' service account) | PDF, JPEG, PNG | 50 MiB | private, scanned | single-step | forms |
@@ -366,6 +366,15 @@ rule needs a signed-in caller.
   be read. Which News the Media ends up on is checked when a version names
   it.
 
+- `cms_editor`: a person (no service account) who holds `cms:access` on at
+  least one Site client of `CMS_SITES`, read from Keycloak as
+  [`editableSites`](authz-roles.md#editable-sites) is, so a new grant or a
+  removed one counts within a minute. Someone who edits no site gets
+  `403 purpose_forbidden`. While core cannot tell (Keycloak cannot be read,
+  or no site is configured) the answer is `422 purpose_not_available`
+  instead: an editor must not be told they are none. Which page the image
+  ends up on is the CMS's to decide.
+
 An upload names no Owner team yet, so the candidate teams are the names in
 the person's group paths (leader subgroups aside).
 - `service_only`: no person, whatever roles they hold. Only the service
@@ -378,9 +387,9 @@ the person's group paths (leader subgroups aside).
   `uploaded_by` NULL): the service account has no core account, and the
   Media belongs to no person.
 
-CMS editor roles live on the CMS client, which core does not see, so the CMS
-purposes are `authenticated` for now, as Media uploaded without a purpose
-are.
+`cms_file` is `authenticated`, and closed until the CMS attaches its Media.
+Media uploaded without a purpose stay open to any signed-in person, as
+before.
 
 ### Hard ceilings
 
@@ -478,7 +487,7 @@ over their upload budget gets `429` `media_rate_limited`, described under
 | 422 | `private_media_disabled` | `purpose` | A private purpose while `MEDIA_PRIVATE_ENABLED` is off. Nothing is stored, and never publicly instead; retrying does not help. |
 | 503 | `private_media_unavailable` | | A private purpose while OpenBao cannot be reached. Nothing is stored; retry later (`Retry-After`). Public purposes are not affected. |
 | 400 | `purpose_requires_direct_upload` | `purpose` | A `direct` purpose sent to `POST /v1/media` (see [Direct upload](#direct-upload)). |
-| 422 | `purpose_not_available` | `purpose` | A `service` purpose whose product has no service client configured (`cms_file` today), or that names no product (none today): nothing is stored, the file would only wait for its expiry. Also a purpose that needs a malware scan while no scanner is configured (`MEDIA_CLAMAV_ADDR` unset). At `POST /v1/uploads`, also a Direct upload purpose this side does not switch on (`MEDIA_DIRECT_UPLOAD_PURPOSES`). |
+| 422 | `purpose_not_available` | `purpose` | A `service` purpose whose product has no service client configured (`cms_file` today), or that names no product (none today): nothing is stored, the file would only wait for its expiry. Also a purpose that needs a malware scan while no scanner is configured (`MEDIA_CLAMAV_ADDR` unset), and `cms_image` while core cannot tell who edits a site (the `cms_editor` rule). At `POST /v1/uploads`, also a Direct upload purpose this side does not switch on (`MEDIA_DIRECT_UPLOAD_PURPOSES`). |
 | 413 | `media_too_large` | `purpose`, `maxBytes` | Above the purpose's maximum; an SVG above 1 MiB (`maxBytes` is then 1 MiB). |
 | 413 | `media_image_too_large` | `purpose`, `maxPixels` | Decoding the image would take more than core allows, judged from its header before anything is decoded (see [Decode cost](#decode-cost)). `maxPixels` is the most pixels an image of its kind may have: 50 000 000, fewer for costly pixels (16-bit PNG, progressive JPEG, an animation's many frames). An animated GIF or WebP larger than 2560 px on a side is refused this way too. |
 | 415 | `media_type_not_allowed` | `purpose`, `allowedTypes` | The content is not one of the purpose's types, or starts like one but does not decode or check as it: a broken image, a WebP whose frame is not its canvas, an animated WebP whose structure does not check, a GIF with more than 300 frames or a frame outside its screen, a JPEG with more than 64 scans, an SVG core does not sanitize. |

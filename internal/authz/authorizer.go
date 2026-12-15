@@ -427,6 +427,10 @@ var mediaUploaders = map[MediaUploader]func(a *authorizer, p Principal, r Resour
 	MediaUploaderNewsAuthor: func(_ *authorizer, p Principal, r Resource) bool {
 		return r.NewsAuthor && !p.ServiceAccount && p.Product == ""
 	},
+	// A person (no service account) who holds cms:access on some site.
+	MediaUploaderCMSEditor: func(_ *authorizer, p Principal, r Resource) bool {
+		return r.CMSEditor && !p.ServiceAccount && p.Product == ""
+	},
 }
 
 // forSomeOwnerTeam reports whether allow holds for any Owner team p may act

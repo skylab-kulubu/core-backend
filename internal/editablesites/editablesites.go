@@ -1,8 +1,9 @@
 // Package editablesites answers which Site clients a person may edit in the
 // CMS, for the admin panel's site list ("editableSites" in
-// GET /v1/users/me/capabilities). The list is a hint for the UI, never an
-// authorization: the CMS (inscribed) decides every write from the person's own
-// token. Contract: docs/authz-roles.md.
+// GET /v1/users/me/capabilities). For the CMS's content the list is a hint for
+// the UI, never an authorization: the CMS (inscribed) decides every write from
+// the person's own token. In core it decides one thing: who may upload a CMS
+// image (authz.MediaUploaderCMSEditor). Contract: docs/authz-roles.md.
 package editablesites
 
 import (

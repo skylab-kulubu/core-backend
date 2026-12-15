@@ -171,7 +171,7 @@ func TestMediaUploadWithAMalformedColourProfileHTTP(t *testing.T) {
 	t.Parallel()
 	blobs := media.NewMemoryBlob()
 	svc := media.NewServiceWithOptions(media.NewMemoryStore(), blobs, authz.NewAuthorizer(authz.DefaultPolicy()), "https://cdn.example.test",
-		media.ServiceOptions{ServiceProducts: []authz.Product{authz.ProductCMS}})
+		media.ServiceOptions{ServiceProducts: []authz.Product{authz.ProductCMS}, CMSEditors: everyoneEditsASite{}})
 	h := NewMediaHandler(svc)
 	app := fiber.New(fiber.Config{BodyLimit: media.MaxUploadBytes + 1<<20})
 	app.Use(func(c fiber.Ctx) error {
@@ -193,3 +193,9 @@ func TestMediaUploadWithAMalformedColourProfileHTTP(t *testing.T) {
 		}
 	}
 }
+
+// everyoneEditsASite is a media.CMSEditors for tests that are not about who
+// may upload a CMS image.
+type everyoneEditsASite struct{}
+
+func (everyoneEditsASite) CMSEditor(context.Context, authz.Principal) (bool, error) { return true, nil }
