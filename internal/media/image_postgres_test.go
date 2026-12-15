@@ -240,11 +240,11 @@ func TestPostgresImageSizeBackfillMakesTheSizesOfARowStoredBefore(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]media.SizeObject{"card": {ImageSize: media.ImageSize{Width: 400, Height: 200}, Type: "image/png"}}
+	want := map[string]media.SizeObject{"card": {ImageSize: media.ImageSize{Width: 400, Height: 200}, Type: "image/jpeg"}}
 	if got.Width != 1000 || got.Height != 500 || !reflect.DeepEqual(got.SizeObjects, want) {
 		t.Fatalf("recorded %d×%d %v", got.Width, got.Height, got.SizeObjects)
 	}
-	if _, ok := blobs.Get("images/wide-before/card.png"); !ok {
+	if _, ok := blobs.Get("images/wide-before/card.jpg"); !ok {
 		t.Fatal("card not stored")
 	}
 	if again, err := media.BackfillImageSizes(ctx, store, blobs, catalogue, media.NewDecodeBudget(media.DecodeBudgetConfig{}), nil); err != nil || again != (media.BackfillReport{}) {

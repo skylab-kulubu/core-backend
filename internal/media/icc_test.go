@@ -279,10 +279,14 @@ func TestService_PurposeKeepsTheColourTagsOfAPNG(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{created.Key, created.Key + "/card.png", created.Key + "/page.png"} {
-		stored, _ := blobs.Get(key)
-		requireColourTags(t, key, pngICC(t, stored), profile)
-		decodeStored(t, stored)
+	stored, _ := blobs.Get(created.Key)
+	requireColourTags(t, created.Key, pngICC(t, stored), profile)
+	decodeStored(t, stored)
+	// Its sizes are JPEG, since it is opaque.
+	for _, key := range []string{created.Key + "/card.jpg", created.Key + "/page.jpg"} {
+		size, _ := blobs.Get(key)
+		requireColourTags(t, key, jpegICC(t, size), profile)
+		decodeStored(t, size)
 	}
 }
 

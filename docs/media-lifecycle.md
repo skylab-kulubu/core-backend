@@ -940,7 +940,7 @@ image, polyglot payloads.
   extensions go. Before decoding, its blocks are walked once: a frame
   outside the logical screen is refused, and frames × screen counts against
   the decode cost. Its sizes are its first frame,
-  still, as PNG. An animated GIF larger than 2560 px on a side is refused; a
+  still (see [Sizes](#sizes) for their type). An animated GIF larger than 2560 px on a side is refused; a
   one-frame GIF that large is scaled like a still image, to PNG.
 - An **animated WebP** cannot be re-encoded (no Go encoder), so it is the
   one image kept as uploaded, after its structure is checked chunk by chunk
@@ -1044,6 +1044,12 @@ A size smaller than the image is stored as its own object next to it, at
 that caches by extension caches it), upright, with the serving policy's
 metadata. A size the image already fits in is not stored: its address is the
 original.
+
+A size of an opaque image is a JPEG (quality 85) even when the image is a PNG
+or a GIF: as a PNG, the `page` size of a photo or a poster is around ten times
+as large. An image with transparency gets PNG sizes. Sizes stored before this
+rule keep the type they have; a client takes the address, with its extension,
+from the API.
 
 Three things are called sizes, apart:
 

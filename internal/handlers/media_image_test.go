@@ -78,7 +78,7 @@ func TestMediaGetGivesEveryoneTheAddressesOfAnImagesSizesHTTP(t *testing.T) {
 	if got["width"] != float64(1000) || got["height"] != float64(800) {
 		t.Fatalf("anonymous response %v", got)
 	}
-	if card["url"] != url+"/card.png" || card["width"] != float64(400) || card["height"] != float64(320) {
+	if card["url"] != url+"/card.jpg" || card["width"] != float64(400) || card["height"] != float64(320) {
 		t.Fatalf("card %v (image at %s)", card, url)
 	}
 	if page["url"] != url || page["width"] != float64(1000) {
