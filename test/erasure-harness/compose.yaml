@@ -179,6 +179,8 @@ services:
       R2_ACCESS_KEY: ${MEDIA_STORE_ACCESS_KEY}
       R2_SECRET_KEY: ${MEDIA_STORE_SECRET_KEY}
       MEDIA_SERVICE_CLIENTS: forms:forms,cms:skycms
+      # Who may upload a cms_image: the persons hold cms:access on this client (provision.sh).
+      CMS_SITES: '[{"clientId":"harness-cms","name":"Harness","url":"https://site.harness.invalid"}]'
     volumes:
       - *harness-ca
       - ${HARNESS_STATE}/pki/clients/core-writer.crt:/harness/redis/client.crt:ro

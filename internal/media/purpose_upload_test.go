@@ -259,7 +259,7 @@ func TestService_ACMSImageIsKeptUntilTheCMSCanAttachIt(t *testing.T) {
 		"with service client": {[]authz.Product{authz.ProductForms, authz.ProductCMS}, false},
 	} {
 		svc := media.NewServiceWithOptions(media.NewMemoryStore(), media.NewMemoryBlob(), authz.NewAuthorizer(authz.DefaultPolicy()), "",
-			media.ServiceOptions{ServiceProducts: tc.products})
+			media.ServiceOptions{ServiceProducts: tc.products, CMSEditors: everyoneEditsASite{}})
 		created, err := svc.UploadForPurpose(context.Background(), p, "cms_image", poster)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -287,7 +287,7 @@ func TestService_ACMSImageIsKeptUntilTheCMSCanAttachIt(t *testing.T) {
 func TestService_CMSPurposesCanBeUploadedOnceTheCMSHasAServiceClient(t *testing.T) {
 	t.Parallel()
 	svc := media.NewServiceWithOptions(media.NewMemoryStore(), media.NewMemoryBlob(), authz.NewAuthorizer(authz.DefaultPolicy()), "",
-		media.ServiceOptions{ServiceProducts: []authz.Product{authz.ProductForms, authz.ProductCMS}})
+		media.ServiceOptions{ServiceProducts: []authz.Product{authz.ProductForms, authz.ProductCMS}, CMSEditors: everyoneEditsASite{}})
 	p := signedIn("58585858-5858-5858-5858-585858585858")
 
 	for purpose, file := range map[string]media.UploadedFile{

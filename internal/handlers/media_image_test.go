@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"hash/crc32"
 	"image"
 	"image/png"
@@ -171,7 +172,7 @@ func TestMediaUploadWithAMalformedColourProfileHTTP(t *testing.T) {
 	t.Parallel()
 	blobs := media.NewMemoryBlob()
 	svc := media.NewServiceWithOptions(media.NewMemoryStore(), blobs, authz.NewAuthorizer(authz.DefaultPolicy()), "https://cdn.example.test",
-		media.ServiceOptions{ServiceProducts: []authz.Product{authz.ProductCMS}})
+		media.ServiceOptions{ServiceProducts: []authz.Product{authz.ProductCMS}, CMSEditors: everyoneEditsASite{}})
 	h := NewMediaHandler(svc)
 	app := fiber.New(fiber.Config{BodyLimit: media.MaxUploadBytes + 1<<20})
 	app.Use(func(c fiber.Ctx) error {
@@ -190,6 +191,44 @@ func TestMediaUploadWithAMalformedColourProfileHTTP(t *testing.T) {
 		stored, ok := blobs.Get(url[len("https://cdn.example.test/"):])
 		if !ok || bytes.Contains(stored, []byte("iCCP")) {
 			t.Fatalf("attempt %d: stored with a profile: %v", attempt, ok)
+		}
+	}
+}
+
+// everyoneEditsASite is a media.CMSEditors for tests that are not about who
+// may upload a CMS image.
+type everyoneEditsASite struct{}
+
+func (everyoneEditsASite) CMSEditor(context.Context, authz.Principal) (bool, error) { return true, nil }
+
+// siteEditors answers every person the same: an editor, none, or not known.
+type siteEditors struct {
+	editor bool
+	err    error
+}
+
+func (e siteEditors) CMSEditor(context.Context, authz.Principal) (bool, error) {
+	return e.editor, e.err
+}
+
+// Who edits no site is told so with 403; while core cannot tell, the answer
+// is 422, after which the site sends the image without a purpose.
+func TestMediaUploadOfACMSImageIsTheEditorsHTTP(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		editors siteEditors
+		status  int
+		code    string
+	}{
+		"no editor": {siteEditors{}, fiber.StatusForbidden, "purpose_forbidden"},
+		"not known": {siteEditors{err: errors.New("keycloak is away")}, fiber.StatusUnprocessableEntity, "purpose_not_available"},
+	} {
+		svc := media.NewServiceWithOptions(media.NewMemoryStore(), media.NewMemoryBlob(), authz.NewAuthorizer(authz.DefaultPolicy()), "",
+			media.ServiceOptions{CMSEditors: tc.editors})
+		app := mediaServiceApp(t, authn.Identity{ID: uuid.New()}, svc)
+		for upload := 1; upload <= 2; upload++ {
+			t.Logf("%s, upload %d", name, upload)
+			requireProblem(t, postMedia(t, app, "cms_image", "logo.png", grayPNGHTTP(t, 8, 8)), tc.status, tc.code)
 		}
 	}
 }

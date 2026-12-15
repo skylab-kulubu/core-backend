@@ -24,12 +24,18 @@ var (
 	// ErrPurposeNotAvailable refuses a purpose core cannot take yet: a
 	// service purpose whose product has no service client configured, or
 	// that names no product (nothing could attach the Media before it
-	// expires), and ErrPurposeNeedsScanner.
+	// expires), ErrPurposeNeedsScanner and ErrCMSEditorsUnknown.
 	ErrPurposeNotAvailable = errors.New("media: nothing can attach Media of this purpose yet")
 	// ErrPurposeNeedsScanner refuses a purpose that needs a malware scan
 	// while core has no scanner configured (MEDIA_CLAMAV_ADDR): its Media
 	// could never be opened. errors.Is matches ErrPurposeNotAvailable.
 	ErrPurposeNeedsScanner = fmt.Errorf("media: the purpose needs a malware scan and no scanner is configured: %w", ErrPurposeNotAvailable)
+	// ErrCMSEditorsUnknown refuses a purpose only a CMS editor may upload
+	// for while core cannot tell whether the person is one: Keycloak could
+	// not be read, or no site is configured (CMS_SITES). It is not
+	// ErrPurposeForbidden, which says the person is none. errors.Is matches
+	// ErrPurposeNotAvailable.
+	ErrCMSEditorsUnknown = fmt.Errorf("media: core cannot tell who edits a site: %w", ErrPurposeNotAvailable)
 )
 
 // PurposeRefusal is an upload its Media purpose refuses. errors.Is matches

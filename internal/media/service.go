@@ -107,6 +107,17 @@ type service struct {
 	coSeats CoOrganizerSeats
 	// newsAuthors tells who writes News now (NewsAuthors); nil is nobody.
 	newsAuthors NewsAuthors
+	// cmsEditors tells who edits a site in the CMS (CMSEditors); nil is not
+	// knowing.
+	cmsEditors CMSEditors
+}
+
+// CMSEditors tells whether p edits some site in the CMS: holds cms:access on
+// one of the configured Site clients (editablesites), read from Keycloak
+// with the request's context: the upload rule authz.MediaUploaderCMSEditor.
+// An error is not knowing, never a no.
+type CMSEditors interface {
+	CMSEditor(ctx context.Context, p authz.Principal) (bool, error)
 }
 
 // NewsAuthors tells whether p writes News now (the News service): the
@@ -165,6 +176,10 @@ type ServiceOptions struct {
 	// NewsAuthors decides the News purposes' upload rule
 	// (authz.MediaUploaderNewsAuthor); nil refuses them to everyone.
 	NewsAuthors NewsAuthors
+	// CMSEditors decides a CMS image's upload rule
+	// (authz.MediaUploaderCMSEditor); nil refuses it to everyone
+	// (ErrCMSEditorsUnknown).
+	CMSEditors CMSEditors
 }
 
 // PrivateMedia is what private Media needs (docs/media-lifecycle.md).
@@ -208,7 +223,7 @@ func NewServiceWithOptions(media Store, blobs BlobStore, az authz.Authorizer, pu
 		media: media, blobs: blobs, objects: objects, authz: az, addresses: addresses, uploadStagingGrace: grace,
 		decoding: decoding, serviceProducts: options.ServiceProducts, private: options.Private,
 		direct: options.Direct, scans: options.Scans, coSeats: options.CoOrganizerSeats,
-		newsAuthors: options.NewsAuthors,
+		newsAuthors: options.NewsAuthors, cmsEditors: options.CMSEditors,
 	}
 }
 
@@ -288,6 +303,19 @@ func (s *service) purposeRefusal(ctx context.Context, p authz.Principal, purpose
 	// only for a News purpose.
 	if !allowed && s.newsAuthors != nil && purpose.Uploader == authz.MediaUploaderNewsAuthor && s.newsAuthors.NewsAuthor(ctx, p) {
 		resource.NewsAuthor = true
+		allowed = s.authz.Allow(p, resource, authz.Upload)
+	}
+	// Who edits a site is read from Keycloak too: asked only of a person,
+	// for a CMS purpose.
+	if !allowed && purpose.Uploader == authz.MediaUploaderCMSEditor && !p.ServiceAccount && p.Product == "" {
+		if s.cmsEditors == nil {
+			return &PurposeRefusal{Err: ErrCMSEditorsUnknown, Purpose: purpose.Name}
+		}
+		editor, err := s.cmsEditors.CMSEditor(ctx, p)
+		if err != nil {
+			return &PurposeRefusal{Err: ErrCMSEditorsUnknown, Purpose: purpose.Name}
+		}
+		resource.CMSEditor = editor
 		allowed = s.authz.Allow(p, resource, authz.Upload)
 	}
 	if !allowed {
