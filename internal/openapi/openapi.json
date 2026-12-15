@@ -930,6 +930,18 @@
                 },
                 "type": "object"
             },
+            "DoorStaffList": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/ticket.DoorStaffMember"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
             "EmailVerifyRequest": {
                 "properties": {
                     "kind": {
@@ -11342,6 +11354,25 @@
                     },
                     "walkIn": {
                         "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "ticket.DoorStaffMember": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "description": "Name is the account's first and last name; \"Silinmiş kullanıcı\" for\nan account being erased or erased, \"\" for an id core has no row of.",
+                        "type": "string"
+                    },
+                    "profilePictureUrl": {
+                        "description": "ProfilePictureURL is the picture's address; none without one. The\nservice answers the object key, the handler the address.",
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/user.ReadStatus"
                     }
                 },
                 "type": "object"
@@ -24455,6 +24486,85 @@
                     }
                 ],
                 "summary": "Kapıda katılımcı ara",
+                "tags": [
+                    "Kapı"
+                ]
+            }
+        },
+        "/events/{eventId}/door-staff": {
+            "get": {
+                "description": "Etkinliğin kapı görevlileri, etkinlik yanıtındaki doorStaffIds ile aynı sırada (sıra kimliğe göredir, atanma sırası değil; ekranda ada göre sıralamak istemciye kalır): kimlik, ad soyad, hesap durumu ve profil fotoğrafının adresi (yoksa alan yok). E-posta ve hesabın başka alanı yok. Silinmekte olan ya da silinmiş hesap \"Silinmiş kullanıcı\" adıyla (status deletion_pending ya da deleted), fotoğrafsız döner; core'da kaydı olmayan kişinin adı boş. Okuyabilenler, etkinlik yanıtında doorStaffIds'i görenlerdir (viewer.can event.assignDoorStaff): sahip ekibin Liderleri, ADMIN ve YK. Başkasına 403; görülemeyen taslak 404. Kapı görevlilerini değiştirmek PATCH /v1/events/{id} doorStaffIds ile, eklenecek kişiyi bulmak GET /v1/events/{eventId}/assignable-users ile. Yanıt önbelleğe alınmaz.",
+                "operationId": "listEventDoorStaff",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DoorStaffList"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapı görevlisi atama yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok ya da görülemeyen taslak"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kapı görevlilerini adlarıyla listele",
                 "tags": [
                     "Kapı"
                 ]

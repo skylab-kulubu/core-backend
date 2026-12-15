@@ -10,6 +10,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/doorqr"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/qr"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
@@ -17,6 +18,8 @@ import (
 type TicketHandler struct {
 	svc    ticket.Service
 	logger *log.Logger
+	// addresses are the Media addresses (WithMediaAddresses).
+	addresses func() media.Addresses
 }
 
 func NewTicketHandler(svc ticket.Service) *TicketHandler {
