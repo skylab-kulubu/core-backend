@@ -251,6 +251,7 @@ code. CODEOWNERS covers the file and the ceilings. Each entry has:
 | `encrypted` | Encrypted before storage; true exactly for private purposes. |
 | `scan` | Needs a malware scan before it can be opened. |
 | `pending_ttl` | How long a Media with no Media attachment is kept (Go duration). `none` only for the legacy rules. |
+| `keep_until_attachable` | Only with `attach: service`, on a public purpose without a scan: the purpose opens before its product has a service client, and its Media are kept until then (below). |
 | `transport` | `single_step` (through `POST /v1/media`) or `direct` (Direct upload). |
 | `attach` | Who attaches the purpose's Media: `core` (a core record links it) or `service` (another product, through the [service attach API](#service-attach-api)). |
 | `service` | Only with `attach: service`: the product that attaches the purpose's Media, `forms` or `cms`. It is also the purpose's owning product: only that product may link the purpose's Media at all. |
@@ -264,8 +265,15 @@ its expiry, so a `service` purpose is refused with `purpose_not_available`
 unless its product has a service client configured
 (`MEDIA_SERVICE_CLIENTS`, see [Who may call](#service-attach-api)). Today:
 
-- `cms_image` and `cms_file` (the CMS) stay refused: the CMS has no service
-  account yet, and opening them is a later decision once it has one;
+- `cms_image` is open although the CMS has no service account yet
+  (`keep_until_attachable`): the site's image editor gets re-encoded images
+  with their `card` and `page` sizes. CMS content shows a picture by its
+  address, which core does not see, so such a Media gets no expiry, at upload
+  or when it is restored, as a `legacy` one does not. Once the CMS has a
+  service client (`MEDIA_SERVICE_CLIENTS`), new ones follow `pending_ttl`,
+  and those stored before stay until the CMS attaches and detaches them;
+- `cms_file` (the CMS) stays refused: the CMS has no service account yet, and
+  opening it is a later decision once it has one;
 - `answer_file` (Skyforms, configured by default) and `certificate_asset`
   are private: refused with `private_media_disabled` while
   `MEDIA_PRIVATE_ENABLED` is off, stored encrypted in the private bucket
@@ -321,7 +329,7 @@ The initial entries:
 | `team_submission` | team_workspace (a person, no service account, while `TEAM_WORKSPACE` is pilot or on) | PDF, JPEG, PNG, DOCX, ZIP (a ZIP that is no DOCX; a notebook goes inside one), scanned | 50 MiB | private | single-step | core (a team task submission's files; [team-workspace.md](team-workspace.md#tasks)) |
 | `news_image` | news_author (a person who writes News now, while `NEWS_WORKFLOW` is on) | JPEG, PNG, WebP, GIF | 10 MiB | public | single-step | core (a News version's cover, gallery, body images and share image; [news-workflow.md](news-workflow.md#media)) |
 | `news_file` | news_author | PDF | 50 MiB | public, scanned | direct | core (a News version's attachments) |
-| `cms_image` | authenticated | JPEG, PNG, WebP, GIF, SVG | 10 MiB | public | single-step | cms (no service client yet) |
+| `cms_image` | authenticated | JPEG, PNG, WebP, GIF, SVG | 10 MiB | public | single-step | cms (no service client yet: kept, see above) |
 | `cms_file` | authenticated | PDF | 20 MiB | public | single-step | cms (no service client yet) |
 | `answer_file` | authenticated | PDF, JPEG, PNG, DOCX | 50 MiB | private, scanned | single-step | forms |
 | `answer_file_guest` | service_only (Skyforms' service account) | PDF, JPEG, PNG | 50 MiB | private, scanned | single-step | forms |
@@ -470,7 +478,7 @@ over their upload budget gets `429` `media_rate_limited`, described under
 | 422 | `private_media_disabled` | `purpose` | A private purpose while `MEDIA_PRIVATE_ENABLED` is off. Nothing is stored, and never publicly instead; retrying does not help. |
 | 503 | `private_media_unavailable` | | A private purpose while OpenBao cannot be reached. Nothing is stored; retry later (`Retry-After`). Public purposes are not affected. |
 | 400 | `purpose_requires_direct_upload` | `purpose` | A `direct` purpose sent to `POST /v1/media` (see [Direct upload](#direct-upload)). |
-| 422 | `purpose_not_available` | `purpose` | A `service` purpose whose product has no service client configured (`cms_image` and `cms_file` today), or that names no product (none today): nothing is stored, the file would only wait for its expiry. Also a purpose that needs a malware scan while no scanner is configured (`MEDIA_CLAMAV_ADDR` unset). At `POST /v1/uploads`, also a Direct upload purpose this side does not switch on (`MEDIA_DIRECT_UPLOAD_PURPOSES`). |
+| 422 | `purpose_not_available` | `purpose` | A `service` purpose whose product has no service client configured (`cms_file` today), or that names no product (none today): nothing is stored, the file would only wait for its expiry. Also a purpose that needs a malware scan while no scanner is configured (`MEDIA_CLAMAV_ADDR` unset). At `POST /v1/uploads`, also a Direct upload purpose this side does not switch on (`MEDIA_DIRECT_UPLOAD_PURPOSES`). |
 | 413 | `media_too_large` | `purpose`, `maxBytes` | Above the purpose's maximum; an SVG above 1 MiB (`maxBytes` is then 1 MiB). |
 | 413 | `media_image_too_large` | `purpose`, `maxPixels` | Decoding the image would take more than core allows, judged from its header before anything is decoded (see [Decode cost](#decode-cost)). `maxPixels` is the most pixels an image of its kind may have: 50 000 000, fewer for costly pixels (16-bit PNG, progressive JPEG, an animation's many frames). An animated GIF or WebP larger than 2560 px on a side is refused this way too. |
 | 415 | `media_type_not_allowed` | `purpose`, `allowedTypes` | The content is not one of the purpose's types, or starts like one but does not decode or check as it: a broken image, a WebP whose frame is not its canvas, an animated WebP whose structure does not check, a GIF with more than 300 frames or a frame outside its screen, a JPEG with more than 64 scans, an SVG core does not sanitize. |
@@ -1315,7 +1323,7 @@ recorded apart.
 
 | Status | Meaning | `expiresAt` |
 |---|---|---|
-| `pending` | No Media attachment yet. Every new Media starts here. | Upload time plus the purpose's `pending_ttl` (24 hours for every purpose today). |
+| `pending` | No Media attachment yet. Every new Media starts here. | Upload time plus the purpose's `pending_ttl` (24 hours for every purpose today). None for a `cms_image` while the CMS cannot attach it ([The catalogue](#the-catalogue)). |
 | `attached` | At least one Media attachment. Never purged by expiry. | None. |
 | `detached` | Its last Media attachment was removed. | 30 days after that, except while its detach expiry is held (below). Attaching it again within the window makes it attached. |
 | `scanning` | Its purpose needs a malware scan that has not ended yet. It may be attached, but it is not opened or served ([Malware scan](#malware-scan)). Clean, it becomes `pending`, or `attached` when a Media attachment links it. A week after its upload it is rejected (`scan_timeout`). | As `pending` while nothing keeps it: upload time plus the purpose's `pending_ttl`. None while a Media attachment links it; 30 days after its last one is removed. |
@@ -1540,8 +1548,10 @@ product's configured Keycloak client that carries `aud` `core` and the role
   and checked at startup (`authz.ServiceClientsFromEnv`). Unset, it is
   `forms:forms`: forms-backend requests its service token as the `forms`
   client. The CMS has no service account yet; once it has one, adding
-  `cms:<its client>` lets it attach and opens `cms_image` and `cms_file` for
-  upload. `none` configures no product. A service account of any other
+  `cms:<its client>` lets it attach, opens `cms_file` for upload and gives new
+  `cms_image` Media their expiry. **Do not add `cms:` before the CMS attaches
+  its images in production**: new images nothing attaches are purged after 24
+  hours. `none` configures no product. A service account of any other
   client is refused; the Skyforms login client `skyforms` has no service
   account and speaks for nobody.
 - A product manages only its own Media attachments: `owner.service` must be
@@ -1804,7 +1814,8 @@ is kept. The Media is archived as its blob goes, so ordinary reads hide it
 and restore answers `410 Gone`. A Media whose blob cannot be deleted is
 logged with its id and retried on the next pass; it never holds up the
 others. Attached Media, legacy Media (they have no expiry, unless the orphan
-switch gave them one), Media whose detach expiry is held and archived Media
+switch gave them one), `cms_image` Media stored while the CMS could not attach
+them (no expiry either), Media whose detach expiry is held and archived Media
 are never purged by expiry; archived Media keep the archive window above.
 
 ### Media stored before Media attachments

@@ -73,6 +73,7 @@
       "encrypted": false,
       "scan": false,
       "pending_ttl": "24h",
+      "keep_until_attachable": true,
       "transport": "single_step",
       "attach": "service",
       "service": "cms",
