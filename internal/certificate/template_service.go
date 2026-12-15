@@ -65,6 +65,11 @@ func (s *service) CreateTemplate(ctx context.Context, p authz.Principal, in Temp
 	if err := checkTemplateDraft(in); err != nil {
 		return Template{}, err
 	}
+	team, err := s.ownerTeam(in.OwnerTeam)
+	if err != nil {
+		return Template{}, err
+	}
+	in.OwnerTeam = team
 	if !s.authz.Allow(p, authz.Resource{Type: authz.TypeCertificateTemplate, OwnerTeam: in.OwnerTeam}, authz.Create) {
 		return Template{}, ErrForbidden
 	}
@@ -95,6 +100,15 @@ func (s *service) UpdateTemplate(ctx context.Context, p authz.Principal, id uuid
 	}
 	// An Event template's Owner team is its Event's: the body's is ignored.
 	if existing.EventID == nil {
+		// A new Owner team follows the rule; the stored one is kept as it
+		// is, whatever the rule says of it now.
+		if normalizeTeam(in.OwnerTeam) != normalizeTeam(existing.OwnerTeam) {
+			team, err := s.ownerTeam(in.OwnerTeam)
+			if err != nil {
+				return Template{}, err
+			}
+			in.OwnerTeam = team
+		}
 		if !s.authz.Allow(p, templateResource(in.OwnerTeam), authz.Update) {
 			return Template{}, ErrForbidden
 		}
@@ -454,6 +468,24 @@ func (s *service) SetBinding(ctx context.Context, p authz.Principal, in Binding)
 	if err != nil {
 		return Binding{}, err
 	}
+	if in.Scope == ScopeOwnerTeam {
+		// A new team's key follows the Owner team rule; a team that has a
+		// binding already keeps it, whatever the rule says of it now.
+		_, err := s.templates.GetBinding(ctx, in.Scope, normalizeTeam(in.ScopeKey))
+		switch {
+		case errors.Is(err, ErrNotFound):
+			team, err := s.ownerTeam(in.ScopeKey)
+			if err != nil {
+				return Binding{}, err
+			}
+			if team == "" {
+				return Binding{}, ErrInvalid
+			}
+			in.ScopeKey = team
+		case err != nil:
+			return Binding{}, err
+		}
+	}
 	owner, key, ev, err := s.bindingScope(ctx, p, in.Scope, in.ScopeKey)
 	if err != nil {
 		return Binding{}, err
@@ -582,6 +614,19 @@ func principalUUIDPtr(p authz.Principal) *uuid.UUID {
 		return nil
 	}
 	return &id
+}
+
+// ownerTeam checks a new Owner team (a template's, a team binding's key, a
+// font's) by the Owner team rule (s.ownerTeams; none stores it as given)
+// and answers it as stored: upper case, "" for the club's. A refusal is
+// *ownerteam.Error (400 owner_team_invalid), a Group tree that cannot be
+// read ownerteam.ErrUnavailable (503 directory_unavailable).
+func (s *service) ownerTeam(team string) (string, error) {
+	checked, err := s.ownerTeams.Check(team)
+	if err != nil {
+		return "", err
+	}
+	return normalizeTeam(checked), nil
 }
 
 func normalizeTeam(team string) string {

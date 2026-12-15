@@ -94,6 +94,7 @@ type competitionCreateBody struct {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğin yarışmalarını yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{eventId}/competitions [post]
 func (h *CompetitionHandler) Create(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -219,6 +220,7 @@ type competitionUpdateBody struct {
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409		{object}	openapi.Problem	"Yarışma iptal edilmiş (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id} [patch]
 func (h *CompetitionHandler) Update(c fiber.Ctx) error {
 	var body competitionUpdateBody
@@ -284,6 +286,7 @@ func (h *CompetitionHandler) Transition(action string) fiber.Handler {
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu bu geçişe izin vermiyor (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/open [post]
 func (h *CompetitionHandler) OpenCompetition(c fiber.Ctx) error { return h.Transition("open")(c) }
 
@@ -303,6 +306,7 @@ func (h *CompetitionHandler) OpenCompetition(c fiber.Ctx) error { return h.Trans
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu bu geçişe izin vermiyor (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/start [post]
 func (h *CompetitionHandler) StartCompetition(c fiber.Ctx) error { return h.Transition("start")(c) }
 
@@ -322,6 +326,7 @@ func (h *CompetitionHandler) StartCompetition(c fiber.Ctx) error { return h.Tran
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu bu geçişe izin vermiyor (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/close [post]
 func (h *CompetitionHandler) CloseCompetition(c fiber.Ctx) error { return h.Transition("close")(c) }
 
@@ -341,6 +346,7 @@ func (h *CompetitionHandler) CloseCompetition(c fiber.Ctx) error { return h.Tran
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu bu geçişe izin vermiyor (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/reopen [post]
 func (h *CompetitionHandler) ReopenCompetition(c fiber.Ctx) error { return h.Transition("reopen")(c) }
 
@@ -362,6 +368,7 @@ func (h *CompetitionHandler) ReopenCompetition(c fiber.Ctx) error { return h.Tra
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409		{object}	openapi.Problem	"Yarışma zaten iptal edilmiş (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/cancel [post]
 func (h *CompetitionHandler) CancelCompetition(c fiber.Ctx) error { return h.Transition("cancel")(c) }
 
@@ -378,6 +385,7 @@ func (h *CompetitionHandler) CancelCompetition(c fiber.Ctx) error { return h.Tra
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Arşivleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Yarışma ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/archive [post]
 func (h *CompetitionHandler) Archive(c fiber.Ctx) error {
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
@@ -399,6 +407,7 @@ func (h *CompetitionHandler) Archive(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Geri alma yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Yarışma ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/restore [post]
 func (h *CompetitionHandler) Restore(c fiber.Ctx) error {
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
@@ -429,6 +438,7 @@ type entrantsBody struct {
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu izin vermiyor (competition_status) ya da bilet zaten katılımcı (ticket_taken)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/entrants [post]
 func (h *CompetitionHandler) AddEntrants(c fiber.Ctx) error {
 	var body entrantsBody
@@ -524,6 +534,7 @@ type scoreBody struct {
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi katılımcının üyesi (own_entrant)"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409		{object}	openapi.Problem	"Canlı puan değişmiş (score_changed; current: canlı puan), yarışma iptal edilmiş (competition_status) ya da aynı anda yazılan başka puan"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/scores [post]
 func (h *CompetitionHandler) SetScore(c fiber.Ctx) error {
 	var body scoreBody
@@ -562,6 +573,7 @@ func (h *CompetitionHandler) SetScore(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi katılımcının üyesi (own_entrant)"
 //	@Failure		404		{object}	openapi.Problem	"Yarışma, etkinliği ya da satır yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409		{object}	openapi.Problem	"Satır zaten geri çekilmiş ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/entries/{entryId}/revoke [post]
 func (h *CompetitionHandler) RevokeEntry(c fiber.Ctx) error {
 	var body reasonBody

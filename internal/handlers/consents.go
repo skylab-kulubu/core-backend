@@ -141,6 +141,7 @@ type grantAnswer struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde, amaç ya da adres geçersiz (consent_invalid), metin sürümü bilinmiyor (consent_text_unknown), amaç alınmıyor (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents [post]
@@ -202,6 +203,7 @@ type consentAddressWithdrawal struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde, amaç ya da adres geçersiz (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents/withdrawals [post]
@@ -256,6 +258,7 @@ type consentLookupResult struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde ya da amaç geçersiz, 500'den çok adres (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:record yok (consent_role_missing); istemci bir kaynağa eşli değil (consent_source_unknown)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 1 MiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents/lookup [post]
@@ -379,6 +382,7 @@ type consentRenewalAnswer struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde ya da amaç geçersiz, kimlik yok ya da 1000'den çok (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da consent:audience:read yok (consent_role_missing)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (consents_rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/consents/renewal-requests [post]
@@ -428,6 +432,7 @@ type ownGrantBody struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde, amaç ya da kaynak geçersiz (consent_invalid), metin sürümü bilinmiyor (consent_text_unknown), amaç alınmıyor (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabının token'ı (consent_person_only)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable)"
 //	@Router			/users/me/consents [post]
 func (h *ConsentHandler) GrantMine(c fiber.Ctx) error {
@@ -518,6 +523,7 @@ func (h *ConsentHandler) Mine(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Amaç geçersiz (consent_invalid), amaç alınmıyor (purpose_not_enabled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabının token'ı (consent_person_only)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"İletişim izinleri kapalı (consents_unavailable) ya da kişinin adresleri okunamıyor (consent_addresses_unavailable)"
 //	@Router			/users/me/consents/{purpose} [delete]
 func (h *ConsentHandler) WithdrawMine(c fiber.Ctx) error {
@@ -576,8 +582,9 @@ type guestConsentBody struct {
 // is kept.
 func (h *ConsentHandler) GuestApplyConsents(c fiber.Ctx) error {
 	var body guestConsentBody
-	if err := json.Unmarshal(c.Body(), &body); err != nil {
-		if bytes.Contains(c.Body(), []byte(`"consents"`)) {
+	raw := requestBody(c)
+	if err := json.Unmarshal(raw, &body); err != nil {
+		if bytes.Contains(raw, []byte(`"consents"`)) {
 			return problemCode(c, fiber.StatusBadRequest, "Bad Request", "consent_invalid")
 		}
 		// A body that is not this middleware's to judge: the handler
@@ -738,6 +745,7 @@ func (h *ConsentHandler) WithdrawPage(c fiber.Ctx) error {
 //	@Param			body	body		consentWithdrawForm	false	"Sayfa düğmesi: token; tek tık: List-Unsubscribe=One-Click. application/x-www-form-urlencoded da okunur"
 //	@Success		200		{string}	string				"HTML sayfa ya da tek tıkta ok"
 //	@Failure		400		{string}	string				"Bağlantı geçersiz (HTML sayfa ya da invalid link)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 600 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{string}	string				"İletişim izinleri kapalı (HTML sayfa ya da unavailable)"
 //	@Router			/consents/withdraw [post]
@@ -854,6 +862,7 @@ const (
 //	@Success		200		{string}	string				"HTML sayfa"
 //	@Failure		400		{string}	string				"Bağlantı geçersiz (HTML sayfa)"
 //	@Failure		410		{string}	string				"Bağlantının süresi dolmuş ya da izin artık kayıtlı değil (HTML sayfa)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{string}	string				"İletişim izinleri kapalı (HTML sayfa)"
 //	@Router			/consents/confirm [post]

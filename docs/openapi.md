@@ -58,8 +58,9 @@ is in the handlers package or a domain package.
 app with every route group `server.go` can mount (the switched ones too: News
 on, the team workspace on, management membership terms in apply mode,
 raffles, the ticket image): every route is in the document or hidden on
-purpose (`hiddenFromOpenAPI`: `/v1/metrics`, and `/`, skyl.app's bare root,
-since `api.yildizskylab.com/` is the API reference itself), and every
+purpose (`hiddenFromOpenAPI`: `/v1/metrics`; `/`, skyl.app's bare root,
+since `api.yildizskylab.com/` is the API reference itself; and skyl.app's two
+files for the mobile app, which only the phones read, `docs/app-links.md`), and every
 documented operation is a route. A new route is documented in the change that
 adds it.
 

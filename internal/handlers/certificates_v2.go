@@ -124,6 +124,7 @@ func (h *CertificateHandler) Attendance(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
 //	@Failure		409	{object}	openapi.Problem	"Yoklama henüz kapanamaz ya da kapandı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Sertifika kuyruğu kurulu değil (certificate_queue_unavailable); şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/events/{eventId}/certificates/finalize [post]
 func (h *CertificateHandler) Finalize(c fiber.Ctx) error {
@@ -156,6 +157,7 @@ func (h *CertificateHandler) Finalize(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
 //	@Failure		409	{object}	openapi.Problem	"Yoklama kapanmadı (kodsuz), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Sertifika kuyruğu kurulu değil (certificate_queue_unavailable); şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/events/{eventId}/certificates/rescan [post]
 func (h *CertificateHandler) Rescan(c fiber.Ctx) error {
@@ -216,6 +218,7 @@ func (h *CertificateHandler) Resolve(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin şablonlarını okuyamaz"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Çizici ya da pdf-tools yok veya cevap vermiyor (renderer_unavailable, pdf_tools_unavailable)"
 //	@Router			/events/{eventId}/certificates/preview [post]
 func (h *CertificateHandler) PreviewEvent(c fiber.Ctx) error {
@@ -306,6 +309,7 @@ func (h *CertificateHandler) GetBatch(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Partiyi okuma ya da etkinlikte sertifika verme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Parti yok ya da etkinliğini kişi göremiyor"
 //	@Failure		409	{object}	openapi.Problem	"Partide başarısız iş yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/certificate-batches/{id}/retry [post]
 func (h *CertificateHandler) RetryBatch(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -337,6 +341,7 @@ func (h *CertificateHandler) RetryBatch(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Sertifikayı yeniden veremez"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor, etkinliği yok ya da kişi göremiyor (taslak) veya bağlı yayımlanmış şablon yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/certificates/{serial}/reissue [post]
 func (h *CertificateHandler) Reissue(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -436,6 +441,7 @@ func (h *CertificateHandler) EventTemplate(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Etkinlik şablonu oluşturma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi göremiyor; from'daki şablon yok, yayımlanmamış ya da etkinliğe bağlanamaz"
 //	@Failure		409	{object}	openapi.Problem	"Etkinliğin zaten Etkinlik şablonu var (template_event_exists: templateId)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 1 MiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/events/{eventId}/certificate-template [post]
@@ -494,11 +500,12 @@ func (h *CertificateHandler) GetTemplate(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			body	body	certificate.TemplateDraft	true	"Şablon taslağı"
 //	@Success		201	{object}	certificate.Template
-//	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz; ad boş ya da 160 bayttan uzun (template_name_invalid); sourceKind, sourceRef ya da sourceEditUrl geçersiz (template_source_invalid); düzen geçersiz (layout_size_invalid, layout_orientation_invalid, layout_color_invalid, layout_element_count, layout_element_id_invalid, layout_element_kind_unknown, layout_element_out_of_bounds, layout_element_style_invalid, layout_text_too_long, layout_image_missing, layout_recipient_name_missing, layout_not_verifiable, layout_background_placement_invalid); yazı tipi şablonun ekibinin ya da kulübün değil (layout_font_out_of_scope); görsel yerinde yazı tipi dosyası (asset_type_unsupported)"
+//	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz; ad boş ya da 160 bayttan uzun (template_name_invalid); sourceKind, sourceRef ya da sourceEditUrl geçersiz (template_source_invalid); düzen geçersiz (layout_size_invalid, layout_orientation_invalid, layout_color_invalid, layout_element_count, layout_element_id_invalid, layout_element_kind_unknown, layout_element_out_of_bounds, layout_element_style_invalid, layout_text_too_long, layout_image_missing, layout_recipient_name_missing, layout_not_verifiable, layout_background_placement_invalid); yazı tipi şablonun ekibinin ya da kulübün değil (layout_font_out_of_scope); görsel yerinde yazı tipi dosyası (asset_type_unsupported); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Bu Owner team'de şablon oluşturma yetkisi yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 1 MiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
-//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable); sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/certificate-templates [post]
 func (h *CertificateHandler) CreateTemplate(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -528,12 +535,13 @@ func (h *CertificateHandler) CreateTemplate(c fiber.Ctx) error {
 //	@Param			id	path	string	true	"Şablon"	format(uuid)
 //	@Param			body	body	certificate.TemplateDraft	true	"Şablonun yeni taslağı"
 //	@Success		200	{object}	certificate.Template
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil; Gövde geçersiz; ad boş ya da 160 bayttan uzun (template_name_invalid); sourceKind, sourceRef ya da sourceEditUrl geçersiz (template_source_invalid); düzen geçersiz (layout_size_invalid, layout_orientation_invalid, layout_color_invalid, layout_element_count, layout_element_id_invalid, layout_element_kind_unknown, layout_element_out_of_bounds, layout_element_style_invalid, layout_text_too_long, layout_image_missing, layout_recipient_name_missing, layout_not_verifiable, layout_background_placement_invalid); yazı tipi şablonun ekibinin ya da kulübün değil (layout_font_out_of_scope); görsel yerinde yazı tipi dosyası (asset_type_unsupported)"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil; Gövde geçersiz; ad boş ya da 160 bayttan uzun (template_name_invalid); sourceKind, sourceRef ya da sourceEditUrl geçersiz (template_source_invalid); düzen geçersiz (layout_size_invalid, layout_orientation_invalid, layout_color_invalid, layout_element_count, layout_element_id_invalid, layout_element_kind_unknown, layout_element_out_of_bounds, layout_element_style_invalid, layout_text_too_long, layout_image_missing, layout_recipient_name_missing, layout_not_verifiable, layout_background_placement_invalid); yazı tipi şablonun ekibinin ya da kulübün değil (layout_font_out_of_scope); görsel yerinde yazı tipi dosyası (asset_type_unsupported); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Şablonu ya da yeni Owner team'i yazma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 1 MiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
-//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable); sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/certificate-templates/{id} [put]
 func (h *CertificateHandler) UpdateTemplate(c fiber.Ctx) error {
 	p, id, err := certificateTemplateCaller(c)
@@ -565,6 +573,7 @@ func (h *CertificateHandler) UpdateTemplate(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Şablonu yazma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"PDF çizici ya da pdf-tools cevap vermiyor (renderer_unavailable, pdf_tools_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
 //	@Router			/certificate-templates/{id}/publish [post]
 func (h *CertificateHandler) PublishTemplate(c fiber.Ctx) error {
@@ -595,6 +604,7 @@ func (h *CertificateHandler) PublishTemplate(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Şablonu okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"PDF çizici ya da pdf-tools cevap vermiyor (renderer_unavailable, pdf_tools_unavailable)"
 //	@Router			/certificate-templates/{id}/preview [post]
 func (h *CertificateHandler) PreviewTemplate(c fiber.Ctx) error {
@@ -627,11 +637,12 @@ func (h *CertificateHandler) PreviewTemplate(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			body	body	certificate.Binding	true	"scope, scopeKey ve templateId"
 //	@Success		200	{object}	certificate.Binding
-//	@Failure		400	{object}	openapi.Problem	"Gövde, scope, scopeKey ya da templateId geçersiz; şablon başka bir ekibin; Etkinlik şablonu başka kapsama (template_event_scoped)"
+//	@Failure		400	{object}	openapi.Problem	"Gövde, scope, scopeKey ya da templateId geçersiz; şablon başka bir ekibin; Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Bu kapsama bağlama yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Şablon yok ya da yayımlanmış sürümü yok; etkinlik yok ya da kişi göremiyor"
-//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable); sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/certificate-template-bindings [put]
 func (h *CertificateHandler) SetBinding(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -688,6 +699,7 @@ func (h *CertificateHandler) ListBindings(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Bu kapsamın bağlamasını kaldırma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Kapsamın bağlaması yok; etkinlik yok ya da kişi göremiyor"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Şablon deposu kurulu değil (certificate_templates_unavailable)"
 //	@Router			/certificate-template-bindings/{scope}/{scopeKey} [delete]
 func (h *CertificateHandler) ClearBinding(c fiber.Ctx) error {
@@ -740,6 +752,7 @@ func certificateTemplateCaller(c fiber.Ctx) (authz.Principal, uuid.UUID, error) 
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor ya da etkinliği yok veya kişi göremiyor (taslak)"
 //	@Failure		409	{object}	openapi.Problem	"Sertifika iptal edilmiş"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Sertifika postası kuyruğu kapalı (certificate_mail_unavailable)"
 //	@Router			/certificates/{serial}/mail/resend [post]
 func (h *CertificateHandler) ResendMail(c fiber.Ctx) error {
@@ -777,6 +790,7 @@ type resendMailsBody struct {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi göremiyor (taslak)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"scope all 10 dakika dolmadan yeniden istendi (resend_too_soon)"
 //	@Failure		503	{object}	openapi.Problem	"Sertifika postası kuyruğu kapalı (certificate_mail_unavailable)"
 //	@Router			/events/{eventId}/certificates/mail/resend [post]

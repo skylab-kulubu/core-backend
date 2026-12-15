@@ -66,6 +66,7 @@ type formBackfillAnswer struct {
 //	@Failure		403		{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok, servis hesabı, ya da formun Forms ekibinde değil (forms_access_denied)"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da düzenlenemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal (event_cancelled) ya da bitti (event_ended), form etkinlikte yok (form_not_listed) ya da başka etkinlikte (form_in_use)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429		{object}	openapi.Problem	"15 dakika dolmadı (backfill_cooldown)"
 //	@Header			429		{string}	Retry-After	"Kalan saniye"
 //	@Failure		503		{object}	openapi.Problem	"EVENTS_FORMS_ENABLED kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"

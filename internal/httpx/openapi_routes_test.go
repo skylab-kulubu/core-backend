@@ -31,12 +31,15 @@ import (
 )
 
 // hiddenFromOpenAPI are the routes the API reference leaves out on purpose
-// (ADR-0102): Prometheus' metrics, internal only; and skyl.app's bare root,
+// (ADR-0102): Prometheus' metrics, internal only; skyl.app's bare root,
 // which only the short-link host reaches (api.yildizskylab.com/ is the API
-// reference itself).
+// reference itself); and skyl.app's files for the mobile app, which only the
+// phones read (docs/app-links.md).
 var hiddenFromOpenAPI = map[string]bool{
 	"GET /v1/metrics": true,
 	"GET /":           true,
+	"GET /v1/go/.well-known/apple-app-site-association": true,
+	"GET /v1/go/.well-known/assetlinks.json":            true,
 }
 
 // unusedRaffles is never called: the app is only read for its routes.
@@ -48,6 +51,12 @@ type unusedRaffles struct{ handlers.Raffles }
 // membership terms in apply mode), raffles and the ticket image. Its
 // services are never called.
 func openAPIApp(t *testing.T) *fiber.App {
+	t.Helper()
+	return httpx.New(openAPIDeps(t))
+}
+
+// openAPIDeps are openAPIApp's dependencies.
+func openAPIDeps(t *testing.T) httpx.Deps {
 	t.Helper()
 	deps := memoryDeps()
 	dir := identity.NewMemory()
@@ -91,7 +100,7 @@ func openAPIApp(t *testing.T) *fiber.App {
 		t.Fatal(err)
 	}
 	deps.AppPreferences = apppref.NewService(clients, apppref.NewMemoryStore())
-	return httpx.New(deps)
+	return deps
 }
 
 var fiberParam = regexp.MustCompile(`:([A-Za-z0-9_]+)`)

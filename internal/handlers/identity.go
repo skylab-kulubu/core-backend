@@ -349,6 +349,7 @@ func (h *IdentityHandler) GetGroup(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Üst grup yok"
 //	@Failure		409	{object}	openapi.Problem	"Ad kullanımda (name_taken), Privileged kök (privileged_root) ya da rol grubunun altı (role_placement; reason alanında neden)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Ad Ekip kodu değil (invalid_name) ya da ayrılmış (reserved_name)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/groups [post]
@@ -374,7 +375,7 @@ func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 // UpdateGroup answers PATCH /v1/groups/{groupId} {name, attributes}.
 //
 //	@Summary		Grubu değiştir
-//	@Description	Grubun adını ve özniteliklerini yazar. attributes verilirse grubun özniteliklerinin tamamının yerine geçer; verilmezse öznitelikler kalır. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.
+//	@Description	Grubun adını ve özniteliklerini yazar. attributes verilirse grubun özniteliklerinin tamamının yerine geçer; verilmezse öznitelikler kalır. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.
 //	@ID				updateGroup
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -387,7 +388,8 @@ func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
-//	@Failure		409	{object}	openapi.Problem	"Ad kullanımda (name_taken), Privileged kök (privileged_root) ya da rol yerleşimi (role_placement; reason)"
+//	@Failure		409	{object}	openapi.Problem	"Ad kullanımda (name_taken), Privileged kök (privileged_root), eski kod kayıtlarda (code_in_use; records) ya da rol yerleşimi (role_placement; reason)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Ad Ekip kodu değil (invalid_name) ya da ayrılmış (reserved_name)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/groups/{groupId} [patch]
@@ -413,7 +415,7 @@ func (h *IdentityHandler) UpdateGroup(c fiber.Ctx) error {
 // DeleteGroup answers DELETE /v1/groups/{groupId}.
 //
 //	@Summary		Grubu sil
-//	@Description	Boş grubu siler. Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken bir ekip altındaki bütün gruplarla birlikte silinir: hepsi alt ekip ya da Lider grubu olmalı, hiçbirinde üye olmamalı (409 not_empty; members ve children alanlarında sayılar), hiçbiri rol taşımamalı (403 group_delete_protected) ya da korunan olmamalı (403 protected_group), core kayıtları kodlarından birini anmamalı (409 code_in_use; records alanında kayıt türleri: event, certificate, certificate_template, certificate_template_binding, event_co_organizer). Kapalıyken altında grup olan ekip 409 not_empty. Yapı, rol ya da Lider grupları ve bunların altı 403 group_delete_protected; Privileged kök, üstü ya da altı 409 privileged_root; ağaç doğrulanamazsa 409 group_tree_mismatch; rol eşlemeleri okunamazsa 503 protection_unverified (Retry-After). Bırakılan kodlar emekli edilir. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de siler (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Boş grubu siler. Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken bir ekip altındaki bütün gruplarla birlikte silinir: hepsi alt ekip ya da Lider grubu olmalı, hiçbirinde üye olmamalı (409 not_empty; members ve children alanlarında sayılar), hiçbiri rol taşımamalı (403 group_delete_protected) ya da korunan olmamalı (403 protected_group), core kayıtları kodlarından birini anmamalı (409 code_in_use; records alanında kayıt türleri: event, certificate, certificate_template, certificate_template_binding, event_co_organizer, certificate_font). Kapalıyken altında grup olan ekip 409 not_empty. Yapı, rol ya da Lider grupları ve bunların altı 403 group_delete_protected; Privileged kök, üstü ya da altı 409 privileged_root; ağaç doğrulanamazsa 409 group_tree_mismatch; rol eşlemeleri okunamazsa 503 protection_unverified (Retry-After). Bırakılan kodlar emekli edilir. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de siler (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
 //	@ID				deleteGroup
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -424,6 +426,7 @@ func (h *IdentityHandler) UpdateGroup(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Silme yetkisi yok, korunan grup (protected_group) ya da silinemeyen grup (group_delete_protected)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
 //	@Failure		409	{object}	openapi.Problem	"Grup boş değil (not_empty; members, children), kod kullanımda (code_in_use; records), Privileged kök (privileged_root) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
 //	@Router			/groups/{groupId} [delete]
@@ -457,6 +460,7 @@ func (h *IdentityHandler) DeleteGroup(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Alt ekip açma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Üst grup yok"
 //	@Failure		409	{object}	openapi.Problem	"Kod kullanımda (name_taken), Privileged kök (privileged_root), yapı sınırı (depth_limit, children_limit) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Kod geçersiz (invalid_name) ya da ayrılmış (reserved_name)"
 //	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
@@ -501,6 +505,7 @@ func (h *IdentityHandler) CreateSubTeam(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Kod değiştirme yetkisi yok (team_code_privileged_only) ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
 //	@Failure		409	{object}	openapi.Problem	"Kod kullanımda (name_taken), Privileged kök (privileged_root), eski kod kayıtlarda (code_in_use; records), yapı sınırı (depth_limit) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Kod geçersiz (invalid_name) ya da ayrılmış (reserved_name)"
 //	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
@@ -570,6 +575,7 @@ func (h *IdentityHandler) TeamLeaders(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Lider atama yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok ya da kişi core'da etkin hesap değil"
 //	@Failure		409	{object}	openapi.Problem	"Grup sınırı (group_limit), ad çakışması (team_code_not_unique) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
 //	@Router			/groups/{groupId}/leaders [post]
@@ -608,6 +614,7 @@ func (h *IdentityHandler) AddTeamLeader(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Lider çıkarma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok ya da kişi ekibin Lider gruplarında değil"
 //	@Failure		409	{object}	openapi.Problem	"Ağaç uyuşmuyor (group_tree_mismatch)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
 //	@Router			/groups/{groupId}/leaders/{userId} [delete]
@@ -645,6 +652,7 @@ func (h *IdentityHandler) RemoveTeamLeader(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Taşıma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup ya da yeni üst grup yok"
 //	@Failure		409	{object}	openapi.Problem	"Taşıma kuralı (privileged_root, invalid_move_source, cycle, leader_group_target, invalid_move_target, same_parent, depth_limit, children_limit, role_placement) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
 //	@Router			/groups/{groupId}/move [post]
@@ -773,6 +781,7 @@ func (h *IdentityHandler) ManagedGroups(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Ayar yazma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
 //	@Failure		409	{object}	openapi.Problem	"Ağaç uyuşmuyor (group_tree_mismatch)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
 //	@Router			/groups/{groupId}/settings [put]
@@ -888,6 +897,7 @@ func (h *IdentityHandler) MemberCheck(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Üye ekleme yetkisi yok, korunan grup (protected_group), Lider grubu üst ekibi kesin yönetmeyi ister (leader_group_needs_parent) ya da Keycloak yönetim grubu (keycloak_admin_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup ya da kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Grup sınırı (group_limit), ad çakışması (team_code_not_unique) ya da ağaç uyuşmuyor (group_tree_mismatch)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
 //	@Router			/groups/{groupId}/members [post]
@@ -927,6 +937,7 @@ func (h *IdentityHandler) AddMember(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Üye çıkarma yetkisi yok, korunan grup (protected_group), Lider grubu üst ekibi kesin yönetmeyi ister (leader_group_needs_parent) ya da Keycloak yönetim grubu (keycloak_admin_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup ya da kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Ağaç uyuşmuyor (group_tree_mismatch)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
 //	@Router			/groups/{groupId}/members/{userId} [delete]
@@ -1105,6 +1116,7 @@ func (h *IdentityHandler) GetUser(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok ya da Privileged kişi (privileged_target)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabının adı (own_account), servis hesabı (service_account), YTÜ alanı (ytu_managed_field) ya da hesap durumu çakışıyor"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Keycloak adı reddetti (name_invalid, account_invalid)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id} [patch]
@@ -1201,6 +1213,7 @@ func (h *IdentityHandler) GroupClientRoles(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"groups:manage yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
 //	@Failure		404	{object}	openapi.Problem	"Grup, client ya da rol yok"
 //	@Failure		409	{object}	openapi.Problem	"Rol bu gruba eşlenemez (role_placement; reason)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/groups/{groupId}/client-roles [put]
 func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
@@ -1234,6 +1247,7 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok, kişiye doğrudan rol kapalı (direct_role_not_allowed) ya da Keycloak yönetim rolü (keycloak_admin_role)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi, client ya da rol yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/users/{id}/client-roles [post]
 func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -1270,6 +1284,7 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi, client ya da rol yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/users/{id}/client-roles [delete]
 func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -1302,6 +1317,7 @@ func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok"
 //	@Failure		409	{object}	openapi.Problem	"core kaydı başka bir hesapla çakışıyor"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/users [post]
 func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -1338,6 +1354,7 @@ func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Kendi hesabı (own_account), kişi zaten silinmiş ya da kaydı çakışıyor"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Hesap silme kapalı ya da erişim kapısı yazılamadı"
 //	@Router			/users/{id} [delete]
 func (h *IdentityHandler) DeleteUser(c fiber.Ctx) error {
@@ -1369,6 +1386,7 @@ func (h *IdentityHandler) DeleteUser(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi yok"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/users/{id}/logout [post]
 func (h *IdentityHandler) LogoutAllSessions(c fiber.Ctx) error {
 	p, err := caller(c)

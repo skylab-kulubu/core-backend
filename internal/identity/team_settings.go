@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
+	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 )
 
 // TeamSettings are a Team's own settings, kept as its Group's attributes
@@ -209,21 +210,32 @@ func (s *service) SetTeamSettings(ctx context.Context, p authz.Principal, groupR
 		}
 		change.writeTo(attrs)
 		g.Attributes = attrs
+		// Attributes only: no name is sent, so the one Keycloak has stays.
+		// g was read inside the Team code lock, so no other core write of
+		// the Group landed since.
+		g.Name = ""
 		updated, err := s.dir.UpdateGroup(ctx, g)
 		if err != nil {
 			return TeamSettings{}, err
 		}
 		return TeamSettingsOf(updated, workspace, s.newsWorkflow), nil
 	}
-	if err := s.allow(p, authz.TypeGroup, authz.Update); err == nil {
-		// As a Privileged attribute write (UpdateGroup): no lock.
-		g, err := s.dir.GetGroup(ctx, groupRef)
-		if err != nil {
-			return TeamSettings{}, err
-		}
-		return apply(ctx, g)
-	}
 	var out TeamSettings
+	if err := s.allow(p, authz.TypeGroup, authz.Update); err == nil {
+		// Under the Team code lock, the Group read inside it, as a
+		// Leader's write and a Privileged attribute write (UpdateGroup):
+		// Keycloak's write sends every attribute, so a write read before
+		// another landed would put the old ones back.
+		err := s.codes.Locked(ctx, func(ctx context.Context, _ teamcode.Records) error {
+			g, err := s.dir.GetGroup(ctx, groupRef)
+			if err != nil {
+				return err
+			}
+			out, err = apply(ctx, g)
+			return err
+		})
+		return out, err
+	}
 	err := s.delegatedWrite(ctx, p, teamaudit.ActionGroupAttributes, groupRef, uuid.Nil, authz.Policy.Manages,
 		func(ctx context.Context, m authz.TeamManager, target authz.ManagedGroup, g Group) error {
 			d := s.delegation.policy.Manages(m, target)

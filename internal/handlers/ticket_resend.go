@@ -54,6 +54,7 @@ func resendError(c fiber.Ctx, err error) error {
 //	@Failure		403				{object}	openapi.Problem	"Biletleri yönetme yetkisi yok"
 //	@Failure		404				{object}	openapi.Problem	"Bilet yok ya da görülemeyen taslağın"
 //	@Failure		409				{object}	openapi.Problem	"Bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), sahibi silinmiş (ticket_holder_erased), etkinlik taslak (event_not_published), iptal edilmiş (event_cancelled) ya da bitmiş (event_ended), bilet postaları kapalı (ticket_notification_off)"
+//	@Failure		413				{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429				{object}	openapi.Problem	"Biletin gönderim sınırı aşıldı (ticket_resend_rate_limited)"
 //	@Failure		503				{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable)"
 //	@Router			/tickets/{id}/notification [post]
@@ -111,6 +112,7 @@ type renewedTicket struct {
 //	@Failure		403				{object}	openapi.Problem	"Biletleri yönetme yetkisi yok"
 //	@Failure		404				{object}	openapi.Problem	"Bilet yok ya da görülemeyen taslağın"
 //	@Failure		409				{object}	openapi.Problem	"Bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted), sahibi silinmiş (ticket_holder_erased); notify ile etkinlik taslak (event_not_published), iptal edilmiş (event_cancelled) ya da bitmiş (event_ended), bilet postaları kapalı (ticket_notification_off)"
+//	@Failure		413				{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429				{object}	openapi.Problem	"Biletin gönderim sınırı aşıldı (ticket_resend_rate_limited)"
 //	@Failure		503				{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable)"
 //	@Router			/tickets/{id}/access-key/rotate [post]

@@ -1851,8 +1851,11 @@ func (k *Keycloak) clientUUID(ctx context.Context, token, clientID string) (stri
 		if c == nil || c.ID == nil || c.ClientID == nil || *c.ClientID != clientID {
 			continue
 		}
+		// clientID may be a query parameter, whose bytes Fiber reuses for
+		// the next request: kept as the key itself, it would turn into
+		// another client's id and answer with this client's UUID.
 		k.mu.Lock()
-		k.clientsByID[clientID] = *c.ID
+		k.clientsByID[strings.Clone(clientID)] = *c.ID
 		k.mu.Unlock()
 		return *c.ID, nil
 	}

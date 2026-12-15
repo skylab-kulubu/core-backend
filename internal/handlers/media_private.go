@@ -82,6 +82,7 @@ func readLinkRequest(raw []byte) media.ReadLinkRequest {
 //	@Failure		404		{object}	openapi.Problem	"Medya yok, özel değil ya da çağıranın amacından değil"
 //	@Failure		409		{object}	openapi.Problem	"Virüs taraması sürüyor; bekleyip yeniden deneyin (media_scanning, retryAfterSeconds)"
 //	@Failure		410		{object}	openapi.Problem	"Tarama dosyayı reddetti, dosya silindi (media_rejected, scanResult)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422		{object}	openapi.Problem	"Özel Medya kapalı (private_media_disabled) ya da onBehalfOf etkin bir hesap değil (media_link_subject_inactive)"
 //	@Failure		503		{object}	openapi.Problem	"onBehalfOf'un hesabı şu an kurulamıyor, sonra yeniden deneyin (media_link_subject_unavailable)"
 //	@Router			/media/{id}/links [post]

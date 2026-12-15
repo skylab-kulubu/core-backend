@@ -302,6 +302,7 @@ func (h *URLHandler) FormLink(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem			"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem			"Yetki yok"
 //	@Failure		409		{object}	openapi.Problem			"Boş takma ad bulunamadı"
+//	@Failure		413		{object}	openapi.Problem			"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/urls/forms/{formId} [put]
 func (h *URLHandler) EnsureFormLink(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -341,6 +342,7 @@ func (h *URLHandler) EnsureFormLink(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem				"Yetki yok ya da bağlantıyı etkinlik yönetiyor (event_managed)"
 //	@Failure		404		{object}	openapi.Problem				"Formun bağlantısı yok"
 //	@Failure		409		{object}	openapi.Problem				"Takma ad alınmış"
+//	@Failure		413		{object}	openapi.Problem				"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/urls/forms/{formId} [patch]
 func (h *URLHandler) RenameFormLink(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -424,6 +426,7 @@ func withSource(items []shorturl.URL, source string) []shorturl.URL {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yetki yok"
 //	@Failure		409		{object}	openapi.Problem	"Takma ad alınmış"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/urls [post]
 func (h *URLHandler) Create(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -528,6 +531,7 @@ func (h *URLHandler) ListAll(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Yetki yok"
 //	@Failure		404	{object}	openapi.Problem	"Bağlantı yok"
 //	@Failure		409	{object}	openapi.Problem	"Bağlantıyı form ya da etkinlik yönetiyor (managed)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/urls/{id}/restore [post]
 func (h *URLHandler) Restore(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -635,6 +639,7 @@ func (h *URLHandler) LinkStats(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem	"Yetki yok"
 //	@Failure		404		{object}	openapi.Problem	"Bağlantı yok"
 //	@Failure		409		{object}	openapi.Problem	"Takma ad alınmış ya da bağlantıyı form yönetiyor (managed)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/urls/{id} [patch]
 func (h *URLHandler) Update(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -671,6 +676,7 @@ func (h *URLHandler) Update(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Yetki yok"
 //	@Failure		404	{object}	openapi.Problem	"Bağlantı yok"
 //	@Failure		409	{object}	openapi.Problem	"Bağlantıyı form ya da etkinlik yönetiyor (managed)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/urls/{id} [delete]
 func (h *URLHandler) Delete(c fiber.Ctx) error {
 	p, err := caller(c)

@@ -137,6 +137,21 @@ func (t *TeamTree) TeamDoorScan(team string) bool {
 	return strings.EqualFold(strings.TrimSpace(g.Attributes["team_door_scan"]), "true")
 }
 
+// Readable reports whether the realm's Groups could be read: false while a
+// failed read is kept (FailureTTL). An Owner team check then answers that
+// it cannot tell (ownerteam.ErrUnavailable) rather than "no such Team".
+func (t *TeamTree) Readable() bool {
+	_, ok := t.read()
+	return ok
+}
+
+// Groups are the realm's Groups as kept (a minute, forgotten on core's own
+// writes and on another core's through SharedGroupCache); false when they
+// could not be read. The caller does not change them.
+func (t *TeamTree) Groups() ([]Group, bool) {
+	return t.read()
+}
+
 // ForgetAll drops the kept tree: core's own write of a Team's setting or
 // name is seen at the next decision. A read already running when it is
 // called may have read Keycloak before the write: its answer goes only to
@@ -150,12 +165,30 @@ func (t *TeamTree) ForgetAll() {
 	t.mu.Unlock()
 }
 
+// LookUp is the path of the one Group named team, from one read of the
+// tree: found false when no Group or more than one has the name, read false
+// when the Groups could not be read (ownerteam.Looker).
+func (t *TeamTree) LookUp(team string) (path string, found, read bool) {
+	groups, read := t.read()
+	if !read {
+		return "", false, false
+	}
+	g, found := onlyNamed(groups, team)
+	return g.Path, found, true
+}
+
 // only is the one Group named team, compared without case and blanks.
 func (t *TeamTree) only(team string) (Group, bool) {
 	groups, ok := t.read()
 	if !ok {
 		return Group{}, false
 	}
+	return onlyNamed(groups, team)
+}
+
+// onlyNamed is the one of groups named team, compared without case and
+// blanks.
+func onlyNamed(groups []Group, team string) (Group, bool) {
 	team = strings.TrimSpace(team)
 	var found Group
 	n := 0

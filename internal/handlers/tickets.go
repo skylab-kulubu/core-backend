@@ -10,6 +10,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/doorqr"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/qr"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
@@ -17,6 +18,8 @@ import (
 type TicketHandler struct {
 	svc    ticket.Service
 	logger *log.Logger
+	// addresses are the Media addresses (WithMediaAddresses).
+	addresses func() media.Addresses
 }
 
 func NewTicketHandler(svc ticket.Service) *TicketHandler {
@@ -156,6 +159,7 @@ func ticketError(c fiber.Ctx, err error) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Bilet zaten var (kodsuz), bekleme listesinde (ticket_waitlisted), etkinlik dolu (event_full; waitlistEnabled), taslak (event_not_published), iptal edilmiş (event_cancelled) ya da başvuru kapalı (registration_closed)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"Bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/applications/me [post]
 func (h *TicketHandler) Apply(c fiber.Ctx) error {
@@ -197,6 +201,7 @@ func (h *TicketHandler) Apply(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğe kişi ekleme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da kişi yok, ya da görülemeyen taslak"
 //	@Failure		409		{object}	openapi.Problem	"Kişinin etkin bileti zaten var (kodsuz) ya da etkinlik iptal edilmiş (event_cancelled)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"Bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/applications/users/{userId} [post]
 func (h *TicketHandler) ApplyForOther(c fiber.Ctx) error {
@@ -334,6 +339,7 @@ type guestApplied struct {
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğin işletmecisi değil ya da servis hesabı"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak; token'sız istek gövdesiz 404 alır"
 //	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429		{object}	openapi.Problem	"Token öznesinin bütçesi aşıldı (guest_apply_rate_limited)"
 //	@Failure		503		{object}	openapi.Problem	"Bilet yazıldı ama iletişim izni kaydedilemedi (consent_not_recorded); bilet deposu durum tutmuyor (ticket_status_unavailable)"
 //	@Router			/events/{eventId}/applications/guest [post]
@@ -488,6 +494,7 @@ func (h *TicketHandler) ListByEvent(c fiber.Ctx) error {
 //	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed; reason: event_not_published, event_cancelled)"
 //	@Failure		404			{object}	openapi.Problem	"Bilet ya da oturum yok, ya da görülemeyen taslak"
 //	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/tickets/{ticketId}/sessions/{sessionId}/check-in [post]
 func (h *TicketHandler) CheckIn(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -525,6 +532,7 @@ func (h *TicketHandler) CheckIn(c fiber.Ctx) error {
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı: taslak, iptal edilmiş etkinlik (session_closed)"
 //	@Failure		404			{object}	openapi.Problem	"Bilet, oturum ya da yoklama yok, ya da görülemeyen taslak"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/tickets/{ticketId}/sessions/{sessionId}/check-in [delete]
 func (h *TicketHandler) UndoCheckIn(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -561,6 +569,7 @@ func (h *TicketHandler) UndoCheckIn(c fiber.Ctx) error {
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da kapı kapalı: taslak, iptal edilmiş etkinlik (session_closed)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum, yoklama ya da bilet yok"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/sessions/{sessionId}/check-ins/{checkInId} [delete]
 func (h *TicketHandler) UndoCheckInByID(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -616,6 +625,7 @@ type resolveCheckInBody struct {
 //	@Failure		403			{object}	openapi.Problem	"Oturum açık değil (session_closed; reason: event_not_published, event_cancelled) ya da QR gerekli, geçersiz, süresi dolmuş, kullanım hakkı bitmiş (door_qr_required, door_qr_invalid, door_qr_expired, door_qr_used_up)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum ya da bilet yok, ya da görülemeyen taslağın"
 //	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/sessions/{sessionId}/check-in/me [post]
 func (h *TicketHandler) CheckInMe(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -658,6 +668,7 @@ func (h *TicketHandler) CheckInMe(c fiber.Ctx) error {
 //	@Failure		403			{object}	openapi.Problem	"Oturum açık değil (session_closed) ya da QR gerekli, geçersiz, süresi dolmuş, kullanım hakkı bitmiş (door_qr_required, door_qr_invalid, door_qr_expired, door_qr_used_up)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da bilet bulunamadı (guest_ticket_not_found)"
 //	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large)"
 //	@Failure		429			{object}	openapi.Problem	"Başarısız deneme bütçesi aşıldı (guest_check_in_rate_limited)"
 //	@Router			/sessions/{sessionId}/check-in/guest [post]
 func (h *TicketHandler) CheckInGuest(c fiber.Ctx) error {
@@ -704,6 +715,7 @@ func (h *TicketHandler) CheckInGuest(c fiber.Ctx) error {
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum yok ya da görülemeyen taslağın"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429			{object}	openapi.Problem	"Üretim bütçesi aşıldı (door_qr_rate_limited)"
 //	@Router			/sessions/{sessionId}/door-qr [post]
 func (h *TicketHandler) MintDoorQR(c fiber.Ctx) error {
@@ -771,6 +783,7 @@ type doorQRWithSVG struct {
 //	@Failure		403			{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da oturum açık değil (session_closed)"
 //	@Failure		404			{object}	openapi.Problem	"Oturum ya da bilet yok, ya da görülemeyen taslağın"
 //	@Failure		409			{object}	openapi.Problem	"Zaten yoklama alınmış (already_checked_in), birden çok eşleşme (ambiguous_match), bilet iptal (ticket_cancelled) ya da bekleme listesinde (ticket_waitlisted)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/sessions/{sessionId}/check-in/resolve [post]
 func (h *TicketHandler) ResolveAndCheckIn(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -968,6 +981,7 @@ type ticketSearchBody struct {
 //	@Failure		400		{object}	openapi.Problem	"Gövde geçersiz (invalid_body), userId kimlik değil (user_id_invalid) ya da ikisi de yok (ticket_query_required)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Görülebilen bilet yok ve bilet okuma yetkisi yok"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/tickets/search [post]
 func (h *TicketHandler) Search(c fiber.Ctx) error {
 	var body ticketSearchBody

@@ -133,6 +133,7 @@ func (h *MeHandler) identityID(c fiber.Ctx) (user.User, error) {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz, ya da hesap silinmekte"
 //	@Failure		404	{object}	openapi.Problem	"core kaydı yok"
 //	@Failure		409	{object}	openapi.Problem	"YTÜ girişinden gelen alan değişiyor (ytu_managed_field)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/users/me [put]
 func (h *MeHandler) PutMe(c fiber.Ctx) error {
 	u, err := h.identityID(c)
@@ -172,6 +173,7 @@ func (h *MeHandler) PutMe(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz, ya da hesap silinmekte"
 //	@Failure		404	{object}	openapi.Problem	"core kaydı yok"
 //	@Failure		409	{object}	openapi.Problem	"YTÜ girişinden gelen alan değişiyor (ytu_managed_field)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/users/me [patch]
 func (h *MeHandler) PatchMe(c fiber.Ctx) error {
 	u, err := h.identityID(c)
@@ -271,6 +273,7 @@ func (h *MeHandler) ProfilePicture(c fiber.Ctx) error {
 //	@Produce		json
 //	@Success		204	"Fotoğraf kaldırıldı"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz, ya da hesap silinmekte"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/users/me/profile-picture [delete]
 func (h *MeHandler) DeleteProfilePicture(c fiber.Ctx) error {
 	p, err := caller(c)
