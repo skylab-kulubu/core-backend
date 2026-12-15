@@ -39,9 +39,11 @@ app's switches.
 ## When there is no answer
 
 A `429`, a `5xx`, a network error or an answer the app cannot read never
-stops it: the app goes on as if its build were new enough (with the last
-answer it kept, if it has one) and asks again at its next start. Only a
-`200` whose `minVersion` is above the build blocks.
+stops it: the app goes on and asks again at its next start. It may keep the
+last answer for its `flags` and to offer the update, but a kept answer never
+blocks, even one whose `minVersion` is above the build: offline, the app
+goes on with it. Only a fresh `200` (or a `304` to the kept answer's ETag)
+whose `minVersion` is above the build blocks.
 
 ## Who
 
