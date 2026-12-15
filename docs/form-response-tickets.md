@@ -75,9 +75,14 @@ and to say on the dashboard whether the Event has a form.
   Ticket, as does one that does not say when it was sent (below;
   [event-registration-closure.md](event-registration-closure.md)).
 
-So a client goes by `formUrl`: set, the form is the one way in it shows,
-with no "Katıl" beside it; empty, it shows "Katıl". `extraFormUrls` alone
-do not hide it. The Event answer has no field that turns Member apply off.
+So a client shows one way in, the first of these the Event has:
+
+1. `externalRegistrationUrl` set: that link
+   ([attendee-import.md](attendee-import.md)).
+2. Else `formUrl` set: the form.
+3. Both empty: "Katıl". `extraFormUrls` alone do not hide it.
+
+The Event answer has no field that turns Member apply off.
 
 ## Deprecated: the HTTP report
 
