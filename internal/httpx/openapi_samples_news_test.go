@@ -196,5 +196,7 @@ func TestOpenAPISampleNewsMediaRemovalAndRegister(t *testing.T) {
 
 	newsSampleCheck(t, get, "/news/featured", newsSampleCall(t, e, "yk", get, "/v1/news/featured", ""), 200)
 	newsSampleCheck(t, get, "/news/featured", newsSampleCall(t, e, "leader", get, "/v1/news/featured", ""), 403)
+	newsSampleCheck(t, get, "/news/featured", newsSampleCall(t, e, "", get, "/v1/news/featured?surface=uygulama", ""), 200)
+	newsSampleCheck(t, get, "/news/featured", newsSampleCall(t, e, "", get, "/v1/news/featured?surface=yok", ""), 400)
 	newsSampleCheck(t, get, "/news/surfaces", newsSampleCall(t, e, "member", get, "/v1/news/surfaces", ""), 200)
 }
