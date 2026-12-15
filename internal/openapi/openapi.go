@@ -37,6 +37,9 @@ package openapi
 //	@tag.name			Durum
 //	@tag.description	Servisin canlılığı, hazırlığı ve bu belge; kimliksiz.
 
+//	@tag.name			Mobil uygulama
+//	@tag.description	SkyApp'in açılışta okuduğu yapılandırma: en düşük ve en yeni sürüm, mağaza adresleri, bayraklar; kimliksiz.
+
 //	@tag.name			Üyeler
 //	@tag.description	Kulüp üyeliği: üye arama, üye çözümü, YK listesi (servisler arası, Uygulama izni).
 
