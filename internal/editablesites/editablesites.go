@@ -81,8 +81,10 @@ type Sites struct {
 	reads   singleflight.Group
 }
 
+// entry is a remembered answer, its failure included: a site that could not
+// be read stays unknown for as long as the answer is kept.
 type entry struct {
-	sites   []Site
+	answer
 	expires time.Time
 }
 
@@ -120,8 +122,8 @@ func New(sites []Site, reader RoleReader, options Options) *Sites {
 
 // For answers the sites the person may edit, never nil, and whether the
 // answer was remembered rather than read now. err (ErrUnavailable) says that
-// some sites could not be read and are missing; the list is still the answer
-// to give. It names nobody.
+// some sites could not be read and are missing, in a remembered answer too;
+// the list is still the answer to give. It names nobody.
 func (s *Sites) For(ctx context.Context, userID uuid.UUID) (sites []Site, cached bool, err error) {
 	if s == nil || s.reader == nil || len(s.sites) == 0 {
 		return []Site{}, false, nil
@@ -129,7 +131,7 @@ func (s *Sites) For(ctx context.Context, userID uuid.UUID) (sites []Site, cached
 	s.mu.Lock()
 	if e, ok := s.entries[userID]; ok && s.now().Before(e.expires) {
 		s.mu.Unlock()
-		return slices.Clone(e.sites), true, nil
+		return slices.Clone(e.sites), true, e.err
 	}
 	s.mu.Unlock()
 
@@ -198,7 +200,7 @@ func (s *Sites) read(userID uuid.UUID) answer {
 			}
 		}
 	}
-	s.entries[userID] = entry{sites: out, expires: s.now().Add(ttl)}
+	s.entries[userID] = entry{answer: a, expires: s.now().Add(ttl)}
 	return a
 }
 

@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/editablesites"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 )
 
 // clientRoles answers the roles on each client; a client it does not name
@@ -45,6 +46,29 @@ func TestCMSImageUploaders(t *testing.T) {
 		got, err := cmsImageUploaders(sites).CMSEditor(context.Background(), authz.Principal{ID: uuid.NewString()})
 		if got != tc.editor || (err != nil) != tc.unknown {
 			t.Errorf("%s: %v, %v", name, got, err)
+		}
+	}
+}
+
+// While Keycloak is away, every upload is told core cannot tell, also those
+// answered from the remembered read, whoever made it first (here the admin
+// panel's capabilities): never that the person is no editor.
+func TestCMSImageUploadsWhileKeycloakIsAway(t *testing.T) {
+	t.Parallel()
+	for name, panelFirst := range map[string]bool{"two uploads": false, "after the panel's read": true} {
+		sites := editablesites.New([]editablesites.Site{{ClientID: "frontend-main"}}, clientRoles{}, editablesites.Options{})
+		svc := media.NewServiceWithOptions(media.NewMemoryStore(), media.NewMemoryBlob(), authz.NewAuthorizer(authz.DefaultPolicy()), "",
+			media.ServiceOptions{CMSEditors: cmsImageUploaders(sites)})
+		editor := uuid.New()
+		if panelFirst {
+			_, _, _ = sites.For(context.Background(), editor)
+		}
+		for upload := 1; upload <= 2; upload++ {
+			_, err := svc.UploadForPurpose(context.Background(), authz.Principal{ID: editor.String()}, media.PurposeCMSImage,
+				media.UploadedFile{Name: "logo.png", ContentType: "image/png", Data: []byte("x")})
+			if !errors.Is(err, media.ErrCMSEditorsUnknown) {
+				t.Errorf("%s, upload %d: err = %v, want %v", name, upload, err, media.ErrCMSEditorsUnknown)
+			}
 		}
 	}
 }

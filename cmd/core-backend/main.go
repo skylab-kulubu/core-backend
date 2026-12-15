@@ -2043,6 +2043,10 @@ func (e siteEditors) CMSEditor(ctx context.Context, p authz.Principal) (bool, er
 	if len(sites) > 0 {
 		return true, nil
 	}
+	if err != nil {
+		// The error names nobody (editablesites).
+		log.Printf("cms image upload: cannot tell whether the uploader edits a site: %v", err)
+	}
 	return false, err
 }
 
