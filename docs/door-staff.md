@@ -33,4 +33,4 @@ with what a door staff screen shows of them and nothing more.
   or a draft the caller may not see. `Cache-Control: no-store`.
 
 The panel read each id with `GET /v1/users/{id}` before; that route needs
-`users:read` or more, which a Team's Leader does not hold.
+`users:read` or more, which leading a Team does not give.
