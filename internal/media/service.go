@@ -316,7 +316,7 @@ func (s *service) purposeRefusal(ctx context.Context, p authz.Principal, purpose
 		// Encrypting a large file after its Direct upload is not built yet.
 		return &PurposeRefusal{Err: ErrDirectUploadPrivate, Purpose: purpose.Name}
 	}
-	if !s.attachable(purpose) {
+	if !s.attachable(purpose) && !purpose.KeepUntilAttachable {
 		return &PurposeRefusal{Err: ErrPurposeNotAvailable, Purpose: purpose.Name}
 	}
 	if purpose.Scan && s.scans == nil {
@@ -422,7 +422,7 @@ func (s *service) upload(ctx context.Context, p authz.Principal, purpose Purpose
 		Status:              initialStatus(purpose),
 		Visibility:          purpose.Visibility,
 		Encryption:          encryption,
-		ExpiresAt:           pendingExpiry(purpose, time.Now().UTC()),
+		ExpiresAt:           s.pendingExpiry(purpose, time.Now().UTC()),
 		Key:                 key,
 		CoverColors:         colors,
 		CoverColorsComputed: colorsComputed,
@@ -541,6 +541,16 @@ func (s *service) coverColors(data []byte) ([]string, bool) {
 // Media nothing can attach would only wait for its expiry.
 func (s *service) attachable(purpose Purpose) bool {
 	return purpose.Attach == AttachCore || (purpose.Service != "" && slices.Contains(s.serviceProducts, purpose.Service))
+}
+
+// pendingExpiry is pendingExpiry of the purpose on this side: none while
+// nothing can attach a purpose core keeps until then
+// (Purpose.KeepUntilAttachable).
+func (s *service) pendingExpiry(purpose Purpose, now time.Time) *time.Time {
+	if purpose.KeepUntilAttachable && !s.attachable(purpose) {
+		return nil
+	}
+	return pendingExpiry(purpose, now)
 }
 
 // pendingExpiry is when a Media of the purpose uploaded at now is purged if
@@ -796,7 +806,7 @@ func (s *service) Restore(ctx context.Context, p authz.Principal, id uuid.UUID) 
 		// Restore left the Media with no expiry; its purpose's window starts
 		// again now. Should this step fail, the Media is only kept longer.
 		purpose, _ := s.addresses.Catalogue.Lookup(m.Purpose)
-		if err := s.media.ExpireUnattachedAt(ctx, id, pendingExpiry(purpose, time.Now().UTC())); err != nil {
+		if err := s.media.ExpireUnattachedAt(ctx, id, s.pendingExpiry(purpose, time.Now().UTC())); err != nil {
 			return Media{}, err
 		}
 	}
