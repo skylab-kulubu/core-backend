@@ -383,7 +383,9 @@ func (s *PostgresStore) featured(ctx context.Context, now time.Time) ([]Featured
 // PublicFeatured answers GET /v1/news/featured?surface=: the News featured
 // now on the surface, in FeaturedList's shape, the earliest end first. Only
 // what is on the surface already: live, not archived, trashed, unpublished
-// or expired, its featuring not ended; a scheduled approval is not in it.
+// or expired, its record readable there (InscribedLive: a News approved
+// again waits for the publisher to restore its archived record), its
+// featuring not ended; a scheduled approval is not in it.
 // The same to anyone, signed in or out. A key the register does not have
 // is 400 invalid_query (param surface).
 func (s *Service) PublicFeatured(ctx context.Context, surface string) (FeaturedList, error) {
@@ -405,7 +407,7 @@ func (s *PostgresStore) publicFeatured(ctx context.Context, now time.Time, surfa
 		FROM news n
 		JOIN news_versions v ON v.id = n.live_version_id
 		WHERE n.archived_at IS NULL AND n.trashed_at IS NULL AND n.unpublished_at IS NULL AND n.expired_at IS NULL
-		  AND n.published_slug IS NOT NULL
+		  AND n.published_slug IS NOT NULL AND n.inscribed_state = 'live'
 		  AND v.state = 'live' AND v.approved_featured_until > $1 AND v.featured_ended_at IS NULL
 		  AND (v.expires_at IS NULL OR v.expires_at > $1)
 		  AND $2 = ANY(COALESCE(v.approved_surfaces, v.surfaces))

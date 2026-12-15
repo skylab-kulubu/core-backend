@@ -32,7 +32,8 @@ var Platforms = []string{IOS, Android}
 type Platform struct {
 	MinVersion    string `json:"minVersion"`
 	LatestVersion string `json:"latestVersion"`
-	StoreURL      string `json:"storeUrl"`
+	// StoreURL is empty while the app is not in the platform's store.
+	StoreURL string `json:"storeUrl"`
 }
 
 // Config is the file as core read it.
@@ -42,10 +43,11 @@ type Config struct {
 	Flags     map[string]bool     `json:"flags"`
 }
 
-// StoreURLs are the store addresses by platform.
+// StoreURLs are the store addresses by platform, null for a store the app
+// is not in.
 type StoreURLs struct {
-	IOS     string `json:"ios"`
-	Android string `json:"android"`
+	IOS     *string `json:"ios"`
+	Android *string `json:"android"`
 } //	@name	ClientStoreURLs
 
 // View is GET /v1/client-config's answer for a platform.
@@ -58,7 +60,8 @@ type View struct {
 	// LatestVersion: the newest in the platform's store; an older build
 	// may offer the update.
 	LatestVersion string `json:"latestVersion"`
-	// StoreURL: both stores' addresses, the platform's to open.
+	// StoreURL: both stores' addresses, the platform's to open; null for a
+	// store the app is not in yet.
 	StoreURL StoreURLs `json:"storeUrl"`
 	// Flags: the app's named switches; a flag not listed is off.
 	Flags map[string]bool `json:"flags"`
@@ -77,9 +80,17 @@ func (c Config) For(platform string) (View, bool) {
 	}
 	return View{
 		Platform: platform, MinVersion: p.MinVersion, LatestVersion: p.LatestVersion,
-		StoreURL: StoreURLs{IOS: c.Platforms[IOS].StoreURL, Android: c.Platforms[Android].StoreURL},
+		StoreURL: StoreURLs{IOS: c.storeURL(IOS), Android: c.storeURL(Android)},
 		Flags:    flags,
 	}, true
+}
+
+// storeURL is the platform's store address, nil without one.
+func (c Config) storeURL(platform string) *string {
+	if u := c.Platforms[platform].StoreURL; u != "" {
+		return &u
+	}
+	return nil
 }
 
 // Load reads the file carried in the binary. Core refuses to start on one
@@ -93,7 +104,7 @@ var (
 
 // Parse reads and checks raw: both platforms and no other, versions as
 // MAJOR.MINOR.PATCH with minVersion not above latestVersion, each store
-// address https, flag names camelCase. An unknown field is an error.
+// address https when the platform has one, flag names camelCase. An unknown field is an error.
 func Parse(raw []byte) (Config, error) {
 	var c Config
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -117,6 +128,9 @@ func Parse(raw []byte) (Config, error) {
 		}
 		if Compare(p.MinVersion, p.LatestVersion) > 0 {
 			return Config{}, fmt.Errorf("client-config.json: %s: minVersion %s is above latestVersion %s", name, p.MinVersion, p.LatestVersion)
+		}
+		if p.StoreURL == "" {
+			continue
 		}
 		u, err := url.Parse(p.StoreURL)
 		if err != nil || u.Scheme != "https" || u.Host == "" {
