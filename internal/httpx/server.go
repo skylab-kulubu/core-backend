@@ -404,7 +404,12 @@ func New(deps Deps) *fiber.App {
 	events := handlers.NewEventHandler(deps.Events)
 	seasons := handlers.NewSeasonHandler(deps.Seasons, deps.Events)
 	schedule := handlers.NewScheduleHandler(deps.Events)
-	tickets := handlers.NewTicketHandler(deps.Tickets)
+	tickets := handlers.NewTicketHandler(deps.Tickets).WithMediaAddresses(func() media.Addresses {
+		if deps.Media == nil {
+			return media.Addresses{}
+		}
+		return deps.Media.Addresses()
+	})
 	competitors := handlers.NewCompetitorHandler(deps.Competitors)
 	mediaH := handlers.NewMediaHandler(deps.Media).TrustProxies(trustedProxies)
 	urls := handlers.NewURLHandler(deps.URLs, deps.ParseToken, deps.URLAttributionGuard).TrustProxies(trustedProxies)
@@ -1144,6 +1149,8 @@ func New(deps Deps) *fiber.App {
 	app.Post("/v1/events/:eventId/entries/resolve", body16K, tickets.ResolveEntry)
 	app.Get("/v1/events/:eventId/entries/summary", tickets.EntrySummary)
 	app.Get("/v1/events/:eventId/door-staff/stats", tickets.DoorStaffStats)
+	// The door staff with their names, for who assigns them.
+	app.Get("/v1/events/:eventId/door-staff", tickets.DoorStaff)
 	app.Get("/v1/events/:eventId/entries", tickets.ListEntries)
 	app.Delete("/v1/events/:eventId/entries/:entryId", body16K, tickets.UndoEntry)
 	// Walk-in at the door (docs/walk-in.md): a person with no Ticket

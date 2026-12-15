@@ -28,6 +28,9 @@ type Service interface {
 	ApplyJoining(ctx context.Context, p authz.Principal, eventID uuid.UUID, joinWaitlist bool) (Ticket, error)
 	ApplyForOther(ctx context.Context, p authz.Principal, eventID, userID uuid.UUID) (Ticket, error)
 	ListAssignableUsers(ctx context.Context, p authz.Principal, eventID uuid.UUID, query string) ([]PersonSummary, error)
+	// ListDoorStaff is the Event's door staff with their names and
+	// pictures, for who may assign them (door_staff_people.go).
+	ListDoorStaff(ctx context.Context, p authz.Principal, eventID uuid.UUID) ([]DoorStaffMember, error)
 	ListDoorEvents(ctx context.Context, p authz.Principal) ([]event.Resource, error)
 	SearchDoorAttendees(ctx context.Context, p authz.Principal, eventID uuid.UUID, query string) ([]DoorAttendee, error)
 	ApplyGuest(ctx context.Context, p authz.Principal, eventID uuid.UUID, g GuestInfo) (GuestApplication, error)
