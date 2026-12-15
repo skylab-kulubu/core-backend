@@ -27,8 +27,8 @@ type DoorStaffMember struct {
 	ProfilePictureURL string `json:"profilePictureUrl,omitempty"`
 }
 
-// ListDoorStaff answers the Event's door staff in the order they were
-// assigned, to who may assign them (event.assignDoorStaff: the Owner team's
+// ListDoorStaff answers the Event's door staff in the order of its
+// doorStaffIds (the store's, by id), to who may assign them (event.assignDoorStaff: the Owner team's
 // Leaders, ADMIN, YK): who already reads their ids in the Event's answer
 // (doorStaffIds). A draft p may not see is ErrNotFound; anyone else
 // ErrForbidden.

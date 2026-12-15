@@ -22,7 +22,7 @@ func (h *TicketHandler) WithMediaAddresses(addresses func() media.Addresses) *Ti
 // DoorStaff is GET /v1/events/{eventId}/door-staff.
 //
 //	@Summary		Kapı görevlilerini adlarıyla listele
-//	@Description	Etkinliğin kapı görevlileri atanma sırasıyla: kimlik, ad soyad, hesap durumu ve profil fotoğrafının adresi (yoksa alan yok). E-posta ve hesabın başka alanı yok. Silinmekte olan ya da silinmiş hesap "Silinmiş kullanıcı" adıyla (status deletion_pending ya da deleted), fotoğrafsız döner; core'da kaydı olmayan kişinin adı boş. Okuyabilenler, etkinlik yanıtında doorStaffIds'i görenlerdir (viewer.can event.assignDoorStaff): sahip ekibin Liderleri, ADMIN ve YK. Başkasına 403; görülemeyen taslak 404. Kapı görevlilerini değiştirmek PATCH /v1/events/{id} doorStaffIds ile, eklenecek kişiyi bulmak GET /v1/events/{eventId}/assignable-users ile. Yanıt önbelleğe alınmaz.
+//	@Description	Etkinliğin kapı görevlileri, etkinlik yanıtındaki doorStaffIds ile aynı sırada (sıra kimliğe göredir, atanma sırası değil; ekranda ada göre sıralamak istemciye kalır): kimlik, ad soyad, hesap durumu ve profil fotoğrafının adresi (yoksa alan yok). E-posta ve hesabın başka alanı yok. Silinmekte olan ya da silinmiş hesap "Silinmiş kullanıcı" adıyla (status deletion_pending ya da deleted), fotoğrafsız döner; core'da kaydı olmayan kişinin adı boş. Okuyabilenler, etkinlik yanıtında doorStaffIds'i görenlerdir (viewer.can event.assignDoorStaff): sahip ekibin Liderleri, ADMIN ve YK. Başkasına 403; görülemeyen taslak 404. Kapı görevlilerini değiştirmek PATCH /v1/events/{id} doorStaffIds ile, eklenecek kişiyi bulmak GET /v1/events/{eventId}/assignable-users ile. Yanıt önbelleğe alınmaz.
 //	@ID				listEventDoorStaff
 //	@Tags			Kapı
 //	@Security		keycloak

@@ -12,7 +12,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// GET /v1/events/{eventId}/door-staff: the door staff in their order with
+// GET /v1/events/{eventId}/door-staff: the door staff in the order of doorStaffIds with
 // the name and the picture's key, to who may assign them (the Owner team's
 // Leader, YK); an erased account by "Silinmiş kullanıcı" and no picture, an
 // account core has no row of by its id alone. A member is refused, an

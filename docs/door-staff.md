@@ -10,8 +10,10 @@ nobody else sees it. A person added is told
 
 ## Their names
 
-`GET /v1/events/{eventId}/door-staff`: the same people, in the list's order,
-with what a door staff screen shows of them and nothing more.
+`GET /v1/events/{eventId}/door-staff`: the same people, in the order of
+`doorStaffIds` (by id, not by when they were assigned: a screen sorts them
+by name itself), with what a door staff screen shows of them and nothing
+more.
 
 ```json
 {
