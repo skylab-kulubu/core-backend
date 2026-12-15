@@ -269,6 +269,59 @@
                 ],
                 "type": "object"
             },
+            "ClientConfig": {
+                "properties": {
+                    "flags": {
+                        "additionalProperties": {
+                            "type": "boolean"
+                        },
+                        "description": "Flags: the app's named switches; a flag not listed is off.",
+                        "type": "object"
+                    },
+                    "latestVersion": {
+                        "description": "LatestVersion: the newest in the platform's store; an older build\nmay offer the update.",
+                        "type": "string"
+                    },
+                    "minVersion": {
+                        "description": "MinVersion: a build older than it (MAJOR.MINOR.PATCH) must update\nbefore it goes on.",
+                        "type": "string"
+                    },
+                    "platform": {
+                        "description": "Platform is the one asked: ios or android.",
+                        "type": "string"
+                    },
+                    "storeUrl": {
+                        "$ref": "#/components/schemas/ClientStoreURLs"
+                    }
+                },
+                "type": "object"
+            },
+            "ClientStoreURLs": {
+                "description": "StoreURL: both stores' addresses, the platform's to open; null for a\nstore the app is not in yet.",
+                "properties": {
+                    "android": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "ios": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "type": "object"
+            },
             "CommunicationPreferenceChange": {
                 "properties": {
                     "category": {
@@ -873,6 +926,18 @@
                     },
                     "uid": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "DoorStaffList": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/ticket.DoorStaffMember"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     }
                 },
                 "type": "object"
@@ -9008,6 +9073,10 @@
                         "description": "Publication is live (on the surfaces now) or scheduled (approved\nfor later).",
                         "type": "string"
                     },
+                    "slug": {
+                        "description": "Slug is the published record's (its page on a surface): empty for a\nNews not published yet.",
+                        "type": "string"
+                    },
                     "title": {
                         "type": "string"
                     }
@@ -11285,6 +11354,25 @@
                     },
                     "walkIn": {
                         "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "ticket.DoorStaffMember": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "description": "Name is the account's first and last name; \"Silinmiş kullanıcı\" for\nan account being erased or erased, \"\" for an id core has no row of.",
+                        "type": "string"
+                    },
+                    "profilePictureUrl": {
+                        "description": "ProfilePictureURL is the picture's address; none without one. The\nservice answers the object key, the handler the address.",
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/user.ReadStatus"
                     }
                 },
                 "type": "object"
@@ -16859,6 +16947,72 @@
                 "summary": "Sertifikayı iptal et",
                 "tags": [
                     "Sertifikalar"
+                ]
+            }
+        },
+        "/client-config": {
+            "get": {
+                "description": "SkyApp açılışta okur: platformun en düşük sürümü (minVersion: daha eski derleme devam etmeden önce güncellenmeli), mağazadaki en yeni sürüm (latestVersion: daha eski derleme güncellemeyi önerebilir), iki mağazanın adresi (uygulama o mağazada değilse null; adres yoksa uygulama kimseyi güncelleme ekranında durdurmaz) ve uygulamanın bayrakları (listede olmayan bayrak kapalı). Sürümler MAJOR.MINOR.PATCH biçimindedir, derleme numarasız; sayısal karşılaştırılır (0.10.0 > 0.9.0; eksik parça 0 sayılır: 0.1 = 0.1.0). Uygulama yanıt alamazsa (429, 5xx, ağ hatası) durmadan devam eder. Girişsiz okunur ve yanıt herkese aynıdır; gönderilen token okunmaz (süresi dolmuş token da güncelleme ekranını engellemez). Değerler core'un deposundaki config/client-config.json dosyasıdır, core'un yayınıyla değişir. İstemci adresi başına dakikada 120 istek; Cache-Control public, max-age=300 ve ETag. platform yoksa ya da ios, android değilse 400 invalid_query (param platform).",
+                "operationId": "getClientConfig",
+                "parameters": [
+                    {
+                        "description": "Uygulamanın platformu",
+                        "in": "query",
+                        "name": "platform",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "ios",
+                                "android"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ClientConfig"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Yanıtın etiketi",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "platform yok ya da bilinmiyor (invalid_query, param)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresinin bütçesi bitti (rate_limited; Retry-After)"
+                    }
+                },
+                "security": [],
+                "summary": "Mobil uygulamanın yapılandırmasını getir",
+                "tags": [
+                    "Mobil uygulama"
                 ]
             }
         },
@@ -24332,6 +24486,85 @@
                     }
                 ],
                 "summary": "Kapıda katılımcı ara",
+                "tags": [
+                    "Kapı"
+                ]
+            }
+        },
+        "/events/{eventId}/door-staff": {
+            "get": {
+                "description": "Etkinliğin kapı görevlileri, etkinlik yanıtındaki doorStaffIds ile aynı sırada (sıra kimliğe göredir, atanma sırası değil; ekranda ada göre sıralamak istemciye kalır): kimlik, ad soyad, hesap durumu ve profil fotoğrafının adresi (yoksa alan yok). E-posta ve hesabın başka alanı yok. Silinmekte olan ya da silinmiş hesap \"Silinmiş kullanıcı\" adıyla (status deletion_pending ya da deleted), fotoğrafsız döner; core'da kaydı olmayan kişinin adı boş. Okuyabilenler, etkinlik yanıtında doorStaffIds'i görenlerdir (viewer.can event.assignDoorStaff): sahip ekibin Liderleri, ADMIN ve YK. Başkasına 403; görülemeyen taslak 404. Kapı görevlilerini değiştirmek PATCH /v1/events/{id} doorStaffIds ile, eklenecek kişiyi bulmak GET /v1/events/{eventId}/assignable-users ile. Yanıt önbelleğe alınmaz.",
+                "operationId": "listEventDoorStaff",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DoorStaffList"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapı görevlisi atama yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok ya da görülemeyen taslak"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kapı görevlilerini adlarıyla listele",
                 "tags": [
                     "Kapı"
                 ]
@@ -35584,8 +35817,18 @@
         },
         "/news/featured": {
             "get": {
-                "description": "Şu an öne çıkan ya da öne çıkarılarak zamanını bekleyen onaylı haberler: aynı anda en çok limit (5) kuralının saydıkları (YK'nın karar ekranındaki \"5'ten 3'ü dolu\"). Her haber bir kez, bitişi en yakın olan önce; publication live (yüzeylerde) ya da scheduled (onaylı, zamanını bekliyor). Arşivdeki, çöpteki, yayından kaldırılmış, süresi dolmuş ya da öne çıkarması bitmiş haber sayılmaz. Okuyabilenler: bütün haberleri okuyanlar (news:approve, news:manage: YK, ADMIN; Privileged okuyucu: DK, global:read); başkasına ve servis hesabına 403 news_view_not_allowed. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "İki okuma, aynı biçimde. surface verilirse (ör. surface=uygulama, SkyApp): o yayın yerinde şu an öne çıkan haberler; girişsiz de okunur ve yanıt herkese aynıdır. Yalnız yayında olanlar gelir (arşivdeki, çöpteki, yayından kaldırılmış, süresi dolmuş, öne çıkarması bitmiş ya da zamanını bekleyen haber yok): her biri bir kez, bitişi en yakın olan önce, en çok limit (5); publication hep live, slug yayın yerindeki kaydın adresidir. Haberin geri kalanı (özet, kapak, gövde) yayın yerindeki kayıttan slug ile okunur. İstemci adresi başına dakikada 120 istek; Cache-Control public, max-age=300 ve ETag. Kayıtta olmayan surface 400 invalid_query (param surface). surface verilmezse YK'nın karar ekranı listesi: şu an öne çıkan ya da öne çıkarılarak zamanını bekleyen onaylı haberler, aynı anda en çok limit (5) kuralının saydıkları (\"5'ten 3'ü dolu\"); publication live (yüzeylerde) ya da scheduled (onaylı, zamanını bekliyor). Bu listeyi bütün haberleri okuyanlar (news:approve, news:manage: YK, ADMIN; Privileged okuyucu: DK, global:read) okur; başkasına ve servis hesabına 403 news_view_not_allowed, tokensiz 401. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "listFeaturedNews",
+                "parameters": [
+                    {
+                        "description": "Yayın yeri anahtarı (GET /v1/news/surfaces); verilirse girişsiz okunan herkese açık liste",
+                        "in": "query",
+                        "name": "surface",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "content": {
@@ -35595,7 +35838,25 @@
                                 }
                             }
                         },
-                        "description": "OK"
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "surface verilince: yanıtın etiketi",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "surface kayıtta yok (invalid_query, param)"
                     },
                     "401": {
                         "content": {
@@ -35605,7 +35866,7 @@
                                 }
                             }
                         },
-                        "description": "Token yok ya da geçersiz"
+                        "description": "surface verilmedi ve token yok; gönderilen token geçersiz (surface verilse de)"
                     },
                     "403": {
                         "content": {
@@ -35615,13 +35876,24 @@
                                 }
                             }
                         },
-                        "description": "Bütün haberleri okuyamaz (news_view_not_allowed)"
+                        "description": "surface yok ve bütün haberleri okuyamaz (news_view_not_allowed)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "surface verilince istemci adresinin bütçesi bitti (rate_limited; Retry-After)"
                     }
                 },
                 "security": [
                     {
                         "keycloak": []
-                    }
+                    },
+                    {}
                 ],
                 "summary": "Öne çıkarılan haberleri listele",
                 "tags": [
@@ -53815,6 +54087,10 @@
         {
             "description": "Servisin canlılığı, hazırlığı ve bu belge; kimliksiz.",
             "name": "Durum"
+        },
+        {
+            "description": "SkyApp'in açılışta okuduğu yapılandırma: en düşük ve en yeni sürüm, mağaza adresleri, bayraklar; kimliksiz.",
+            "name": "Mobil uygulama"
         },
         {
             "description": "Kulüp üyeliği: üye arama, üye çözümü, YK listesi (servisler arası, Uygulama izni).",

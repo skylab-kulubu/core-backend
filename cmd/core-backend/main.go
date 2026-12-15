@@ -27,6 +27,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/clamd"
+	"github.com/skylab-kulubu/core-backend/internal/clientconfig"
 	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
@@ -327,6 +328,12 @@ func main() {
 	// The apps launcher's catalogue (docs/shell.md): one that does not
 	// read stops startup.
 	shellCatalogue, err := shell.LoadCatalogue()
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// The mobile app's configuration (docs/client-config.md): one that does
+	// not read stops startup.
+	clientConfig, err := clientconfig.Load()
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -1664,6 +1671,7 @@ func main() {
 		Authz:                     az,
 		EditableSites:             editableSites,
 		Shell:                     shellLauncher,
+		ClientConfig:              &clientConfig,
 		ShellProfiles:             users,
 		ManagedTeams:              delegation,
 		AttendanceMail:            tickets,

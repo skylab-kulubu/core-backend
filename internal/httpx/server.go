@@ -14,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
+	"github.com/skylab-kulubu/core-backend/internal/clientconfig"
 	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
@@ -217,6 +218,9 @@ type Deps struct {
 	// Shell answers the apps of GET /v1/users/me/shell, the launcher of
 	// every product's header (docs/shell.md). Nil answers no app.
 	Shell *shell.Launcher
+	// ClientConfig is the mobile app's configuration (GET /v1/client-config,
+	// docs/client-config.md). Nil serves the file carried in the binary.
+	ClientConfig *clientconfig.Config
 
 	// ShellProfiles reads the profile picture GET /v1/users/me/shell
 	// answers, without writing the person's record (the user store). Nil
@@ -404,7 +408,12 @@ func New(deps Deps) *fiber.App {
 	events := handlers.NewEventHandler(deps.Events)
 	seasons := handlers.NewSeasonHandler(deps.Seasons, deps.Events)
 	schedule := handlers.NewScheduleHandler(deps.Events)
-	tickets := handlers.NewTicketHandler(deps.Tickets)
+	tickets := handlers.NewTicketHandler(deps.Tickets).WithMediaAddresses(func() media.Addresses {
+		if deps.Media == nil {
+			return media.Addresses{}
+		}
+		return deps.Media.Addresses()
+	})
 	competitors := handlers.NewCompetitorHandler(deps.Competitors)
 	mediaH := handlers.NewMediaHandler(deps.Media).TrustProxies(trustedProxies)
 	urls := handlers.NewURLHandler(deps.URLs, deps.ParseToken, deps.URLAttributionGuard).TrustProxies(trustedProxies)
@@ -436,6 +445,13 @@ func New(deps Deps) *fiber.App {
 	app.Get("/v1/health", serveHealth)
 	// The OpenAPI document (ADR-0102), public: a budget per client, an ETag.
 	app.Get("/v1/openapi.json", perClientLimit(trustedProxies), etag.New(), serveOpenAPI(openapi.Document(deps.OpenAPIIssuer)))
+	// The mobile app's configuration (docs/client-config.md): public and the
+	// same to anyone, ahead of Bearer so an expired token never stands
+	// between an old build and its update screen. A budget per client, an
+	// ETag.
+	if clientConfig, ok := clientConfigOf(deps.ClientConfig); ok {
+		app.Get(handlers.ClientConfigPath, perClientLimit(trustedProxies), etag.New(), handlers.NewClientConfigHandler(clientConfig).Get)
+	}
 	if deps.AccountAccessMetrics != nil || deps.AccountErasureMetrics != nil || deps.GroupOverage != nil || deps.GuestApplyMetrics != nil ||
 		deps.GuestCheckInMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil ||
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
@@ -761,7 +777,12 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/news/consistency-check", nh.LastConsistencyCheck)
 		app.Post("/v1/news/consistency-check", body1M, nh.ConsistencyCheck)
 		// The five-at-once count and the surfaces' register, ahead of /:id.
-		app.Get("/v1/news/featured", nh.Featured)
+		// A surface's featured News (?surface=) are a public read: a budget
+		// per client address and an ETag, as the sites' ended Events; YK's
+		// list on the same path keeps neither.
+		notPublicFeatured := func(c fiber.Ctx) bool { return !handlers.PublicFeaturedQuery(c) }
+		app.Get("/v1/news/featured", perClientLimitOf(trustedProxies, perClientMinute, notPublicFeatured),
+			etag.New(etag.Config{Next: notPublicFeatured}), nh.Featured)
 		app.Get("/v1/news/surfaces", nh.Surfaces)
 		app.Get("/v1/news/:id", nh.Get)
 		app.Patch("/v1/news/:id/draft", body1M, nh.PatchDraft)
@@ -1144,6 +1165,8 @@ func New(deps Deps) *fiber.App {
 	app.Post("/v1/events/:eventId/entries/resolve", body16K, tickets.ResolveEntry)
 	app.Get("/v1/events/:eventId/entries/summary", tickets.EntrySummary)
 	app.Get("/v1/events/:eventId/door-staff/stats", tickets.DoorStaffStats)
+	// The door staff with their names, for who assigns them.
+	app.Get("/v1/events/:eventId/door-staff", tickets.DoorStaff)
 	app.Get("/v1/events/:eventId/entries", tickets.ListEntries)
 	app.Delete("/v1/events/:eventId/entries/:entryId", body16K, tickets.UndoEntry)
 	// Walk-in at the door (docs/walk-in.md): a person with no Ticket
@@ -1272,6 +1295,17 @@ func editableSitesSource(sites *editablesites.Sites) handlers.EditableSitesSourc
 		return nil
 	}
 	return sites
+}
+
+// clientConfigOf is the mobile app's configuration: deps', or the file
+// carried in the binary when deps has none (a test). main reads it and
+// stops startup on a file it cannot read.
+func clientConfigOf(c *clientconfig.Config) (clientconfig.Config, bool) {
+	if c != nil {
+		return *c, true
+	}
+	loaded, err := clientconfig.Load()
+	return loaded, err == nil
 }
 
 // shellAppsSource keeps an unset Deps.Shell a nil interface, so the shell

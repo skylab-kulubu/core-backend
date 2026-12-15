@@ -37,6 +37,9 @@ package openapi
 //	@tag.name			Durum
 //	@tag.description	Servisin canlılığı, hazırlığı ve bu belge; kimliksiz.
 
+//	@tag.name			Mobil uygulama
+//	@tag.description	SkyApp'in açılışta okuduğu yapılandırma: en düşük ve en yeni sürüm, mağaza adresleri, bayraklar; kimliksiz.
+
 //	@tag.name			Üyeler
 //	@tag.description	Kulüp üyeliği: üye arama, üye çözümü, YK listesi (servisler arası, Uygulama izni).
 
@@ -184,6 +187,8 @@ var methods = []string{"get", "put", "post", "delete", "options", "head", "patch
 var nullableProperties = map[string][]string{
 	// GET /v1/users/me/shell: no picture is null (docs/shell.md).
 	"MyShell": {"profilePicture"},
+	// GET /v1/client-config: a store the app is not in (docs/client-config.md).
+	"ClientStoreURLs": {"ios", "android"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,

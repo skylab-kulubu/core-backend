@@ -1,0 +1,15 @@
+{
+  "_comment": "The mobile app's configuration (GET /v1/client-config, docs/client-config.md). minVersion: an older build must update before it goes on; latestVersion: the store's newest, an older build may offer the update. Versions are MAJOR.MINOR.PATCH, the app's pubspec version without its build number. storeUrl: the platform's store page, left out until the app is in that store (answered null). Raise minVersion only after the store serves a build at least that new on that platform. flags: named switches the app reads, true or false. Core checks this file at startup (clientconfig.Load).",
+  "platforms": {
+    "ios": {
+      "minVersion": "0.1.0",
+      "latestVersion": "0.1.0",
+      "storeUrl": "https://apps.apple.com/tr/app/skyapp/id6814198138"
+    },
+    "android": {
+      "minVersion": "0.1.0",
+      "latestVersion": "0.1.0"
+    }
+  },
+  "flags": {}
+}

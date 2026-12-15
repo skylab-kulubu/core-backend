@@ -309,6 +309,9 @@ type FeaturedNews struct {
 	ID    uuid.UUID `json:"id"`
 	Kind  string    `json:"kind"`
 	Title string    `json:"title"`
+	// Slug is the published record's (its page on a surface): empty for a
+	// News not published yet.
+	Slug string `json:"slug,omitempty"`
 	// FeaturedUntil is YK's term: when the featuring ends.
 	FeaturedUntil time.Time `json:"featuredUntil"`
 	// Publication is live (on the surfaces now) or scheduled (approved
@@ -342,7 +345,7 @@ func (s *Service) Featured(ctx context.Context, p authz.Principal) (FeaturedList
 // featured are the News featured now or approved to be: the count
 // featuredOthers takes, each News once.
 func (s *PostgresStore) featured(ctx context.Context, now time.Time) ([]FeaturedNews, error) {
-	rows, err := s.pool.Query(ctx, `SELECT DISTINCT ON (n.id) n.id, n.kind, v.title, v.approved_featured_until, v.state
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT ON (n.id) n.id, n.kind, v.title, COALESCE(n.published_slug, ''), v.approved_featured_until, v.state
 		FROM news n
 		JOIN news_versions v ON v.id = n.live_version_id OR v.id = n.pending_version_id
 		WHERE n.archived_at IS NULL AND n.trashed_at IS NULL
@@ -355,7 +358,7 @@ func (s *PostgresStore) featured(ctx context.Context, now time.Time) ([]Featured
 	items, err := collect(rows, func(row pgx.Row) (FeaturedNews, error) {
 		var f FeaturedNews
 		var state string
-		if err := row.Scan(&f.ID, &f.Kind, &f.Title, &f.FeaturedUntil, &state); err != nil {
+		if err := row.Scan(&f.ID, &f.Kind, &f.Title, &f.Slug, &f.FeaturedUntil, &state); err != nil {
 			return f, err
 		}
 		f.FeaturedUntil = f.FeaturedUntil.UTC()
@@ -375,6 +378,52 @@ func (s *PostgresStore) featured(ctx context.Context, now time.Time) ([]Featured
 		return strings.Compare(a.ID.String(), b.ID.String())
 	})
 	return items, nil
+}
+
+// PublicFeatured answers GET /v1/news/featured?surface=: the News featured
+// now on the surface, in FeaturedList's shape, the earliest end first. Only
+// what is on the surface already: live, not archived, trashed, unpublished
+// or expired, its record readable there (InscribedLive: a News approved
+// again waits for the publisher to restore its archived record), its
+// featuring not ended; a scheduled approval is not in it.
+// The same to anyone, signed in or out. A key the register does not have
+// is 400 invalid_query (param surface).
+func (s *Service) PublicFeatured(ctx context.Context, surface string) (FeaturedList, error) {
+	if _, ok := s.surfaces.Get(surface); !ok {
+		return FeaturedList{}, &ProblemError{Status: 400, Code: "invalid_query", Field: "surface",
+			Detail: "surface is a key of GET /v1/news/surfaces"}
+	}
+	items, err := s.store.publicFeatured(ctx, s.now().UTC(), surface)
+	if err != nil {
+		return FeaturedList{}, err
+	}
+	return FeaturedList{Limit: MaxFeaturedAtOnce, Items: items}, nil
+}
+
+// publicFeatured are the live News featured at now on surface, each once,
+// the earliest end first; at most MaxFeaturedAtOnce.
+func (s *PostgresStore) publicFeatured(ctx context.Context, now time.Time, surface string) ([]FeaturedNews, error) {
+	rows, err := s.pool.Query(ctx, `SELECT n.id, n.kind, v.title, n.published_slug, v.approved_featured_until
+		FROM news n
+		JOIN news_versions v ON v.id = n.live_version_id
+		WHERE n.archived_at IS NULL AND n.trashed_at IS NULL AND n.unpublished_at IS NULL AND n.expired_at IS NULL
+		  AND n.published_slug IS NOT NULL AND n.inscribed_state = 'live'
+		  AND v.state = 'live' AND v.approved_featured_until > $1 AND v.featured_ended_at IS NULL
+		  AND (v.expires_at IS NULL OR v.expires_at > $1)
+		  AND $2 = ANY(COALESCE(v.approved_surfaces, v.surfaces))
+		ORDER BY v.approved_featured_until, n.id
+		LIMIT $3`, now, surface, MaxFeaturedAtOnce)
+	if err != nil {
+		return nil, err
+	}
+	return collect(rows, func(row pgx.Row) (FeaturedNews, error) {
+		f := FeaturedNews{Publication: PublicationLive}
+		if err := row.Scan(&f.ID, &f.Kind, &f.Title, &f.Slug, &f.FeaturedUntil); err != nil {
+			return f, err
+		}
+		f.FeaturedUntil = f.FeaturedUntil.UTC()
+		return f, nil
+	})
 }
 
 // SurfaceList is GET /v1/news/surfaces' answer.
