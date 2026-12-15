@@ -269,6 +269,45 @@
                 ],
                 "type": "object"
             },
+            "ClientConfig": {
+                "properties": {
+                    "flags": {
+                        "additionalProperties": {
+                            "type": "boolean"
+                        },
+                        "description": "Flags: the app's named switches; a flag not listed is off.",
+                        "type": "object"
+                    },
+                    "latestVersion": {
+                        "description": "LatestVersion: the newest in the platform's store; an older build\nmay offer the update.",
+                        "type": "string"
+                    },
+                    "minVersion": {
+                        "description": "MinVersion: a build older than it (MAJOR.MINOR.PATCH) must update\nbefore it goes on.",
+                        "type": "string"
+                    },
+                    "platform": {
+                        "description": "Platform is the one asked: ios or android.",
+                        "type": "string"
+                    },
+                    "storeUrl": {
+                        "$ref": "#/components/schemas/ClientStoreURLs"
+                    }
+                },
+                "type": "object"
+            },
+            "ClientStoreURLs": {
+                "description": "StoreURL: both stores' addresses, the platform's to open.",
+                "properties": {
+                    "android": {
+                        "type": "string"
+                    },
+                    "ios": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "CommunicationPreferenceChange": {
                 "properties": {
                     "category": {
@@ -16859,6 +16898,72 @@
                 "summary": "Sertifikayı iptal et",
                 "tags": [
                     "Sertifikalar"
+                ]
+            }
+        },
+        "/client-config": {
+            "get": {
+                "description": "SkyApp açılışta okur: platformun en düşük sürümü (minVersion: daha eski derleme devam etmeden önce güncellenmeli), mağazadaki en yeni sürüm (latestVersion: daha eski derleme güncellemeyi önerebilir), iki mağazanın adresi ve uygulamanın bayrakları (listede olmayan bayrak kapalı). Sürümler MAJOR.MINOR.PATCH biçimindedir, derleme numarasız; sayısal karşılaştırılır (0.10.0 > 0.9.0). Girişsiz okunur ve yanıt herkese aynıdır; gönderilen token okunmaz (süresi dolmuş token da güncelleme ekranını engellemez). Değerler core'un deposundaki config/client-config.json dosyasıdır, core'un yayınıyla değişir. İstemci adresi başına dakikada 120 istek; Cache-Control public, max-age=300 ve ETag. platform yoksa ya da ios, android değilse 400 invalid_query (param platform).",
+                "operationId": "getClientConfig",
+                "parameters": [
+                    {
+                        "description": "Uygulamanın platformu",
+                        "in": "query",
+                        "name": "platform",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "ios",
+                                "android"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ClientConfig"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Yanıtın etiketi",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "platform yok ya da bilinmiyor (invalid_query, param)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresinin bütçesi bitti (rate_limited; Retry-After)"
+                    }
+                },
+                "security": [],
+                "summary": "Mobil uygulamanın yapılandırmasını getir",
+                "tags": [
+                    "Mobil uygulama"
                 ]
             }
         },
@@ -53815,6 +53920,10 @@
         {
             "description": "Servisin canlılığı, hazırlığı ve bu belge; kimliksiz.",
             "name": "Durum"
+        },
+        {
+            "description": "SkyApp'in açılışta okuduğu yapılandırma: en düşük ve en yeni sürüm, mağaza adresleri, bayraklar; kimliksiz.",
+            "name": "Mobil uygulama"
         },
         {
             "description": "Kulüp üyeliği: üye arama, üye çözümü, YK listesi (servisler arası, Uygulama izni).",
