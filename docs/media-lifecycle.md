@@ -1549,7 +1549,9 @@ product's configured Keycloak client that carries `aud` `core` and the role
   `forms:forms`: forms-backend requests its service token as the `forms`
   client. The CMS has no service account yet; once it has one, adding
   `cms:<its client>` lets it attach, opens `cms_file` for upload and gives new
-  `cms_image` Media their expiry. `none` configures no product. A service account of any other
+  `cms_image` Media their expiry. **Do not add `cms:` before the CMS attaches
+  its images in production**: new images nothing attaches are purged after 24
+  hours. `none` configures no product. A service account of any other
   client is refused; the Skyforms login client `skyforms` has no service
   account and speaks for nobody.
 - A product manages only its own Media attachments: `owner.service` must be
@@ -1812,7 +1814,8 @@ is kept. The Media is archived as its blob goes, so ordinary reads hide it
 and restore answers `410 Gone`. A Media whose blob cannot be deleted is
 logged with its id and retried on the next pass; it never holds up the
 others. Attached Media, legacy Media (they have no expiry, unless the orphan
-switch gave them one), Media whose detach expiry is held and archived Media
+switch gave them one), `cms_image` Media stored while the CMS could not attach
+them (no expiry either), Media whose detach expiry is held and archived Media
 are never purged by expiry; archived Media keep the archive window above.
 
 ### Media stored before Media attachments
