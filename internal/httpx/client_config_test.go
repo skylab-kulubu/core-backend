@@ -3,6 +3,7 @@ package httpx_test
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -41,7 +42,7 @@ func TestClientConfigIsPublic(t *testing.T) {
 		}
 		expected, _ := want.For(tc.platform)
 		if got.Platform != tc.platform || got.MinVersion != expected.MinVersion || got.LatestVersion != expected.LatestVersion ||
-			got.StoreURL != expected.StoreURL || got.Flags == nil {
+			!reflect.DeepEqual(got.StoreURL, expected.StoreURL) || got.Flags == nil {
 			t.Errorf("%s: %+v, want %+v", tc.platform, got, expected)
 		}
 	}

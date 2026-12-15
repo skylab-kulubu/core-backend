@@ -7,8 +7,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/clientconfig"
 )
 
-// The file carried in the binary reads, and names the App Store and Play
-// addresses of the club's app.
+// The file carried in the binary reads, and names the App Store address of
+// the club's app; Play's is null, the app is not there yet.
 func TestEmbeddedClientConfigLoads(t *testing.T) {
 	c, err := clientconfig.Load()
 	if err != nil {
@@ -18,8 +18,7 @@ func TestEmbeddedClientConfigLoads(t *testing.T) {
 	if !ok {
 		t.Fatal("no ios")
 	}
-	if ios.StoreURL.IOS != "https://apps.apple.com/tr/app/skyapp/id6814198138" ||
-		ios.StoreURL.Android != "https://play.google.com/store/apps/details?id=com.yildizskylab.app" {
+	if u := ios.StoreURL.IOS; u == nil || *u != "https://apps.apple.com/tr/app/skyapp/id6814198138" || ios.StoreURL.Android != nil {
 		t.Errorf("store addresses %+v", ios.StoreURL)
 	}
 	if _, ok := c.For("web"); ok {

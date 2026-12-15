@@ -71,7 +71,7 @@ func PublicFeaturedQuery(c fiber.Ctx) bool {
 //	@Success		200		{object}	news.FeaturedList
 //	@Header			200		{string}	ETag	"surface verilince: yanıtın etiketi"
 //	@Failure		400		{object}	openapi.Problem	"surface kayıtta yok (invalid_query, param)"
-//	@Failure		401		{object}	openapi.Problem	"surface yok ve token yok ya da token geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"surface verilmedi ve token yok; gönderilen token geçersiz (surface verilse de)"
 //	@Failure		403		{object}	openapi.Problem	"surface yok ve bütün haberleri okuyamaz (news_view_not_allowed)"
 //	@Failure		429		{object}	openapi.Problem	"surface verilince istemci adresinin bütçesi bitti (rate_limited; Retry-After)"
 //	@Router			/news/featured [get]

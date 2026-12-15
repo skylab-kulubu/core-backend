@@ -140,7 +140,9 @@ are not submitted; what a Leader already holds stays in their queue).
 
 ## Routes
 
-Every route is `Cache-Control: no-store`. A News answer carries
+Every route is `Cache-Control: no-store` but two: the public
+`GET /v1/news/featured?surface=` and `GET /v1/news/surfaces`, each with the
+header its row names. A News answer carries
 `ETag: "<revision>"`.
 
 | Route | What |
@@ -152,7 +154,7 @@ Every route is `Cache-Control: no-store`. A News answer carries
 | `POST /v1/news/{id}/trash` | A News never published and not waiting for a decision goes to the trash (`If-Match` optional): `409 news_not_trashable` otherwise, `409 news_trashed` twice. A `trashed` audit row. The trash is purged after 30 days; a News in it is read but not edited. |
 | `GET /v1/news/{id}/preview?version=latest\|draft\|pending\|live` | The version as its readers would get it (`news.Projection`): the byline (the owner Team's code and name, "SKY LAB" for the club), the owner Team's and related Teams' codes, the slug (fixed, else what the title would get now), the surfaces with their names, the canonical address. No person, no workflow field. Whoever reads the News. |
 | `GET /v1/news/featured` | `{limit, items: [{id, kind, title, slug?, featuredUntil, publication}]}`: the News the five-at-once limit counts (featured now, or approved to be; `publication` `live` or `scheduled`), each once, the earliest end first: YK's decision screen shows "5'ten 3'ü dolu". Readers of every News (`news:approve`, `news:manage`, DK, `global:read`); others `403 news_view_not_allowed`. `slug` is the published record's, none before the first publication. |
-| `GET /v1/news/featured?surface=` | The same shape, a surface's public read (SkyApp's strip: `surface=uygulama`): the News featured now on that surface and nothing else (live, its record written, not archived, trashed, unpublished or expired, its featuring not ended; a featuring approved for later is not in it), at most five, the earliest end first, `publication` always `live`. No sign-in, the same to anyone; the rest of the News (summary, cover, body) is the surface's record, by `slug`. A budget per client address (120 a minute, `429 rate_limited`), `Cache-Control: public, max-age=300` and an ETag, as the sites' public Event reads. A key the register does not have: `400 invalid_query` (`param: surface`). |
+| `GET /v1/news/featured?surface=` | The same shape, a surface's public read (SkyApp's strip: `surface=uygulama`): the News featured now on that surface and nothing else (live, its record live in inscribed, not archived, trashed, unpublished or expired, its featuring not ended; a featuring approved for later is not in it), at most five, the earliest end first, `publication` always `live`. No sign-in, the same to anyone; the rest of the News (summary, cover, body) is the surface's record, by `slug`. A budget per client address (120 a minute, `429 rate_limited`), `Cache-Control: public, max-age=300` and an ETag, as the sites' public Event reads. A key the register does not have: `400 invalid_query` (`param: surface`). |
 | `GET /v1/news/surfaces` | `{items: [{key, name, url?}]}`: the whole [register](#surfaces) in its order, a surface the caller may not target included: the names the panel shows for any key. Any signed-in caller (`Cache-Control: private, max-age=300`); who may target which is the capabilities' `surfaces`. |
 
 ### People

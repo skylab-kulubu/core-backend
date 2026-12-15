@@ -14,7 +14,7 @@ app's switches.
   "latestVersion": "0.1.0",
   "storeUrl": {
     "ios": "https://apps.apple.com/tr/app/skyapp/id6814198138",
-    "android": "https://play.google.com/store/apps/details?id=com.yildizskylab.app"
+    "android": null
   },
   "flags": {}
 }
@@ -26,11 +26,22 @@ app's switches.
   build may offer the update without blocking.
 - Versions are `MAJOR.MINOR.PATCH`, the app's `pubspec.yaml` version
   without its build number (`0.1.0+2` is `0.1.0`), compared number by
-  number (`0.10.0` is newer than `0.9.0`).
-- `storeUrl`: both stores, whichever platform was asked.
+  number (`0.10.0` is newer than `0.9.0`). Core always answers three
+  parts; a part the app's own version lacks counts as 0 (the App Store's
+  `0.1` is `0.1.0`).
+- `storeUrl`: both stores, whichever platform was asked; `null` for a store
+  the app is not in. Without an address to open, the app blocks nobody,
+  whatever `minVersion` says.
 - `flags`: named switches, `true` or `false`; a flag not listed is off.
 - `platform` missing, or other than `ios` and `android` (lower case):
   `400 invalid_query` (`param: platform`).
+
+## When there is no answer
+
+A `429`, a `5xx`, a network error or an answer the app cannot read never
+stops it: the app goes on as if its build were new enough (with the last
+answer it kept, if it has one) and asks again at its next start. Only a
+`200` whose `minVersion` is above the build blocks.
 
 ## Who
 
@@ -45,8 +56,12 @@ max-age=300` and an ETag: a change reaches every app within five minutes.
 `config/client-config.json`, carried in the binary: the repository is the
 source, a change is a pull request, and it goes live with core's release.
 Core refuses to start on a file it cannot read: both platforms and no
-other, versions as above with `minVersion` not above `latestVersion`, each
+other, versions as above with `minVersion` not above `latestVersion`, a
 store address `https`, flag names camelCase. No environment variable.
+
+A platform's `storeUrl` is left out until the app is in that store. Android
+has none today; when the app is on Play it is
+`https://play.google.com/store/apps/details?id=com.yildizskylab.app`.
 
 Raise `minVersion` only after the store serves a build at least that new
 on that platform; otherwise the app sends people to a store page that has
