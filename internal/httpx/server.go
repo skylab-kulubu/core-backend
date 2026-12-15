@@ -761,7 +761,12 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/news/consistency-check", nh.LastConsistencyCheck)
 		app.Post("/v1/news/consistency-check", body1M, nh.ConsistencyCheck)
 		// The five-at-once count and the surfaces' register, ahead of /:id.
-		app.Get("/v1/news/featured", nh.Featured)
+		// A surface's featured News (?surface=) are a public read: a budget
+		// per client address and an ETag, as the sites' ended Events; YK's
+		// list on the same path keeps neither.
+		notPublicFeatured := func(c fiber.Ctx) bool { return !handlers.PublicFeaturedQuery(c) }
+		app.Get("/v1/news/featured", perClientLimitOf(trustedProxies, perClientMinute, notPublicFeatured),
+			etag.New(etag.Config{Next: notPublicFeatured}), nh.Featured)
 		app.Get("/v1/news/surfaces", nh.Surfaces)
 		app.Get("/v1/news/:id", nh.Get)
 		app.Patch("/v1/news/:id/draft", body1M, nh.PatchDraft)
