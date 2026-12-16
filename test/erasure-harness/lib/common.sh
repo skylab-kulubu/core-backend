@@ -264,7 +264,11 @@ request_field() { pg super_skylab "SELECT $2 FROM account_deletion_requests WHER
 step_done() { [[ $(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$1' AND step = '$2'") == 1 ]]; }
 steps_of() { pg super_skylab "SELECT string_agg(step, ',' ORDER BY completed_at, step) FROM account_deletion_steps WHERE request_id = '$1'"; }
 request_is() { [[ $(request_status "$1") == "$2" ]]; }
-metric() { hcurl "$CORE/v1/metrics" | awk -v name="$1" '$1 == name { print $2 }'; }
+# metric NAME: its value on /v1/metrics, read inside core's container over loopback (core answers
+# no other peer, as in production).
+metric() {
+  docker exec "$(dc ps -q core)" wget -q -T 15 -O - http://127.0.0.1:8080/v1/metrics | awk -v name="$1" '$1 == name { print $2 }'
+}
 
 # start_deletion PERSON: logs the person in as Account Center, takes a sudo proof and sends
 # core's intake. Sets DEL_KEY, DEL_ACCESS, DEL_SUDO, DEL_RECEIPT, DEL_REQUEST.

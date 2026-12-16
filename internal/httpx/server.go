@@ -459,7 +459,7 @@ func New(deps Deps) *fiber.App {
 		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
 		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.OutboxMetrics != nil || deps.News != nil && deps.News.Enabled() {
 		// Internal only: the edge answers it 404, and so does core to a request
-		// that came through it (middlewares.InternalOnly).
+		// that came through it or from another host (middlewares.InternalOnly).
 		app.Get("/v1/metrics", middlewares.InternalOnly(), func(c fiber.Ctx) error {
 			c.Set(fiber.HeaderCacheControl, "no-store")
 			c.Set(fiber.HeaderContentType, "text/plain; version=0.0.4; charset=utf-8")

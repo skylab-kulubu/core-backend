@@ -280,7 +280,8 @@ most:
   ([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md),
   [ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md)).
   There are no `/internal` routes; the one route the edge hides is `GET /v1/metrics` (Prometheus text), which core
-  itself also refuses to requests that came through the edge.
+  itself also refuses to requests that came through the edge or from outside its own container (only 127.0.0.1
+  and ::1 are answered).
 - **Reference:** there is no OpenAPI file in this repository yet. A shared API reference page (Scalar) at the root
   of `api.yildizskylab.com` is being prepared and is not live yet. Until then each area's document under
   [`docs/`](docs) is the contract.
