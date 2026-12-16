@@ -180,7 +180,7 @@ flowchart LR
 | Events | RabbitMQ (`amqp091-go`), CloudEvents, AsyncAPI 3.0 contract |
 | Cache / gate | Redis 7 (`go-redis/v9`), only for the account access gate |
 | Object storage | Cloudflare R2 through `aws-sdk-go-v2/service/s3` |
-| PDF and images | Gotenberg 8, `pdf-tools` (Python 3.12: pypdfium2, pikepdf, fontTools, OTS), `go-qrcode` |
+| PDF and images | Gotenberg 9 (9.14.0), `pdf-tools` (Python 3.12: pypdfium2, pikepdf, fontTools, OTS), `go-qrcode` |
 | Video | `media-frame` (ffmpeg on Alpine) |
 | HTML sanitising | `bluemonday` |
 | Container | multi-stage Docker builds, `linux/amd64`, on GHCR |
