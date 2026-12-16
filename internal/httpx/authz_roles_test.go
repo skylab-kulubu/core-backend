@@ -117,7 +117,7 @@ func (e roleModeEnv) capabilities(t *testing.T, token string) authz.Capabilities
 
 func (e roleModeEnv) metricsText(t *testing.T) string {
 	t.Helper()
-	resp, err := e.app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
+	resp, err := testFromInside(e.app, httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

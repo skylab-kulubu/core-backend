@@ -62,6 +62,9 @@ scope_role_mapping() { # scope_role_mapping ADD|REMOVE: the CMS erase role in sc
 gauge_at_least() { # gauge_at_least N: the manual intervention gauge on /v1/metrics
   [[ $(metric skylab_account_erasure_manual_intervention_requests) -ge $1 ]] 2>/dev/null
 }
+gauge_is() { # gauge_is N: the manual intervention gauge on /v1/metrics is N
+  [[ $(metric skylab_account_erasure_manual_intervention_requests) == "$1" ]]
+}
 
 attention_line() { # attention_line REQUEST: core's account_erasure_attention line for it
   dc logs --no-color --no-log-prefix core 2>/dev/null | grep "account_erasure_attention request_id=$1" | tail -n1 || true
@@ -155,6 +158,6 @@ scenario_5() {
   check 'p3: Keycloak user deleted (404)' eq "$(kc_user_status "$subject")" 404
 
   restart_core
-  check 'manual intervention gauge back to 0' wait_until 60 2 bash -c '[[ $(curl -s http://core:8080/v1/metrics | awk '"'"'$1 == "skylab_account_erasure_manual_intervention_requests" { print $2 }'"'"') == 0 ]]'
+  check 'manual intervention gauge back to 0' wait_until 60 2 gauge_is 0
   scenario_end
 }

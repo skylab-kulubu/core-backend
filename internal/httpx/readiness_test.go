@@ -155,7 +155,7 @@ func TestMetricsCountReadinessDatabaseFailures(t *testing.T) {
 	if _, err := app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/ready?gate=skip", nil)); err != nil {
 		t.Fatal(err)
 	}
-	response, err := app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
+	response, err := testFromInside(app, httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

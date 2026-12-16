@@ -73,7 +73,7 @@ func TestAccessGateMetricsExposeOnlyAggregateDecisionsAndReadinessFailures(t *te
 	if err != nil || ready.StatusCode != fiber.StatusServiceUnavailable {
 		t.Fatalf("ready response=%v err=%v", ready, err)
 	}
-	scrape, err := app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
+	scrape, err := testFromInside(app, httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
