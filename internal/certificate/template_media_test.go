@@ -70,7 +70,7 @@ func pngDot() []byte {
 func TestTemplateDraftRefusesAnotherPersonsAsset(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	c := newPlacedCertificates(t, &gotenbergContract{pages: 1}, nil)
+	c := newPlacedCertificates(t, &gotenbergContract{}, nil)
 	weblab := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/WEBLAB/LIDERLER"}}
 	artlab := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/ARTLAB/LIDERLER"}}
 	sealed, err := c.storage.Seal(ctx, media.PrivateObjectKey("files/imza"), onePagePDF())

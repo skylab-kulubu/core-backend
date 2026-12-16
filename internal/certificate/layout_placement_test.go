@@ -103,9 +103,10 @@ func TestPlaceBackgroundMatchesTheGoldenTable(t *testing.T) {
 	}
 }
 
-// pdfcpu v0.15.0 (Gotenberg 8.37) scales a "scale:1" relative watermark
-// by the source's longer side: a landscape (or square) PDF to the page's
-// width, a portrait one to its height, centred.
+// A PDF background without a placement is scaled by the source's longer
+// side, as Gotenberg 8's pdfcpu v0.15.0 watermark "scale:1" (relative) did:
+// a landscape (or square) PDF to the page's width, a portrait one to its
+// height, centred.
 func TestLegacyPDFPlacementFollowsPdfcpu(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -394,11 +395,16 @@ func TestPlacedPDFBackgroundGoesThroughPDFTools(t *testing.T) {
 	if len(tools.places) != 1 || tools.places[0].page != (PDFPage{WidthPt: 1123 * 0.75, HeightPt: 794 * 0.75}) {
 		t.Fatalf("places %+v", tools.places)
 	}
+	// The placed PDF is a page of the layout's size.
+	if renderer.box != tools.places[0].page {
+		t.Fatalf("box %+v", renderer.box)
+	}
 }
 
 // A version published before placed copies prints its PDF as it was
-// published (the old print), without pdf-tools: a published version does
-// not change how it looks.
+// published (the old print, LegacyPDFPlacement): a published version does
+// not change how it looks. pdf-tools only reads the PDF's page for it,
+// once; it places nothing.
 func TestVersionWithoutPlacedCopyPrintsAsPublished(t *testing.T) {
 	t.Parallel()
 	id := uuid.New()
@@ -416,11 +422,12 @@ func TestVersionWithoutPlacedCopyPrintsAsPublished(t *testing.T) {
 	if _, err := s.renderLayoutPDF(t.Context(), layout, legacyPreview, "https://skyl.app/c/X", s.assetsForVersion(version)); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(renderer.background, background) || tools.calls() != 0 {
-		t.Fatalf("background %q, pdf-tools calls %d", renderer.background, tools.calls())
+	if !bytes.Equal(renderer.background, background) || renderer.box != (PDFPage{WidthPt: 595, HeightPt: 842}) || tools.inspects != 1 || tools.calls() != 1 {
+		t.Fatalf("background %q, box %+v, pdf-tools calls %d", renderer.background, renderer.box, tools.calls())
 	}
 
-	// With its placed copy it prints that copy, still without pdf-tools;
+	// With its placed copy it prints that copy, a page of the layout's
+	// size, without pdf-tools;
 	// a copy that does not match its checksum is not printed.
 	placed := []byte("%PDF-1.7 placed at publish")
 	blobs["certificate-template-assets/v/"+id.String()+".placed.pdf"] = placed
@@ -430,8 +437,8 @@ func TestVersionWithoutPlacedCopyPrintsAsPublished(t *testing.T) {
 	if _, err := s.renderLayoutPDF(t.Context(), layout, legacyPreview, "https://skyl.app/c/X", s.assetsForVersion(version)); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(renderer.background, placed) || tools.calls() != 0 {
-		t.Fatalf("background %q, pdf-tools calls %d", renderer.background, tools.calls())
+	if !bytes.Equal(renderer.background, placed) || renderer.box != (PDFPage{WidthPt: layout.Width * 0.75, HeightPt: layout.Height * 0.75}) || tools.calls() != 1 {
+		t.Fatalf("background %q, box %+v, pdf-tools calls %d", renderer.background, renderer.box, tools.calls())
 	}
 	ref.Placed.Checksum = sha256Hex([]byte("another"))
 	if _, err := s.renderLayoutPDF(t.Context(), layout, legacyPreview, "https://skyl.app/c/X", s.assetsForVersion(version)); err == nil || errors.Is(err, ErrInvalid) {
