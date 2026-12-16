@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -19,17 +20,24 @@ import (
 const Image = "gotenberg/gotenberg:9.14.0@sha256:8edd96f0388e01c5f6b1ea84fe53d5f98abcd68a444030260004551f84433cf9"
 
 // Start runs Image and returns its base URL, once /health answers. The
-// container is removed when the test ends.
+// container is removed when the test ends. Without Docker, or when the image
+// cannot be run, the test is skipped on a developer's machine but fails in
+// CI (CI set): there these tests are the proof that core works with the
+// Gotenberg production runs, and a skip would hide that they did not run.
 func Start(t testing.TB) string {
 	t.Helper()
+	unavailable := t.Skipf
+	if os.Getenv("CI") != "" {
+		unavailable = t.Fatalf
+	}
 	if _, err := exec.LookPath("docker"); err != nil {
-		t.Skip("docker not available")
+		unavailable("docker not available: %v", err)
 	}
 	name := fmt.Sprintf("core-gotenberg-test-%d", time.Now().UnixNano())
 	run := exec.Command("docker", "run", "-d", "--rm", "--name", name,
 		"--memory", "1g", "-p", "127.0.0.1::3000", Image)
 	if out, err := run.CombinedOutput(); err != nil {
-		t.Skipf("docker run gotenberg: %v %s", err, out)
+		unavailable("docker run gotenberg: %v %s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", "-v", name).Run() })
 
@@ -48,9 +56,10 @@ func Start(t testing.TB) string {
 		t.Fatal("gotenberg port was not published before timeout")
 	}
 	base := "http://" + address
+	client := &http.Client{Timeout: 5 * time.Second}
 	for ctx.Err() == nil {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/health", nil)
-		if resp, err := http.DefaultClient.Do(req); err == nil {
+		if resp, err := client.Do(req); err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				return base

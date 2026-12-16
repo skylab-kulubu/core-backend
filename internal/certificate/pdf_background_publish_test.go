@@ -26,7 +26,8 @@ import (
 // 794 px, which Chromium prints as 841.92 × 595.92 pt), then compose lays the
 // background under it. Its form checks are Gotenberg's own: Gotenberg 8's
 // watermark fields are a 400, compose wants a page size and placements that
-// name the uploaded PDFs and place every one of them.
+// name the uploaded PDFs and place every one of them, and dropSignatures
+// (an uploaded PDF may be signed).
 type gotenbergContract struct {
 	status        int  // of the convert route, when not 0
 	composeStatus int  // of the compose route, when not 0
@@ -77,6 +78,11 @@ func (g *gotenbergContract) server(t *testing.T) *httptest.Server {
 		case "/forms/pdf/compose":
 			if g.composeStatus != 0 {
 				http.Error(w, "compose", g.composeStatus)
+				return
+			}
+			// A signed background is refused unless its signatures may go.
+			if r.FormValue("dropSignatures") != "true" {
+				http.Error(w, "Stage 'compose' failed on 'background.pdf': the PDF is signed; set \"dropSignatures\" to true", http.StatusBadRequest)
 				return
 			}
 			uploaded := map[string][]byte{}

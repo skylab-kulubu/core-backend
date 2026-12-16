@@ -102,6 +102,12 @@ func (b *backgroundServer) handler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "compose", b.composeStatus)
 			return
 		}
+		// Gotenberg 9 refuses to rewrite a signed PDF unless told to drop
+		// its signatures; core always says so (a background may be signed).
+		if r.FormValue("dropSignatures") != "true" {
+			http.Error(w, "Stage 'compose' failed on 'background.pdf': the PDF is signed, and this stage rewrites it, which would remove its signatures; set \"dropSignatures\" to true to remove them", http.StatusBadRequest)
+			return
+		}
 		b.fields = map[string]string{}
 		for k, v := range r.MultipartForm.Value {
 			b.fields[k] = v[0]
@@ -408,5 +414,17 @@ func TestGotenbergWaitsForFittedText(t *testing.T) {
 		if got != want || has != (want != "") {
 			t.Errorf("%s: waitForExpression %q (sent %v), want %q", html, got, has, want)
 		}
+	}
+}
+
+// A refusal is logged by its start, printable characters only.
+func TestShortAnswer(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", 400)
+	if got := shortAnswer([]byte(long)); len(got) != 300 {
+		t.Fatalf("%d bytes", len(got))
+	}
+	if got := shortAnswer([]byte("Stage 'compose'\x00 failed\n")); got != "Stage 'compose'  failed" {
+		t.Fatalf("%q", got)
 	}
 }

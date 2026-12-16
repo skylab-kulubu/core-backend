@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -64,6 +65,10 @@ func TestRealGotenberg(t *testing.T) {
 	t.Run("certificate on a PDF background", func(t *testing.T) {
 		t.Parallel()
 		certificateOnPDFBackground(t, base, g)
+	})
+	t.Run("PDF backgrounds of other shapes", func(t *testing.T) {
+		t.Parallel()
+		backgroundShapes(t, base, g)
 	})
 	t.Run("certificate preview", func(t *testing.T) {
 		t.Parallel()
@@ -129,6 +134,95 @@ func certificateOnPDFBackground(t *testing.T, base string, g *certificate.Gotenb
 		t.Fatalf("the layer's text is not text: %q", text)
 	}
 }
+
+// vectorPDF is a one-page PDF of w × h pt, blue with a yellow band 60 pt
+// high along its foot. signed adds a usage rights signature (/Perms /UR3)
+// as Acrobat writes one, which Gotenberg's compose would refuse to drop
+// unless told to.
+func vectorPDF(w, h float64, signed bool) []byte {
+	content := fmt.Sprintf("0 0 1 rg 0 0 %g %g re f 1 1 0 rg 0 0 %g 60 re f", w, h, w)
+	perms := ""
+	if signed {
+		perms = " /Perms << /UR3 5 0 R >>"
+	}
+	objects := []string{
+		"<< /Type /Catalog /Pages 2 0 R" + perms + " >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %g %g] /Contents 4 0 R /Resources << >> >>", w, h),
+		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content),
+		"<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 10 20 10] /Contents <00> " +
+			"/Reference [<< /Type /SigRef /TransformMethod /UR3 /TransformParams << /Type /TransformParams /V /2.2 >> >>] >>",
+	}
+	var out bytes.Buffer
+	out.WriteString("%PDF-1.7\n")
+	offsets := make([]int, len(objects))
+	for i, object := range objects {
+		offsets[i] = out.Len()
+		fmt.Fprintf(&out, "%d 0 obj\n%s\nendobj\n", i+1, object)
+	}
+	xref := out.Len()
+	fmt.Fprintf(&out, "xref\n0 %d\n0000000000 65535 f \n", len(objects)+1)
+	for _, offset := range offsets {
+		fmt.Fprintf(&out, "%010d 00000 n \n", offset)
+	}
+	fmt.Fprintf(&out, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objects)+1, xref)
+	return out.Bytes()
+}
+
+var (
+	blue   = color.RGBA{0x00, 0x00, 0xff, 0xff}
+	yellow = color.RGBA{0xff, 0xff, 0x00, 0xff}
+	white  = color.RGBA{0xff, 0xff, 0xff, 0xff}
+)
+
+// A background not of the page's shape is scaled and centred as before: a
+// portrait A4 to the landscape page's height, with white margins left and
+// right; a 4:3 one, signed, to the page's width, reaching past the top and
+// bottom (its band partly cut off). The page is 841.92 × 595.92 pt.
+func backgroundShapes(t *testing.T, base string, g *certificate.Gotenberg) {
+	ctx := t.Context()
+	for name, tc := range map[string]struct {
+		w, h   float64
+		signed bool
+		probes []struct {
+			x, y int
+			want color.RGBA
+		}
+	}{
+		// k = 595.92/842 = 0.7077: 421.4 pt wide from x 210.2; its band
+		// is the foot's 42.5 pt.
+		"portrait": {595, 842, false, []struct {
+			x, y int
+			want color.RGBA
+		}{{30, 300, white}, {205, 300, white}, {215, 300, blue}, {627, 300, blue}, {635, 300, white}, {810, 300, white}, {420, 580, yellow}, {420, 545, blue}}},
+		// k = 841.92/600 = 1.4032: 631.4 pt high from y −17.76; its band
+		// shows 66.4 pt at the foot.
+		"4:3, signed": {600, 450, true, []struct {
+			x, y int
+			want color.RGBA
+		}{{2, 300, blue}, {838, 300, blue}, {400, 5, blue}, {400, 520, blue}, {400, 540, yellow}, {400, 593, yellow}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pdf, err := g.PDFWithBackground(ctx, transparentPage, vectorPDF(tc.w, tc.h, tc.signed), certificate.PDFPage{WidthPt: tc.w, HeightPt: tc.h})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if w, h := pageSize(t, pdf); w != 841.92 || h != 595.92 {
+				t.Fatalf("page %g × %g pt", w, h)
+			}
+			page := renderPage(t, base, pdf)
+			for _, probe := range tc.probes {
+				if got := page.At(probe.x, probe.y); !sameColor(got, probe.want) {
+					t.Errorf("at %d,%d: %v, want %v", probe.x, probe.y, got, probe.want)
+				}
+			}
+		})
+	}
+}
+
+// transparentPage is a certificate's layers with nothing drawn: the page
+// shows only its background.
+const transparentPage = `<!doctype html><html><head><style>@page{size:1123px 794px;margin:0}html,body{margin:0}</style></head><body></body></html>`
 
 // inspectOnly is pdf-tools reading a PDF's page: all a PDF background
 // without a placement needs of it.
@@ -297,6 +391,10 @@ func pageSize(t *testing.T, pdf []byte) (float64, float64) {
 	return round(m[1]), round(m[2])
 }
 
+// client bounds every call of the tests, so a Gotenberg that hangs fails
+// the test rather than the package's timeout.
+var client = &http.Client{Timeout: 60 * time.Second}
+
 // post sends the PDF to a Gotenberg route with the fields.
 func post(t *testing.T, base, route string, pdf []byte, fields map[string]string) []byte {
 	t.Helper()
@@ -311,7 +409,7 @@ func post(t *testing.T, base, route string, pdf []byte, fields map[string]string
 		_ = w.WriteField(k, v)
 	}
 	_ = w.Close()
-	resp, err := http.Post(base+route, w.FormDataContentType(), &buf)
+	resp, err := client.Post(base+route, w.FormDataContentType(), &buf)
 	if err != nil {
 		t.Fatal(err)
 	}

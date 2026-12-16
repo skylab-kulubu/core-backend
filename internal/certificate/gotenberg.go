@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/skylab-kulubu/skykit-go/obs"
 )
@@ -169,6 +171,10 @@ func (g *Gotenberg) compose(ctx context.Context, page, background []byte, width,
 		{"paperWidth", strconv.FormatFloat(width, 'f', -1, 64) + "pt"},
 		{"paperHeight", strconv.FormatFloat(height, 'f', -1, 64) + "pt"},
 		{"placements", string(placements)},
+		// compose writes a new PDF, which cannot keep a signature: without
+		// this Gotenberg refuses a signed background (400). Its visible
+		// appearance stays on the page; an unsigned PDF is not changed.
+		{"dropSignatures", "true"},
 	} {
 		if err := w.WriteField(field[0], field[1]); err != nil {
 			return nil, err
@@ -197,14 +203,28 @@ func (g *Gotenberg) compose(ctx context.Context, page, background []byte, width,
 		return nil, rendererUnavailable(fmt.Errorf("gotenberg: compose: HTTP %d", resp.StatusCode))
 	}
 	// Another 4xx: Gotenberg could not read the background (the printed
-	// page is its own Chromium's).
+	// page is its own Chromium's). Its answer says why; the files it names
+	// are core's own (background.pdf, page.pdf).
 	if resp.StatusCode >= 300 {
+		log.Printf("WARN certificate renderer: compose refused the background (HTTP %d): %s", resp.StatusCode, shortAnswer(body))
 		return nil, invalid(CodeBackgroundPDFUnreadable)
 	}
 	if len(body) == 0 || len(body) > maxRenderedPDFBytes || !bytes.HasPrefix(body, []byte("%PDF-")) {
 		return nil, invalid(CodeRenderFailed)
 	}
 	return body, nil
+}
+
+// shortAnswer is the start of an error answer for the log: at most 300
+// bytes, printable characters only.
+func shortAnswer(body []byte) string {
+	text := strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return ' '
+	}, string(body[:min(len(body), 300)]))
+	return strings.TrimSpace(strings.ToValidUTF8(text, ""))
 }
 
 // mediaBox is a page's MediaBox as Chromium (Skia) writes it, in plain
