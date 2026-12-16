@@ -34,7 +34,7 @@ services:
   # The dedicated account-access Redis exactly as deploy/account-access-redis ships it: mTLS only,
   # ACL users, noeviction, AOF appendfsync always. The same pinned image.
   account-access-redis:
-    image: redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
+    image: redis:7.4.12-alpine3.22@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     command: ["redis-server", "/etc/redis/account-access.conf"]
     volumes:
       - account_access_redis_data:/data
@@ -45,7 +45,7 @@ services:
 
   # CMS's own cache Redis (drafts). Not the account-access Redis.
   cms-redis:
-    image: redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
+    image: redis:7.4.12-alpine3.22@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     mem_limit: 64m
     logging: *logging
