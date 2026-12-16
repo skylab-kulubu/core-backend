@@ -5607,7 +5607,7 @@
                         "uniqueItems": false
                     },
                     "incomplete": {
-                        "description": "Incomplete are the covered published Events the caller may edit that\nrun now or start today or tomorrow and lack a place, a form or a\nSession.",
+                        "description": "Incomplete are the covered published Events the caller may edit that\nrun now or start today or tomorrow and lack a place, a form (none\nis missing beside an external registration link) or a Session.",
                         "items": {
                             "$ref": "#/components/schemas/dashboard.IncompleteEvent"
                         },
@@ -22091,7 +22091,7 @@
         },
         "/events/{eventId}/applications/me": {
             "post": {
-                "description": "Girişli kişi kendi adına etkinliğe kaydolur; bilet yayımlanmış ve başvurusu açık etkinlikte yazılır. Gövde isteğe bağlı: joinWaitlist true dolu etkinlikte bekleme listesine yazar; gönderilmezse dolu etkinlik 409 event_full (waitlistEnabled istemciye bekleme listesini önerip öneremeyeceğini söyler). Kişinin iptal edilmiş bileti yeniden açılır (yeni bağlantı ve QR, posta yeniden). Bilet zaten varsa kodsuz 409 (yayımlanmış sky-app bunu \"zaten kayıtlı\" okur), bekleme listesindeyse 409 ticket_waitlisted. Yetki: girişli her kişi.",
+                "description": "Girişli kişi kendi adına etkinliğe kaydolur; bilet yayımlanmış ve başvurusu açık etkinlikte yazılır. Gövde isteğe bağlı: joinWaitlist true dolu etkinlikte bekleme listesine yazar; gönderilmezse dolu etkinlik 409 event_full (waitlistEnabled istemciye bekleme listesini önerip öneremeyeceğini söyler). Kişinin iptal edilmiş bileti yeniden açılır (yeni bağlantı ve QR, posta yeniden). Bilet zaten varsa kodsuz 409 (yayımlanmış sky-app bunu \"zaten kayıtlı\" okur), bekleme listesindeyse 409 ticket_waitlisted. Etkinliğin formu (formUrl, extraFormUrls) ya da dış kayıt bağlantısı bu ucu kapatmaz: formlu etkinlikte de bilet hemen, formun yanıtı ve incelemesi beklenmeden yazılır; aynı kişinin girişli gönderdiği ve sonradan kabul edilen form yanıtı yeni bilet yazmaz, bu bileti de üstlenmez; formu girişsiz (misafir) doldurursa yazdığı e-postaya ikinci, misafir bileti yazılır. İstemci tek kayıt yolu gösterir: externalRegistrationUrl doluysa o bağlantı; değilse formUrl doluysa form; ikisi de boşsa \"Katıl\" (extraFormUrls tek başına \"Katıl\"ı gizlemez). Yetki: girişli her kişi.",
                 "operationId": "applyToEvent",
                 "parameters": [
                     {
@@ -34100,7 +34100,7 @@
                 ]
             },
             "post": {
-                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB) ve cms_file (PDF; 20 MiB) her kişi, news_image (resim; 10 MiB; haber yazarı), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
+                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
                 "operationId": "uploadMedia",
                 "requestBody": {
                     "content": {
@@ -34183,7 +34183,7 @@
                                 }
                             }
                         },
-                        "description": "Özel Medya kapalı (private_media_disabled) ya da amaç burada kullanılamıyor: bağlayacak ürün yok ya da tarayıcı yok (purpose_not_available)"
+                        "description": "Özel Medya kapalı (private_media_disabled) ya da amaç burada kullanılamıyor: bağlayacak ürün yok, tarayıcı yok ya da kişinin CMS editörü olup olmadığı şu an okunamıyor (purpose_not_available)"
                     },
                     "429": {
                         "content": {

@@ -195,7 +195,9 @@ func TestForAnswersAnEmptyListWhenKeycloakFails(t *testing.T) {
 		t.Fatalf("error = %v, want ErrUnavailable naming nobody", err)
 	}
 	calls := r.calls.Load()
-	if _, cached, err := s.For(context.Background(), admin); !cached || err != nil || r.calls.Load() != calls {
+	// The remembered answer says it too: an empty list alone would read as
+	// "edits no site".
+	if _, cached, err := s.For(context.Background(), admin); !cached || !errors.Is(err, editablesites.ErrUnavailable) || r.calls.Load() != calls {
 		t.Fatalf("right after: cached %v, error %v, calls %d", cached, err, r.calls.Load())
 	}
 	r.fail = nil

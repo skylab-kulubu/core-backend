@@ -87,8 +87,8 @@ func TestPostgresALegacyCoverGetsItsSizesWhenItsPurposeComesAfterTheSizeBackfill
 	media.MaintainLegacyPurposeBackfill(ctx, db.store, catalogue, time.Millisecond, rerun, nil, reported.add)
 
 	want := map[string]media.SizeObject{
-		"card": {ImageSize: media.ImageSize{Width: 400, Height: 250}, Type: "image/png"},
-		"page": {ImageSize: media.ImageSize{Width: 1200, Height: 750}, Type: "image/png"},
+		"card": {ImageSize: media.ImageSize{Width: 400, Height: 250}, Type: "image/jpeg"},
+		"page": {ImageSize: media.ImageSize{Width: 1200, Height: 750}, Type: "image/jpeg"},
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -106,7 +106,7 @@ func TestPostgresALegacyCoverGetsItsSizesWhenItsPurposeComesAfterTheSizeBackfill
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	for _, size := range []string{"card.png", "page.png"} {
+	for _, size := range []string{"card.jpg", "page.jpg"} {
 		if _, ok := db.blobs.Get(cover.Key + "/" + size); !ok {
 			t.Fatalf("cover %s not stored", size)
 		}

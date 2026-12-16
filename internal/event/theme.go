@@ -102,8 +102,9 @@ var bannerTypes = map[string]bool{"image/jpeg": true, "image/png": true}
 
 // BannerURL is the public https address of the Event's poster, its ticket
 // image's own picture (docs/ticket-image.md, source upload): its page size
-// (media.SizePage, 1200 pixels on the longer side, the original's format),
-// or the original when it is smaller; a JPEG or a PNG. Empty when the
+// (media.SizePage, 1200 pixels on the longer side; a JPEG unless the
+// picture has transparency), or the original when it is smaller; a JPEG or
+// a PNG. Empty when the
 // Event chose no picture of its own, its picture cannot be served, it is
 // of another format, or the address is not https.
 func (e Event) BannerURL() string {

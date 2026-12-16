@@ -192,6 +192,33 @@ func weekNames(w dashboard.Week) (events, sessions []string) {
 	return events, sessions
 }
 
+// An Event whose sign-up runs on an external registration link lacks no
+// form; one with neither still does.
+func TestHomeExternalRegistrationLinkNeedsNoForm(t *testing.T) {
+	t.Parallel()
+	f := newHomeFixture(t)
+	for name, external := range map[string]string{"Dış kayıtlı": "https://forms.office.com/r/AbC", "Kayıtsız": ""} {
+		if _, err := f.events.Create(t.Context(), event.Event{Name: name, OwnerTeam: "WEBLAB", Location: "B-1",
+			ExternalRegistrationURL: external, StartDate: at(now.Add(24 * time.Hour))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := f.svc.Summary(t.Context(), leader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := map[string][]string{}
+	for _, item := range got.Home.Todo.Incomplete {
+		missing[item.Name] = item.Missing
+	}
+	if !slices.Equal(missing["Dış kayıtlı"], []string{dashboard.MissingSessions}) {
+		t.Errorf("with the link: %v", missing["Dış kayıtlı"])
+	}
+	if !slices.Equal(missing["Kayıtsız"], []string{dashboard.MissingForm, dashboard.MissingSessions}) {
+		t.Errorf("with neither: %v", missing["Kayıtsız"])
+	}
+}
+
 // A Leader's to-dos are their own team's: the drafts to publish, the Events
 // of today and tomorrow that still lack a place, a form or a Session, the
 // failed certificates; no data subject request. Their week is the club's

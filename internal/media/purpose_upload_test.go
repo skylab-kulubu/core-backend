@@ -232,8 +232,7 @@ func TestService_PurposeNothingCanAttachYetIsRefused(t *testing.T) {
 	p := signedIn("57575757-5757-5757-5757-575757575757")
 
 	for purpose, file := range map[string]media.UploadedFile{
-		"cms_image": uploaded("logo.png", "image/png", pngDot()),
-		"cms_file":  uploaded("bylaws.pdf", "application/pdf", []byte("%PDF-1.7\n")),
+		"cms_file": uploaded("bylaws.pdf", "application/pdf", []byte("%PDF-1.7\n")),
 	} {
 		_, err := svc.UploadForPurpose(context.Background(), p, purpose, file)
 		var refusal *media.PurposeRefusal
@@ -243,12 +242,52 @@ func TestService_PurposeNothingCanAttachYetIsRefused(t *testing.T) {
 	}
 }
 
+// A CMS image is taken before the CMS can attach it, and then kept: content
+// shows it by its address, which core does not see, so an expiry would take
+// a picture off a page. It gets its sizes like any other purpose's image.
+func TestService_ACMSImageIsKeptUntilTheCMSCanAttachIt(t *testing.T) {
+	t.Parallel()
+	p := signedIn("59595959-5959-5959-5959-595959595959")
+	admin := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ADMIN"}}
+	poster := uploaded("poster.jpg", "image/jpeg", solidJPEG(t, 1600, 900, color.Gray{Y: 128}))
+
+	for name, tc := range map[string]struct {
+		products []authz.Product
+		kept     bool
+	}{
+		"no service client":   {[]authz.Product{authz.ProductForms}, true},
+		"with service client": {[]authz.Product{authz.ProductForms, authz.ProductCMS}, false},
+	} {
+		svc := media.NewServiceWithOptions(media.NewMemoryStore(), media.NewMemoryBlob(), authz.NewAuthorizer(authz.DefaultPolicy()), "",
+			media.ServiceOptions{ServiceProducts: tc.products, CMSEditors: everyoneEditsASite{}})
+		created, err := svc.UploadForPurpose(context.Background(), p, "cms_image", poster)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if created.Purpose != "cms_image" || created.Status != media.StatusPending || (created.ExpiresAt == nil) != tc.kept {
+			t.Errorf("%s: stored as %s %s, expires %v", name, created.Purpose, created.Status, created.ExpiresAt)
+		}
+		if created.Sizes["card"].Width != 400 || created.Sizes["page"].Width != 1200 {
+			t.Errorf("%s: sizes %+v", name, created.Sizes)
+		}
+
+		// Archived and restored, it is kept just the same.
+		if err := svc.Delete(context.Background(), admin, created.ID); err != nil {
+			t.Fatal(err)
+		}
+		restored, err := svc.Restore(context.Background(), admin, created.ID)
+		if err != nil || (restored.ExpiresAt == nil) != tc.kept {
+			t.Errorf("%s: restored expires %v, %v", name, restored.ExpiresAt, err)
+		}
+	}
+}
+
 // Once the CMS has a service client, it can attach its Media, so its
 // purposes can be uploaded.
 func TestService_CMSPurposesCanBeUploadedOnceTheCMSHasAServiceClient(t *testing.T) {
 	t.Parallel()
 	svc := media.NewServiceWithOptions(media.NewMemoryStore(), media.NewMemoryBlob(), authz.NewAuthorizer(authz.DefaultPolicy()), "",
-		media.ServiceOptions{ServiceProducts: []authz.Product{authz.ProductForms, authz.ProductCMS}})
+		media.ServiceOptions{ServiceProducts: []authz.Product{authz.ProductForms, authz.ProductCMS}, CMSEditors: everyoneEditsASite{}})
 	p := signedIn("58585858-5858-5858-5858-585858585858")
 
 	for purpose, file := range map[string]media.UploadedFile{

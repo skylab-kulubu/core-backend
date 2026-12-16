@@ -64,8 +64,8 @@ type Todo struct {
 	// start date, undated last.
 	Drafts []TodoEvent `json:"drafts"`
 	// Incomplete are the covered published Events the caller may edit that
-	// run now or start today or tomorrow and lack a place, a form or a
-	// Session.
+	// run now or start today or tomorrow and lack a place, a form (none
+	// is missing beside an external registration link) or a Session.
 	Incomplete []IncompleteEvent `json:"incomplete"`
 	// FailedCertificates are the covered Events with certificate jobs that
 	// failed, for a caller who may issue that Event's certificates.
@@ -308,7 +308,9 @@ func (s *service) todo(ctx context.Context, p authz.Principal, now, today time.T
 			if e.Location == "" {
 				missing = append(missing, MissingLocation)
 			}
-			if e.FormURL == "" && len(e.ExtraFormURLs) == 0 {
+			// An external registration link is the Event's way to register
+			// (docs/attendee-import.md): no form is missing beside it.
+			if e.FormURL == "" && len(e.ExtraFormURLs) == 0 && e.ExternalRegistrationURL == "" {
 				missing = append(missing, MissingForm)
 			}
 			if sessions[e.ID] == 0 {

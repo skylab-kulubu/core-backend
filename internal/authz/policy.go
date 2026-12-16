@@ -145,6 +145,11 @@ type Resource struct {
 	// news:manage (docs/news-workflow.md). It is read from Keycloak, so the
 	// media service asks the News service with the request's context.
 	NewsAuthor bool
+	// CMSEditor says, for Upload on TypeMedia, that the caller holds
+	// cms:access on some configured Site client (MediaUploaderCMSEditor;
+	// docs/authz-roles.md "Editable sites"). It is read from Keycloak by the
+	// media service, with the request's context.
+	CMSEditor bool
 }
 
 type Policy struct {
@@ -269,6 +274,10 @@ const (
 	// Which News the Media ends up on, and that the uploader may put it
 	// there, is checked when a version names it.
 	MediaUploaderNewsAuthor MediaUploader = "news_author"
+	// MediaUploaderCMSEditor is a person (no service account) who edits
+	// some site in the CMS (Resource.CMSEditor): a CMS image. Which page
+	// the Media ends up on is the CMS's to decide.
+	MediaUploaderCMSEditor MediaUploader = "cms_editor"
 )
 
 // Known reports whether u is a rule the authorizer decides.

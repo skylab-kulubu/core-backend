@@ -88,7 +88,7 @@ none; SkyNotify renders with `missingkey=error`):
 | Variable | Value |
 |---|---|
 | `Theme` | the theme's key, `""` for Kurumsal |
-| `EventBannerUrl` | the Event's poster: its own ticket image's page size (`media.SizePage`, 1200 pixels on the longer side, the original's format) or its original when it is smaller, an https JPEG or PNG; `""` without an "Ayrı görsel", for a cover region, an image that cannot be served, of another format, or an address that is not https |
+| `EventBannerUrl` | the Event's poster: its own ticket image's page size (`media.SizePage`, 1200 pixels on the longer side; a JPEG unless the picture has transparency) or its original when it is smaller, an https JPEG or PNG; `""` without an "Ayrı görsel", for a cover region, an image that cannot be served, of another format, or an address that is not https |
 
 The mails: `event.ticket-created`, `event.waitlist-joined`,
 `event.waitlist-promoted`, `event.ticket-cancelled`, `event.reminder`,
