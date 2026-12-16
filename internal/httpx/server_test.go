@@ -120,7 +120,7 @@ func memoryDepsDecidedBy(dir *identity.Memory, options identity.Options, az auth
 		Tickets:         ticket.NewService(tickets, events, az, users, dir),
 		Competitors:     competitor.NewService(competitor.NewMemoryStore(events), events, az),
 		Media: media.NewServiceWithOptions(media.NewMemoryStore(), media.NewMemoryBlob(), az, "",
-			media.ServiceOptions{ServiceProducts: clients.Products()}),
+			media.ServiceOptions{ServiceProducts: clients.Products(), CMSEditors: everyoneEditsASite{}}),
 		URLs:         shorturl.NewService(shorturl.NewMemoryStore(), az),
 		Competitions: competition.NewService(competition.NewMemoryStore(tickets, users), events, az),
 		Certificates: certificate.NewService(
@@ -836,3 +836,9 @@ func TestLargeRequestHeadersReachTheRoutes(t *testing.T) {
 		}
 	}
 }
+
+// everyoneEditsASite is a media.CMSEditors for tests that are not about who
+// may upload a CMS image.
+type everyoneEditsASite struct{}
+
+func (everyoneEditsASite) CMSEditor(context.Context, authz.Principal) (bool, error) { return true, nil }

@@ -44,6 +44,8 @@ The Members section of `GET /v1/dashboard/summary` reads the `UYELER` tree: `GET
 
 ## Editable sites
 
+The upload rule of a CMS image (`cms_editor`, [`media-lifecycle.md`](media-lifecycle.md#upload-rules)) reads the same answer, from the same cache.
+
 `editableSites` in `GET /v1/users/me/capabilities` ([`authz-roles.md`](authz-roles.md#editable-sites)) reads, for each site of `CMS_SITES`, the client's id (`GET /clients?clientId=`, kept for the life of the process) and the person's effective roles on it (`GET /users/{id}/role-mappings/clients/{client}/composite`): `1 × S` requests per person a minute for `S` sites, plus one `GET /clients` per site once. Keycloak authorizes the first with `view-clients` or `query-clients` and the second with `view-users`; `service-account-core` holds both, so nothing new is needed. If they are ever taken away the calls answer `403`, the sites are left out, the capabilities answer is still `200`, and the log line says `"outcome":"unavailable"` with the status.
 
 ## Apps launcher

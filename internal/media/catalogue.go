@@ -161,7 +161,12 @@ type Purpose struct {
 	// keeps it: only the legacy purpose may, until Media uploaded without a
 	// purpose fall to the strict rule.
 	PendingTTL time.Duration
-	Transport  Transport
+	// KeepUntilAttachable opens a service purpose while its product has no
+	// service client: its Media are then kept, without an expiry, as Media
+	// uploaded without a purpose are. Once the product has a client, new
+	// Media follow PendingTTL.
+	KeepUntilAttachable bool
+	Transport           Transport
 	// Attach is who attaches the purpose's Media.
 	Attach Attacher
 	// Service is the product that attaches the Media of a service purpose
@@ -206,6 +211,7 @@ type purposeEntry struct {
 	Encrypted   bool                `json:"encrypted"`
 	Scan        bool                `json:"scan"`
 	PendingTTL  string              `json:"pending_ttl"`
+	KeepUntil   bool                `json:"keep_until_attachable"`
 	Transport   Transport           `json:"transport"`
 	Attach      Attacher            `json:"attach"`
 	Service     authz.Product       `json:"service"`
@@ -281,6 +287,7 @@ func (e purposeEntry) purpose(name string) (Purpose, error) {
 		Name: name, Uploader: e.Upload, Types: e.Types, MaxBytes: e.MaxMiB << 20,
 		Visibility: e.Visibility, Encrypted: e.Encrypted, Scan: e.Scan,
 		Transport: e.Transport, Attach: e.Attach, Service: e.Service, LegacyRules: e.LegacyRules,
+		KeepUntilAttachable: e.KeepUntil,
 	}
 	if e.Image != nil {
 		p.Image = *e.Image
@@ -313,6 +320,9 @@ func (e purposeEntry) purpose(name string) (Purpose, error) {
 		if _, known := rolePurposes[e.Service]; !known || e.Service == authz.ProductCore {
 			return Purpose{}, fmt.Errorf("unknown service %q", e.Service)
 		}
+	}
+	if e.KeepUntil && (e.Service == "" || e.Visibility != VisibilityPublic || e.Scan) {
+		return Purpose{}, errors.New("only a public purpose a product attaches, with no scan, is kept until the product can attach it")
 	}
 	if e.PendingTTL == "none" {
 		if !e.LegacyRules {
