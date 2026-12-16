@@ -14,6 +14,7 @@ func (s *service) renderLayoutPDF(ctx context.Context, layout Layout, data Previ
 	}
 	prepared := layout
 	var backgroundPDF []byte
+	var box PDFPage
 	if layout.BackgroundMediaID != nil {
 		if assets == nil {
 			return nil, notSetUp(CodeAssetStorageUnavailable)
@@ -27,10 +28,17 @@ func (s *service) renderLayoutPDF(ctx context.Context, layout Layout, data Previ
 				return nil, err
 			}
 			backgroundPDF = asset.Data
+			placed := false
 			if layout.BackgroundPlacement != nil {
-				if backgroundPDF, err = s.placedBackground(ctx, layout, asset.Data, assets); err != nil {
+				if backgroundPDF, placed, err = s.placedBackground(ctx, layout, asset.Data, assets); err != nil {
 					return nil, err
 				}
+			}
+			if placed {
+				// A placed copy is a page of the layout's size.
+				box = PDFPage{WidthPt: layout.Width / pxPerPt, HeightPt: layout.Height / pxPerPt}
+			} else if box, err = s.backgroundPDFBox(ctx, backgroundPDF); err != nil {
+				return nil, err
 			}
 			prepared.BackgroundMediaID = nil
 			prepared.BackgroundPlacement = nil
@@ -48,31 +56,50 @@ func (s *service) renderLayoutPDF(ctx context.Context, layout Layout, data Previ
 	if !ok {
 		return nil, rendererUnavailable(nil)
 	}
-	return renderer.PDFWithBackground(ctx, html, backgroundPDF)
+	return renderer.PDFWithBackground(ctx, html, backgroundPDF, box)
+}
+
+// backgroundPDFBox is the page of a PDF background printed without a
+// placement (LegacyPDFPlacement) as pdf-tools reads it: the renderer scales
+// it to the page by its size. It is a one-page PDF that is not encrypted.
+func (s *service) backgroundPDFBox(ctx context.Context, pdf []byte) (PDFPage, error) {
+	info, err := s.pdfInfo(ctx, pdf)
+	if err != nil {
+		return PDFPage{}, err
+	}
+	switch {
+	case info.Encrypted:
+		return PDFPage{}, invalid(CodeBackgroundPDFEncrypted)
+	case info.Pages != 1:
+		return PDFPage{}, invalid(CodeBackgroundPDFPages)
+	}
+	return PDFPage{WidthPt: info.WidthPt, HeightPt: info.HeightPt}, nil
 }
 
 // placedBackground is the PDF background of a layout with a placement as
-// it is laid under the page: a published version's placed copy, read with
-// its assets (issuance never calls pdf-tools); for a draft, placed now by
+// it is laid under the page, and whether it is placed (a page of the
+// layout's size): a published version's placed copy, read with its assets
+// (issuance never calls pdf-tools for it); for a draft, placed now by
 // pdf-tools (placePDF, cached). A version published before placed copies
-// prints its PDF as it was published: as before, by Gotenberg's scale
-// (LegacyPDFPlacement), its placement not applied.
-func (s *service) placedBackground(ctx context.Context, layout Layout, pdf []byte, assets AssetReader) ([]byte, error) {
+// prints its PDF as it was published: as before, by the renderer's scale
+// (LegacyPDFPlacement), its placement not applied; that PDF is not placed.
+func (s *service) placedBackground(ctx context.Context, layout Layout, pdf []byte, assets AssetReader) ([]byte, bool, error) {
 	if versions, ok := assets.(placedAssetReader); ok {
 		placed, found, err := versions.ReadPlaced(ctx, *layout.BackgroundMediaID)
 		switch {
 		case errors.Is(err, errNotAVersion):
 		case err != nil:
-			return nil, err
+			return nil, false, err
 		case !found:
-			return pdf, nil
+			return pdf, false, nil
 		default:
 			sum := sha256.Sum256(placed.Data)
 			if hex.EncodeToString(sum[:]) != placed.checksum {
-				return nil, fmt.Errorf("certificate: the placed copy of %s does not match its checksum", layout.BackgroundMediaID)
+				return nil, false, fmt.Errorf("certificate: the placed copy of %s does not match its checksum", layout.BackgroundMediaID)
 			}
-			return placed.Data, nil
+			return placed.Data, true, nil
 		}
 	}
-	return s.placePDF(ctx, layout, pdf)
+	placed, err := s.placePDF(ctx, layout, pdf)
+	return placed, err == nil, err
 }

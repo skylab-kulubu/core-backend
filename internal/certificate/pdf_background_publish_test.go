@@ -21,19 +21,31 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// gotenbergContract answers like Gotenberg 8.37 (deploy/compose.yaml) on the
-// two routes a PDF background uses. Its form checks are Gotenberg's own:
-// watermarkOptions is read as a map of strings
-// (pdfengines.formDataPdfStampsOrWatermarks), so a number in it is a 400,
-// and a pdf watermark needs a file under the field "watermark".
+// gotenbergContract answers like Gotenberg 9 (deploy/compose.yaml) on the
+// two routes a PDF background takes: Chromium prints the page (here 1123 ×
+// 794 px, which Chromium prints as 841.92 × 595.92 pt), then compose lays the
+// background under it. Its form checks are Gotenberg's own: Gotenberg 8's
+// watermark fields are a 400, compose wants a page size and placements that
+// name the uploaded PDFs and place every one of them.
 type gotenbergContract struct {
-	pages          int
-	status         int  // of the convert route, when not 0
-	metadataStatus int  // of the metadata route, when not 0
-	unreachable    bool // the server is closed before core calls it
-	converted      atomic.Int32
-	options        atomic.Value
-	watermark      atomic.Value // the last PDF laid under a page
+	status        int  // of the convert route, when not 0
+	composeStatus int  // of the compose route, when not 0
+	unreachable   bool // the server is closed before core calls it
+	converted     atomic.Int32
+	composed      atomic.Int32
+	placements    atomic.Value // the last compose's placements
+	laid          atomic.Value // the last PDF laid under a page
+}
+
+// gotenbergPage is the page the contract's Chromium prints.
+const gotenbergPage = "%PDF-1.4\n3 0 obj\n<</Type /Page /MediaBox [0 0 841.91998 595.91998]>>\nendobj\n"
+
+// composedPlacement is one page compose draws.
+type composedPlacement struct {
+	Source string  `json:"source"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Scale  float64 `json:"scale"`
 }
 
 func (g *gotenbergContract) server(t *testing.T) *httptest.Server {
@@ -44,40 +56,63 @@ func (g *gotenbergContract) server(t *testing.T) *httptest.Server {
 			return
 		}
 		switch r.URL.Path {
-		case "/forms/pdfengines/metadata/read":
-			if g.metadataStatus != 0 {
-				http.Error(w, "Bad Gateway", g.metadataStatus)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]map[string]any{
-				"background.pdf": {"PageCount": g.pages, "MIMEType": "application/pdf"},
-			})
 		case "/forms/chromium/convert/html":
-			if r.FormValue("watermarkSource") != "" {
-				var opts map[string]string
-				if raw := r.FormValue("watermarkOptions"); raw != "" {
-					if err := json.Unmarshal([]byte(raw), &opts); err != nil {
-						http.Error(w, "Invalid form data: form field 'watermarkOptions' is invalid", http.StatusBadRequest)
-						return
-					}
-				}
-				if len(r.MultipartForm.File["watermark"]) != 1 {
-					http.Error(w, "Invalid form data: a watermark file is required for image or pdf source", http.StatusBadRequest)
+			for _, gone := range []string{"watermarkSource", "watermarkExpression", "watermarkOptions", "generateTaggedPdf"} {
+				if _, sent := r.MultipartForm.Value[gone]; sent {
+					http.Error(w, "Invalid form data: form field '"+gone+"' is unknown to this route", http.StatusBadRequest)
 					return
 				}
-				g.options.Store(opts)
-				if file, err := r.MultipartForm.File["watermark"][0].Open(); err == nil {
-					laid, _ := io.ReadAll(file)
-					_ = file.Close()
-					g.watermark.Store(laid)
-				}
+			}
+			if len(r.MultipartForm.File["watermark"]) > 0 {
+				http.Error(w, "Invalid form data: form field 'watermark' is unknown to this route", http.StatusBadRequest)
+				return
 			}
 			if g.status != 0 {
 				http.Error(w, "Service Unavailable", g.status)
 				return
 			}
 			g.converted.Add(1)
+			w.Header().Set("Content-Type", "application/pdf")
+			_, _ = io.WriteString(w, gotenbergPage)
+		case "/forms/pdf/compose":
+			if g.composeStatus != 0 {
+				http.Error(w, "compose", g.composeStatus)
+				return
+			}
+			uploaded := map[string][]byte{}
+			for _, header := range r.MultipartForm.File["files"] {
+				file, err := header.Open()
+				if err != nil {
+					http.Error(w, "Bad Request", http.StatusBadRequest)
+					return
+				}
+				uploaded[header.Filename], _ = io.ReadAll(file)
+				_ = file.Close()
+			}
+			var placements []composedPlacement
+			if err := json.Unmarshal([]byte(r.FormValue("placements")), &placements); err != nil || len(placements) == 0 {
+				http.Error(w, "Invalid form data: compose: \"placements\" must list at least one placement", http.StatusBadRequest)
+				return
+			}
+			if r.FormValue("paperWidth") == "" || r.FormValue("paperHeight") == "" {
+				http.Error(w, "Invalid form data: compose: set \"paperSize\", or \"paperWidth\" and \"paperHeight\"", http.StatusBadRequest)
+				return
+			}
+			placed := map[string]bool{}
+			for _, p := range placements {
+				if _, ok := uploaded[p.Source]; !ok {
+					http.Error(w, "\"source\" must name an uploaded PDF", http.StatusBadRequest)
+					return
+				}
+				placed[p.Source] = true
+			}
+			if len(placed) != len(uploaded) {
+				http.Error(w, "\"placements\" must place every uploaded PDF", http.StatusBadRequest)
+				return
+			}
+			g.composed.Add(1)
+			g.placements.Store(placements)
+			g.laid.Store(uploaded["background.pdf"])
 			w.Header().Set("Content-Type", "application/pdf")
 			_, _ = io.WriteString(w, "%PDF-1.7 composed")
 		default:
@@ -104,7 +139,9 @@ type pdfBackgroundCertificates struct {
 	admin      authz.Principal
 }
 
-func newPDFBackgroundCertificates(t *testing.T, gotenberg *gotenbergContract) pdfBackgroundCertificates {
+// newPDFBackgroundCertificates is a certificate service with Gotenberg and
+// pdf-tools (tools; nil for none), both the contract fakes.
+func newPDFBackgroundCertificates(t *testing.T, gotenberg *gotenbergContract, tools *pdfToolsContract) pdfBackgroundCertificates {
 	t.Helper()
 	srv := gotenberg.server(t)
 	if gotenberg.unreachable {
@@ -116,10 +153,14 @@ func newPDFBackgroundCertificates(t *testing.T, gotenberg *gotenbergContract) pd
 	storage := media.NewPrivateStorage(private, transit.New(transittest.NewServer(t).Config()))
 	store := certificate.NewMemoryStore()
 	render := &certificate.Gotenberg{BaseURL: srv.URL, HTTP: srv.Client()}
+	var pdfTools certificate.PDFTools
+	if tools != nil {
+		pdfTools = tools.client(t)
+	}
 	service := certificate.NewServiceWithOptions(store, ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), az, render, nil,
 		certificate.Options{
 			Templates: store, Artifacts: public, PrivateArtifacts: storage, Media: media.NewLinker(mediaStore),
-			Assets: certificate.MediaAssets{Media: mediaStore, Blobs: public},
+			Assets: certificate.MediaAssets{Media: mediaStore, Blobs: public}, PDFTools: pdfTools,
 		})
 	return pdfBackgroundCertificates{
 		mediaStore: mediaStore, public: public, storage: storage, service: service,
@@ -183,9 +224,14 @@ func (c pdfBackgroundCertificates) template(t *testing.T, background uuid.UUID) 
 	return template
 }
 
+// a4Landscape is pdf-tools' answer for an A4 landscape PDF.
+func a4Landscape() *pdfToolsContract {
+	return &pdfToolsContract{widthPt: 841.89, heightPt: 595.276, pages: 1}
+}
+
 // A template on a one-page PDF background publishes, whether the PDF is
-// public or a sealed private copy. Before the fix Gotenberg refused the
-// numeric watermarkOptions with a 400, and publish answered a bare 400.
+// public or a sealed private copy. Without a placement the PDF is scaled to
+// the page's width (it is wider than tall) and centred, under the page.
 func TestPublishTemplateWithPDFBackground(t *testing.T) {
 	t.Parallel()
 	for name, upload := range map[string]func(pdfBackgroundCertificates, *testing.T, []byte) uuid.UUID{
@@ -194,8 +240,9 @@ func TestPublishTemplateWithPDFBackground(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			gotenberg := &gotenbergContract{pages: 1}
-			c := newPDFBackgroundCertificates(t, gotenberg)
+			gotenberg := &gotenbergContract{}
+			tools := a4Landscape()
+			c := newPDFBackgroundCertificates(t, gotenberg, tools)
 			template := c.template(t, upload(c, t, onePagePDF()))
 			ctx := context.Background()
 
@@ -206,19 +253,24 @@ func TestPublishTemplateWithPDFBackground(t *testing.T) {
 			if err != nil {
 				t.Fatalf("publish: %v", err)
 			}
-			if version.ID == uuid.Nil || gotenberg.converted.Load() != 2 {
-				t.Fatalf("version %v, converted %d", version.ID, gotenberg.converted.Load())
+			if version.ID == uuid.Nil || gotenberg.converted.Load() != 2 || gotenberg.composed.Load() != 2 {
+				t.Fatalf("version %v, converted %d, composed %d", version.ID, gotenberg.converted.Load(), gotenberg.composed.Load())
 			}
-			// The background covers the page, upright and opaque.
-			want := map[string]string{"scale": "1", "opacity": "1", "rotation": "0"}
-			got, _ := gotenberg.options.Load().(map[string]string)
-			if len(got) != len(want) {
-				t.Fatalf("watermarkOptions = %v", got)
+			// pdf-tools reads the PDF's page once (cached).
+			if tools.inspected.Load() != 1 || tools.placed.Load() != 0 {
+				t.Fatalf("inspects %d, places %d", tools.inspected.Load(), tools.placed.Load())
 			}
-			for k, v := range want {
-				if got[k] != v {
-					t.Fatalf("watermarkOptions = %v, want %v", got, want)
-				}
+			laid, _ := gotenberg.laid.Load().([]byte)
+			if string(laid) != string(onePagePDF()) {
+				t.Fatalf("laid %q", laid)
+			}
+			// The background under the page, to its width, centred; the
+			// page over it as printed.
+			placements, _ := gotenberg.placements.Load().([]composedPlacement)
+			k := 841.91998 / 841.89
+			if len(placements) != 2 || placements[0].Source != "background.pdf" || placements[1] != (composedPlacement{Source: "page.pdf", Scale: 1}) ||
+				!closeTo(placements[0].Scale, k) || !closeTo(placements[0].X, 0) || !closeTo(placements[0].Y, (595.91998-595.276*k)/2) {
+				t.Fatalf("placements %+v", placements)
 			}
 		})
 	}
@@ -230,24 +282,31 @@ func TestPublishTemplateWithPDFBackgroundSaysWhy(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		gotenberg *gotenbergContract
+		tools     *pdfToolsContract
 		pdf       []byte
 		code      string
+		printed   bool
 	}{
-		{"two pages", &gotenbergContract{pages: 2}, onePagePDF(), certificate.CodeBackgroundPDFPages},
-		{"not a PDF", &gotenbergContract{pages: 1}, []byte("GIF89a not a pdf"), certificate.CodeBackgroundPDFUnreadable},
-		{"renderer refuses the page", &gotenbergContract{pages: 1, status: http.StatusBadRequest}, onePagePDF(), certificate.CodeRenderFailed},
+		{"two pages", &gotenbergContract{}, &pdfToolsContract{widthPt: 842, heightPt: 595, pages: 2}, onePagePDF(), certificate.CodeBackgroundPDFPages, false},
+		{"encrypted", &gotenbergContract{}, &pdfToolsContract{widthPt: 842, heightPt: 595, pages: 1, encrypted: true}, onePagePDF(), certificate.CodeBackgroundPDFEncrypted, false},
+		{"not a PDF", &gotenbergContract{}, a4Landscape(), []byte("GIF89a not a pdf"), certificate.CodeBackgroundPDFUnreadable, false},
+		{"renderer refuses the page", &gotenbergContract{status: http.StatusBadRequest}, a4Landscape(), onePagePDF(), certificate.CodeRenderFailed, false},
+		{"compose cannot read the background", &gotenbergContract{composeStatus: http.StatusBadRequest}, a4Landscape(), onePagePDF(), certificate.CodeBackgroundPDFUnreadable, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			c := newPDFBackgroundCertificates(t, tc.gotenberg)
+			c := newPDFBackgroundCertificates(t, tc.gotenberg, tc.tools)
 			template := c.template(t, c.publicPDF(t, tc.pdf))
 			_, err := c.service.PublishTemplate(context.Background(), c.admin, template.ID)
 			var refused *certificate.InvalidError
 			if !errors.As(err, &refused) || refused.Code != tc.code || !errors.Is(err, certificate.ErrInvalid) {
 				t.Fatalf("err = %v, want code %s", err, tc.code)
 			}
-			if tc.gotenberg.converted.Load() != 0 {
-				t.Fatal("a refused background was rendered")
+			if printed := tc.gotenberg.converted.Load() != 0; printed != tc.printed {
+				t.Fatalf("printed %t, want %t", printed, tc.printed)
+			}
+			if tc.gotenberg.composed.Load() != 0 {
+				t.Fatal("a refused background was laid under a page")
 			}
 		})
 	}
@@ -262,13 +321,13 @@ func TestPublishTemplateWhileTheRendererIsDown(t *testing.T) {
 		name      string
 		gotenberg *gotenbergContract
 	}{
-		{"metadata answers 502", &gotenbergContract{pages: 1, metadataStatus: http.StatusBadGateway}},
-		{"convert answers 503", &gotenbergContract{pages: 1, status: http.StatusServiceUnavailable}},
-		{"unreachable", &gotenbergContract{pages: 1, unreachable: true}},
+		{"compose answers 502", &gotenbergContract{composeStatus: http.StatusBadGateway}},
+		{"convert answers 503", &gotenbergContract{status: http.StatusServiceUnavailable}},
+		{"unreachable", &gotenbergContract{unreachable: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			c := newPDFBackgroundCertificates(t, tc.gotenberg)
+			c := newPDFBackgroundCertificates(t, tc.gotenberg, a4Landscape())
 			template := c.template(t, c.publicPDF(t, onePagePDF()))
 			_, err := c.service.PublishTemplate(context.Background(), c.admin, template.ID)
 			var unavailable *certificate.UnavailableError

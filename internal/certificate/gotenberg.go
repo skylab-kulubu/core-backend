@@ -3,15 +3,14 @@ package certificate
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/skylab-kulubu/skykit-go/obs"
@@ -19,25 +18,27 @@ import (
 
 const maxRenderedPDFBytes = 50 << 20
 
+// Gotenberg is core's client of Gotenberg 9 (deploy/compose.yaml pins the
+// image): Chromium prints the HTML pages, and compose lays a PDF background
+// under a certificate's page.
 type Gotenberg struct {
-	BaseURL      string
-	HTTP         *http.Client
-	validatedPDF sync.Map
+	BaseURL string
+	HTTP    *http.Client
 }
 
 func (g *Gotenberg) PDF(ctx context.Context, html string) ([]byte, error) {
-	return g.convertHTML(ctx, html, nil, "")
+	return g.convertHTML(ctx, html, false, "")
 }
 
 // TaggedPDF is PDF with a tagged (accessible) PDF: the structure a screen
 // reader follows, an image's alt text as its alternative (Gotenberg's
-// generateTaggedPdf). The ticket PDF asks for it (docs/ticket-page.md).
+// nativeTaggedPdf). The ticket PDF asks for it (docs/ticket-page.md).
 // header, when not empty, is a page of its own that Chromium draws in the
 // top margin of every page (Gotenberg's header.html), where the classes
 // pageNumber and totalPages are filled in; the document's @page margin makes
 // its room.
 func (g *Gotenberg) TaggedPDF(ctx context.Context, html, header string) ([]byte, error) {
-	return g.convertHTML(ctx, html, nil, header, "generateTaggedPdf")
+	return g.convertHTML(ctx, html, false, header, "nativeTaggedPdf")
 }
 
 // Screenshot is a picture of the HTML page, width × height CSS pixels, as a
@@ -94,7 +95,18 @@ func (g *Gotenberg) Screenshot(ctx context.Context, html string, width, height, 
 	return body, nil
 }
 
-func (g *Gotenberg) PDFWithBackground(ctx context.Context, html string, background []byte) ([]byte, error) {
+// PDFWithBackground prints html over a one-page PDF background, which stays
+// a vector. Gotenberg draws a PDF only over a page, never under it, so this
+// takes two calls: Chromium prints the page with a transparent background,
+// then compose (/forms/pdf/compose) draws the background's page and, over
+// it, the printed page on a new page of the printed page's size. box is the
+// background's page in pt as a viewer shows it (pdf-tools' inspect; a
+// placed copy has the layout's page). The background is scaled to the
+// page's width when it is wider than tall or square, else to its height,
+// and centred, the page cutting off what reaches past it: how certificates
+// have always printed a PDF background (LegacyPDFPlacement). compose keeps
+// no links or tags of the printed page; a certificate page has none.
+func (g *Gotenberg) PDFWithBackground(ctx context.Context, html string, background []byte, box PDFPage) ([]byte, error) {
 	switch {
 	case g == nil || strings.TrimSpace(g.BaseURL) == "":
 		return nil, rendererUnavailable(nil)
@@ -102,15 +114,126 @@ func (g *Gotenberg) PDFWithBackground(ctx context.Context, html string, backgrou
 		return nil, invalid(CodeBackgroundPDFTooLarge)
 	case !bytes.Contains(background[:min(len(background), 1024)], []byte("%PDF-")):
 		return nil, invalid(CodeBackgroundPDFUnreadable)
+	case !finite(box.WidthPt, box.HeightPt) || box.WidthPt <= 0 || box.HeightPt <= 0:
+		return nil, invalid(CodeBackgroundPDFUnreadable)
 	}
-	hash := sha256.Sum256(background)
-	if _, ok := g.validatedPDF.Load(hash); !ok {
-		if err := g.validateSinglePagePDF(ctx, background); err != nil {
+	page, err := g.convertHTML(ctx, html, true, "")
+	if err != nil {
+		return nil, err
+	}
+	width, height, ok := printedPageSize(page)
+	if !ok {
+		return nil, invalid(CodeRenderFailed)
+	}
+	return g.compose(ctx, page, background, width, height, box)
+}
+
+// composePlacement is one page compose draws: x and y in pt from the new
+// page's bottom-left corner.
+type composePlacement struct {
+	Source string  `json:"source"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Scale  float64 `json:"scale"`
+}
+
+// compose draws the background's page, then the printed page over it, on
+// a new width × height pt page (the printed page's).
+func (g *Gotenberg) compose(ctx context.Context, page, background []byte, width, height float64, box PDFPage) ([]byte, error) {
+	k := width / box.WidthPt
+	if box.WidthPt < box.HeightPt {
+		k = height / box.HeightPt
+	}
+	placements, err := json.Marshal([]composePlacement{
+		{Source: "background.pdf", X: (width - box.WidthPt*k) / 2, Y: (height - box.HeightPt*k) / 2, Scale: k},
+		{Source: "page.pdf", Scale: 1},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	for _, file := range []struct {
+		name string
+		data []byte
+	}{{"background.pdf", background}, {"page.pdf", page}} {
+		part, err := w.CreateFormFile("files", file.name)
+		if err != nil {
 			return nil, err
 		}
-		g.validatedPDF.Store(hash, struct{}{})
+		if _, err := part.Write(file.data); err != nil {
+			return nil, err
+		}
 	}
-	return g.convertHTML(ctx, html, background, "")
+	for _, field := range [][2]string{
+		{"paperWidth", strconv.FormatFloat(width, 'f', -1, 64) + "pt"},
+		{"paperHeight", strconv.FormatFloat(height, 'f', -1, 64) + "pt"},
+		{"placements", string(placements)},
+	} {
+		if err := w.WriteField(field[0], field[1]); err != nil {
+			return nil, err
+		}
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(g.BaseURL, "/")+"/forms/pdf/compose", &buf)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	resp, err := g.client().Do(req)
+	if err != nil {
+		return nil, rendererUnavailable(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRenderedPDFBytes+1))
+	if err != nil {
+		return nil, rendererUnavailable(err)
+	}
+	// A 404: a Gotenberg without compose (8 or older), not the one core
+	// runs with; tried again, as once it is replaced the print passes.
+	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusNotFound {
+		return nil, rendererUnavailable(fmt.Errorf("gotenberg: compose: HTTP %d", resp.StatusCode))
+	}
+	// Another 4xx: Gotenberg could not read the background (the printed
+	// page is its own Chromium's).
+	if resp.StatusCode >= 300 {
+		return nil, invalid(CodeBackgroundPDFUnreadable)
+	}
+	if len(body) == 0 || len(body) > maxRenderedPDFBytes || !bytes.HasPrefix(body, []byte("%PDF-")) {
+		return nil, invalid(CodeRenderFailed)
+	}
+	return body, nil
+}
+
+// mediaBox is a page's MediaBox as Chromium (Skia) writes it, in plain
+// text: "/MediaBox [0 0 841.91998 595.91998]".
+var mediaBox = regexp.MustCompile(`/MediaBox\s*\[\s*(-?[0-9.]+)\s+(-?[0-9.]+)\s+(-?[0-9.]+)\s+(-?[0-9.]+)\s*\]`)
+
+// printedPageSize is the size in pt of the pages Chromium printed. Chromium
+// rounds the CSS page size (1123 × 794 px is 841.92 × 595.92 pt, not 842.25
+// × 595.5), so it is read from what it printed; every page must have the
+// same.
+func printedPageSize(pdf []byte) (float64, float64, bool) {
+	var width, height float64
+	matches := mediaBox.FindAllSubmatch(pdf, -1)
+	for i, m := range matches {
+		var n [4]float64
+		for j := range n {
+			v, err := strconv.ParseFloat(string(m[j+1]), 64)
+			if err != nil || !finite(v) {
+				return 0, 0, false
+			}
+			n[j] = v
+		}
+		w, h := n[2]-n[0], n[3]-n[1]
+		if i > 0 && (w != width || h != height) {
+			return 0, 0, false
+		}
+		width, height = w, h
+	}
+	return width, height, len(matches) > 0 && width > 0 && height > 0
 }
 
 // waitsForFit is a certificate page whose script sets fitDoneFlag (it
@@ -121,7 +244,10 @@ func waitsForFit(html string) bool {
 	return at >= 0 && strings.Contains(html[at:], fitDoneFlag)
 }
 
-func (g *Gotenberg) convertHTML(ctx context.Context, html string, background []byte, header string, flags ...string) ([]byte, error) {
+// convertHTML prints html with Chromium (/forms/chromium/convert/html);
+// transparent leaves the page's background out, for a PDF background to
+// show under it.
+func (g *Gotenberg) convertHTML(ctx context.Context, html string, transparent bool, header string, flags ...string) ([]byte, error) {
 	if g == nil || strings.TrimSpace(g.BaseURL) == "" {
 		return nil, rendererUnavailable(nil)
 	}
@@ -164,25 +290,8 @@ func (g *Gotenberg) convertHTML(ctx context.Context, html string, background []b
 			return nil, err
 		}
 	}
-	if len(background) > 0 {
-		for key, value := range map[string]string{
-			"omitBackground":      "true",
-			"watermarkSource":     "pdf",
-			"watermarkExpression": "background.pdf",
-			// Gotenberg reads the options as a map of strings and refuses
-			// a number (400): every value is quoted. pdfcpu draws a
-			// watermark on the diagonal unless the rotation is 0.
-			"watermarkOptions": `{"scale":"1","opacity":"1","rotation":"0"}`,
-		} {
-			if err := w.WriteField(key, value); err != nil {
-				return nil, err
-			}
-		}
-		backgroundPart, err := w.CreateFormFile("watermark", "background.pdf")
-		if err != nil {
-			return nil, err
-		}
-		if _, err := backgroundPart.Write(background); err != nil {
+	if transparent {
+		if err := w.WriteField("omitBackground", "true"); err != nil {
 			return nil, err
 		}
 	}
@@ -212,60 +321,6 @@ func (g *Gotenberg) convertHTML(ctx context.Context, html string, background []b
 		return nil, invalid(CodeRenderFailed)
 	}
 	return body, nil
-}
-
-func (g *Gotenberg) validateSinglePagePDF(ctx context.Context, background []byte) error {
-	if g == nil || strings.TrimSpace(g.BaseURL) == "" {
-		return rendererUnavailable(nil)
-	}
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
-	part, err := w.CreateFormFile("files", "background.pdf")
-	if err != nil {
-		return err
-	}
-	if _, err := part.Write(background); err != nil {
-		return err
-	}
-	if err := w.Close(); err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(g.BaseURL, "/")+"/forms/pdfengines/metadata/read", &buf)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", w.FormDataContentType())
-	resp, err := g.client().Do(req)
-	if err != nil {
-		return rendererUnavailable(err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return rendererUnavailable(err)
-	}
-	if resp.StatusCode >= 500 {
-		return rendererUnavailable(fmt.Errorf("gotenberg: HTTP %d", resp.StatusCode))
-	}
-	if resp.StatusCode >= 300 {
-		// Gotenberg answers 400 for a file it cannot read.
-		return invalid(CodeBackgroundPDFUnreadable)
-	}
-	metadata := map[string]struct {
-		PageCount int    `json:"PageCount"`
-		MIMEType  string `json:"MIMEType"`
-	}{}
-	if err := json.Unmarshal(body, &metadata); err != nil {
-		return invalid(CodeBackgroundPDFUnreadable)
-	}
-	item, ok := metadata["background.pdf"]
-	if !ok || (item.MIMEType != "" && !strings.EqualFold(item.MIMEType, "application/pdf")) {
-		return invalid(CodeBackgroundPDFUnreadable)
-	}
-	if item.PageCount != 1 {
-		return invalid(CodeBackgroundPDFPages)
-	}
-	return nil
 }
 
 func (g *Gotenberg) client() *http.Client {

@@ -206,7 +206,7 @@ minute per key besides) follows the client address Core resolves
 
 PDF v5. Drawn by core with the certificate's Gotenberg
 (Chromium) client, at most two at once, as a **tagged PDF**
-(`generateTaggedPdf`): Turkish (`lang="tr"`), titled "Etkinlik Giriş Bileti
+(`nativeTaggedPdf`): Turkish (`lang="tr"`), titled "Etkinlik Giriş Bileti
 <code>", each QR an image with its alternative text ("Bilet QR kodu", "Yol
 tarifi QR kodu"), the code real text.
 

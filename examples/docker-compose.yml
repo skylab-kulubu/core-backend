@@ -70,7 +70,7 @@ services:
     cpus: 0.5
 
   gotenberg:
-    image: gotenberg/gotenberg:8.37.0
+    image: gotenberg/gotenberg:9.14.0@sha256:8edd96f0388e01c5f6b1ea84fe53d5f98abcd68a444030260004551f84433cf9
     profiles: ["certs"]
     restart: unless-stopped
 

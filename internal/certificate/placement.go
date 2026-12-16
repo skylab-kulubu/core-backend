@@ -42,12 +42,12 @@ type Rect struct {
 var LegacyImagePlacement = BackgroundPlacement{Fit: FitCover, X: 0.5, Y: 0.5, Scale: 1}
 
 // LegacyPDFPlacement is how a PDF background of a layout without a
-// placement is printed. Gotenberg 8.37 lays it under the page with pdfcpu
-// v0.15.0's watermark "scale:1" (relative): pdfcpu scales a source wider
-// than tall (or square) to the page's width and a taller one to the page's
-// height, and centres it (pkg/pdfcpu/model/watermark.go CalcBoundingBox
-// and LowerLeftCorner, anchor "c"). srcW and srcH are the PDF page's
-// visible box.
+// placement is printed: a source wider than tall (or square) is scaled to
+// the page's width, a taller one to the page's height, and centred. It is
+// what Gotenberg 8's watermark "scale:1" (relative) drew with pdfcpu
+// v0.15.0 (pkg/pdfcpu/model/watermark.go CalcBoundingBox and
+// LowerLeftCorner, anchor "c"); Gotenberg.PDFWithBackground draws the same
+// with Gotenberg 9's compose. srcW and srcH are the PDF page's visible box.
 func LegacyPDFPlacement(srcW, srcH float64) BackgroundPlacement {
 	if srcW >= srcH {
 		return BackgroundPlacement{Fit: FitWidth, X: 0.5, Y: 0.5, Scale: 1}

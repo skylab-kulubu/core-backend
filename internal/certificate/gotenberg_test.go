@@ -2,6 +2,7 @@ package certificate
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -52,93 +53,223 @@ func TestGotenbergPostsHTML(t *testing.T) {
 	}
 }
 
-func TestGotenbergUsesSinglePagePDFAsVectorBackground(t *testing.T) {
-	t.Parallel()
-	background := []byte("%PDF-1.7 vector background")
-	requests := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
-		switch r.URL.Path {
-		case "/forms/pdfengines/metadata/read":
-			if err := r.ParseMultipartForm(1 << 20); err != nil {
-				t.Fatal(err)
-			}
-			file, _, err := r.FormFile("files")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer file.Close()
-			got, _ := io.ReadAll(file)
-			if !bytes.Equal(got, background) {
-				t.Fatalf("background = %q", got)
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = io.WriteString(w, `{"background.pdf":{"PageCount":1,"MIMEType":"application/pdf"}}`)
-		case "/forms/chromium/convert/html":
-			if err := r.ParseMultipartForm(2 << 20); err != nil {
-				t.Fatal(err)
-			}
-			for key, want := range map[string]string{
-				"printBackground":     "true",
-				"omitBackground":      "true",
-				"preferCssPageSize":   "true",
-				"watermarkSource":     "pdf",
-				"watermarkExpression": "background.pdf",
-			} {
-				if got := r.FormValue(key); got != want {
-					t.Errorf("%s = %q, want %q", key, got, want)
-				}
-			}
-			file, header, err := r.FormFile("watermark")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer file.Close()
-			if header.Filename != "background.pdf" {
-				t.Fatalf("watermark filename = %q", header.Filename)
-			}
-			got, _ := io.ReadAll(file)
-			if !bytes.Equal(got, background) {
-				t.Fatalf("watermark = %q", got)
-			}
-			w.Header().Set("Content-Type", "application/pdf")
-			_, _ = w.Write([]byte("%PDF-1.7 composed"))
-		default:
-			t.Fatalf("unexpected path %s", r.URL.Path)
-		}
-	}))
-	t.Cleanup(srv.Close)
+// chromiumPage is what Chromium prints for a 1123 × 794 px page: its
+// MediaBox in plain text, rounded as Chromium rounds it.
+const chromiumPage = "%PDF-1.4\n3 0 obj\n<</Type /Page /MediaBox [0 0 841.91998 595.91998]>>\nendobj\n"
 
-	g := &Gotenberg{BaseURL: srv.URL, HTTP: srv.Client()}
-	pdf, err := g.PDFWithBackground(t.Context(), "<html>overlay</html>", background)
-	if err != nil {
-		t.Fatal(err)
+// backgroundServer is Gotenberg 9 on the two routes a PDF background takes:
+// Chromium prints the page transparent, then compose draws the background
+// and the page over it. It refuses Gotenberg 8's watermark fields as 9
+// does.
+type backgroundServer struct {
+	t             *testing.T
+	page          string // what Chromium prints
+	composeStatus int
+	mu            sync.Mutex
+	paths         []string
+	fields        map[string]string
+	files         map[string][]byte
+	order         []string
+}
+
+func (b *backgroundServer) handler(w http.ResponseWriter, r *http.Request) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := r.ParseMultipartForm(4 << 20); err != nil {
+		b.t.Fatal(err)
 	}
-	if string(pdf) != "%PDF-1.7 composed" || requests != 2 {
-		t.Fatalf("pdf=%q requests=%d", pdf, requests)
+	b.paths = append(b.paths, r.URL.Path)
+	switch r.URL.Path {
+	case "/forms/chromium/convert/html":
+		for _, gone := range []string{"watermarkSource", "watermarkExpression", "watermarkOptions", "generateTaggedPdf"} {
+			if _, sent := r.MultipartForm.Value[gone]; sent {
+				http.Error(w, "Invalid form data: form field '"+gone+"' is unknown to this route", http.StatusBadRequest)
+				return
+			}
+		}
+		if len(r.MultipartForm.File["watermark"]) > 0 {
+			http.Error(w, "Invalid form data: form field 'watermark' is unknown to this route", http.StatusBadRequest)
+			return
+		}
+		for key, want := range map[string]string{"printBackground": "true", "omitBackground": "true", "preferCssPageSize": "true"} {
+			if got := r.FormValue(key); got != want {
+				b.t.Errorf("%s = %q, want %q", key, got, want)
+			}
+		}
+		_, _ = io.WriteString(w, b.page)
+	case "/forms/pdf/compose":
+		if b.composeStatus != 0 {
+			http.Error(w, "compose", b.composeStatus)
+			return
+		}
+		b.fields = map[string]string{}
+		for k, v := range r.MultipartForm.Value {
+			b.fields[k] = v[0]
+		}
+		b.files = map[string][]byte{}
+		b.order = nil
+		for _, header := range r.MultipartForm.File["files"] {
+			f, err := header.Open()
+			if err != nil {
+				b.t.Fatal(err)
+			}
+			body, _ := io.ReadAll(f)
+			_ = f.Close()
+			b.files[header.Filename] = body
+			b.order = append(b.order, header.Filename)
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write([]byte("%PDF-1.7 composed"))
+	default:
+		http.Error(w, "Gotenberg 9 has no "+r.URL.Path, http.StatusNotFound)
 	}
 }
 
-func TestGotenbergRejectsMultiPagePDFBackground(t *testing.T) {
-	t.Parallel()
-	converted := false
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/forms/chromium/convert/html" {
-			converted = true
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"background.pdf":{"PageCount":2,"MIMEType":"application/pdf"}}`)
-	}))
+func newBackgroundServer(t *testing.T) (*backgroundServer, *Gotenberg) {
+	b := &backgroundServer{t: t, page: chromiumPage}
+	srv := httptest.NewServer(http.HandlerFunc(b.handler))
 	t.Cleanup(srv.Close)
+	return b, &Gotenberg{BaseURL: srv.URL, HTTP: srv.Client()}
+}
 
-	g := &Gotenberg{BaseURL: srv.URL, HTTP: srv.Client()}
-	_, err := g.PDFWithBackground(t.Context(), "<html>overlay</html>", []byte("%PDF-1.7 two pages"))
-	var refused *InvalidError
-	if !errors.As(err, &refused) || refused.Code != CodeBackgroundPDFPages {
-		t.Fatalf("multi-page PDF background: %v, want %s", err, CodeBackgroundPDFPages)
+type composed struct {
+	Source string  `json:"source"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Scale  float64 `json:"scale"`
+}
+
+// A one-page PDF background stays a vector under the page: the page is
+// printed transparent, then compose draws the background and, over it,
+// the printed page on a page of the printed page's size. The background
+// is scaled as Gotenberg 8's watermark "scale 1" did: to the page's width
+// when it is wider than tall or square, else to its height, centred.
+func TestGotenbergLaysThePDFBackgroundUnderThePage(t *testing.T) {
+	t.Parallel()
+	const w, h = 841.91998, 595.91998
+	for name, tc := range map[string]struct {
+		box  PDFPage
+		want composed
+	}{
+		// A placed copy has the layout's page: 1123 × 794 px.
+		"placed copy": {PDFPage{WidthPt: 842.25, HeightPt: 595.5}, composed{"background.pdf", 0, (h - 595.5*w/842.25) / 2, w / 842.25}},
+		// An A4 portrait PDF on a landscape page: to the height, centred.
+		"taller": {PDFPage{WidthPt: 595.276, HeightPt: 841.89}, composed{"background.pdf", (w - 595.276*h/841.89) / 2, 0, h / 841.89}},
+		// A square one: to the width; it reaches past the top and bottom.
+		"square": {PDFPage{WidthPt: 600, HeightPt: 600}, composed{"background.pdf", 0, (h - w) / 2, w / 600}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			server, g := newBackgroundServer(t)
+			background := []byte("%PDF-1.7 vector background")
+			pdf, err := g.PDFWithBackground(t.Context(), "<html>overlay</html>", background, tc.box)
+			if err != nil {
+				t.Fatal(err)
+			}
+			server.mu.Lock()
+			defer server.mu.Unlock()
+			if string(pdf) != "%PDF-1.7 composed" || strings.Join(server.paths, " ") != "/forms/chromium/convert/html /forms/pdf/compose" {
+				t.Fatalf("pdf=%q paths=%v", pdf, server.paths)
+			}
+			if !bytes.Equal(server.files["background.pdf"], background) || string(server.files["page.pdf"]) != chromiumPage {
+				t.Fatalf("files %v", server.order)
+			}
+			if server.fields["paperWidth"] != "841.91998pt" || server.fields["paperHeight"] != "595.91998pt" {
+				t.Fatalf("paper %v", server.fields)
+			}
+			var placements []composed
+			if err := json.Unmarshal([]byte(server.fields["placements"]), &placements); err != nil || len(placements) != 2 {
+				t.Fatalf("placements %q: %v", server.fields["placements"], err)
+			}
+			got := placements[0]
+			if got.Source != tc.want.Source || !near(got.X, tc.want.X, 1e-6) || !near(got.Y, tc.want.Y, 1e-6) || !near(got.Scale, tc.want.Scale, 1e-9) {
+				t.Fatalf("background placed %+v, want %+v", got, tc.want)
+			}
+			// The page goes over the background, as printed.
+			if placements[1] != (composed{Source: "page.pdf", Scale: 1}) {
+				t.Fatalf("page placed %+v", placements[1])
+			}
+		})
 	}
-	if converted {
-		t.Fatal("invalid background must not be rendered")
+}
+
+// What compose or Chromium answer is said by code: a background compose
+// cannot read is the template's, a 5xx is the renderer's (tried again), a
+// printed page without a size a render failure; a background that is no
+// PDF is refused before any call.
+func TestGotenbergPDFBackgroundErrors(t *testing.T) {
+	t.Parallel()
+	box := PDFPage{WidthPt: 842.25, HeightPt: 595.5}
+	for name, tc := range map[string]struct {
+		compose    int
+		page       string
+		background string
+		box        PDFPage
+		code       string
+		calls      int
+	}{
+		"compose refuses the background": {compose: http.StatusBadRequest, code: CodeBackgroundPDFUnreadable, calls: 2},
+		"compose is down":                {compose: http.StatusServiceUnavailable, code: CodeRendererUnavailable, calls: 2},
+		"a Gotenberg without compose":    {compose: http.StatusNotFound, code: CodeRendererUnavailable, calls: 2},
+		"a page without a size":          {page: "%PDF-1.4 no box", code: CodeRenderFailed, calls: 1},
+		"pages of two sizes":             {page: chromiumPage + "<</MediaBox [0 0 595.92 841.92]>>", code: CodeRenderFailed, calls: 1},
+		"not a PDF":                      {background: "GIF89a", code: CodeBackgroundPDFUnreadable},
+		"no box":                         {box: PDFPage{WidthPt: 0, HeightPt: 595.5}, code: CodeBackgroundPDFUnreadable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			server, g := newBackgroundServer(t)
+			server.composeStatus = tc.compose
+			if tc.page != "" {
+				server.page = tc.page
+			}
+			background, b := "%PDF-1.7 background", box
+			if tc.background != "" {
+				background = tc.background
+			}
+			if tc.box != (PDFPage{}) {
+				b = tc.box
+			}
+			_, err := g.PDFWithBackground(t.Context(), "<html>overlay</html>", []byte(background), b)
+			var refused *InvalidError
+			var unavailable *UnavailableError
+			switch {
+			case errors.As(err, &refused):
+				if refused.Code != tc.code {
+					t.Fatalf("code %s, want %s", refused.Code, tc.code)
+				}
+			case errors.As(err, &unavailable):
+				if unavailable.Code != tc.code {
+					t.Fatalf("code %s, want %s", unavailable.Code, tc.code)
+				}
+			default:
+				t.Fatalf("err %v, want %s", err, tc.code)
+			}
+			server.mu.Lock()
+			defer server.mu.Unlock()
+			if len(server.paths) != tc.calls {
+				t.Fatalf("calls %v", server.paths)
+			}
+		})
+	}
+}
+
+func TestPrintedPageSize(t *testing.T) {
+	t.Parallel()
+	for pdf, want := range map[string][2]float64{
+		chromiumPage: {841.91998, 595.91998},
+		"<</MediaBox[0 0 600 450]>> <</MediaBox [ 0 0 600 450 ]>>": {600, 450},
+		"<</MediaBox [10 20 610 470]>>":                            {600, 450},
+	} {
+		w, h, ok := printedPageSize([]byte(pdf))
+		if !ok || w != want[0] || h != want[1] {
+			t.Errorf("%q: %g × %g %v", pdf, w, h, ok)
+		}
+	}
+	for _, pdf := range []string{"%PDF-1.4", "<</MediaBox [0 0 0 450]>>", "<</MediaBox [0 0 600 450]>> <</MediaBox [0 0 450 600]>>"} {
+		if _, _, ok := printedPageSize([]byte(pdf)); ok {
+			t.Errorf("%q has a size", pdf)
+		}
 	}
 }
 
@@ -165,7 +296,7 @@ func TestGotenbergTaggedPDF(t *testing.T) {
 			return string(body)
 		}
 		body := read(0)
-		tagged[body] = r.FormValue("generateTaggedPdf")
+		tagged[body] = r.FormValue("nativeTaggedPdf")
 		for i, f := range files[1:] {
 			if f.Filename != "header.html" {
 				t.Fatalf("file %q", f.Filename)
@@ -186,7 +317,7 @@ func TestGotenbergTaggedPDF(t *testing.T) {
 		t.Fatal(err)
 	}
 	if tagged["<html>bilet</html>"] != "true" || tagged["<html>sertifika</html>"] != "" {
-		t.Fatalf("generateTaggedPdf %v", tagged)
+		t.Fatalf("nativeTaggedPdf %v", tagged)
 	}
 	// The ticket's page head goes as header.html; the others send none.
 	if len(headers) != 1 || headers["<html>bilet</html>"] != "<html>Sayfa <span class=\"pageNumber\"></span></html>" {
