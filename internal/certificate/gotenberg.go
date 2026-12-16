@@ -172,8 +172,10 @@ func (g *Gotenberg) compose(ctx context.Context, page, background []byte, width,
 		{"paperHeight", strconv.FormatFloat(height, 'f', -1, 64) + "pt"},
 		{"placements", string(placements)},
 		// compose writes a new PDF, which cannot keep a signature: without
-		// this Gotenberg refuses a signed background (400). Its visible
-		// appearance stays on the page; an unsigned PDF is not changed.
+		// this Gotenberg refuses a signed background (400). compose draws
+		// only the background's page content, none of its annotations (a
+		// signature box's appearance, form fields, links, comments), as
+		// Gotenberg 8's watermark did; an unsigned PDF is not changed.
 		{"dropSignatures", "true"},
 	} {
 		if err := w.WriteField(field[0], field[1]); err != nil {
