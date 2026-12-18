@@ -766,6 +766,7 @@ func TestApplyDoesNotRecordMalformedLifecycleStructuralContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{
+		"migrations/20261219020000_account_erasure_events.down.sql",
 		"migrations/20260927100000_account_deletion_media.down.sql",
 		"migrations/20260920130000_account_self_delete_intake.down.sql",
 	} {
@@ -1155,6 +1156,7 @@ func undoAccountLifecycleDependents(t *testing.T, pool *pgxpool.Pool) {
 		t.Fatalf("form respondents identity trigger: %v", err)
 	}
 	for _, name := range []string{
+		"migrations/20261219020000_account_erasure_events.down.sql",
 		"migrations/20261128120000_door_write_record.down.sql",
 		"migrations/20261127183000_certificate_fonts.down.sql",
 		"migrations/20261126151000_event_co_organizers.down.sql",
