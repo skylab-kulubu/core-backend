@@ -21,7 +21,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
 # Alpine 3.22 on purpose (its ffmpeg 6.1, what CI's FFMPEG_IMAGE matches); the
 # digest pins the patch release, and the build takes the branch's security
 # fixes (busybox, openssl) that came after it.
-FROM alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 LABEL org.opencontainers.image.source="https://github.com/skylab-kulubu/core-backend" \
       org.opencontainers.image.description="core-backend video frame service (ffmpeg); internal network only"
 RUN apk upgrade --no-cache \
