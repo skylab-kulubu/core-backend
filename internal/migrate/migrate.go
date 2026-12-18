@@ -2658,6 +2658,16 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		WHERE to_regclass('public.mail_outbox') IS NOT NULL
 		  AND to_regclass('public.mail_outbox_waiting_key') IS NOT NULL
 		  AND to_regclass('public.mail_outbox_auto_finalized_key') IS NOT NULL`,
+	// The Event notification choices (docs/communication-preferences.md): the
+	// channel check takes 'push' and the category check scope 'event'.
+	20261219120000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.communication_preferences')
+			  AND ((conname = 'communication_preferences_channel_check' AND pg_get_constraintdef(oid) LIKE '%''push''%')
+				OR (conname = 'communication_preferences_category_check' AND pg_get_constraintdef(oid) LIKE '%''event''%'))
+		) = 2`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

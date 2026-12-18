@@ -63,7 +63,7 @@ func communicationPreferencePerson(c fiber.Ctx) (authn.Identity, error) {
 // Mine is GET /v1/users/me/communication-preferences: the Account center's screen.
 //
 //	@Summary		Kendi duyuru tercihlerini getir
-//	@Description	Hesap Merkezi'nin "İletişim tercihleri" ekranı: her kanalın ana anahtarı, kulüp geneli ve kişinin ekipleri (alt ekipler dahil) için duyuru ve haber anahtarları, takip ettiği öteki ekipler ve takip edilebilecek herkese açık ekipler. Her anahtar kanal başına verilir (bugün yalnız email). Ekip adları Keycloak'tan okunur; okunamazsa 503 (communication_preference_teams_unavailable, Retry-After). Servis hesabı 403 alır.
+//	@Description	Hesap Merkezi'nin "İletişim tercihleri" ekranı: her kanalın ana anahtarı, kulüp geneli ve kişinin ekipleri (alt ekipler dahil) için duyuru ve haber anahtarları, takip ettiği öteki ekipler ve takip edilebilecek herkese açık ekipler. Bunların her anahtarı channels'taki kanallar için verilir (bugün yalnız email). events etkinlik bildirimlerinin anahtarlarıdır: updates (bilet, değişiklik, iptal, görev) ve reminders (hatırlatma, geri bildirim) yalnız push, messages (düzenleyicinin mesajı) email ve push; hepsi kişi kapatana kadar açık. master.push telefona giden bütün bildirimleri kapatır; master.email yalnız duyuru ve haberi kapatır, etkinlik bildirimlerine dokunmaz. Ekip adları Keycloak'tan okunur; okunamazsa 503 (communication_preference_teams_unavailable, Retry-After). Servis hesabı 403 alır.
 //	@ID				getOwnCommunicationPreferences
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -108,9 +108,12 @@ type communicationPreferenceBody struct {
 // /v1/users/me/communication-preferences' body, for the document.
 type communicationPreferenceChange struct {
 	// Category is all (the master switch), club:<kind> or
-	// team:<groupId>:<kind>; kind is duyuru or haber.
+	// team:<groupId>:<kind>, kind duyuru or haber; or event:updates,
+	// event:reminders or event:messages.
 	Category string `json:"category" example:"club:duyuru"`
-	Channel  string `json:"channel" enums:"email"`
+	// Channel is email for all, club, team and event:messages; push for all
+	// and the event categories.
+	Channel string `json:"channel" enums:"email,push"`
 	// Enabled is true or false; null forgets the choice.
 	Enabled *bool `json:"enabled"`
 } //	@name	CommunicationPreferenceChange
@@ -138,7 +141,7 @@ type communicationPreferenceUpdate struct {
 // 200. It answers the new screen.
 //
 //	@Summary		Kendi duyuru tercihlerini değiştir
-//	@Description	Girişli kişinin anahtarlarını değiştirir ve yeni ekranı döner. items: kategori (all, club:<tür>, team:<grupId>:<tür>; tür duyuru ya da haber), kanal (email) ve enabled true, false ya da null (seçimi unut: anahtar üstteki ekipten ya da varsayılandan alır). En çok 200 değişiklik. tracking eski açılma ve tıklama takibi anahtarı: true ya da false olmalı, sonra yok sayılır (eski Hesap Merkezi için). İkisinden biri olmalı; bilinmeyen alan 400. Ekibi takip etmek (kişinin içinde olmadığı ekip) yalnız Üyelere açık. Silinmekte ya da silinmiş hesap 403. Servis hesabı 403 alır.
+//	@Description	Girişli kişinin anahtarlarını değiştirir ve yeni ekranı döner. items: kategori (all, club:<tür>, team:<grupId>:<tür>; tür duyuru ya da haber; ya da event:updates, event:reminders, event:messages), kanal (all, club, team ve event:messages için email; all ve event kategorileri için push; başka birleşim 400) ve enabled true, false ya da null (seçimi unut: anahtar üstteki ekipten ya da varsayılandan alır). En çok 200 değişiklik. tracking eski açılma ve tıklama takibi anahtarı: true ya da false olmalı, sonra yok sayılır (eski Hesap Merkezi için). İkisinden biri olmalı; bilinmeyen alan 400. Yalnız etkinlik bildirimleri ve push değişiyorsa ekipler okunamasa da yazılır; yanıt o zaman partial: true ile gelir ve ekip ve duyuru anahtarları boştur. Ekibi takip etmek (kişinin içinde olmadığı ekip) yalnız Üyelere açık. Silinmekte ya da silinmiş hesap 403. Servis hesabı 403 alır.
 //	@ID				updateOwnCommunicationPreferences
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -180,11 +183,7 @@ func (h *CommunicationPreferenceHandler) Update(c fiber.Ctx) error {
 		changes = append(changes, commpref.Change{Channel: commpref.ChannelEmail, Category: commpref.Tracking(), Enabled: &on})
 	}
 	for _, item := range body.Items {
-		category, err := commpref.ParseCategory(item.Category)
-		if err != nil {
-			return communicationPreferenceError(c, err)
-		}
-		channel, err := commpref.ParseChannel(item.Channel)
+		category, channel, err := commpref.ParseSwitch(item.Category, item.Channel)
 		if err != nil {
 			return communicationPreferenceError(c, err)
 		}

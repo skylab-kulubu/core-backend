@@ -4,15 +4,19 @@ A communication preference is a person's choice of which News (duyuru,
 haber) reaches them on which **channel**: the Duyuru tercihi of [ADR 0067](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0067-news-and-announcements-are-mailed-through-skymail-and-core-picks-the-audience.md)
 (`skylab-kulubu/e-skylab`), kept per channel so the one communication
 service (SkyNotify growing into e-mail, in-app inbox, push and SMS; the
-iletişim servisi decision, option B) reads one record. Today e-mail is the
-only channel.
+iletişim servisi decision, option B) reads one record. E-mail is News' only
+channel today.
+
+The same record keeps which notifications of their own Events a person gets
+on the phone: [Event notifications](#event-notifications). They are not News,
+and none of the rules on News below is theirs.
 
 It is not a contact consent ([`contact-consents.md`](contact-consents.md)).
 Member News needs no consent box: club-wide News and a
 person's own teams are on until they turn them off, and every such mail
 carries a one-click link that turns its own categories off.
 
-**Transactional messages never read it**, on any channel: sign-in codes,
+**Transactional mail never reads it**: sign-in codes,
 tickets, certificates, team membership, Mail onayı and contact consent
 confirmations go whatever the preferences say. Only News sends (the News
 audience, [`news-audience.md`](news-audience.md)) and, since [ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md), every
@@ -28,8 +32,9 @@ click tracking switch lives in the same table ([Tracking](#tracking)).
 
 | Channel | State |
 |---|---|
-| `email` | the only one today (the table's CHECK and `commpref.Channels`) |
-| `inbox`, `push`, `sms` | not yet: each joins by widening the CHECK and the list together, when it ships |
+| `email` | News' only one today (the table's CHECKs and `commpref.Channels`), and the organizers' messages' |
+| `push` | the Event notifications and its master switch ([Event notifications](#event-notifications)); no News goes on it |
+| `inbox`, `sms` | not yet: each joins by widening the CHECKs and the list together, when it ships |
 
 Every switch below exists once per channel, the master switch included
 ("no push at all" is a different switch from "no e-mail at all"). The same
@@ -50,9 +55,51 @@ A team is a Group `teammail.TeamOf` calls a team's own Group: at least
 `/UYELER/<area>/<team>`, not a leader subgroup (`LIDERLER`,
 `KOORDINATORLER`), not under a Privileged root.
 
+## Event notifications
+
+What the Events a person has to do with tell them: their own switches, beside
+the News ones, with their own channels.
+
+| Category | Which notifications | `email` | `push` |
+|---|---|---|---|
+| `event:updates` | the Ticket, its cancellation, a place off the waiting list, a changed, cancelled or reinstated Event, door duty, Co-organizers | no switch: the mail always goes | yes |
+| `event:reminders` | the Event's reminder, the feedback request and its reminder | no switch: the mail always goes | yes |
+| `event:messages` | what the Event's organizers write to its Ticket holders | yes | yes |
+
+- **On until turned off**, for everyone with an account, a Member or not. A row
+  is only a person's own choice.
+- **Master switches.** `all` on `push` turns every push off; the choices stay
+  and are back when it is on again. `all` on `email` is News' and turns no
+  Event notification off, an organizer's message neither.
+- **The inbox has no switch:** what is sent is always there.
+- **No Keycloak read:** no team or membership decides them. A `PUT` of these
+  switches alone (push's master switch included) is written while Keycloak does
+  not answer; the answer is then `200` with `"partial": true`: `events`,
+  `master.push` and `tracking` are read, the teams and the News switches are
+  empty. A `PUT` with a News item beside them needs the team tree as before and
+  writes all or nothing.
+- A combination the table does not have (`event:updates` on `email`, a News
+  category on `push`) is `400 communication_preference_invalid`; the database's
+  checks refuse it too.
+- No unsubscribe link, News audience or recipient question takes these
+  categories or `push`.
+
+**For a send** (`commpref.Service.EventChannels`): the channels each of up to
+1000 people lets a kind reach them on, read in one query; who has no row gets
+every channel, and `email` is always there for a kind without an e-mail switch.
+It works without `COMMUNICATION_PREFERENCE_KEY`. When it cannot be read there is
+no answer: the caller tries the notification again later, it never assumes one.
+No send reads it yet, so today these switches are kept and change nothing that
+is sent.
+
+Migration `20261219120000_event_notification_preferences` widens the table's two
+checks. The release before reads the new rows and passes over them (its screen,
+audience and links are the same with and without them), so an image rollback
+needs nothing. The down migration refuses while a person has such a choice.
+
 ## Values
 
-Only a person's explicit choices are rows. The value of a category on a
+Only a person's explicit choices are rows. The value of a News category on a
 channel is, computed on the Keycloak team tree of the moment and from that
 channel's choices only:
 
@@ -99,7 +146,8 @@ team shows within that minute. The daily cleanups read Keycloak afresh.
 `communication_preferences(user_id, channel, scope, group_id, news_kind, enabled, source, updated_at)`,
 one row per `(user_id, channel, scope, group_id, news_kind)` (a unique
 constraint with `NULLS NOT DISTINCT`: the master switch and club rows have
-NULLs).
+NULLs). An Event notification's row is `scope` `event`, its kind (`updates`,
+`reminders`, `messages`) in `news_kind`.
 `source` is where the choice was made: `account_center`,
 `unsubscribe_link` or `admin` (no route writes `admin` yet). No address, no
 name. `user_id` is the Keycloak subject; it needs no core `users` row (a
@@ -173,7 +221,8 @@ No sudo mode. A service account's token is refused (`403`).
   ```json
   {
     "channels": ["email"],
-    "master": {"email": Cell},
+    "master": {"email": Cell, "push": Cell},
+    "events": {"updates": {"push": Cell}, "reminders": {"push": Cell}, "messages": {"email": Cell, "push": Cell}},
     "club": {"duyuru": {"email": Cell}, "haber": {"email": Cell}},
     "teams": [TeamRow],
     "following": [TeamRow],
@@ -181,8 +230,11 @@ No sudo mode. A service account's token is refused (`403`).
   }
   ```
 
-  - Every switch is an object with one `Cell` per channel of `channels`,
+  - Every News switch is an object with one `Cell` per channel of `channels`,
     so the screen can show categories times channels; today only `email`.
+    `channels` is News' list: `master.push` and the keys of each `events` switch
+    are there whatever it says ([Event notifications](#event-notifications)). A
+    client passes over a channel or a key it does not know.
   - `Cell` is `{"explicit": true|false|null, "enabled", "origin", "from"?, "effective"}`:
     `explicit` the person's own choice on this switch (null: none),
     `enabled` the switch's value without the channel's master switch (what
@@ -209,7 +261,10 @@ No sudo mode. A service account's token is refused (`403`).
   (0 to 200 items, each category and channel once, with `tracking` on top
   of the 200; `items`, `tracking` or both) → `200` and the new screen. `tracking` is the open and click
   tracking switch ([Tracking](#tracking)): only `true` or `false`, no
-  `null`; `"tracking"` is no category of `items`. `null` forgets the choice (back to what it inherits or its
+  `null`; `"tracking"` is no category of `items`. An Event notification's
+  item has the same form:
+  `{"category": "event:messages", "channel": "push", "enabled": false}`.
+  `null` forgets the choice (back to what it inherits or its
   default; "unfollow", "reset"). `channel` and `enabled` must be present; a
   channel core does not keep yet is `400`. Turning a team on **or off**
   needs the person to see it: they are in it, or it is listed (Karar D7,

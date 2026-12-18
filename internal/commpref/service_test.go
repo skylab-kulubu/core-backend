@@ -96,7 +96,7 @@ func TestScreenDefaults(t *testing.T) {
 	if !weblab.Member || !weblab.Kinds.Duyuru[ChannelEmail].Effective || weblab.DisplayName != "Web Geliştirme" ||
 		!front.Member || !front.Kinds.Haber[ChannelEmail].Effective ||
 		back.Member || !back.Kinds.Duyuru[ChannelEmail].Effective || back.Kinds.Duyuru[ChannelEmail].Origin != OriginDefault ||
-		back.Kinds.Duyuru[ChannelEmail].From != "g-weblab" || len(back.Kinds.Duyuru) != 1 || len(s.Master) != 1 ||
+		back.Kinds.Duyuru[ChannelEmail].From != "g-weblab" || len(back.Kinds.Duyuru) != 1 ||
 		len(s.Channels) != 1 || s.Channels[0] != ChannelEmail {
 		t.Fatalf("weblab=%+v front=%+v back=%+v", weblab, front, back)
 	}

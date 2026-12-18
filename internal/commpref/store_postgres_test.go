@@ -147,3 +147,73 @@ func TestStores(t *testing.T) {
 		t.Fatalf("erase: %d %v", n, err)
 	}
 }
+
+// The Event notifications' choices on the table: every switch keeps its row
+// beside the News ones, a combination outside them is refused by the table
+// too, the read for a send takes everyone in one query, and erasure deletes
+// the rows.
+func TestEventChoicesOnTheTable(t *testing.T) {
+	pool := testpostgres.Start(t)
+	ctx := context.Background()
+	if err := migrate.Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	store := commpref.NewPostgresStore(pool)
+	svc := commpref.NewService(commpref.Config{}, store, nil, nil)
+	person, silent := uuid.New(), uuid.New()
+	apply := func(ch commpref.Channel, c commpref.Category, enabled *bool) error {
+		return store.Apply(ctx, person, []commpref.Change{{Channel: ch, Category: c, Enabled: enabled}}, commpref.SourceAccountCenter, time.Now())
+	}
+	switches := []struct {
+		ch commpref.Channel
+		c  commpref.Category
+	}{
+		{commpref.ChannelEmail, commpref.Master()}, {commpref.ChannelPush, commpref.Master()},
+		{commpref.ChannelPush, commpref.Event(commpref.KindUpdates)}, {commpref.ChannelPush, commpref.Event(commpref.KindReminders)},
+		{commpref.ChannelPush, commpref.Event(commpref.KindMessages)}, {commpref.ChannelEmail, commpref.Event(commpref.KindMessages)},
+	}
+	for _, s := range switches {
+		for range 2 {
+			if err := apply(s.ch, s.c, on(false)); err != nil {
+				t.Fatalf("%s on %s: %v", s.c, s.ch, err)
+			}
+		}
+	}
+	rows, err := store.List(ctx, person)
+	if err != nil || len(rows) != len(switches) {
+		t.Fatalf("rows %+v %v", rows, err)
+	}
+	for _, refused := range []struct {
+		ch commpref.Channel
+		c  commpref.Category
+	}{
+		{commpref.ChannelEmail, commpref.Event(commpref.KindUpdates)}, {commpref.ChannelEmail, commpref.Event(commpref.KindReminders)},
+		{commpref.ChannelPush, commpref.Club(commpref.KindNews)}, {commpref.ChannelPush, commpref.Team("g-weblab", commpref.KindNews)},
+		{commpref.ChannelPush, commpref.Event(commpref.KindNews)}, {"sms", commpref.Master()},
+	} {
+		if err := apply(refused.ch, refused.c, on(false)); err == nil {
+			t.Errorf("the table takes %s on %s", refused.c, refused.ch)
+		}
+	}
+
+	// Push's master switch back on leaves the three choices; the messages'
+	// e-mail is forgotten.
+	if err := apply(commpref.ChannelPush, commpref.Master(), on(true)); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(commpref.ChannelEmail, commpref.Event(commpref.KindMessages), nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.EventChannels(ctx, commpref.KindMessages, []uuid.UUID{person, silent})
+	if err != nil || !slices.Equal(got[person], []commpref.Channel{commpref.ChannelEmail}) ||
+		!slices.Equal(got[silent], []commpref.Channel{commpref.ChannelEmail, commpref.ChannelPush}) {
+		t.Fatalf("channels %v %v", got, err)
+	}
+
+	if n, err := store.EraseSubject(ctx, person); err != nil || n != int64(len(switches)-1) {
+		t.Fatalf("erased %d %v", n, err)
+	}
+	if got, err := svc.EventChannels(ctx, commpref.KindUpdates, []uuid.UUID{person}); err != nil || len(got[person]) != 2 {
+		t.Fatalf("after erasure %v %v", got, err)
+	}
+}
