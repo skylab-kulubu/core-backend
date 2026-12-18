@@ -34,7 +34,7 @@ services:
   # The dedicated account-access Redis exactly as deploy/account-access-redis ships it: mTLS only,
   # ACL users, noeviction, AOF appendfsync always. The same pinned image.
   account-access-redis:
-    image: redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
+    image: redis:7.4.12-alpine3.22@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     command: ["redis-server", "/etc/redis/account-access.conf"]
     volumes:
       - account_access_redis_data:/data
@@ -45,7 +45,7 @@ services:
 
   # CMS's own cache Redis (drafts). Not the account-access Redis.
   cms-redis:
-    image: redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
+    image: redis:7.4.12-alpine3.22@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     mem_limit: 64m
     logging: *logging
@@ -169,14 +169,18 @@ services:
       ACCOUNT_ERASURE_CLIENT_SECRET: ${ACCOUNT_ERASURE_CLIENT_SECRET}
       ACCOUNT_ERASURE_ALERT_AFTER: 480h
       PERIODIC_DESTRUCTION_INTERVAL: 2160h
-      # Media objects go to media-store as they go to R2 in production. MEDIA_SERVICE_CLIENTS
-      # names a CMS client only so that cms_image opens for upload (docs/media-lifecycle.md):
-      # scenario 1's person uploads club content with their own token. Nothing attaches it.
+      # Media objects go to media-store as they go to R2 in production. Scenario 1's person
+      # uploads club content (cms_image) with their own token; nothing attaches it.
+      # MEDIA_SERVICE_CLIENTS names a CMS client, as once the CMS attaches its images, so the
+      # image gets its 24-hour expiry. cms_image is open without one too
+      # (docs/media-lifecycle.md).
       R2_ENDPOINT: http://media-store:3900
       R2_BUCKET: harness-media
       R2_ACCESS_KEY: ${MEDIA_STORE_ACCESS_KEY}
       R2_SECRET_KEY: ${MEDIA_STORE_SECRET_KEY}
       MEDIA_SERVICE_CLIENTS: forms:forms,cms:skycms
+      # Who may upload a cms_image: the persons hold cms:access on this client (provision.sh).
+      CMS_SITES: '[{"clientId":"harness-cms","name":"Harness","url":"https://site.harness.invalid"}]'
     volumes:
       - *harness-ca
       - ${HARNESS_STATE}/pki/clients/core-writer.crt:/harness/redis/client.crt:ro

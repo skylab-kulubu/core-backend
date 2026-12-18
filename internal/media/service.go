@@ -107,6 +107,17 @@ type service struct {
 	coSeats CoOrganizerSeats
 	// newsAuthors tells who writes News now (NewsAuthors); nil is nobody.
 	newsAuthors NewsAuthors
+	// cmsEditors tells who edits a site in the CMS (CMSEditors); nil is not
+	// knowing.
+	cmsEditors CMSEditors
+}
+
+// CMSEditors tells whether p edits some site in the CMS: holds cms:access on
+// one of the configured Site clients (editablesites), read from Keycloak
+// with the request's context: the upload rule authz.MediaUploaderCMSEditor.
+// An error is not knowing, never a no.
+type CMSEditors interface {
+	CMSEditor(ctx context.Context, p authz.Principal) (bool, error)
 }
 
 // NewsAuthors tells whether p writes News now (the News service): the
@@ -165,6 +176,10 @@ type ServiceOptions struct {
 	// NewsAuthors decides the News purposes' upload rule
 	// (authz.MediaUploaderNewsAuthor); nil refuses them to everyone.
 	NewsAuthors NewsAuthors
+	// CMSEditors decides a CMS image's upload rule
+	// (authz.MediaUploaderCMSEditor); nil refuses it to everyone
+	// (ErrCMSEditorsUnknown).
+	CMSEditors CMSEditors
 }
 
 // PrivateMedia is what private Media needs (docs/media-lifecycle.md).
@@ -208,7 +223,7 @@ func NewServiceWithOptions(media Store, blobs BlobStore, az authz.Authorizer, pu
 		media: media, blobs: blobs, objects: objects, authz: az, addresses: addresses, uploadStagingGrace: grace,
 		decoding: decoding, serviceProducts: options.ServiceProducts, private: options.Private,
 		direct: options.Direct, scans: options.Scans, coSeats: options.CoOrganizerSeats,
-		newsAuthors: options.NewsAuthors,
+		newsAuthors: options.NewsAuthors, cmsEditors: options.CMSEditors,
 	}
 }
 
@@ -290,6 +305,19 @@ func (s *service) purposeRefusal(ctx context.Context, p authz.Principal, purpose
 		resource.NewsAuthor = true
 		allowed = s.authz.Allow(p, resource, authz.Upload)
 	}
+	// Who edits a site is read from Keycloak too: asked only of a person,
+	// for a CMS purpose.
+	if !allowed && purpose.Uploader == authz.MediaUploaderCMSEditor && !p.ServiceAccount && p.Product == "" {
+		if s.cmsEditors == nil {
+			return &PurposeRefusal{Err: ErrCMSEditorsUnknown, Purpose: purpose.Name}
+		}
+		editor, err := s.cmsEditors.CMSEditor(ctx, p)
+		if err != nil {
+			return &PurposeRefusal{Err: ErrCMSEditorsUnknown, Purpose: purpose.Name}
+		}
+		resource.CMSEditor = editor
+		allowed = s.authz.Allow(p, resource, authz.Upload)
+	}
 	if !allowed {
 		return &PurposeRefusal{Err: ErrPurposeForbidden, Purpose: purpose.Name}
 	}
@@ -316,7 +344,7 @@ func (s *service) purposeRefusal(ctx context.Context, p authz.Principal, purpose
 		// Encrypting a large file after its Direct upload is not built yet.
 		return &PurposeRefusal{Err: ErrDirectUploadPrivate, Purpose: purpose.Name}
 	}
-	if !s.attachable(purpose) {
+	if !s.attachable(purpose) && !purpose.KeepUntilAttachable {
 		return &PurposeRefusal{Err: ErrPurposeNotAvailable, Purpose: purpose.Name}
 	}
 	if purpose.Scan && s.scans == nil {
@@ -422,7 +450,7 @@ func (s *service) upload(ctx context.Context, p authz.Principal, purpose Purpose
 		Status:              initialStatus(purpose),
 		Visibility:          purpose.Visibility,
 		Encryption:          encryption,
-		ExpiresAt:           pendingExpiry(purpose, time.Now().UTC()),
+		ExpiresAt:           s.pendingExpiry(purpose, time.Now().UTC()),
 		Key:                 key,
 		CoverColors:         colors,
 		CoverColorsComputed: colorsComputed,
@@ -541,6 +569,16 @@ func (s *service) coverColors(data []byte) ([]string, bool) {
 // Media nothing can attach would only wait for its expiry.
 func (s *service) attachable(purpose Purpose) bool {
 	return purpose.Attach == AttachCore || (purpose.Service != "" && slices.Contains(s.serviceProducts, purpose.Service))
+}
+
+// pendingExpiry is pendingExpiry of the purpose on this side: none while
+// nothing can attach a purpose core keeps until then
+// (Purpose.KeepUntilAttachable).
+func (s *service) pendingExpiry(purpose Purpose, now time.Time) *time.Time {
+	if purpose.KeepUntilAttachable && !s.attachable(purpose) {
+		return nil
+	}
+	return pendingExpiry(purpose, now)
 }
 
 // pendingExpiry is when a Media of the purpose uploaded at now is purged if
@@ -796,7 +834,7 @@ func (s *service) Restore(ctx context.Context, p authz.Principal, id uuid.UUID) 
 		// Restore left the Media with no expiry; its purpose's window starts
 		// again now. Should this step fail, the Media is only kept longer.
 		purpose, _ := s.addresses.Catalogue.Lookup(m.Purpose)
-		if err := s.media.ExpireUnattachedAt(ctx, id, pendingExpiry(purpose, time.Now().UTC())); err != nil {
+		if err := s.media.ExpireUnattachedAt(ctx, id, s.pendingExpiry(purpose, time.Now().UTC())); err != nil {
 			return Media{}, err
 		}
 	}

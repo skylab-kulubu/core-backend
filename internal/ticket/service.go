@@ -28,6 +28,9 @@ type Service interface {
 	ApplyJoining(ctx context.Context, p authz.Principal, eventID uuid.UUID, joinWaitlist bool) (Ticket, error)
 	ApplyForOther(ctx context.Context, p authz.Principal, eventID, userID uuid.UUID) (Ticket, error)
 	ListAssignableUsers(ctx context.Context, p authz.Principal, eventID uuid.UUID, query string) ([]PersonSummary, error)
+	// ListDoorStaff is the Event's door staff with their names and
+	// pictures, for who may assign them (door_staff_people.go).
+	ListDoorStaff(ctx context.Context, p authz.Principal, eventID uuid.UUID) ([]DoorStaffMember, error)
 	ListDoorEvents(ctx context.Context, p authz.Principal) ([]event.Resource, error)
 	SearchDoorAttendees(ctx context.Context, p authz.Principal, eventID uuid.UUID, query string) ([]DoorAttendee, error)
 	ApplyGuest(ctx context.Context, p authz.Principal, eventID uuid.UUID, g GuestInfo) (GuestApplication, error)
@@ -1733,16 +1736,17 @@ func (s *service) checkInMemberByEmail(ctx context.Context, sessionID, eventID u
 }
 
 // registrationLink is where to register for ev while it takes
-// registrations: its form, else its external registration link; "" once
-// registration has closed.
+// registrations: its external registration link, else its form, the order
+// every "Kayıt ol" follows (docs/attendee-import.md); "" once registration
+// has closed.
 func registrationLink(ev event.Event) string {
 	if !ev.RegistrationOpen {
 		return ""
 	}
-	if ev.FormURL != "" {
-		return ev.FormURL
+	if ev.ExternalRegistrationURL != "" {
+		return ev.ExternalRegistrationURL
 	}
-	return ev.ExternalRegistrationURL
+	return ev.FormURL
 }
 
 // admitDoorQR applies a self check-in mode (GUEST_SELF_CHECKIN_MODE for

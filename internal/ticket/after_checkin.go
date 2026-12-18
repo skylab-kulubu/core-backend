@@ -53,6 +53,10 @@ func (a *afterCheckIn) ListAssignableUsers(ctx context.Context, p authz.Principa
 	return a.inner.ListAssignableUsers(ctx, p, eventID, query)
 }
 
+func (a *afterCheckIn) ListDoorStaff(ctx context.Context, p authz.Principal, eventID uuid.UUID) ([]DoorStaffMember, error) {
+	return a.inner.ListDoorStaff(ctx, p, eventID)
+}
+
 func (a *afterCheckIn) ListDoorEvents(ctx context.Context, p authz.Principal) ([]event.Resource, error) {
 	return a.inner.ListDoorEvents(ctx, p)
 }

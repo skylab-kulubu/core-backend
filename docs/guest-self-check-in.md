@@ -125,7 +125,7 @@ e-mail is, and it is bounded as a guest's is.
 | 403 | `door_qr_invalid` | not a door QR of this Session and Event (forged, another key, garbled, over 1 KB) |
 | 403 | `door_qr_expired` | past `expiresAt`: scan the screen again |
 | 403 | `door_qr_used_up` | this token has let `DOOR_QR_MAX_USES` guests in: scan the screen again |
-| 404 | `guest_ticket_not_found` | no Ticket for this e-mail or key on the Session's Event. While the Event takes registrations the body carries `registrationUrl`: its form (`formUrl`), else its external registration link; the page shows it. Closed registration, no field |
+| 404 | `guest_ticket_not_found` | no Ticket for this e-mail or key on the Session's Event. While the Event takes registrations the body carries `registrationUrl`: its external registration link (`externalRegistrationUrl`), else its form (`formUrl`), as every "Kayıt ol" ([attendee-import.md](attendee-import.md)); the page shows it. Closed registration, no field |
 | 404 | | no such Session |
 | 409 | `already_checked_in` | already checked in to this Session |
 | 409 | `ticket_cancelled`, `ticket_waitlisted` | the Ticket found is cancelled or on the waiting list (docs/ticket-cancellation.md) |

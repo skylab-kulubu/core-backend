@@ -106,6 +106,7 @@ func (h *AppsHandler) Assignments(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"groups:manage yok ya da Keycloak yönetim rolü (keycloak_admin_role)"
 //	@Failure		404	{object}	openapi.Problem	"Uygulama, grup ya da kişi yok"
 //	@Failure		409	{object}	openapi.Problem	"Rol bu hedefe verilemez (role_placement)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/apps/{clientId}/assignments [post]
 func (h *AppsHandler) Assign(c fiber.Ctx) error {
@@ -146,6 +147,7 @@ func (h *AppsHandler) Assign(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Uygulama, grup ya da kişi yok, ya da hedef rolü doğrudan taşımıyor (not_assigned)"
 //	@Failure		409	{object}	openapi.Problem	"Rol bu hedeften panelde alınamaz (role_placement)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/apps/{clientId}/assignments [delete]
 func (h *AppsHandler) Unassign(c fiber.Ctx) error {

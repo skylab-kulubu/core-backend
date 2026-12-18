@@ -46,7 +46,7 @@ func newMediaDatabase(t *testing.T) mediaDatabase {
 		// Skyforms and the CMS both have a service client here, so their
 		// purposes can be uploaded and attached.
 		svc: media.NewServiceWithOptions(store, blobs, authz.NewAuthorizer(authz.DefaultPolicy()), "",
-			media.ServiceOptions{ServiceProducts: authz.ServiceProducts}),
+			media.ServiceOptions{ServiceProducts: authz.ServiceProducts, CMSEditors: everyoneEditsASite{}}),
 		organizer: authz.Principal{ID: organizer.String(), Groups: []string{"/UYELER/YK"}},
 	}
 }

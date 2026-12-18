@@ -241,7 +241,7 @@ func TestGroupOverageMetricsAreServed(t *testing.T) {
 	if got := e.createEvent(t, e.markedToken(t), "WEBLAB"); got.status != fiber.StatusCreated {
 		t.Fatalf("status %d body %v", got.status, got.body)
 	}
-	resp, err := e.app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
+	resp, err := testFromInside(e.app, httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -68,9 +68,11 @@ type Renderer interface {
 }
 
 // PDFBackgroundRenderer preserves a one-page PDF as the vector background and
-// renders the editable SKY LAB layout as an overlay on top of it.
+// renders the editable SKY LAB layout as an overlay on top of it. box is the
+// background's page in pt as a viewer shows it; the renderer scales it to
+// the page as Gotenberg.PDFWithBackground says.
 type PDFBackgroundRenderer interface {
-	PDFWithBackground(ctx context.Context, html string, background []byte) ([]byte, error)
+	PDFWithBackground(ctx context.Context, html string, background []byte, box PDFPage) ([]byte, error)
 }
 
 type Mailer interface {

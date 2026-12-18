@@ -243,6 +243,7 @@ func TestCatalogue_NoPrivatePurposeAcceptsSVG(t *testing.T) {
 	data := reviewedCatalogueWith(t, func(purposes purposeEntries) {
 		purposes["cms_image"]["visibility"] = "private"
 		purposes["cms_image"]["encrypted"] = true
+		delete(purposes["cms_image"], "keep_until_attachable")
 		purposes["cms_image"]["types"] = []any{"image/svg+xml"}
 	})
 	if _, err := media.ParseCatalogue(data); !errors.Is(err, media.ErrCeilingSVG) {
@@ -373,6 +374,8 @@ func TestCatalogue_RefusesMalformedEntries(t *testing.T) {
 		"role of another service": func(p purposeEntries) { p["cms_image"]["service"] = "forms" },
 		"no CMS image":            func(p purposeEntries) { delete(p, "cms_image") },
 		"no Answer file":          func(p purposeEntries) { delete(p, "answer_file") },
+		"private kept unattached": func(p purposeEntries) { p["answer_file"]["keep_until_attachable"] = true },
+		"core kept unattached":    func(p purposeEntries) { p["event_cover"]["keep_until_attachable"] = true },
 		"unreadable pending TTL":  func(p purposeEntries) { p["cms_file"]["pending_ttl"] = "tomorrow" },
 		"pending that never ends": func(p purposeEntries) { p["cms_file"]["pending_ttl"] = "none" },
 		"variant above the image": func(p purposeEntries) {

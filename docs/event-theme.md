@@ -77,7 +77,7 @@ picture. What Gotenberg receives for a long ARTLAB ticket with the largest
 poster and a map stays under 640 KB (`TestArtlabDocumentSize`); the PDF
 embeds the images as they are and the fonts' used glyphs only (a full
 two-page ARTLAB sample with the poster and a map measured 261 KB with
-Chromium 153, Gotenberg 8.37.0 runs Chromium 152; under the ticket's
+Chromium 153, Gotenberg 9.14.0 runs Chromium 156; under the ticket's
 512 KB budget and well under the mail attachment's 2 MB).
 
 ## Mails
@@ -88,7 +88,7 @@ none; SkyNotify renders with `missingkey=error`):
 | Variable | Value |
 |---|---|
 | `Theme` | the theme's key, `""` for Kurumsal |
-| `EventBannerUrl` | the Event's poster: its own ticket image's page size (`media.SizePage`, 1200 pixels on the longer side, the original's format) or its original when it is smaller, an https JPEG or PNG; `""` without an "Ayrı görsel", for a cover region, an image that cannot be served, of another format, or an address that is not https |
+| `EventBannerUrl` | the Event's poster: its own ticket image's page size (`media.SizePage`, 1200 pixels on the longer side; a JPEG unless the picture has transparency) or its original when it is smaller, an https JPEG or PNG; `""` without an "Ayrı görsel", for a cover region, an image that cannot be served, of another format, or an address that is not https |
 
 The mails: `event.ticket-created`, `event.waitlist-joined`,
 `event.waitlist-promoted`, `event.ticket-cancelled`, `event.reminder`,

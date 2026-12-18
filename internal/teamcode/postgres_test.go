@@ -65,8 +65,11 @@ func TestPostgresLedgerHeld(t *testing.T) {
 	exec(t, pool, `INSERT INTO retired_team_codes (code, reason) VALUES ('OLDTEAM', 'seeded')`)
 	// An Event's Co-organizer team names its code too (docs/co-organizers.md).
 	exec(t, pool, `INSERT INTO event_co_organizers (event_id, team_code, management, visibility) VALUES ($1, 'CoTeam', 'leaders', 'helper')`, event)
+	// A team's certificate font names its code too; the club's ('') none.
+	fontMedia(t, pool, "FontTeam")
+	fontMedia(t, pool, "")
 
-	for _, code := range []string{"EVENTTEAM", "eventteam", "CERTTEAM", "TEMPLATETEAM", "BOUNDTEAM", "OLDTEAM", "oldteam", "COTEAM"} {
+	for _, code := range []string{"EVENTTEAM", "eventteam", "CERTTEAM", "TEMPLATETEAM", "BOUNDTEAM", "OLDTEAM", "oldteam", "COTEAM", "FONTTEAM"} {
 		if !held(t, ledger, code) {
 			t.Errorf("%s is not held", code)
 		}
@@ -75,6 +78,14 @@ func TestPostgresLedgerHeld(t *testing.T) {
 		if held(t, ledger, code) {
 			t.Errorf("%s is held", code)
 		}
+	}
+	// A record's code and the code asked for compare blanks aside.
+	exec(t, pool, `INSERT INTO events (id, name, location, owner_team) VALUES ($1, 'Pad', 'YTÜ', ' PADTEAM ')`, uuid.New())
+	if !held(t, ledger, "PADTEAM") || !held(t, ledger, " padteam") {
+		t.Error("a code with blanks around it in a record is not held")
+	}
+	if got := references(t, ledger, "padteam "); !slices.Equal(got, []string{teamcode.RecordEvent}) {
+		t.Errorf("References(padteam) = %v", got)
 	}
 	// References names the kinds of record that hold a code, never a
 	// record's id, and leaves retired codes out.
@@ -85,6 +96,7 @@ func TestPostgresLedgerHeld(t *testing.T) {
 		"TEMPLATETEAM": {teamcode.RecordEvent, teamcode.RecordCertificateTemplate},
 		"BOUNDTEAM":    {teamcode.RecordTemplateBinding},
 		"coteam":       {teamcode.RecordEventCoOrganizer},
+		"fontteam":     {teamcode.RecordCertificateFont},
 		"OLDTEAM":      nil,
 		"EVENTSCOPE":   nil,
 	} {
@@ -92,6 +104,17 @@ func TestPostgresLedgerHeld(t *testing.T) {
 			t.Errorf("References(%s) = %v, want %v", code, got, want)
 		}
 	}
+}
+
+// fontMedia puts a certificate font of team (with its WOFF2 Media) in the
+// database.
+func fontMedia(t *testing.T, pool *pgxpool.Pool, team string) {
+	t.Helper()
+	media := uuid.New()
+	exec(t, pool, `INSERT INTO media (id, file_name, file_type, file_url, file_size, kind, purpose, status)
+		VALUES ($1, 'f.woff2', 'font/woff2', $2, 8, 'FILE', 'certificate_font', 'pending')`, media, "files/"+media.String())
+	exec(t, pool, `INSERT INTO certificate_fonts (id, owner_team, family, weight, style, media_id) VALUES ($1, $2, 'Inter', 700, 'normal', $3)`,
+		uuid.New(), team, media)
 }
 
 func references(t *testing.T, ledger teamcode.Ledger, code string) []string {
@@ -105,6 +128,38 @@ func references(t *testing.T, ledger teamcode.Ledger, code string) []string {
 		t.Fatal(err)
 	}
 	return got
+}
+
+// A code is retired blanks aside, by every writer (a rename, a deletion,
+// the seed): a name from before the Team code rule may carry them, and the
+// name a later Group asks for does not.
+func TestPostgresLedgerRetiresBlanksAside(t *testing.T) {
+	pool := migrated(t)
+	ctx := context.Background()
+	ledger := teamcode.NewPostgresLedger(pool)
+	if err := ledger.Locked(ctx, func(ctx context.Context, records teamcode.Records) error {
+		return records.Retire(ctx, " PADDED ", uuid.NewString(), teamcode.ReasonRenamed)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	written, err := ledger.SeedRetired(ctx, func(context.Context) ([]string, error) { return []string{" SEEDED", "padded ", "  "}, nil })
+	if err != nil || !slices.Equal(written, []string{"SEEDED"}) {
+		t.Fatalf("seed wrote %q, %v", written, err)
+	}
+	for _, code := range []string{"PADDED", "SEEDED"} {
+		if !held(t, ledger, code) {
+			t.Errorf("%s is not held", code)
+		}
+	}
+	codes, err := ledger.RetiredCodes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range codes {
+		if code != strings.TrimSpace(code) {
+			t.Errorf("retired with blanks: %q", code)
+		}
+	}
 }
 
 // A retired code is kept once the write succeeds, idempotently, with the
@@ -355,7 +410,8 @@ func TestPostgresLedgerUnavailable(t *testing.T) {
 }
 
 // Through the service with the database (ADR 0065): a Team whose
-// code an Event names keeps it (code_in_use, naming the kind), a Team whose
+// code an Event names keeps it (code_in_use, naming the kind) on both
+// renames, the code change and the Group's own, a Team whose
 // Sub-team's code an Event names is not deleted, and a deletion retires the
 // codes of the Team and of every Sub-team under it.
 func TestTeamStructureWithPostgres(t *testing.T) {
@@ -385,6 +441,11 @@ func TestTeamStructureWithPostgres(t *testing.T) {
 	var structure *identity.TeamStructureError
 	if !errors.As(err, &structure) || structure.Code != identity.CodeCodeInUse || !slices.Equal(structure.Records, []string{teamcode.RecordEvent}) {
 		t.Fatalf("change a code an Event names: %v", err)
+	}
+	// The Group's own rename (PATCH) asks the same records.
+	_, err = svc.UpdateGroup(ctx, yk, inner, "INNER2", nil)
+	if !errors.As(err, &structure) || structure.Code != identity.CodeCodeInUse || !slices.Equal(structure.Records, []string{teamcode.RecordEvent}) {
+		t.Fatalf("rename a Group whose code an Event names: %v", err)
 	}
 	err = svc.DeleteGroup(ctx, yk, front)
 	var deletion *identity.GroupDeleteError
@@ -425,6 +486,8 @@ func TestPostgresLedgerSeedRetired(t *testing.T) {
 	exec(t, pool, `INSERT INTO certificate_template_bindings (id, scope, scope_key, template_id) VALUES ($1, 'event', 'EVENTSCOPE', $2)`, uuid.New(), template)
 	exec(t, pool, `INSERT INTO retired_team_codes (code, reason) VALUES ('Old', 'renamed')`)
 	exec(t, pool, `INSERT INTO event_co_organizers (event_id, team_code, management, visibility) VALUES ($1, 'WEBLAB', 'members', 'co_organizer')`, event)
+	fontMedia(t, pool, " WEBLAB")
+	fontMedia(t, pool, "")
 
 	records, err := ledger.RecordCodes(ctx)
 	if err != nil {
@@ -432,7 +495,7 @@ func TestPostgresLedgerSeedRetired(t *testing.T) {
 	}
 	want := map[string][]string{
 		"GONE":   {teamcode.RecordEvent, teamcode.RecordCertificate},
-		"WEBLAB": {teamcode.RecordCertificateTemplate, teamcode.RecordEventCoOrganizer},
+		"WEBLAB": {teamcode.RecordCertificateTemplate, teamcode.RecordEventCoOrganizer, teamcode.RecordCertificateFont},
 		"OLD":    {teamcode.RecordTemplateBinding},
 	}
 	if len(records) != len(want) {

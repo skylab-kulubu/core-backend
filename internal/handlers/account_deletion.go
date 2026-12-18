@@ -86,6 +86,7 @@ func deletionResponse(view account.SelfDeletionView, includeReceipt bool) accoun
 //	@Failure		400						{object}	openapi.Problem	"Gövde boş değil (invalid_request) ya da Idempotency-Key geçersiz (invalid_idempotency_key)"
 //	@Failure		401						{object}	openapi.Problem	"Bearer ya da yeni kimlik kanıtı geçersiz (invalid_end_user_token, WWW-Authenticate)"
 //	@Failure		409						{object}	openapi.Problem	"Anahtar başka bir istekle kullanılmış (idempotency_conflict)"
+//	@Failure		413						{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503						{object}	openapi.Problem	"Silme kapalı, şu an yapılamıyor ya da Keycloak Sudo kanıtını doğrulayamadı (account_deletion_unavailable, Retry-After)"
 //	@Router			/account-deletion-requests/self [post]
 func (h *AccountDeletionHandler) Begin(c fiber.Ctx) error {
@@ -156,6 +157,7 @@ func (h *AccountDeletionHandler) Status(c fiber.Ctx) error {
 //	@Success		202				{object}	accountDeletionResponse	"Silme sürüyor"
 //	@Failure		400				{object}	openapi.Problem	"Gövde boş değil (invalid_request)"
 //	@Failure		404				{object}	openapi.Problem	"Makbuz yok, geçersiz ya da süresi dolmuş (account_deletion_receipt_not_found)"
+//	@Failure		413				{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503				{object}	openapi.Problem	"Silme kapalı ya da şu an yapılamıyor (account_deletion_unavailable, Retry-After)"
 //	@Router			/account-deletion-requests/status/retry [post]
 func (h *AccountDeletionHandler) Retry(c fiber.Ctx) error {

@@ -46,6 +46,45 @@ same answer earned (below). Core neither stores nor logs an answer that no
 Event lists: it writes nothing for it, and the answer's log line (below)
 carries only ids, the status and the outcome, never who answered.
 
+## Registering directly on an Event with a form
+
+A form does not close the Event's other ways in: no way to register looks
+at `formUrl`, `extraFormUrls` or `externalRegistrationUrl`. Core reads them
+to tie Forms' answers to the Event (the forms), to show someone without a
+Ticket at the guest self check-in where to register
+(`externalRegistrationUrl`, else `formUrl`,
+[guest-self-check-in.md](guest-self-check-in.md)) and to say on the
+dashboard whether the Event has a form, or lacks any of them.
+
+- **Member apply** (`POST /v1/events/{eventId}/applications/me`, the app's
+  "Katıl") writes the Ticket at once on an Event with a form too, by the
+  same rules as on any Event: published, applying open (`registrationOpen`),
+  room left or the waitlist. No answer is asked for and none is waited
+  for: the form's review does not stand in its way.
+- That Ticket has no answer (`formsStatus` none). An accepted answer the
+  same person sends **signed in** finds it already there and writes
+  nothing: it does not take the Ticket over, so a decline afterwards does
+  not mark it, and the person holds one Ticket.
+- An answer sent **as a guest** is another holder to core: it looks for a
+  guest Ticket under the e-mail typed, not for the member's. A member who
+  registered with "Katıl" and then fills the form without signing in gets a
+  second, guest Ticket, and takes a second place.
+- The panel's "Katılımcı ekle" and the operators' Guest apply do the same.
+- Applying closed by its organizer, by hand or by the deadline, stops
+  Member apply at once. Of the form's answers it stops those sent after the
+  closure: an answer sent in time and accepted later still earns its
+  Ticket, as does one that does not say when it was sent (below;
+  [event-registration-closure.md](event-registration-closure.md)).
+
+So a client shows one way in, the first of these the Event has:
+
+1. `externalRegistrationUrl` set: that link
+   ([attendee-import.md](attendee-import.md)).
+2. Else `formUrl` set: the form.
+3. Both empty: "Katıl". `extraFormUrls` alone do not hide it.
+
+The Event answer has no field that turns Member apply off.
+
 ## Deprecated: the HTTP report
 
 `POST /v1/forms/{formId}/responses` was Forms' first way in

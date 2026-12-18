@@ -149,7 +149,7 @@ func (h *CertificateHandler) AssetText(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"certificate_asset yükleme ya da templateId'deki şablonu yazma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Varlık yok, sertifika varlığı değil ya da kişi düzenleyemiyor; templateId'deki şablon yok"
-//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'tan büyük"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'tan büyük; gövde 1 MiB'den büyükse body_too_large (max)"
 //	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
 //	@Router			/certificate-assets/{id}/text-conversion [post]
 func (h *CertificateHandler) ConvertAssetText(c fiber.Ctx) error {

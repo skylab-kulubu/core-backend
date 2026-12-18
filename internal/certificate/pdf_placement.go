@@ -189,9 +189,10 @@ func (s *service) pdfInfo(ctx context.Context, pdf []byte) (PDFInfo, error) {
 
 // placePDF is the PDF background placed on the layout's page by its
 // placement: a one-page PDF of the page's size with the source page drawn
-// into PlaceBackground's box and cut to the page, which Gotenberg lays
-// under the page at scale 1 (the same size, so exactly). It is cached by
-// the PDF's hash, the page and the box.
+// into PlaceBackground's box and cut to the page, which the renderer lays
+// under the page by its page size (Gotenberg.PDFWithBackground: the same
+// size, so it fills the page). It is cached by the PDF's hash, the page and
+// the box.
 func (s *service) placePDF(ctx context.Context, layout Layout, pdf []byte) ([]byte, error) {
 	if layout.BackgroundPlacement == nil {
 		return nil, invalid(CodeLayoutPlacementInvalid)
@@ -232,7 +233,7 @@ func (s *service) placePDF(ctx context.Context, layout Layout, pdf []byte) ([]by
 
 // placesPDFBackground is whether the layout's PDF background (contentType)
 // is placed by pdf-tools: it has a placement. A layout without one prints
-// the PDF as before, without pdf-tools.
+// the PDF as before (LegacyPDFPlacement); pdf-tools only reads its page.
 func placesPDFBackground(layout Layout, contentType string) bool {
 	return layout.BackgroundMediaID != nil && layout.BackgroundPlacement != nil && isPDF(contentType)
 }

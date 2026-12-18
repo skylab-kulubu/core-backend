@@ -274,6 +274,31 @@ func TestTeamCodeInUse(t *testing.T) {
 	}
 }
 
+// The Group's own rename (PATCH, the panel's Settings) answers the same
+// code_in_use as the Team code change while core's records name the old
+// code, a Group under a Privileged root's too; nothing is renamed or
+// retired. A change of case is no new code and goes through.
+func TestGroupRenameCodeInUse(t *testing.T) {
+	t.Parallel()
+	e := newDelegationEnv(t, delegationSetup{on: true, leaderCodes: true})
+	e.put("/UYELER/YK/sekreter")
+	e.codes.HoldAs(teamcode.RecordCertificate, "front")
+	e.codes.Hold("FRONT", "SEKRETER")
+	rename := func(path, name string) rawResponse {
+		return e.send(e.token("yk"), fiber.MethodPatch, "/v1/groups/"+e.idOf(path), `{"name":"`+name+`"}`)
+	}
+	got := rename("/UYELER/ARGE/WEBLAB/FRONT", "FRONTEND")
+	wantStatus(t, "a team", got, fiber.StatusConflict, "code_in_use")
+	if records, _ := got.problem()["records"].([]any); len(records) != 2 || records[0] != teamcode.RecordEvent || records[1] != teamcode.RecordCertificate {
+		t.Errorf("records %v", got.problem()["records"])
+	}
+	wantStatus(t, "under a Privileged root", rename("/UYELER/YK/sekreter", "SEKRETERYA"), fiber.StatusConflict, "code_in_use")
+	if e.idOf("/UYELER/ARGE/WEBLAB/FRONT") == "" || e.idOf("/UYELER/YK/sekreter") == "" || len(e.codes.Retired()) != 0 {
+		t.Errorf("a refused rename renamed or retired: %v", e.codes.Retired())
+	}
+	wantStatus(t, "a change of case", rename("/UYELER/YK/sekreter", "SEKRETER"), fiber.StatusOK, "")
+}
+
 // A code an Event names as one of its Co-organizer teams is a record of
 // core's too (docs/co-organizers.md): it is not changed while named.
 func TestTeamCodeOfACoOrganizerInUse(t *testing.T) {

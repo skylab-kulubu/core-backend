@@ -223,20 +223,16 @@ func (s *service) changeTeamCode(ctx context.Context, records teamcode.Records, 
 	if sameCode {
 		scope = teamcode.AtPath
 	} else {
-		kinds, err := records.References(ctx, g.Name)
-		if err != nil {
+		if err := codeInUse(ctx, records, g.Name); err != nil {
 			return Group{}, err
-		}
-		if len(kinds) > 0 {
-			return Group{}, &TeamStructureError{Status: http.StatusConflict, Code: CodeCodeInUse, Records: kinds,
-				Detail: "Core's records (" + strings.Join(kinds, ", ") + ") still name the Team's code; it is not changed while they do."}
 		}
 	}
 	if err := s.nameFree(ctx, records, scope, path, code, g.ID); err != nil {
 		return Group{}, err
 	}
-	if !sameCode && !s.names.Reserved(g.Name) {
-		if err := records.Retire(ctx, g.Name, g.ID, teamcode.ReasonRenamed); err != nil {
+	if old := strings.TrimSpace(g.Name); !sameCode && !s.names.Reserved(old) {
+		// Retired blanks aside, as the name a later Group asks for is.
+		if err := records.Retire(ctx, old, g.ID, teamcode.ReasonRenamed); err != nil {
 			return Group{}, err
 		}
 	}
@@ -244,6 +240,25 @@ func (s *service) changeTeamCode(ctx context.Context, records teamcode.Records, 
 	defer s.forgetAllGroups()
 	g.Name = code
 	return s.dir.UpdateGroup(ctx, g)
+}
+
+// codeInUse refuses giving up the code a Group is renamed from while core's
+// records still name it (code_in_use, Records the kinds): the records would
+// keep the old code and lose their Group. Both renames ask it, the Team
+// structure route (PUT /v1/groups/{id}/code) and the Group's own
+// (PATCH /v1/groups/{id}), inside the Team code lock; a change of case
+// keeps the code and does not ask. code is compared blanks aside: a name
+// from before the Team code rule may carry them, and the records do not.
+func codeInUse(ctx context.Context, records teamcode.Records, code string) error {
+	kinds, err := records.References(ctx, strings.TrimSpace(code))
+	if err != nil {
+		return err
+	}
+	if len(kinds) > 0 {
+		return &TeamStructureError{Status: http.StatusConflict, Code: CodeCodeInUse, Records: kinds,
+			Detail: "Core's records (" + strings.Join(kinds, ", ") + ") still name the Group's code; it is not changed while they do."}
+	}
+	return nil
 }
 
 // subTeamCode refuses, beside the name rule, the names a Team structure

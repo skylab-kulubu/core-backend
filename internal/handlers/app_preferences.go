@@ -227,7 +227,7 @@ func parseIfMatch(header string) *apppref.Match {
 //	@Failure		403			{object}	openapi.Problem	"Servis hesabının token'ı (app_preference_person_only), token'ın istemcisi bu app'in değil (app_preference_wrong_client), hesap silinmekte ya da silinmiş (app_preference_subject_inactive)"
 //	@Failure		404			{object}	openapi.Problem	"App APP_PREFERENCE_CLIENTS'ta yok (app_preference_unknown_app)"
 //	@Failure		412			{object}	openapi.Problem	"If-Match saklı sürümü tutmuyor (app_preference_conflict)"
-//	@Failure		413			{object}	openapi.Problem	"Gövde 8 KiB'tan büyük (app_preference_body_too_large)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 8 KiB'tan büyük (app_preference_body_too_large); gövde 16 KiB'den büyükse body_too_large (max)"
 //	@Failure		422			{object}	openapi.Problem	"Anahtar geçersiz (app_preference_invalid_key), değer 4096 bayttan büyük (app_preference_value_too_large), uygulama kotası aşıldı (app_preference_quota_exceeded)"
 //	@Failure		429			{object}	openapi.Problem	"Kişi başına dakikada 60 yazma aşıldı (app_preference_rate_limited)"
 //	@Router			/users/me/app-preferences/{app}/{key} [put]
@@ -280,6 +280,7 @@ func (h *AppPreferenceHandler) Put(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Servis hesabının token'ı (app_preference_person_only) ya da token'ın istemcisi bu app'in değil (app_preference_wrong_client)"
 //	@Failure		404	{object}	openapi.Problem	"App APP_PREFERENCE_CLIENTS'ta yok (app_preference_unknown_app)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Anahtar geçersiz (app_preference_invalid_key)"
 //	@Failure		429	{object}	openapi.Problem	"Kişi başına dakikada 60 yazma aşıldı (app_preference_rate_limited)"
 //	@Router			/users/me/app-preferences/{app}/{key} [delete]
@@ -309,6 +310,7 @@ func (h *AppPreferenceHandler) DeleteKey(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Servis hesabının token'ı (app_preference_person_only) ya da token'ın istemcisi ne bu app'in ne Hesap Merkezi'nin (app_preference_wrong_client)"
 //	@Failure		404	{object}	openapi.Problem	"App APP_PREFERENCE_CLIENTS'ta yok (app_preference_unknown_app)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"Kişi başına dakikada 60 yazma aşıldı (app_preference_rate_limited)"
 //	@Router			/users/me/app-preferences/{app} [delete]
 func (h *AppPreferenceHandler) Reset(c fiber.Ctx) error {

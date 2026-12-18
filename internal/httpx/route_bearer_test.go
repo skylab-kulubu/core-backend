@@ -39,7 +39,12 @@ var routesAheadOfBearer = []string{
 	"GET /v1/ready",
 	// The OpenAPI document (ADR-0102), public.
 	"GET /v1/openapi.json",
+	// The mobile app's configuration (docs/client-config.md), public.
+	"GET /v1/client-config",
 	"GET /v1/go/:alias/qr",
+	// skyl.app's files for the mobile app (docs/app-links.md).
+	"GET /v1/go/.well-known/apple-app-site-association",
+	"GET /v1/go/.well-known/assetlinks.json",
 	"GET /v1/go/c/:serial",
 	"GET /c/:serial",
 	"GET /v1/public/certificates/:serial",

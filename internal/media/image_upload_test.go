@@ -165,6 +165,39 @@ func TestService_PurposeStoresTheCatalogueSizesOfAnImage(t *testing.T) {
 	}
 }
 
+// A poster kept as PNG gets JPEG sizes; a logo with transparency PNG ones.
+func TestService_AnOpaquePNGGetsJPEGSizes(t *testing.T) {
+	t.Parallel()
+	svc, blobs := setup(t)
+	p := signedIn("67676767-6767-6767-6767-676767676767")
+
+	for name, tc := range map[string]struct {
+		alpha  uint8
+		suffix string
+		format string
+	}{
+		"opaque":      {255, ".jpg", "jpeg"},
+		"transparent": {128, ".png", "png"},
+	} {
+		created, err := svc.UploadForPurpose(context.Background(), p, "profile_picture", uploaded("poster.png", "image/png", solidPNG(t, 1600, 900, color.NRGBA{R: 200, A: tc.alpha})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if created.Type != "image/png" {
+			t.Errorf("%s: stored as %s, want the PNG it was", name, created.Type)
+		}
+		for _, size := range []string{"card", "page"} {
+			if got, want := created.Sizes[size].URL, created.URL+"/"+size+tc.suffix; got != want {
+				t.Errorf("%s %s: address %s, want %s", name, size, got, want)
+			}
+			stored, _ := blobs.Get(created.Key + "/" + size + tc.suffix)
+			if _, format := decodeStored(t, stored); format != tc.format {
+				t.Errorf("%s %s: stored %s, want %s", name, size, format, tc.format)
+			}
+		}
+	}
+}
+
 func TestService_ASizeAnImageAlreadyFitsIsItsOriginal(t *testing.T) {
 	t.Parallel()
 	svc, blobs := setup(t)
