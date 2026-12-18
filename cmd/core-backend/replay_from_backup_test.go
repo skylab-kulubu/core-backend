@@ -126,6 +126,19 @@ func TestReplayReadsTheSnapshotsFromTheEnvironmentAndNamesOnlyVariables(t *testi
 			change: func(env map[string]string) { env["KEYCLOAK_SNAPSHOT_DATABASE_URL"] = env["CORE_SNAPSHOT_DATABASE_URL"] },
 			want:   "CORE_SNAPSHOT_DATABASE_URL and KEYCLOAK_SNAPSHOT_DATABASE_URL name the same database"},
 		{name: "live database unreachable", args: dryRun, code: 1, want: "DATABASE_URL: cannot connect\n"},
+		{name: "skymail needs no snapshot", args: []string{"--service", "skymail", "--dumped-at", "2026-09-20T03:00:00Z"}, code: 1,
+			change: func(env map[string]string) {
+				delete(env, "CORE_SNAPSHOT_DATABASE_URL")
+				delete(env, "KEYCLOAK_SNAPSHOT_DATABASE_URL")
+			},
+			want: "DATABASE_URL: cannot connect\n"},
+		{name: "skymail still needs the live database", args: []string{"--service", "skymail", "--dumped-at", "2026-09-20T03:00:00Z"}, code: 2,
+			change: func(env map[string]string) {
+				delete(env, "DATABASE_URL")
+				delete(env, "CORE_SNAPSHOT_DATABASE_URL")
+				delete(env, "KEYCLOAK_SNAPSHOT_DATABASE_URL")
+			},
+			want: "replay-from-backup needs DATABASE_URL\n"},
 		{name: "live DSN unparsable", args: dryRun, code: 1,
 			change: func(env map[string]string) { env["DATABASE_URL"] = "postgres://live-user:live-pass@[127.0.0.1/live_db" },
 			want:   "DATABASE_URL: the DSN cannot be parsed\n"},

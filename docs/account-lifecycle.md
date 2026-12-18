@@ -183,7 +183,10 @@ A service restored from a dump taken at time T gets back the e-mail-keyed data o
 ```sh
 CORE_SNAPSHOT_DATABASE_URL=<dsn> KEYCLOAK_SNAPSHOT_DATABASE_URL=<dsn> \
     core-backend replay-from-backup --service skynotify|cms|forms --dumped-at <T, RFC 3339> [--keycloak-realm e-skylab] [--apply]
+core-backend replay-from-backup --service skymail --dumped-at <T, RFC 3339> [--apply]
 ```
+
+- **SkyMail needs no snapshot.** It keeps nothing under a person's addresses (`NoAddresses` in the registry), so its replay reads the request and subject ids from the live core database alone and sends `emails: []`. The same command with a `T` before the first deletion request also reaches the people erased before SkyMail joined the saga.
 
 - **`--dumped-at` is T: when the service dump was taken, not when it was restored.** Pass the dump's start (pg_dump takes its snapshot when it starts), such as the `start_utc` of the service's section in the `MANIFEST.txt` the SkyNotify dump wizard writes. The restore runs later than T; passing its time would miss every request completed between the dump and the restore. There is no `--restored-at`: the command refuses it as an unknown flag and points at `--dumped-at`.
 - **It replaces the `emails: []` replay; it never follows it.** A service answers a repeated `request_id` with its stored receipt and does no work. If the `emails: []` replay reaches the restored service first, it writes a new receipt, and `replay-from-backup` then gets that receipt back, exits `0` and erases none of the e-mail-keyed data. So every restored service that keeps receipts (SkyNotify) gets `replay-from-backup` first; the CMS and Forms keep none, so for them each command does the work again and the order does not matter. `emails: []` is only a fallback, afterwards, for a request `replay-from-backup` reported as a FAIL because neither snapshot holds the subject; it re-erases the subject-keyed data only.

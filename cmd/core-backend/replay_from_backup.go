@@ -26,7 +26,9 @@ import (
 // It runs inside the core container, which has the rest of the environment.
 // The two snapshots are the core and Keycloak dumps taken with the service
 // dump at T, restored into temporary databases with no network. Their DSNs
-// carry passwords, so they come from the environment, never from argv.
+// carry passwords, so they come from the environment, never from argv. SkyMail
+// keeps nothing under an address: its replay needs neither snapshot and sends
+// an empty emails list.
 const replayFromBackupCommandName = "replay-from-backup"
 
 // The variables that hold the snapshots' DSNs.
@@ -56,8 +58,12 @@ func runReplayFromBackup(args []string, getenv func(string) string, out io.Write
 		return code
 	}
 	dsns := map[string]string{}
+	needed := []string{"DATABASE_URL"}
+	if !options.service.NoAddresses {
+		needed = append(needed, coreSnapshotDatabaseURL, keycloakSnapshotDatabaseURL)
+	}
 	var missing []string
-	for _, name := range []string{"DATABASE_URL", coreSnapshotDatabaseURL, keycloakSnapshotDatabaseURL} {
+	for _, name := range needed {
 		if dsns[name] = strings.TrimSpace(getenv(name)); dsns[name] == "" {
 			missing = append(missing, name)
 		}
@@ -67,12 +73,13 @@ func runReplayFromBackup(args []string, getenv func(string) string, out io.Write
 		return 2
 	}
 	liveDSN, coreDSN, keycloakDSN := dsns["DATABASE_URL"], dsns[coreSnapshotDatabaseURL], dsns[keycloakSnapshotDatabaseURL]
-	if coreDSN == liveDSN || keycloakDSN == liveDSN {
+	snapshots := !options.service.NoAddresses
+	if snapshots && (coreDSN == liveDSN || keycloakDSN == liveDSN) {
 		fmt.Fprintf(out, "%s or %s is DATABASE_URL: the snapshots are the dumps taken with the service dump, restored elsewhere\n",
 			coreSnapshotDatabaseURL, keycloakSnapshotDatabaseURL)
 		return 2
 	}
-	if coreDSN == keycloakDSN {
+	if snapshots && coreDSN == keycloakDSN {
 		fmt.Fprintf(out, "%s and %s name the same database\n", coreSnapshotDatabaseURL, keycloakSnapshotDatabaseURL)
 		return 2
 	}
@@ -99,26 +106,27 @@ func runReplayFromBackup(args []string, getenv func(string) string, out io.Write
 		return 1
 	}
 	defer live.Close()
-	core, err := erasurereplay.OpenReadOnly(ctx, coreSnapshotDatabaseURL, coreDSN)
-	if err != nil {
-		fmt.Fprintln(out, err)
-		return 1
-	}
-	defer core.Close()
-	keycloak, err := erasurereplay.OpenReadOnly(ctx, keycloakSnapshotDatabaseURL, keycloakDSN)
-	if err != nil {
-		fmt.Fprintln(out, err)
-		return 1
-	}
-	defer keycloak.Close()
-
 	replay := erasurereplay.Replay{
 		Service:  options.service,
 		DumpedAt: options.dumpedAt,
 		Requests: erasurereplay.LiveRequests{DB: live},
-		Core:     erasurereplay.PostgresCoreSnapshot{DB: core},
-		Keycloak: erasurereplay.PostgresKeycloakSnapshot{DB: keycloak, Realm: options.realm},
 		Apply:    options.apply,
+	}
+	if snapshots {
+		core, err := erasurereplay.OpenReadOnly(ctx, coreSnapshotDatabaseURL, coreDSN)
+		if err != nil {
+			fmt.Fprintln(out, err)
+			return 1
+		}
+		defer core.Close()
+		keycloak, err := erasurereplay.OpenReadOnly(ctx, keycloakSnapshotDatabaseURL, keycloakDSN)
+		if err != nil {
+			fmt.Fprintln(out, err)
+			return 1
+		}
+		defer keycloak.Close()
+		replay.Core = erasurereplay.PostgresCoreSnapshot{DB: core}
+		replay.Keycloak = erasurereplay.PostgresKeycloakSnapshot{DB: keycloak, Realm: options.realm}
 	}
 	if sender != nil {
 		replay.Sender = sender
@@ -135,6 +143,7 @@ func parseReplayOptions(args []string, out io.Writer, now time.Time) (replayOpti
 		fmt.Fprintln(out, "T is when the service dump was taken (the start of the dump), not when it was restored.")
 		fmt.Fprintf(out, "%s and %s are the core and Keycloak dumps taken with the service dump at T, restored into temporary databases.\n",
 			coreSnapshotDatabaseURL, keycloakSnapshotDatabaseURL)
+		fmt.Fprintln(out, "skymail keeps nothing under an address: it needs neither snapshot.")
 		flags.PrintDefaults()
 	}
 	service := flags.String("service", "", "the restored service: skynotify, cms, forms or skymail")
