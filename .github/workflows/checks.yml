@@ -236,7 +236,7 @@ jobs:
       # branch is a warning and a PR comment, never red. The rules are
       # e-skylab's, pinned to a commit. Route coverage is internal/httpx's
       # TestEveryRouteIsDocumented.
-      - uses: skylab-kulubu/e-skylab/.github/actions/openapi-gate@3f556d29d730646e5f48892920becd577068b6c6
+      - uses: skylab-kulubu/e-skylab/.github/actions/openapi-gate@efde4c0681713d0b75ce7026d72aba6f7249b12d
         with:
           document: internal/openapi/openapi.json
           generate: make docs
