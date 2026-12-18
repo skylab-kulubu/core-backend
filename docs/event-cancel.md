@@ -67,3 +67,23 @@ Cancelling mails the ticket holders when asked ([ADR 0066](https://github.com/sk
 - **No personal data** in the queue: ids and times only, so account erasure has nothing to do there; a Ticket deleted takes its record with it.
 - **Seeding order:** seed `core.event-cancelled` and `core.event-reinstated` (skynotify-frontend `emails/`) before the panel shows the box; a mail queued before then waits on SkyNotify's 404 and goes once the template is there (within 72 hours).
 
+### To the inbox
+
+With `EVENT_STATUS_NOTIFICATION=on` a member's mail is a Notification ([ADR 0070](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0070-communication-is-one-service-core-says-what-and-to-whom-the-service-picks-the-channel.md); SkyNotify `docs/notifications.md`), so it also lands in their inbox (Hesap Merkezi "Bildirimlerim", sky-app). Off, the default, every mail goes by address as above.
+
+```http
+POST /v1/notifications
+Idempotency-Key: core:core.event-cancelled:<event_status_mails.id>:<ownerId>:v1
+
+{"type": "core.event-cancelled",
+ "recipients": [{"sub": "<ownerId>", "email": "<the address core read>", "name": "Ada Lovelace"}],
+ "variables": {"EventId": "…", "EventName": "Gecekodu", "EventStart": "14.03.2030 19:00", "CancelReason": "Hava koşulları", "FirstName": "Ada", "Theme": "", "EventBannerUrl": ""},
+ "source": {"kind": "event", "ref": "<eventId>"},
+ "expires_at": "<the Event's end>"}
+```
+
+- **The type is the template's key** (the two keys above): a type's e-mail text is the template of the same key. `EventId` fills the inbox item's link. `expires_at` is left out for an undated Event and for one that has ended.
+- **Who.** The holder of a registered Ticket, with the address and name core read; a guest Ticket under the same address is theirs, so they are told once. A guest has no subject SkyNotify could take and keeps the mail by address (`/v1/mail_tasks/single`).
+- **The queue's rules stay**: once per Ticket, tried for 72 hours, an undone cancellation dropped, the reinstated one only to whom the cancellation reached. A mail half sent when the switch is turned goes on with those it has not reached.
+- **Retries.** The key is the same on every try, so a try after a lost answer is SkyNotify's replay. When the Event's name or reason changed in between, SkyNotify answers `422` `idempotency_key_reused`: the earlier try went, and it counts as sent.
+- **Turning it on:** seed the two types first (skynotify-frontend). Until SkyNotify knows a type it answers `422 notification.type_unknown`; the mail then waits, nobody after that member gets it either, and it is given up after 72 hours. Turning it off again is the way back.

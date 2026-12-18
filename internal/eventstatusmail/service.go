@@ -44,12 +44,25 @@ const (
 	writeTimeout = 5 * time.Second
 	timeZone     = "Europe/Istanbul"
 	dateLayout   = "02.01.2006 15:04"
+	// keyVersion is the version in the Idempotency-Key: a later change of
+	// what one Notification says takes a new one.
+	keyVersion = "v1"
 )
+
+// IdempotencyKey is the key of one member's Notification of a queued mail:
+// the type, the row and the person, the same on every try.
+func IdempotencyKey(kind mail.EventStatusKind, id, sub uuid.UUID) string {
+	typ := mail.DefaultEventCancelledTemplateKey
+	if kind == mail.EventStatusReinstated {
+		typ = mail.DefaultEventReinstatedTemplateKey
+	}
+	return "core:" + typ + ":" + id.String() + ":" + sub.String() + ":" + keyVersion
+}
 
 // Mailer posts one status mail to one recipient (mail.SkyNotify).
 type Mailer interface {
 	EventStatusConfigured(kind mail.EventStatusKind) bool
-	EventStatus(ctx context.Context, kind mail.EventStatusKind, recipient, fullName string, vars map[string]string) error
+	EventStatus(ctx context.Context, kind mail.EventStatusKind, idempotencyKey string, to mail.EventStatusRecipient, eventID uuid.UUID, vars map[string]string, expiresAt *time.Time) error
 }
 
 // Config is what a Service takes.
@@ -206,9 +219,13 @@ func (s *Service) deliver(ctx context.Context, claimed event.StatusMail, report 
 			mailVars[k] = v
 		}
 		mailVars["FirstName"] = r.firstName
-		err := s.config.Mail.EventStatus(ctx, kind, r.email, r.fullName, mailVars)
+		to := mail.EventStatusRecipient{Sub: r.sub, Email: r.email, FullName: r.fullName}
+		err := s.config.Mail.EventStatus(ctx, kind, IdempotencyKey(kind, claimed.ID, r.sub), to, ev.ID, mailVars, ev.EndsAt())
 		var refused *mail.SendError
 		switch {
+		case errors.As(err, &refused) && refused.KeyReused():
+			// An earlier try went, its answer was lost and the Event's name
+			// or reason changed since: the person has it.
 		case errors.As(err, &refused) && refused.Permanent():
 			// SkyNotify refuses this one (an address it does not take): the
 			// same body would be refused again.
@@ -255,8 +272,10 @@ func (s *Service) current(ctx context.Context, claimed event.StatusMail, ev even
 }
 
 // recipient is one address a mail goes to, with every Ticket of the Event
-// under it (a person may hold a registered and a guest Ticket).
+// under it (a person may hold a registered and a guest Ticket). sub is the
+// registered holder's subject, uuid.Nil for a guest alone.
 type recipient struct {
+	sub                        uuid.UUID
 	email, firstName, fullName string
 	tickets                    []uuid.UUID
 	sent                       bool
@@ -312,6 +331,9 @@ func (s *Service) recipients(ctx context.Context, claimed event.StatusMail) ([]*
 			if email != "" {
 				byEmail[key] = r
 			}
+		}
+		if t.TicketType != ticket.Guest && email != "" {
+			r.sub = *t.OwnerID
 		}
 		r.tickets = append(r.tickets, t.ID)
 		r.sent = r.sent || reached[t.ID]
