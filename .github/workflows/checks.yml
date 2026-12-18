@@ -423,6 +423,17 @@ jobs:
           docker build -t pdf-tools pdf-tools
           docker image ls --format '{{.Repository}} {{.Size}}' | grep '^pdf-tools'
 
+      # The service image's HIGH and CRITICAL vulnerabilities that have a fix,
+      # in the log; it reports, it never fails (as ghcr.yml's scan).
+      - name: Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: pdf-tools
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+
       - name: pytest in the image, with the service's limits
         run: |
           docker run --rm --read-only --tmpfs /tmp:size=64m --security-opt no-new-privileges \
