@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -52,6 +53,10 @@ const (
 	// TypeErasureStarted: core started erasing the person's account
 	// (ADR-0051); the request is never withdrawn.
 	TypeErasureStarted = "core.account.erasure_started"
+	// TypeErasureRequested: the services are to erase the person now: the
+	// identity is closed and core's own first steps are done
+	// (docs/account-erasure-command.md §13). Its data is ErasureRequested.
+	TypeErasureRequested = "core.account.erasure_requested"
 	// TypeAccountDisabled: the person's account was turned off in Keycloak
 	// (its enabled flag), while core records a relation of theirs.
 	TypeAccountDisabled = "core.account.disabled"
@@ -60,9 +65,22 @@ const (
 	TypeAccountEnabled = "core.account.enabled"
 )
 
-// Types are every type core publishes, in a stable order.
-var Types = []string{TypeMemberJoined, TypeMemberLeft, TypeYKJoined, TypeYKLeft, TypeErasureStarted,
+// MemberTypes are the types core's record of people's relations writes
+// (internal/memberstate), in a stable order.
+var MemberTypes = []string{TypeMemberJoined, TypeMemberLeft, TypeYKJoined, TypeYKLeft, TypeErasureStarted,
 	TypeAccountDisabled, TypeAccountEnabled}
+
+// Types are every type core publishes, in a stable order.
+var Types = append(slices.Clone(MemberTypes), TypeErasureRequested)
+
+// ErasureRequested is TypeErasureRequested's data: the deletion request and
+// the person's Keycloak subject. It carries no address, which a service that
+// needs them reads back from core (GET /v1/account-erasures/{request_id}),
+// and no version: a request is never withdrawn, so the order does not matter.
+type ErasureRequested struct {
+	RequestID uuid.UUID `json:"request_id"`
+	Sub       uuid.UUID `json:"sub"`
+}
 
 // typeFormat is a type core may publish: core.<noun>.<verb>, the routing key
 // core's RabbitMQ user may write (^core\.).

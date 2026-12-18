@@ -179,7 +179,7 @@ func TestRecorderMetricsAreByCloudEventsType(t *testing.T) {
 	r := NewRecorder(nil, nil, Options{})
 	r.changes[coreevents.TypeYKLeft] = 2
 	metrics := r.Prometheus()
-	for _, typ := range coreevents.Types {
+	for _, typ := range coreevents.MemberTypes {
 		want := 0
 		if typ == coreevents.TypeYKLeft {
 			want = 2

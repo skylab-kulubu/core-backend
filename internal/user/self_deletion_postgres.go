@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -183,6 +184,13 @@ func (s *PostgresStore) RetrySelfDeletion(ctx context.Context, receiptLookupHash
 		return SelfDeletionRecord{}, err
 	}
 	if record.Request.Status == DeletionRequestManualIntervention {
+		// A reply that never came: the erasure event goes out once more.
+		// Without it the same wait would end in the same timeout.
+		if strings.HasSuffix(record.Request.LastErrorCode, replyTimeoutSuffix) {
+			if _, err := markRedispatch(ctx, tx, record.Request.ID, now); err != nil {
+				return SelfDeletionRecord{}, err
+			}
+		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE account_deletion_requests
 			SET status='pending', attempt_count=0, next_attempt_at=$2,

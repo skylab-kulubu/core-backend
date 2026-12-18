@@ -80,6 +80,8 @@ func TestWatchdogGaugesCountOpenOverdueAndManualRequests(t *testing.T) {
 		"skylab_account_erasure_overdue_requests 1",
 		"# TYPE skylab_account_erasure_manual_intervention_requests gauge",
 		"skylab_account_erasure_manual_intervention_requests 1",
+		"# TYPE skylab_account_erasure_awaiting_reply_requests gauge",
+		"skylab_account_erasure_awaiting_reply_requests 0",
 		"# TYPE skylab_account_erasure_oldest_open_age_seconds gauge",
 		"skylab_account_erasure_oldest_open_age_seconds 1814400",
 		"",

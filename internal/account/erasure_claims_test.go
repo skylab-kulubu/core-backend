@@ -24,6 +24,9 @@ func (s *claimStates) ErasureClaimState(_ context.Context, _ uuid.UUID, step use
 	return s.state, s.err
 }
 
+// askedByEvent: SkyNotify is asked with the erasure event.
+var askedByEvent = erasure.Transports{user.DeletionStepEraseSkyNotify: erasure.TransportEvent}
+
 func skyNotifyService(t *testing.T) erasure.Service {
 	t.Helper()
 	service, ok := erasure.ServiceForClient("skynotify-backend")
@@ -41,7 +44,7 @@ func TestErasureClaimAnswersTheSubjectAndFreshAddresses(t *testing.T) {
 	subject, requestID := uuid.New(), uuid.New()
 	states := &claimStates{state: user.ErasureClaimState{SubjectID: subject, Dispatched: true}}
 	addresses := &fixedAddresses{emails: erasureTestAddresses}
-	claim, err := account.NewErasureClaims(states, addresses).Claim(context.Background(), requestID, skyNotifyService(t))
+	claim, err := account.NewErasureClaims(states, addresses, askedByEvent).Claim(context.Background(), requestID, skyNotifyService(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +56,7 @@ func TestErasureClaimAnswersTheSubjectAndFreshAddresses(t *testing.T) {
 	}
 
 	addresses.emails = nil
-	if claim, err := account.NewErasureClaims(states, addresses).Claim(context.Background(), requestID, skyNotifyService(t)); err != nil || claim.Emails == nil || len(claim.Emails) != 0 {
+	if claim, err := account.NewErasureClaims(states, addresses, askedByEvent).Claim(context.Background(), requestID, skyNotifyService(t)); err != nil || claim.Emails == nil || len(claim.Emails) != 0 {
 		t.Fatalf("a person without addresses: %+v err=%v", claim, err)
 	}
 }
@@ -71,13 +74,13 @@ func TestErasureClaimRefusesARequestThatIsNotLive(t *testing.T) {
 		"step checkpointed": {SubjectID: subject, Dispatched: true, StepCompleted: true},
 	} {
 		addresses := &fixedAddresses{emails: erasureTestAddresses}
-		_, err := account.NewErasureClaims(&claimStates{state: state}, addresses).Claim(context.Background(), uuid.New(), skyNotifyService(t))
+		_, err := account.NewErasureClaims(&claimStates{state: state}, addresses, askedByEvent).Claim(context.Background(), uuid.New(), skyNotifyService(t))
 		if !errors.Is(err, account.ErrErasureNotLive) || addresses.calls != 0 {
 			t.Fatalf("%s: err=%v, addresses read %d times", name, err, addresses.calls)
 		}
 	}
 	addresses := &fixedAddresses{emails: erasureTestAddresses}
-	_, err := account.NewErasureClaims(&claimStates{err: user.ErrNotFound}, addresses).Claim(context.Background(), uuid.New(), skyNotifyService(t))
+	_, err := account.NewErasureClaims(&claimStates{err: user.ErrNotFound}, addresses, askedByEvent).Claim(context.Background(), uuid.New(), skyNotifyService(t))
 	if !errors.Is(err, account.ErrErasureNotFound) || addresses.calls != 0 {
 		t.Fatalf("unknown request: err=%v, addresses read %d times", err, addresses.calls)
 	}
@@ -92,7 +95,7 @@ func TestErasureClaimAddressFailureIsUnavailableWithoutPersonalData(t *testing.T
 	subject := uuid.New()
 	states := &claimStates{state: user.ErasureClaimState{SubjectID: subject, Dispatched: true}}
 	addresses := &fixedAddresses{err: errors.New("identity: user address lookup failed with status 503")}
-	_, err := account.NewErasureClaims(states, addresses).Claim(context.Background(), uuid.New(), skyNotifyService(t))
+	_, err := account.NewErasureClaims(states, addresses, askedByEvent).Claim(context.Background(), uuid.New(), skyNotifyService(t))
 	if !errors.Is(err, account.ErrErasureAddressesUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
@@ -101,12 +104,12 @@ func TestErasureClaimAddressFailureIsUnavailableWithoutPersonalData(t *testing.T
 			t.Fatalf("error %q carries personal data", err)
 		}
 	}
-	if _, err := account.NewErasureClaims(states, nil).Claim(context.Background(), uuid.New(), skyNotifyService(t)); !errors.Is(err, account.ErrErasureAddressesUnavailable) {
+	if _, err := account.NewErasureClaims(states, nil, askedByEvent).Claim(context.Background(), uuid.New(), skyNotifyService(t)); !errors.Is(err, account.ErrErasureAddressesUnavailable) {
 		t.Fatalf("no address source: %v", err)
 	}
 
 	broken := &claimStates{err: errors.New("connection refused")}
-	_, err = account.NewErasureClaims(broken, &fixedAddresses{}).Claim(context.Background(), uuid.New(), skyNotifyService(t))
+	_, err = account.NewErasureClaims(broken, &fixedAddresses{}, askedByEvent).Claim(context.Background(), uuid.New(), skyNotifyService(t))
 	if err == nil || errors.Is(err, account.ErrErasureNotFound) || errors.Is(err, account.ErrErasureNotLive) || errors.Is(err, account.ErrErasureAddressesUnavailable) {
 		t.Fatalf("store failure: %v", err)
 	}

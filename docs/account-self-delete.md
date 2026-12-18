@@ -174,7 +174,7 @@ state, with exactly:
 
 No request UUID, subject, session ID, attempt counter or internal error code is
 returned. `awaitingManualStep` is `true` only for `manual_intervention` under
-`erase_<service>_rejected_404`: the service has no erase endpoint yet (today
+`erase_<service>_rejected_404` or `erase_<service>_manual`: the service has no erase endpoint yet (today
 the CMS), an operator carries out its step by hand with
 `erasure-manual-step` and the request then goes on by itself, so the person's
 retry cannot help and Account Center does not offer it. It is `false` for

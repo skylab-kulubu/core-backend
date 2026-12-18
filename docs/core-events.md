@@ -29,6 +29,7 @@ skykit-go's `events.Publisher` (the broker side), `internal/memberstate`
 | `core.yk.joined` | The person entered a YK root's tree (a Privileged root whose last segment is `YK`: `/YK`, `/UYELER/YK` by default). |
 | `core.yk.left` | The person is in no YK root's tree any more. |
 | `core.account.erasure_started` | Core started erasing the account ([ADR 0051](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0051-core-orchestrates-cross-service-erasure.md)). A request is never withdrawn. |
+| `core.account.erasure_requested` | The services are to erase the person now ([contract](account-erasure-command.md#13-erasure-event)). Only while `ACCOUNT_ERASURE_TRANSPORTS` asks a service with events. Its data is `{"request_id", "sub"}`, not the member data below. |
 | `core.account.disabled` | The account was turned off in Keycloak (`enabled` false: the console, core's own route, kcadm, the Admin REST API), while core records the person (a Member or YK). |
 | `core.account.enabled` | The account core recorded as turned off is on again. |
 
@@ -36,8 +37,8 @@ Member and YK are what `POST /v1/members/resolve` answers
 ([club-members.md](club-members.md)). `core.account.erasure_started` is
 the last event of an erased person: while the erasure runs, no member or YK
 event is published for them, and when it is done none either (no
-`core.member.left` or `core.yk.left` follows; the services hear of the end
-by the Erasure command). A consumer treats `erasure_started` as the person
+`core.member.left` or `core.yk.left` follows; the services are told when to
+erase by the Erasure command or `core.account.erasure_requested`). A consumer treats `erasure_started` as the person
 going: core answers them as erasing (`erasing: true`, no relations). A
 person deleted in Keycloak outside an erasure is different: they leave as
 a Member and as YK (`core.member.left`, `core.yk.left`).

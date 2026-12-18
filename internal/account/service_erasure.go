@@ -34,6 +34,16 @@ type ServiceStep struct {
 	// the identity was closed (erasure.Service). NewServiceErasure takes it
 	// from the registry.
 	WaitAfterIdentityClosed time.Duration
+	// Transport is how the service is asked; empty is erasure.TransportHTTP.
+	// A step whose transport sends no command needs no Sender.
+	Transport erasure.Transport
+}
+
+func (s ServiceStep) transport() erasure.Transport {
+	if s.Transport == "" {
+		return erasure.TransportHTTP
+	}
+	return s.Transport
 }
 
 // ServiceErasure is the service erasure step group. Every pass attempts each
@@ -42,18 +52,35 @@ type ServiceStep struct {
 type ServiceErasure struct {
 	Steps     []ServiceStep
 	Addresses ErasureAddressSource
+	// ReplyTimeout is how long after the erasure event's publishing a missing
+	// reply sends the request to manual intervention
+	// (erasure.DefaultReplyTimeout when zero).
+	ReplyTimeout time.Duration
+}
+
+// publishes reports whether a step is asked with the erasure event.
+func (s ServiceErasure) publishes() bool {
+	return slices.ContainsFunc(s.Steps, func(step ServiceStep) bool { return step.transport().Publishes() })
 }
 
 // NewServiceErasure builds the group from the registry configuration: one
 // client per service, each with its own token cache for its own erase scope.
 func NewServiceErasure(config erasure.Config, tokenURL string, addresses ErasureAddressSource) ServiceErasure {
-	services := ServiceErasure{Addresses: addresses}
+	services := ServiceErasure{Addresses: addresses, ReplyTimeout: config.ReplyTimeout}
 	for _, endpoint := range config.Endpoints {
 		services.Steps = append(services.Steps, ServiceStep{
 			Step:                    endpoint.Service.Step,
 			Sender:                  erasure.NewClient(endpoint, tokenURL, config.ClientID, config.ClientSecret),
 			WaitAfterIdentityClosed: endpoint.Service.WaitAfterIdentityClosed,
+			Transport:               config.Transports.Of(endpoint.Service.Step),
 		})
+	}
+	for _, service := range erasure.Registry() {
+		if transport := config.Transports.Of(service.Step); !transport.Commands() {
+			services.Steps = append(services.Steps, ServiceStep{
+				Step: service.Step, WaitAfterIdentityClosed: service.WaitAfterIdentityClosed, Transport: transport,
+			})
+		}
 	}
 	return services
 }
@@ -85,13 +112,19 @@ func registryServices(configured ServiceErasure) ServiceErasure {
 // waits at least its registry entry's WaitAfterIdentityClosed, so a worker
 // built without NewServiceErasure cannot call the CMS inside the token window.
 func registryServicesWith(configured ServiceErasure, registryWaits bool) ServiceErasure {
-	services := ServiceErasure{Addresses: configured.Addresses}
+	services := ServiceErasure{Addresses: configured.Addresses, ReplyTimeout: configured.ReplyTimeout}
+	if services.ReplyTimeout <= 0 {
+		services.ReplyTimeout = erasure.DefaultReplyTimeout
+	}
 	for _, entry := range erasure.Registry() {
 		step := ServiceStep{Step: entry.Step, Sender: unconfiguredService{step: entry.Step}}
 		for _, candidate := range configured.Steps {
-			if candidate.Step == entry.Step && candidate.Sender != nil {
-				step.Sender = candidate.Sender
+			if candidate.Step == entry.Step && (candidate.Sender != nil || !candidate.transport().Commands()) {
+				step.Transport = candidate.Transport
 				step.WaitAfterIdentityClosed = candidate.WaitAfterIdentityClosed
+				if candidate.Sender != nil {
+					step.Sender = candidate.Sender
+				}
 			}
 		}
 		if registryWaits {
@@ -145,6 +178,111 @@ func (e notYetDue) Error() string {
 	return string(e.step) + ": waits for access tokens issued before the identity was closed to expire"
 }
 func (e notYetDue) RetryAt() time.Time { return e.at }
+
+// awaitingReply says the service was asked with the erasure event and its
+// reply has not come. The wait has its own limit (ServiceErasure.ReplyTimeout),
+// so it never spends an attempt.
+type awaitingReply struct {
+	step user.DeletionStep
+	at   time.Time
+}
+
+func (e awaitingReply) Error() string {
+	return string(e.step) + ": waits for the service's reply event"
+}
+func (e awaitingReply) RetryAt() time.Time { return e.at }
+
+// replyTimedOut sends the request to manual intervention under
+// `erase_<service>_reply_timeout`.
+type replyTimedOut struct {
+	step user.DeletionStep
+}
+
+func (e replyTimedOut) Error() string         { return string(e.step) + ": no reply event in time" }
+func (e replyTimedOut) PermanentCode() string { return user.ReplyTimeoutErrorCode(e.step) }
+
+// manualStep sends the request to manual intervention under
+// `erase_<service>_manual`: the service's transport is manual and an operator
+// records the step (erasure-manual-step).
+type manualStep struct {
+	step user.DeletionStep
+}
+
+func (e manualStep) Error() string         { return string(e.step) + ": waits for an operator" }
+func (e manualStep) PermanentCode() string { return user.ManualErrorCode(e.step) }
+
+// replyPollInterval is how often a request that only waits for replies is
+// looked at again; a reply brings it back at once.
+const replyPollInterval = time.Hour
+
+// erasureEventStore is the store side of the erasure event
+// (user.PostgresStore). A store without it cannot ask a service with an event.
+type erasureEventStore interface {
+	ErasureDispatch(context.Context, uuid.UUID) (user.ErasureDispatch, bool, error)
+	DispatchErasure(ctx context.Context, requestID, leaseToken uuid.UUID, at time.Time, steps []user.DeletionStep) error
+	DeferServiceErasure(ctx context.Context, requestID, leaseToken uuid.UUID, deferral user.ServiceErasureDeferral) error
+}
+
+// eventPass is the erasure event's part of one pass.
+type eventPass struct {
+	store     erasureEventStore
+	dispatch  user.ErasureDispatch
+	published bool
+	// publish are the steps this pass publishes the event for, in its last
+	// transaction; none once it is published or not needed.
+	publish []user.DeletionStep
+}
+
+// newEventPass reads the request's erasure event and decides whether this
+// pass publishes one. The first goes out for every service asked with events,
+// the ones HTTP confirmed already included (TransportBoth proves the reply
+// line that way). Another goes out only when it was asked for (the request's
+// redispatch mark) or for an unconfirmed service no event was meant for yet:
+// its transport changed while the request was open.
+func (w *Worker) newEventPass(ctx context.Context, request user.DeletionRequest, completed map[user.DeletionStep]bool, steps []ServiceStep) (*eventPass, error) {
+	store, ok := w.store.(erasureEventStore)
+	if !ok {
+		return nil, errors.New("the store keeps no erasure events")
+	}
+	dispatch, published, err := store.ErasureDispatch(ctx, request.ID)
+	if err != nil {
+		return nil, errors.New("the request's erasure event could not be read")
+	}
+	pass := &eventPass{store: store, dispatch: dispatch, published: published}
+	var targets []user.DeletionStep
+	uncovered := false
+	for _, step := range steps {
+		if !step.transport().Publishes() {
+			continue
+		}
+		targets = append(targets, step.Step)
+		uncovered = uncovered || (!completed[step.Step] && !dispatch.Covers(step.Step))
+	}
+	if !published || dispatch.RedispatchRequested || uncovered {
+		pass.publish = targets
+	}
+	return pass, nil
+}
+
+// awaits is the failure of a step that only an event asks and no reply has
+// confirmed: it waits until the reply timeout, counted from the latest
+// publishing.
+func (e *eventPass) awaits(step user.DeletionStep, now time.Time, timeout time.Duration) error {
+	asked := e.dispatch.DispatchedAt
+	if len(e.publish) > 0 || !e.dispatch.Covers(step) {
+		// Asked by this pass, or by a later one once the event may go out.
+		asked = now
+	}
+	deadline := asked.Add(timeout)
+	if !now.Before(deadline) {
+		return replyTimedOut{step: step}
+	}
+	at := now.Add(replyPollInterval)
+	if deadline.Before(at) {
+		at = deadline
+	}
+	return awaitingReply{step: step, at: at}
+}
 
 // closedAtTolerance bounds how far in the future a stored close time may lie
 // (clock skew between the database and this worker) before it is capped: a
@@ -202,34 +340,82 @@ func (w *Worker) runServiceErasure(ctx context.Context, request user.DeletionReq
 	// A service without a sender is refused before the addresses are read or
 	// any other service is called.
 	for _, step := range pending {
-		if unconfigured, ok := step.Sender.(unconfiguredService); ok {
+		if unconfigured, ok := step.Sender.(unconfiguredService); ok && step.transport().Commands() {
 			err := notConfiguredError(unconfigured)
 			return w.retry(ctx, request, now, err.PermanentCode(), err, true)
 		}
+	}
+	var asked *eventPass
+	if services.publishes() {
+		read, err := w.newEventPass(ctx, request, completed, services.Steps)
+		if err != nil {
+			return w.retry(ctx, request, now, "erasure_event_failed", err, false)
+		}
+		asked = read
+	}
+	// release ends a pass that is not done, with its erasure event.
+	release := func(code string, cause error, permanent bool) error {
+		if asked == nil {
+			return w.retry(ctx, request, now, code, cause, permanent)
+		}
+		known := make([]user.DeletionStep, 0, len(completed)+len(pass.checkpoints))
+		for step, done := range completed {
+			if done {
+				known = append(known, step)
+			}
+		}
+		for step := range pass.checkpoints {
+			known = append(known, step)
+		}
+		return w.retryWith(ctx, request, now, code, cause, permanent, func(next time.Time, manual, refund bool) error {
+			return asked.store.DeferServiceErasure(ctx, request.ID, leaseToken, user.ServiceErasureDeferral{
+				At: w.config.Now(), Next: next, Code: code, Manual: manual, RefundAttempt: refund,
+				Dispatch: asked.publish, Completed: known,
+			})
+		})
 	}
 	// A service without the access gate is called only once a token issued
 	// before the identity was closed has expired, or an edit made with it
 	// would bring the person's sub back after the erasure (spec §3.2).
 	due := make([]ServiceStep, 0, len(pending))
 	var waiting []serviceFailure
-	for _, step := range pending {
-		if step.WaitAfterIdentityClosed > 0 {
-			if at := identityClosedAt(request, pass.checkpoints, now).Add(step.WaitAfterIdentityClosed); now.Before(at) {
-				waiting = append(waiting, serviceFailure{step: step.Step, err: notYetDue{step: step.Step, at: at}})
-				continue
+	for _, step := range services.Steps {
+		if step.WaitAfterIdentityClosed <= 0 {
+			if !completed[step.Step] {
+				due = append(due, step)
 			}
+			continue
 		}
-		due = append(due, step)
+		at := identityClosedAt(request, pass.checkpoints, now).Add(step.WaitAfterIdentityClosed)
+		if !now.Before(at) {
+			if !completed[step.Step] {
+				due = append(due, step)
+			}
+			continue
+		}
+		if !completed[step.Step] {
+			waiting = append(waiting, serviceFailure{step: step.Step, err: notYetDue{step: step.Step, at: at}})
+		}
+		// One event asks every service at once, so it goes out only after
+		// the longest wait among the services it is meant for.
+		if asked != nil && step.transport().Publishes() {
+			asked.publish = nil
+		}
 	}
 	if len(due) == 0 {
 		code, permanent, cause := classifyServiceFailures(waiting)
-		return w.retry(ctx, request, now, code, cause, permanent)
+		return release(code, cause, permanent)
 	}
 	// The addresses are read only when a service due now keeps data under
 	// them; a service that keeps none (erasure.Service.NoAddresses) gets an
-	// empty list.
+	// empty list. An event carries none, but it goes out only while they can
+	// be read: the service asks for them as soon as it has it.
+	publishing := func(step ServiceStep) bool { return asked != nil && slices.Contains(asked.publish, step.Step) }
 	var emails []string
-	if slices.ContainsFunc(due, func(step ServiceStep) bool { return takesAddresses(step.Step) }) {
+	if slices.ContainsFunc(services.Steps, func(step ServiceStep) bool {
+		return takesAddresses(step.Step) &&
+			(publishing(step) || (step.transport().Commands() && slices.ContainsFunc(due, func(d ServiceStep) bool { return d.Step == step.Step })))
+	}) {
 		read, err := w.passAddresses(ctx, request, pass, services.Addresses)
 		if err != nil {
 			return w.retry(ctx, request, now, "erasure_addresses_failed", err, false)
@@ -237,8 +423,16 @@ func (w *Worker) runServiceErasure(ctx context.Context, request user.DeletionReq
 		emails = read
 	}
 
-	var failures []serviceFailure
+	var failures, awaiting []serviceFailure
 	for _, step := range due {
+		switch {
+		case step.transport() == erasure.TransportManual:
+			failures = append(failures, serviceFailure{step: step.Step, err: manualStep{step: step.Step}})
+			continue
+		case !step.transport().Commands():
+			awaiting = append(awaiting, serviceFailure{step: step.Step, err: asked.awaits(step.Step, now, services.ReplyTimeout)})
+			continue
+		}
 		command := erasure.Command{RequestID: request.ID, SubjectID: request.SubjectID}
 		if takesAddresses(step.Step) {
 			command.Emails = emails
@@ -262,12 +456,19 @@ func (w *Worker) runServiceErasure(ctx context.Context, request user.DeletionReq
 	w.noticeReceived(ctx, request, leaseToken, completed, services, pass)
 	// A wait comes last, so the code names a service that failed when there
 	// is one.
-	failures = append(failures, waiting...)
+	failures = append(append(failures, waiting...), awaiting...)
 	if len(failures) == 0 {
+		if asked != nil && len(asked.publish) > 0 {
+			// HTTP confirmed every service in this pass: the event still goes
+			// out, so their replies prove the line (TransportBoth).
+			if err := asked.store.DispatchErasure(ctx, request.ID, leaseToken, w.config.Now(), asked.publish); err != nil {
+				return w.retry(ctx, request, now, "erasure_event_failed", err, false)
+			}
+		}
 		return nil
 	}
 	code, permanent, cause := classifyServiceFailures(failures)
-	return w.retry(ctx, request, now, code, cause, permanent)
+	return release(code, cause, permanent)
 }
 
 // classifyServiceFailures turns one pass's failures into one retry decision:
@@ -275,7 +476,8 @@ func (w *Worker) runServiceErasure(ctx context.Context, request user.DeletionReq
 // ordinary failure spends an attempt; only when every failure is deferred is
 // the attempt refunded, until the earliest time a service asked for. When the
 // first failure is a step that only waits, every failure is one, and the code
-// is `erase_<service>_waiting`.
+// is `erase_<service>_waiting`, or `erase_<service>_awaiting_reply` when it
+// waits for the service's reply event.
 func classifyServiceFailures(failures []serviceFailure) (code string, permanent bool, cause error) {
 	messages := make([]string, 0, len(failures))
 	for _, failure := range failures {
@@ -301,9 +503,14 @@ func classifyServiceFailures(failures []serviceFailure) (code string, permanent 
 		}
 	}
 	code = string(failures[0].step) + "_failed"
-	_, waiting := failures[0].err.(notYetDue)
-	if waiting {
+	waiting := true
+	switch failures[0].err.(type) {
+	case notYetDue:
 		code = string(failures[0].step) + "_waiting"
+	case awaitingReply:
+		code = user.AwaitingReplyErrorCode(failures[0].step)
+	default:
+		waiting = false
 	}
 	return code, false, deferredServiceErasure{message: message, at: earliest, waiting: waiting}
 }
@@ -311,8 +518,9 @@ func classifyServiceFailures(failures []serviceFailure) (code string, permanent 
 type deferredServiceErasure struct {
 	message string
 	at      time.Time
-	// waiting: every failure only waits for a token window. The wait ends at
-	// a known time, so it is refunded past the deferral horizon too.
+	// waiting: every failure only waits for a token window or a reply event.
+	// The wait ends at a known time, so it is refunded past the deferral
+	// horizon too.
 	waiting bool
 }
 

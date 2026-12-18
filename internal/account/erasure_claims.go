@@ -43,19 +43,22 @@ type ErasureClaim struct {
 // (docs/account-erasure-command.md §12): the erasure event carries no
 // address, so a service that keeps data under them reads them back here.
 type ErasureClaims struct {
-	store     ErasureClaimStore
-	addresses ErasureAddressSource
+	store      ErasureClaimStore
+	addresses  ErasureAddressSource
+	transports erasure.Transports
 }
 
 // NewErasureClaims answers from store, with the addresses read from addresses
-// (NewErasureAddresses, the saga's own source).
-func NewErasureClaims(store ErasureClaimStore, addresses ErasureAddressSource) *ErasureClaims {
-	return &ErasureClaims{store: store, addresses: addresses}
+// (NewErasureAddresses, the saga's own source), for the services transports
+// asks with the erasure event.
+func NewErasureClaims(store ErasureClaimStore, addresses ErasureAddressSource, transports erasure.Transports) *ErasureClaims {
+	return &ErasureClaims{store: store, addresses: addresses, transports: transports}
 }
 
 // Claim answers the service's claim check of the request. The request is
-// live while core has published the erasure event for it, it is not
-// finished and the service's step is not checkpointed; otherwise
+// live while the service is asked with the erasure event and core has
+// published it for the request and the service, the request is not finished
+// and the service's step is not checkpointed; otherwise
 // ErrErasureNotLive, and the addresses are not read. No error it returns
 // carries an address or the subject.
 func (c *ErasureClaims) Claim(ctx context.Context, requestID uuid.UUID, service erasure.Service) (ErasureClaim, error) {
@@ -69,7 +72,7 @@ func (c *ErasureClaims) Claim(ctx context.Context, requestID uuid.UUID, service 
 	if err != nil {
 		return ErasureClaim{}, errors.New("account erasure: request could not be read")
 	}
-	if state.Finished || !state.Dispatched || state.StepCompleted {
+	if state.Finished || !state.Dispatched || state.StepCompleted || !c.transports.Of(service.Step).Publishes() {
 		return ErasureClaim{}, ErrErasureNotLive
 	}
 	if c.addresses == nil {

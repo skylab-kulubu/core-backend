@@ -457,7 +457,7 @@ func (r *Recorder) Prometheus() string {
 	defer r.mu.Unlock()
 	var b strings.Builder
 	b.WriteString("# TYPE skylab_member_state_changes_total counter\n")
-	for _, t := range coreevents.Types {
+	for _, t := range coreevents.MemberTypes {
 		fmt.Fprintf(&b, "skylab_member_state_changes_total{type=%q} %d\n", coreevents.CloudType(t), r.changes[t])
 	}
 	fmt.Fprintf(&b, "# TYPE skylab_member_state_read_failures_total counter\nskylab_member_state_read_failures_total %d\n", r.failures)

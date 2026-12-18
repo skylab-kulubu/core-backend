@@ -21,7 +21,8 @@ import (
 // carried out by hand (docs/account-lifecycle.md, A service without its
 // endpoint). The worker's call to a service that has no erase endpoint yet
 // gets 404 and the request goes to manual intervention under
-// erase_<service>_rejected_404; the operator erases the person's data in that
+// erase_<service>_rejected_404, or the service's transport is manual
+// (ACCOUNT_ERASURE_TRANSPORTS) and the code is erase_<service>_manual; the operator erases the person's data in that
 // service directly, then runs this inside the core container:
 //
 //	core-backend erasure-manual-step --request <request_id> --service cms --counts '{"actor_columns_replaced":2}'
@@ -114,7 +115,7 @@ func erasureManualStepCommand(ctx context.Context, out, errOut io.Writer, now ti
 		return erasureManualStepExitRefused
 	case errors.Is(err, user.ErrOperatorStepRefused):
 		fmt.Fprintf(errOut, "request_id=%s is not in manual_intervention under %s, or %s is checkpointed already; nothing changed\n",
-			options.requestID, user.OperatorStepErrorCode(step), step)
+			options.requestID, strings.Join(user.OperatorStepErrorCodes(step), " or "), step)
 		return erasureManualStepExitRefused
 	case err != nil:
 		fmt.Fprintf(errOut, "database: %v; most likely nothing changed: run it again (exit 3 then means it was recorded)\n", err)

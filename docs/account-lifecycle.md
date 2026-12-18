@@ -82,7 +82,7 @@ Before any erasure step can advance, in core or in another service, the shared a
 
 ## Service erasure steps
 
-In steps 7–10, the worker sends one [Erasure command](account-erasure-command.md) each to SkyNotify, CMS, Forms and SkyMail.
+In steps 7–10, the worker sends one [Erasure command](account-erasure-command.md) each to SkyNotify, CMS, Forms and SkyMail. With `ACCOUNT_ERASURE_TRANSPORTS` set, a service can be asked with the erasure event on RabbitMQ instead, or left to an operator ([contract §13](account-erasure-command.md#13-erasure-event)).
 
 **Registry.** A fixed list in code (`internal/erasure`). A new service that stores personal data is not finished until it has an entry here.
 
@@ -95,7 +95,7 @@ In steps 7–10, the worker sends one [Erasure command](account-erasure-command.
 
 SkyMail keeps no data under the person's addresses: its entry says so (`NoAddresses`), its command carries `emails: []`, and a pass in which only SkyMail is left reads no addresses. SkyNotify's and Forms' entries name the client of their own service account (`ClientID`: `skynotify-backend`, `forms`), with which they read the addresses back from the claim check of the erasure event ([contract §12](account-erasure-command.md#12-claim-check-erasure-event)).
 
-**Configuration.** Nothing is read while `ACCOUNT_ERASURE_WORKER_ENABLED` is off, and nothing of the service steps is built. While it is on, startup requires the four URLs (absolute `http`/`https` base URLs without credentials, query or fragment), `ACCOUNT_ERASURE_CLIENT_ID` (`core-erasure`) and `ACCOUNT_ERASURE_CLIENT_SECRET` (an OpenBao reference), and refuses to start with the missing or malformed variable's name only, never its value. `ACCOUNT_ERASURE_ALERT_AFTER` defaults to `480h` (day 20) and `PERIODIC_DESTRUCTION_INTERVAL` to `2160h` (90 days).
+**Configuration.** Nothing is read while `ACCOUNT_ERASURE_WORKER_ENABLED` is off, and nothing of the service steps is built. While it is on, startup requires the four URLs (only those of the services on `http` or `both` when `ACCOUNT_ERASURE_TRANSPORTS` is set; absolute `http`/`https` base URLs without credentials, query or fragment), `ACCOUNT_ERASURE_CLIENT_ID` (`core-erasure`) and `ACCOUNT_ERASURE_CLIENT_SECRET` (an OpenBao reference), and refuses to start with the missing or malformed variable's name only, never its value. `ACCOUNT_ERASURE_ALERT_AFTER` defaults to `480h` (day 20) and `PERIODIC_DESTRUCTION_INTERVAL` to `2160h` (90 days).
 
 **A service without its endpoint.** There is no switch that leaves one service out: every registry entry is a step of the saga, and a request is never completed without that step's checkpoint. Startup requires each URL, so a service that has no erase endpoint yet still gets its internal base URL.
 
@@ -104,7 +104,7 @@ SkyMail keeps no data under the person's addresses: its entry says so (`NoAddres
 
       core-backend erasure-manual-step --request <request_id> --service skynotify|cms|forms|skymail --counts '{"actor_columns_replaced":2}'
 
-  It checkpoints the step with the counts the operator's change reported plus `operator_recorded: 1`, and returns the request to `pending` as the person's retry does; the worker goes on with the saga. It takes the request id, never the subject or an address, and prints the record (request id, step, time, counts). It refuses (exit 3, nothing changed) a request that is not in `manual_intervention` under `<step>_rejected_404`, or has that step checkpointed already: any other failure (`_failed`, `_rejected_403`, `_rejected_409`, `_not_configured`) is fixed and retried, never recorded by hand. The proof keeps `operator_recorded`, so an operator's step is never mistaken for a service's confirmation.
+  It checkpoints the step with the counts the operator's change reported plus `operator_recorded: 1`, and returns the request to `pending` as the person's retry does; the worker goes on with the saga. It takes the request id, never the subject or an address, and prints the record (request id, step, time, counts). It refuses (exit 3, nothing changed) a request that is not in `manual_intervention` under `<step>_rejected_404` or `<step>_manual` (the service's transport is `manual`), or has that step checkpointed already: any other failure (`_failed`, `_rejected_403`, `_rejected_409`, `_not_configured`) is fixed and retried, never recorded by hand. The proof keeps `operator_recorded`, so an operator's step is never mistaken for a service's confirmation.
 - Once the service ships its endpoint, the next request's call gets its answer instead of `404` and nothing changes in core. As of this writing the CMS (inscribed) has no endpoint yet; SkyNotify's and Forms' are in production. SkyMail's (skymail-backend) is in production too; the core image with its registry entry goes out only after Keycloak's `account-erase-skymail` scope and core's `ACCOUNT_ERASURE_SKYMAIL_URL` are in place ([contract §11](account-erasure-command.md#11-skymail), Ordering). A `404` from SkyNotify, Forms or SkyMail, whose endpoints exist, is a wrong URL or port: fix `ACCOUNT_ERASURE_<SERVICE>_URL` and retry, never record the step by hand.
 - A worker built without a sender for a registry entry refuses the request with `erase_<service>_not_configured` (manual intervention) before it calls any service.
 
@@ -125,24 +125,36 @@ SkyMail keeps no data under the person's addresses: its entry says so (`NoAddres
 - `erase_<service>_rejected_<http>`: `400`, `403`, `404` or `409`; the request goes to `manual_intervention` at once, even while other services in the same pass were deferred;
 - `erase_<service>_not_configured`: no sender for that service; `manual_intervention` at once;
 - `erase_<service>_waiting`: every unfinished service only waits for its token window (above); deferred, the attempt is refunded, past the deferral horizon too. A failure of another service in the same pass names that service instead, and the ordinary rules apply to that pass;
-- `erase_<service>_checkpoint_failed` and `erasure_addresses_failed`: ordinary.
+- `erase_<service>_awaiting_reply`: every unfinished service waits for its reply event (or its token window); deferred, the attempt is refunded, past the deferral horizon too. The request is looked at every hour and comes back at once when a reply is taken, one that came during the pass included;
+- `erase_<service>_reply_timeout`: the service's reply did not come within `ACCOUNT_ERASURE_REPLY_TIMEOUT` of the latest publishing; `manual_intervention` at once;
+- `erase_<service>_manual`: the service's transport is `manual`; `manual_intervention` once its token window has passed, until `erasure-manual-step` records it;
+- `erase_<service>_checkpoint_failed`, `erasure_addresses_failed` and `erasure_event_failed` (the event could not be read or written; core's database): ordinary.
 
 After an operator fixes a rejection, the existing retry path returns the request to `pending`, and checkpointed services are not called again. When the service has no endpoint to fix, the operator carries out its part by hand and records it with `erasure-manual-step` (above).
+
+**Replies that do not come.** The service's dead-letter queue alarms about an hour after its first failure, long before the timeout. The operator looks at that queue, at `core.erasure.dlq` and at both consumers, and fixes the cause. Then either the message is moved back from the dead-letter queue, and the reply returns the request from `erase_<service>_reply_timeout` to `pending` by itself, or the event is published once more:
+
+    core-backend erasure-redispatch --request <request_id>
+
+It takes only a request in `manual_intervention` under `erase_<service>_reply_timeout` (exit 3 otherwise, nothing changed) and puts it back to `pending`; the next pass publishes a new event, once. A service that is done already answers from its receipt. The person's own retry asks for the event once more too, under that code only. While a service is on `both`, its reply also resumes a request its HTTP command was refused for (`erase_<service>_rejected_<http>`).
 
 Every failed pass logs one line, `account erasure worker: account erasure <code> request_id=…: <reason>`. The code names the step; the line carries no subject, address or name.
 
 **Tokens.** One `client_credentials` cache per service scope (`scope=openid account-erase-<service>`), so each token carries only its own service's audience and erase role. It is held until 30 seconds before the token's expiry and never longer; a token that lives 30 seconds or less is not cached. Keycloak client secrets rotate nightly (ADR-0050), so core keeps no copy of `ACCOUNT_ERASURE_CLIENT_SECRET`: startup only checks that it is set, and every token request reads it from the configuration again. A `401` from a service drops that token and spends one ordinary attempt; the retry asks for a new token with the secret the configuration holds then. A `403` drops the token too: the request goes to `manual_intervention`, and the retry after the operator's fix asks for a new token instead of reusing the refused one. A failure of the token endpoint, including a `401` for a secret that has just rotated, is deferred.
 
-**Watchdog.** While the worker is on, core counts every five minutes and publishes four unlabelled gauges on `/v1/metrics`, starting with the first successful count:
+**Watchdog.** While the worker is on, core counts every five minutes and publishes five unlabelled gauges on `/v1/metrics`, starting with the first successful count:
 
 - `skylab_account_erasure_open_requests`: every request that is not `completed`, `manual_intervention` included;
 - `skylab_account_erasure_overdue_requests`: open and at least `ACCOUNT_ERASURE_ALERT_AFTER` past `created_at`;
 - `skylab_account_erasure_manual_intervention_requests`;
+- `skylab_account_erasure_awaiting_reply_requests`: open requests that wait only for a service's reply event;
 - `skylab_account_erasure_oldest_open_age_seconds`.
 
 A request that becomes overdue or goes to manual intervention gets one log line, `account_erasure_attention request_id=… reason=overdue|manual_intervention step=… code=…`, with no subject. It is written once per request and reason while that state lasts, and once more after a restart. Alarm delivery belongs to ops, outside this repository (`ops/wizards/erasure/erasure-alarm.sh`, installed as `skylab-erasure-alarm` with the hourly systemd timer in `ops/wizards/erasure/systemd/`): it reads these gauges from inside core's container over loopback, never through Traefik, and while `overdue` or `manual_intervention` is above zero it mails `/ADMIN` through the rotator's direct SMTP path (ADR-0050), so the alarm arrives even when SkyNotify is the broken service. It mails when the state starts, again at once when either count rises, and once a day while the state lasts; it stays silent while the gauges are absent.
 
-**Completion proof.** A completed request (`created_at`, `completed_at`) and its step rows (`completed_at` per step; `counts` on service steps and on `anonymize_core`, one key, `form_respondents_deleted`) are the destruction record. They hold no e-mail and no name. They are kept at least three years: no code path deletes these rows, `TestNoCodePathDeletesErasureProof` guards that, and no foreign key cascades into them from anything but their own request. Since they carry no personal data, they need not be deleted after three years either. They carry no Media id either: the upload ids `anonymize_core` records (`account_deletion_media`) each go once `erase_profile_media` has purged or kept their Media, and the database refuses to complete a request while any is left ([`data-lifecycle.md`](data-lifecycle.md)). The proof query, without the subject:
+While `ACCOUNT_ERASURE_TRANSPORTS` is set, the reply reader adds `skylab_account_erasure_replies_total{service,result}` (`confirmed`, `repeated`, and `unasked` and `unknown_request`, which go to the dead-letter queue) and `skylab_account_erasure_reply_mismatch_total{service}`: a reply whose counts differ from the ones the HTTP command confirmed the step with (`both`).
+
+**Completion proof.** A completed request (`created_at`, `completed_at`) and its step rows (`completed_at` per step; `transport`, how a service's step was confirmed: `http`, `event` or `operator`, and `reply_received_at`; `counts` on service steps and on `anonymize_core`, one key, `form_respondents_deleted`) are the destruction record. They hold no e-mail and no name. They are kept at least three years: no code path deletes these rows, `TestNoCodePathDeletesErasureProof` guards that, and no foreign key cascades into them from anything but their own request. Since they carry no personal data, they need not be deleted after three years either. They carry no Media id either: the upload ids `anonymize_core` records (`account_deletion_media`) each go once `erase_profile_media` has purged or kept their Media, and the database refuses to complete a request while any is left ([`data-lifecycle.md`](data-lifecycle.md)). The proof query, without the subject:
 
 <!-- erasure-proof-query -->
 ```sql

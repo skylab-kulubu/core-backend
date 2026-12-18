@@ -157,20 +157,47 @@ SkyMail (`skymail-backend`) follows this contract in full. The [shared mailbox p
 
 ## 12. Claim check (erasure event)
 
-Core is moving the Erasure command from HTTP to RabbitMQ ([decision](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0106-account-erasure-reaches-services-over-rabbitmq-as-an-event-with-a-claim-check-and-core-tracks-their-replies.md)). The event `core.account.erasure_requested` carries only `request_id` and `sub`: no address goes through the broker, its queues or its dead-letter queues. A service that keeps data under the person's addresses reads them back here when the event arrives ("claim check").
+Core can ask a service with an event on RabbitMQ instead of the HTTP command ([§13](#13-erasure-event), [decision](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0106-account-erasure-reaches-services-over-rabbitmq-as-an-event-with-a-claim-check-and-core-tracks-their-replies.md)). The event `core.account.erasure_requested` carries only `request_id` and `sub`: no address goes through the broker, its queues or its dead-letter queues. A service that keeps data under the person's addresses reads them back here when the event arrives ("claim check").
 
 `GET /v1/account-erasures/{request_id}` on core's public `/v1`, over the internal Docker network like every service-to-service call.
 
 - **Who:** an application permission. The caller's token is a service account's (client credentials, `client_id` = `azp`) with core's client role `account-erasures:read`, and its client is the one core's registry names for the service (`ClientID` in `internal/erasure/config.go`): `skynotify-backend` (SkyNotify) and `forms` (Forms). A person's token, a service account without the role and any other client get `403 erasure_forbidden`. SkyMail and the CMS need no addresses and have no client here.
-- **Live request:** core has published the erasure event for the request, the request is not finished and the caller's own step is not checkpointed. Then `200`:
+- **Live request:** the service is asked with the event (`ACCOUNT_ERASURE_TRANSPORTS`), core has published it for the request and that service, the request is not finished and the caller's own step is not checkpointed. Then `200`:
 
   ```json
   {"request_id": "0b6f2a3e-…", "subject_id": "3f1c9d70-…", "emails": ["ad.soyad@std.yildiz.edu.tr"]}
   ```
 
   `emails` has the shape of §2 (0–3 addresses, read afresh from Keycloak and core's row on every call, as the saga reads them). The service uses them for this erasure only and writes them nowhere: not to a table, a queue, a log line or a metric.
-- **Not live:** `410 erasure_not_live`. The request is finished, the caller's step is already checkpointed, or core has not published the event for it. The service has nothing to do: it acknowledges the event and sends no reply. Until core publishes the event, every request is answered this way.
+- **Not live:** `410 erasure_not_live`. The request is finished, the caller's step is already checkpointed, core has not published the event for it, or the service is back on HTTP. The service has nothing to do: it acknowledges the event and sends no reply.
 - **Unknown request:** `404 erasure_not_found` (also for an id that is not a lower-case UUID). Permanent for the consumer: the event goes to its dead-letter queue.
 - **Addresses unreadable now** (Keycloak unreachable, more than three addresses): `503 erasure_addresses_unavailable` with `Retry-After: 30`. Transient for the consumer.
 - **Budget:** 60 calls a minute per client; past it `429 erasure_rate_limited` with `Retry-After`. Transient for the consumer.
 - Errors are RFC 9457 problems with a fixed code; no body echoes a value. Core's log line carries the request id, the client and the outcome, never the subject or an address.
+
+## 13. Erasure event
+
+The same instruction over RabbitMQ ([decision](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0106-account-erasure-reaches-services-over-rabbitmq-as-an-event-with-a-claim-check-and-core-tracks-their-replies.md)). Core publishes one event for a deletion request, each service erases the person and says so with an event of its own, and core's saga waits for every reply. The messages are in [`asyncapi.json`](../asyncapi.json).
+
+**Transport.** `ACCOUNT_ERASURE_TRANSPORTS` says how each registry service is asked. Unset, every service gets the HTTP command and nothing below happens. Set, it names every service exactly once, or core does not start: `skynotify=event,skymail=event,forms=http,cms=manual`.
+
+| Transport | Core sends | The step is confirmed by |
+|---|---|---|
+| `http` | the command (§2) | its `200` |
+| `both` | the event and the command | whichever comes first; a later reply is recorded (`reply_received_at`) and its counts compared |
+| `event` | the event | the service's reply |
+| `manual` | nothing | an operator (`erasure-manual-step`) |
+
+`event` and `both` need `EVENTS_ENABLED=true` and `EVENTS_PUBLISH_ENABLED=true`, and a service with a consumer of the event (`EventSource` in the registry: SkyNotify, SkyMail, Forms). A service's URL is required only for `http` and `both`, the `core-erasure` client only while a service uses one of them.
+
+**Order of a switch.** The service's consumer and its publisher go live first, then `both` for one test deletion, then `event`. Back is `http`: the worker sends the command for every open request whose service has not confirmed, and the service answers a repeated request from its receipt. A reply that was already on its way is still taken.
+
+**Core → services:** `core.account.erasure_requested` on `core.events`, `data` `{"request_id", "sub"}` and nothing else. Core writes it to its outbox in the transaction that records the publishing (`account_deletion_dispatches`), once the identity is closed, core's own first steps are done and the addresses can be read. One event asks every service on `event` or `both`.
+
+**A service** checks the envelope, checks with core that the person is being erased, blocks them, answers from its receipt when it has one, otherwise reads the addresses it needs (§12) and erases. It writes its reply to its own outbox in the transaction of the erasure. A transient failure goes through its wait queues and then its dead-letter queue; it never replies to say that it failed.
+
+**Services → core:** `<service>.account.erasure_completed` on the service's own exchange, read from `core.erasure`; `data` `{"request_id", "completed_at", "counts"}` with the counts of §4. The id is a UUIDv5 of `<request_id>/<id of the event>` in the service's namespace, so a redelivery repeats it and a second publishing does not.
+
+**What core takes as a confirmation.** The routing key names the service; the envelope's `source` and `type` must be that service's, and core must have published an event for that request and that service. Anything else confirms nothing and goes to `core.erasure.dlq`. The first confirmation of a step stays: a repeated reply changes nothing.
+
+**No reply.** The wait spends no attempt. `ACCOUNT_ERASURE_REPLY_TIMEOUT` (`48h`) after the latest publishing the request goes to `manual_intervention` under `erase_<service>_reply_timeout`; core's own data and the identity stay until the service confirms. See [account-lifecycle.md](account-lifecycle.md#service-erasure-steps).

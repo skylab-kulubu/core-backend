@@ -7,7 +7,9 @@ import (
 	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/account"
 	"github.com/skylab-kulubu/core-backend/internal/coreevents"
+	"github.com/skylab-kulubu/core-backend/internal/erasure"
 	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
 	"github.com/skylab-kulubu/core-backend/internal/memberstate"
 	"github.com/skylab-kulubu/core-backend/internal/obslog"
@@ -25,13 +27,15 @@ import (
 // (EVENTS_FORMS_ENABLED=true) it reads core.forms too, whose events write
 // Tickets, mark feedback invites answered and close feedback forms' reminders
 // by the one Ticket rule (formsfeed). The hourly cleanup of
-// forms_record_versions runs always, as consumed_events'. With core (the
+// forms_record_versions runs always, as consumed_events'. With erasureReplies
+// it reads core.erasure, the services' replies to core's erasure event
+// (docs/account-erasure-command.md §13). With core (the
 // publishing side, EVENTS_PUBLISH_ENABLED=true; docs/core-events.md) it runs
 // the publisher's connection, the outbox's relay and the record of people's
 // relations. It returns what /v1/metrics shows and a channel that closes
 // once all have stopped. config is eventsSettingsFromEnv's.
 func startEvents(ctx context.Context, pool *pgxpool.Pool, config eventsSettings, publishing *events.PublishConnection,
-	keycloak *keycloakHandling, forms *formsfeed.Recorder, core *coreEventParts) (interface{ Prometheus() string }, <-chan struct{}) {
+	keycloak *keycloakHandling, forms *formsfeed.Recorder, core *coreEventParts, erasureReplies *account.ErasureReplies) (interface{ Prometheus() string }, <-chan struct{}) {
 	store := events.NewPostgres(pool)
 	cleanup := events.NewRetention(store, log.Printf)
 	// slog's records (docs/observability.md): the consumer's lines carry
@@ -61,6 +65,12 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config eventsSettings,
 			log.Printf("integration events: %s on (%s=true)", formsfeed.Queue, formsEventsEnv)
 		} else {
 			log.Printf("integration events: %s off (%s=false); its events wait in the queue", formsfeed.Queue, formsEventsEnv)
+		}
+		if erasureReplies != nil {
+			if err := consumer.Subscribe(erasureReplies.Subscription()); err != nil {
+				obslog.Fatal(err)
+			}
+			log.Printf("integration events: %s on (%s is set)", account.ErasureReplyQueue, erasure.TransportsEnv)
 		}
 		consumerStopped = consumer.Run(ctx)
 	} else if forms != nil {
@@ -94,11 +104,27 @@ func startEvents(ctx context.Context, pool *pgxpool.Pool, config eventsSettings,
 		publishing.Close()
 		close(done)
 	}()
-	metrics := eventsMetrics{consumer: consumer, cleanup: cleanup, core: core, publishing: publishing}
+	metrics := eventsMetrics{consumer: consumer, cleanup: cleanup, core: core, publishing: publishing, erasureReplies: erasureReplies}
 	if consumer != nil {
 		metrics.keycloak = keycloak
 	}
 	return metrics, done
+}
+
+// erasureRepliesFor is the reader of the services' replies to the erasure
+// event: nil while the erasure worker is off or every service is asked over
+// HTTP by default (ACCOUNT_ERASURE_TRANSPORTS unset). A service asked with the
+// event needs core's publisher and consumer, or its step would wait for a
+// reply no one was asked for.
+func erasureRepliesFor(workerEnabled bool, config erasure.Config, broker eventsSettings) (*account.ErasureReplies, error) {
+	if !workerEnabled || config.Transports == nil {
+		return nil, nil
+	}
+	if config.Transports.Publishes() && (!broker.Enabled || !broker.Publish) {
+		return nil, fmt.Errorf("%s asks a service with the erasure event: it needs %s=true and %s=true",
+			erasure.TransportsEnv, eventsEnabledEnv, eventsPublishEnv)
+	}
+	return account.NewErasureReplies(nil), nil
 }
 
 // publishingFor is core's one publishing connection when the broker is on
@@ -136,6 +162,8 @@ type eventsMetrics struct {
 	keycloak   *keycloakHandling
 	core       *coreEventParts
 	publishing *events.PublishConnection
+	// erasureReplies is nil while core.erasure is not read.
+	erasureReplies *account.ErasureReplies
 }
 
 func (m eventsMetrics) Prometheus() string {
@@ -148,6 +176,6 @@ func (m eventsMetrics) Prometheus() string {
 		publish = 1
 		out += m.core.relay.Prometheus() + m.core.recorder.Prometheus()
 	}
-	out += m.publishing.Prometheus()
+	out += m.publishing.Prometheus() + m.erasureReplies.Prometheus()
 	return out + fmt.Sprintf("# TYPE skylab_core_events_publish_enabled gauge\nskylab_core_events_publish_enabled %d\n", publish)
 }

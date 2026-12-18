@@ -2670,6 +2670,19 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		  AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''erase_skymail''%'
 		  AND pg_get_constraintdef(oid) LIKE '%''erase_skynotify''%'`,
+	// The erasure events' record and how each step was confirmed; validated
+	// in a transaction of its own, as above.
+	20261219020000: `
+		SELECT 1 FROM pg_constraint
+		WHERE to_regclass('public.account_deletion_dispatches') IS NOT NULL
+		  AND conrelid = to_regclass('public.account_deletion_steps')
+		  AND conname = 'account_deletion_steps_transport_check'
+		  AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = conrelid AND attname = 'reply_received_at' AND NOT attisdropped)`,
+	20261219020100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.account_deletion_steps')
+		  AND conname = 'account_deletion_steps_transport_check'
+		  AND convalidated`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
