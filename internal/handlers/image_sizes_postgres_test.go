@@ -522,7 +522,7 @@ func TestMeProfilePictureUploadAnswersTheNewPicturesSizesHTTP(t *testing.T) {
 	if len(uploaded.Sizes) != 2 || !reflect.DeepEqual(got.ProfilePictureSizes, uploaded.Sizes) {
 		t.Fatalf("profilePictureSizes %+v, the Media's sizes %+v", got.ProfilePictureSizes, uploaded.Sizes)
 	}
-	if card := got.ProfilePictureSizes[media.SizeCard]; card.URL != uploaded.URL+"/card.png" || card.Width != 400 || card.Height != 300 {
+	if card := got.ProfilePictureSizes[media.SizeCard]; card.URL != uploaded.URL+"/card.jpg" || card.Width != 400 || card.Height != 300 {
 		t.Fatalf("card %+v", card)
 	}
 }

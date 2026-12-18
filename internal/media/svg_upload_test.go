@@ -26,7 +26,7 @@ func svgService(t *testing.T) (media.Service, *media.MemoryBlob) {
 	t.Helper()
 	blobs := media.NewMemoryBlob()
 	return media.NewServiceWithOptions(media.NewMemoryStore(), blobs, authz.NewAuthorizer(authz.DefaultPolicy()), "https://cdn.example.test",
-		media.ServiceOptions{ServiceProducts: []authz.Product{authz.ProductCMS}}), blobs
+		media.ServiceOptions{ServiceProducts: []authz.Product{authz.ProductCMS}, CMSEditors: everyoneEditsASite{}}), blobs
 }
 
 // organizer may upload Event covers and gallery photos.

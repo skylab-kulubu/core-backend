@@ -92,7 +92,7 @@ func TestPublishStoresThePlacedCopy(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
-			gotenberg := &gotenbergContract{pages: 1}
+			gotenberg := &gotenbergContract{}
 			tools := &pdfToolsContract{widthPt: 595.276, heightPt: 841.89, pages: 1}
 			c := newPlacedCertificates(t, gotenberg, tools)
 			background := upload(c.pdfBackgroundCertificates, t, onePagePDF())
@@ -131,7 +131,7 @@ func TestPublishStoresThePlacedCopy(t *testing.T) {
 			if string(stored) != placedPDF {
 				t.Fatalf("stored placed copy %q", stored)
 			}
-			laid, _ := gotenberg.watermark.Load().([]byte)
+			laid, _ := gotenberg.laid.Load().([]byte)
 			if string(laid) != placedPDF || tools.placed.Load() != 1 || tools.inspected.Load() != 1 {
 				t.Fatalf("laid %q, places %d, inspects %d", laid, tools.placed.Load(), tools.inspected.Load())
 			}
@@ -151,9 +151,9 @@ func closeTo(v any, want float64) bool {
 	return ok && f > want-0.01 && f < want+0.01
 }
 
-// pdf-tools off or down: publishing a placed PDF background is 503
-// pdf_tools_unavailable and stores no version; a layout without a placement
-// publishes as before without pdf-tools.
+// pdf-tools off or down: publishing a PDF background is 503
+// pdf_tools_unavailable and stores no version, with a placement or without
+// one (the renderer scales that PDF by its page, which pdf-tools reads).
 func TestPublishPlacedPDFNeedsPDFTools(t *testing.T) {
 	t.Parallel()
 	for name, tools := range map[string]*pdfToolsContract{
@@ -164,7 +164,7 @@ func TestPublishPlacedPDFNeedsPDFTools(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
-			gotenberg := &gotenbergContract{pages: 1}
+			gotenberg := &gotenbergContract{}
 			c := newPlacedCertificates(t, gotenberg, tools)
 			background := c.sealedPDF(t, onePagePDF())
 			placed := c.placedTemplate(t, background, contain)
@@ -186,8 +186,10 @@ func TestPublishPlacedPDFNeedsPDFTools(t *testing.T) {
 			}
 
 			legacy := c.template(t, c.publicPDF(t, onePagePDF()))
-			if _, err := c.service.PublishTemplate(ctx, c.admin, legacy.ID); err != nil {
-				t.Fatalf("a layout without a placement needs no pdf-tools: %v", err)
+			_, err = c.service.PublishTemplate(ctx, c.admin, legacy.ID)
+			assertPDFToolsUnavailable(t, err)
+			if gotenberg.converted.Load() != 0 {
+				t.Fatal("a PDF background was printed without its page")
 			}
 		})
 	}
@@ -207,7 +209,7 @@ func TestPublishPlacedPDFSaysWhy(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			c := newPlacedCertificates(t, &gotenbergContract{pages: 1}, tc.tools)
+			c := newPlacedCertificates(t, &gotenbergContract{}, tc.tools)
 			template := c.placedTemplate(t, c.publicPDF(t, onePagePDF()), contain)
 			_, err := c.service.PublishTemplate(context.Background(), c.admin, template.ID)
 			var refused *certificate.InvalidError
@@ -224,7 +226,7 @@ func TestPublishPlacedPDFSaysWhy(t *testing.T) {
 func TestIssuancePrintsThePlacedCopyWithoutPDFTools(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	gotenberg := &gotenbergContract{pages: 1}
+	gotenberg := &gotenbergContract{}
 	tools := &pdfToolsContract{widthPt: 595.276, heightPt: 841.89, pages: 1}
 	c := newPlacedCertificates(t, gotenberg, tools)
 	template := c.placedTemplate(t, c.sealedPDF(t, onePagePDF()), contain)
@@ -267,7 +269,7 @@ func TestIssuancePrintsThePlacedCopyWithoutPDFTools(t *testing.T) {
 	if _, err := c.service.Finalize(ctx, leader, ev.ID); err != nil {
 		t.Fatal(err)
 	}
-	gotenberg.watermark.Store([]byte(nil))
+	gotenberg.laid.Store([]byte(nil))
 	if processed, err := c.service.ProcessNext(ctx, 10); err != nil || processed != 1 {
 		t.Fatalf("processed %d, err %v", processed, err)
 	}
@@ -275,7 +277,7 @@ func TestIssuancePrintsThePlacedCopyWithoutPDFTools(t *testing.T) {
 	if err != nil || len(listed) != 1 {
 		t.Fatalf("issued %v %+v", err, listed)
 	}
-	laid, _ := gotenberg.watermark.Load().([]byte)
+	laid, _ := gotenberg.laid.Load().([]byte)
 	if !bytes.Equal(laid, []byte(placedPDF)) || tools.calls() != callsAtPublish {
 		t.Fatalf("laid %q, pdf-tools calls %d (at publish %d)", laid, tools.calls(), callsAtPublish)
 	}
@@ -288,7 +290,7 @@ func TestCertificateAssetInfoAndPreview(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	tools := &pdfToolsContract{widthPt: 595.276, heightPt: 841.89, pages: 1, textCount: 12}
-	c := newPlacedCertificates(t, &gotenbergContract{pages: 1}, tools)
+	c := newPlacedCertificates(t, &gotenbergContract{}, tools)
 	pdfID := c.sealedPDF(t, onePagePDF())
 	pdfMedia, _ := c.mediaStore.Get(ctx, pdfID)
 	uploader := authz.Principal{ID: pdfMedia.UploadedBy.String()}
@@ -366,7 +368,7 @@ func TestCertificateAssetInfoAndPreviewForTemplateReaders(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	tools := &pdfToolsContract{widthPt: 595.276, heightPt: 841.89, pages: 1, textCount: 12}
-	c := newPlacedCertificates(t, &gotenbergContract{pages: 1}, tools)
+	c := newPlacedCertificates(t, &gotenbergContract{}, tools)
 	pdfID := c.sealedPDF(t, onePagePDF())
 	weblab := c.template(t, pdfID)
 
@@ -419,7 +421,7 @@ func TestCertificateAssetInfoAndPreviewForTemplateReaders(t *testing.T) {
 func TestCertificateAssetPDFWithoutPDFTools(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	c := newPlacedCertificates(t, &gotenbergContract{pages: 1}, nil)
+	c := newPlacedCertificates(t, &gotenbergContract{}, nil)
 	pdfID := c.publicPDF(t, onePagePDF())
 	uploaded, _ := c.mediaStore.Get(ctx, pdfID)
 	uploader := authz.Principal{ID: uploaded.UploadedBy.String()}

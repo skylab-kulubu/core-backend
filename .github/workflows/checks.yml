@@ -270,8 +270,8 @@ jobs:
       matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
     env:
       # The integration tests start their own throwaway containers through the
-      # runner's Docker (testredis, testrabbitmq, clamdtest and the OpenBao
-      # test); the database tests each get a database of their own on the
+      # runner's Docker (testredis, testrabbitmq, clamdtest, testgotenberg and
+      # the OpenBao test); the database tests each get a database of their own on the
       # shard's PostgreSQL server (internal/testpostgres). Production runs
       # PostgreSQL 18, so CI tests against that.
       CORE_TEST_POSTGRES_IMAGE: postgres:18-alpine
@@ -282,6 +282,9 @@ jobs:
       # (Alpine 3.22's ffmpeg 6.1.2, Dockerfile.frame). Not apt: its index
       # update hung often enough to fail shards.
       FFMPEG_IMAGE: mwader/static-ffmpeg:6.1.1@sha256:a44cd22b260c527f54e99517186a209b805d0a2319e0886d356e840f62a72132
+      # The Gotenberg internal/testgotenberg runs (its Image), about 650 MB:
+      # fetched only by the shard that runs that package.
+      GOTENBERG_IMAGE: gotenberg/gotenberg:9.14.0@sha256:8edd96f0388e01c5f6b1ea84fe53d5f98abcd68a444030260004551f84433cf9
     steps:
       # The tests pull what they need on first use. Starting the pulls now,
       # while Go builds, keeps the large ClamAV image off the tests' clock.
@@ -347,6 +350,17 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: testplan
+
+      # Gotenberg's image, in the background while Go builds, only where its
+      # tests run.
+      - name: Start fetching Gotenberg for this shard's tests
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          if jq -e --argjson s "$SHARD" '.shards[$s][] | select(.package | endswith("/internal/testgotenberg"))' testplan.json >/dev/null; then
+            nohup docker pull --quiet "$GOTENBERG_IMAGE" >/dev/null 2>&1 &
+            echo "fetching $GOTENBERG_IMAGE"
+          fi
 
       - name: Wait for PostgreSQL and ffmpeg
         run: |

@@ -164,6 +164,10 @@ func TestCapabilitiesAnswerWhenKeycloakIsDown(t *testing.T) {
 	if !strings.Contains(line, `"outcome":"unavailable"`) || !strings.Contains(line, "connection refused") || strings.Contains(line, person.String()) {
 		t.Fatalf("log = %q", line)
 	}
+	// The remembered failure is not logged again.
+	if got := editableClientIDs(t, getCapabilities(t, app)); len(got) != 0 || logs.String() != line {
+		t.Fatalf("second answer %v, log %q", got, logs.String())
+	}
 }
 
 // A service account edits no site and causes no Keycloak call; without the

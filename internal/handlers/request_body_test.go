@@ -46,3 +46,35 @@ func TestRequestBodyReadsWithoutACopy(t *testing.T) {
 		t.Fatalf("gzip read %q", read)
 	}
 }
+
+// Content-Encoding's field lines form one list (RFC 9110 §5.2), which
+// c.Body() joins and decodes: a body whose first line is empty and whose
+// second says gzip is measured decoded, so it cannot pass the route's
+// limit at its compressed size.
+func TestBodyLimitMeasuresAMultiLineEncodedBodyDecoded(t *testing.T) {
+	t.Parallel()
+	app := fiber.New(fiber.Config{Immutable: true})
+	app.Post("/", BodyLimit(256), func(c fiber.Ctx) error { return c.SendStatus(fiber.StatusNoContent) })
+	var zipped bytes.Buffer
+	w := gzip.NewWriter(&zipped)
+	_, _ = w.Write(bytes.Repeat([]byte("a"), 4096))
+	_ = w.Close()
+	if zipped.Len() > 256 {
+		t.Fatalf("the compressed body is %d bytes, not under the limit", zipped.Len())
+	}
+	for name, lines := range map[string][]string{
+		"empty then gzip":    {"", "gzip"},
+		"gzip":               {"gzip"},
+		"identity then gzip": {"identity", "gzip"},
+	} {
+		req := httptest.NewRequest(fiber.MethodPost, "/", bytes.NewReader(zipped.Bytes()))
+		req.Header["Content-Encoding"] = lines
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != fiber.StatusRequestEntityTooLarge {
+			t.Errorf("%s: %d, want 413", name, resp.StatusCode)
+		}
+	}
+}

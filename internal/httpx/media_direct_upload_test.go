@@ -137,6 +137,7 @@ func (e *directEnv) appWithPurposes(t *testing.T, catalogue media.Catalogue, pur
 			Catalogue:       catalogue,
 			ServiceProducts: deps.ServiceClients.Products(),
 			Direct:          media.DirectUploadConfig{Storage: e.r2, Limiter: e.limiter, Now: e.clock.Now, Purposes: purposes},
+			CMSEditors:      everyoneEditsASite{},
 		})
 	return httpx.New(deps)
 }

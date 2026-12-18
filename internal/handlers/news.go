@@ -142,7 +142,7 @@ func newsAnswer(c fiber.Ctx, status int, v news.View) error {
 //	@Failure		400		{object}	openapi.Problem	"Gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Bu ekibin ya da kulübün haberini yazamaz (news_not_writable); ekipte üye ama ayar Liderlerde (news_member_authoring_off); featuredUntil yalnız news:approve (news_featured_not_allowed)"
-//	@Failure		413		{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
 //	@Failure		422		{object}	openapi.Problem	"Alan geçersiz (news_field_invalid, news_link_invalid, news_surface_not_allowed, news_team_invalid, news_event_not_published, news_season_invalid, news_schedule_invalid, news_expires_required, news_media_invalid, news_media_rejected); field düzeltilecek alanı söyler"
 //	@Failure		503		{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news [post]
@@ -270,7 +270,7 @@ func (h *NewsHandler) Get(c fiber.Ctx) error {
 //	@Failure		404			{object}	openapi.Problem	"Haber yok ya da okunamıyor"
 //	@Failure		409			{object}	openapi.Problem	"Haber çöpte (news_trashed) ya da arşivde (news_archived)"
 //	@Failure		412			{object}	openapi.Problem	"Haber okunduktan sonra değişti (news_version_conflict)"
-//	@Failure		413			{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
 //	@Failure		422			{object}	openapi.Problem	"kind ya da ownerTeamId gönderildi (news_kind_immutable); alan geçersiz (news_field_invalid, news_link_invalid, news_surface_not_allowed, news_team_invalid, news_event_not_published, news_season_invalid, news_schedule_invalid, news_expires_required, news_media_invalid, news_media_rejected); field düzeltilecek alanı söyler"
 //	@Failure		428			{object}	openapi.Problem	"If-Match yok, zayıf etiket ya da * (news_if_match_required)"
 //	@Failure		503			{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
@@ -316,6 +316,7 @@ func (h *NewsHandler) PatchDraft(c fiber.Ctx) error {
 //	@Failure		404			{object}	openapi.Problem	"Haber yok ya da okunamıyor"
 //	@Failure		409			{object}	openapi.Problem	"Zaten çöpte (news_trashed) ya da yayımlanmış ya da karar bekliyor (news_not_trashable)"
 //	@Failure		412			{object}	openapi.Problem	"Haber okunduktan sonra değişti ya da If-Match bir sürüm değil (news_version_conflict)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 1 MiB'den büyük (body_too_large, max)"
 //	@Failure		428			{object}	openapi.Problem	"If-Match zayıf etiket ya da * (news_if_match_required)"
 //	@Failure		503			{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/trash [post]

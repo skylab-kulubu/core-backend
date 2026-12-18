@@ -27,7 +27,7 @@ import (
 //	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor; haberin hiçbir sürümü bu Medyayı bağlamıyor (news_media_not_found)"
 //	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed) ya da Medya zaten kaldırılmış (news_media_removed)"
 //	@Failure		412	{object}	openapi.Problem	"Haber okunduktan sonra değişti ya da If-Match bir sürüm değil (news_version_conflict)"
-//	@Failure		413	{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
 //	@Failure		422	{object}	openapi.Problem	"note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
 //	@Failure		428	{object}	openapi.Problem	"If-Match zayıf etiket ya da * (news_if_match_required)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
@@ -46,19 +46,44 @@ func (h *NewsHandler) RemoveMedia(c fiber.Ctx) error {
 	})
 }
 
+// NewsPublicCacheControl is the public featured list's Cache-Control: any
+// cache may keep an answer five minutes, as the sites' public Event reads;
+// the ETag revalidates it after.
+const NewsPublicCacheControl = "public, max-age=300"
+
+// PublicFeaturedQuery reports whether the request asks for a surface's
+// featured News (?surface=): the public read, with a budget per client and
+// an ETag; YK's list on the same path keeps neither.
+func PublicFeaturedQuery(c fiber.Ctx) bool {
+	return c.Query("surface") != ""
+}
+
 // Featured answers GET /v1/news/featured.
 //
 //	@Summary		Öne çıkarılan haberleri listele
-//	@Description	Şu an öne çıkan ya da öne çıkarılarak zamanını bekleyen onaylı haberler: aynı anda en çok limit (5) kuralının saydıkları (YK'nın karar ekranındaki "5'ten 3'ü dolu"). Her haber bir kez, bitişi en yakın olan önce; publication live (yüzeylerde) ya da scheduled (onaylı, zamanını bekliyor). Arşivdeki, çöpteki, yayından kaldırılmış, süresi dolmuş ya da öne çıkarması bitmiş haber sayılmaz. Okuyabilenler: bütün haberleri okuyanlar (news:approve, news:manage: YK, ADMIN; Privileged okuyucu: DK, global:read); başkasına ve servis hesabına 403 news_view_not_allowed. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	İki okuma, aynı biçimde. surface verilirse (ör. surface=uygulama, SkyApp): o yayın yerinde şu an öne çıkan haberler; girişsiz de okunur ve yanıt herkese aynıdır. Yalnız yayında olanlar gelir (arşivdeki, çöpteki, yayından kaldırılmış, süresi dolmuş, öne çıkarması bitmiş ya da zamanını bekleyen haber yok): her biri bir kez, bitişi en yakın olan önce, en çok limit (5); publication hep live, slug yayın yerindeki kaydın adresidir. Haberin geri kalanı (özet, kapak, gövde) yayın yerindeki kayıttan slug ile okunur. İstemci adresi başına dakikada 120 istek; Cache-Control public, max-age=300 ve ETag. Kayıtta olmayan surface 400 invalid_query (param surface). surface verilmezse YK'nın karar ekranı listesi: şu an öne çıkan ya da öne çıkarılarak zamanını bekleyen onaylı haberler, aynı anda en çok limit (5) kuralının saydıkları ("5'ten 3'ü dolu"); publication live (yüzeylerde) ya da scheduled (onaylı, zamanını bekliyor). Bu listeyi bütün haberleri okuyanlar (news:approve, news:manage: YK, ADMIN; Privileged okuyucu: DK, global:read) okur; başkasına ve servis hesabına 403 news_view_not_allowed, tokensiz 401. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
 //	@ID				listFeaturedNews
 //	@Tags			Haberler
 //	@Security		keycloak
+//	@Security
 //	@Produce		json
-//	@Success		200	{object}	news.FeaturedList
-//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Bütün haberleri okuyamaz (news_view_not_allowed)"
+//	@Param			surface	query		string	false	"Yayın yeri anahtarı (GET /v1/news/surfaces); verilirse girişsiz okunan herkese açık liste"
+//	@Success		200		{object}	news.FeaturedList
+//	@Header			200		{string}	ETag	"surface verilince: yanıtın etiketi"
+//	@Failure		400		{object}	openapi.Problem	"surface kayıtta yok (invalid_query, param)"
+//	@Failure		401		{object}	openapi.Problem	"surface verilmedi ve token yok; gönderilen token geçersiz (surface verilse de)"
+//	@Failure		403		{object}	openapi.Problem	"surface yok ve bütün haberleri okuyamaz (news_view_not_allowed)"
+//	@Failure		429		{object}	openapi.Problem	"surface verilince istemci adresinin bütçesi bitti (rate_limited; Retry-After)"
 //	@Router			/news/featured [get]
 func (h *NewsHandler) Featured(c fiber.Ctx) error {
+	if PublicFeaturedQuery(c) {
+		list, err := h.svc.PublicFeatured(c.Context(), c.Query("surface"))
+		if err != nil {
+			return newsError(c, err)
+		}
+		c.Set(fiber.HeaderCacheControl, NewsPublicCacheControl)
+		return c.JSON(list)
+	}
 	p, ctx, err := newsCaller(c)
 	if err != nil {
 		return err

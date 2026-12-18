@@ -124,6 +124,7 @@ func (h *SubjectRequestHandler) Get(c fiber.Ctx) error {
 //	@Failure		400		{object}	openapi.Problem	"Gövde okunamadı ya da alan geçersiz (received_on_invalid, channel_invalid, requester_name_invalid, requester_contact_invalid, request_types_invalid, status_invalid, answered_on_required, answered_on_invalid, answer_summary_invalid, responder_invalid, user_invalid, user_unknown)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yetki yok"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/subject-requests [post]
 func (h *SubjectRequestHandler) Create(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
@@ -159,6 +160,7 @@ func (h *SubjectRequestHandler) Create(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem	"Yetki yok"
 //	@Failure		404		{object}	openapi.Problem	"Başvuru yok ya da kimlik geçersiz"
 //	@Failure		409		{object}	openapi.Problem	"Başvuru son okunandan beri değişti (subject_request_changed)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/subject-requests/{id} [patch]
 func (h *SubjectRequestHandler) Update(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")

@@ -17,7 +17,7 @@ type reencodedImage struct {
 	body  []byte
 	ctype string
 	size  ImageSize
-	// sizes are the image's sizes it is larger than, encoded as ctype.
+	// sizes are the image's sizes it is larger than, each with its own type.
 	sizes []encodedSize
 	// coverColors are the image's cover colours (coverColorsOf).
 	coverColors []string
@@ -77,7 +77,13 @@ func finishImage(img image.Image, ctype string, sizes map[string]int, icc []byte
 // pixels) that an image of size shown is larger than, from img: the image
 // upright, maybe already scaled down to the largest size. Each carries the
 // colour profile icc (maybe nil).
+//
+// An opaque image's sizes are JPEG, whatever the image itself is stored as:
+// a photo or a poster as a 1200 px PNG is about ten times as large.
 func makeSizes(img image.Image, shown ImageSize, ctype string, sizes map[string]int, icc []byte) ([]encodedSize, error) {
+	if isOpaque(img) {
+		ctype = "image/jpeg"
+	}
 	var out []encodedSize
 	for _, name := range imageSizes {
 		px, ok := sizes[name]
@@ -129,11 +135,17 @@ func outputType(uploaded string, img image.Image) string {
 	case "image/jpeg":
 		return "image/jpeg"
 	case "image/webp":
-		if opaque, ok := img.(interface{ Opaque() bool }); ok && opaque.Opaque() {
+		if isOpaque(img) {
 			return "image/jpeg"
 		}
 	}
 	return "image/png"
+}
+
+// isOpaque reports whether no pixel of the image is transparent.
+func isOpaque(img image.Image) bool {
+	opaque, ok := img.(interface{ Opaque() bool })
+	return ok && opaque.Opaque()
 }
 
 func encodeRaster(img image.Image, ctype string) ([]byte, error) {

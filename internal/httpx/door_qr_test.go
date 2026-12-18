@@ -162,7 +162,7 @@ func TestGuestSelfCheckInWithDoorQR(t *testing.T) {
 		t.Fatalf("with door qr %d", status)
 	}
 
-	resp, err := app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
+	resp, err := testFromInside(app, httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

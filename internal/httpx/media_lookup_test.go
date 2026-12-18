@@ -53,7 +53,7 @@ func (e *lookupEnv) appWithLookupLimit(perMinute int) *fiber.App {
 	deps.ParseToken = e.keys.Parse()
 	deps.Media = media.NewServiceWithOptions(media.NewPostgresStore(e.pool), media.NewMemoryBlob(),
 		authz.NewAuthorizer(authz.DefaultPolicy()), lookupBase,
-		media.ServiceOptions{ServiceProducts: deps.ServiceClients.Products()})
+		media.ServiceOptions{ServiceProducts: deps.ServiceClients.Products(), CMSEditors: everyoneEditsASite{}})
 	deps.MediaLookupsPerMinute = perMinute
 	return httpx.New(deps)
 }

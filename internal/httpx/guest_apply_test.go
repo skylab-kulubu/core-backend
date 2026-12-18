@@ -98,7 +98,7 @@ func (e guestApplyEnv) apply(t *testing.T, token, forwardedFor, body string) gue
 
 func (e guestApplyEnv) metrics(t *testing.T) string {
 	t.Helper()
-	resp, err := e.app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
+	resp, err := testFromInside(e.app, httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

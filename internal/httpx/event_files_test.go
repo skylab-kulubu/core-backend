@@ -57,6 +57,7 @@ func (f *eventFilesEnv) appWith(t *testing.T, catalogue media.Catalogue, scans m
 		ServiceProducts: deps.ServiceClients.Products(),
 		Direct:          media.DirectUploadConfig{Storage: f.r2, Limiter: f.limiter, Now: f.clock.Now, Purposes: openDirectPurposes},
 		Scans:           scans,
+		CMSEditors:      everyoneEditsASite{},
 	})
 	deps.Events = event.NewServiceWithOptions(f.events, az, event.ServiceOptions{
 		PublicBase: eventFilesCDN,

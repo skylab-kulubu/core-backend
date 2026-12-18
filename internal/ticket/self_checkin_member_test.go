@@ -144,6 +144,33 @@ func TestSelfCheckInWithoutATicketShowsWhereToRegister(t *testing.T) {
 	}
 }
 
+// Where to register follows the order of every "Kayıt ol": the external
+// registration link when the Event has one, its form too or not; else the
+// form; with neither, no link.
+func TestSelfCheckInRegistrationLinkOrder(t *testing.T) {
+	t.Parallel()
+	const form, external = "https://forms.yildizskylab.com/f/hack", "https://forms.office.com/r/AbC"
+	for name, tc := range map[string]struct{ form, external, want string }{
+		"both":      {form, external, external},
+		"link only": {"", external, external},
+		"form only": {form, "", form},
+		"neither":   {"", "", ""},
+	} {
+		f := newSelfFixture(t)
+		ctx := context.Background()
+		ev := f.ev
+		ev.FormURL, ev.ExternalRegistrationURL = tc.form, tc.external
+		if _, err := f.events.Update(ctx, ev); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		_, err := f.svc.CheckInGuest(ctx, f.sess.ID, ticket.GuestCheckIn{Email: "alan@example.com", DoorToken: f.token(t)})
+		var missing *ticket.GuestNotFoundError
+		if !errors.As(err, &missing) || missing.RegistrationURL != tc.want {
+			t.Errorf("%s: %v %+v, want %q", name, err, missing, tc.want)
+		}
+	}
+}
+
 // GUEST_SELF_CHECKIN_MODE=open keeps the guest's e-mail without a token,
 // as before; a member's e-mail and a ticket key need a valid token in
 // every mode.

@@ -273,7 +273,8 @@ func (h *CapabilitiesHandler) editableSites(c fiber.Ctx, p authz.Principal) []ed
 	if sites == nil {
 		sites = []editablesites.Site{}
 	}
-	if err != nil || !cached {
+	// A remembered answer was logged when it was read, its failure too.
+	if !cached {
 		h.logRead(c, "editable_sites", "sites", len(sites), err)
 	}
 	return sites

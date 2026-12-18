@@ -22,7 +22,7 @@ func TestMetricsServeTheOutboxFamiliesInsideOnly(t *testing.T) {
 	}
 	req := httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil)
 	req.Header.Set("X-Forwarded-For", "203.0.113.7")
-	response, err := httpx.New(httpx.Deps{OutboxMetrics: gauges}).Test(req)
+	response, err := testFromInside(httpx.New(httpx.Deps{OutboxMetrics: gauges}), req)
 	if err != nil {
 		t.Fatal(err)
 	}

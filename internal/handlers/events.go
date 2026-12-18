@@ -13,6 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 )
 
@@ -158,7 +159,13 @@ func eventError(c fiber.Ctx, err error) error {
 	}
 	var incomplete *event.IncompleteError
 	var inUse *event.FormInUseError
+	var owner *event.OwnerTeamError
 	switch {
+	case errors.Is(err, ownerteam.ErrUnavailable):
+		return directoryUnavailable(c)
+	case errors.As(err, &owner):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "event_owner_team_invalid",
+			fiber.Map{"reason": owner.Reason})
 	case errors.As(err, &incomplete):
 		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "event_incomplete",
 			fiber.Map{"missing": incomplete.Missing})
@@ -454,6 +461,7 @@ func (h *EventHandler) List(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği silme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Yayımlanmış ya da iptal edilmiş etkinliği yalnız event:manage geri alır (event_not_draft); formu başka yerde kullanılıyor (form_in_use: formId, görebilene event)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/restore [post]
 func (h *EventHandler) Restore(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -582,6 +590,7 @@ type publishBody struct {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409	{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled) ya da yayımlanırken değişti (kodsuz)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/publish [post]
 func (h *EventHandler) Publish(c fiber.Ctx) error {
 	var body publishBody
@@ -611,6 +620,7 @@ func (h *EventHandler) Publish(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409	{object}	openapi.Problem	"Bileti var (event_has_tickets), güncel yarışmacısı var (event_has_competitors) ya da iptal edilmiş (event_cancelled)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/unpublish [post]
 func (h *EventHandler) Unpublish(c fiber.Ctx) error {
 	return h.statusChange(c, h.svc.Unpublish)
@@ -644,6 +654,7 @@ type cancelBody struct {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409	{object}	openapi.Problem	"Taslak (event_not_published), bitmiş (event_ended) ya da iptal edilirken değişti (kodsuz)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/cancel [post]
 func (h *EventHandler) Cancel(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -692,6 +703,7 @@ type uncancelBody struct {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409	{object}	openapi.Problem	"Taslak (event_not_cancelled) ya da geri alınırken değişti (kodsuz)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/uncancel [post]
 func (h *EventHandler) Uncancel(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -756,12 +768,13 @@ type copyBody struct {
 //	@Param			body	body		copyBody	true	"Kopyanın kimliği, adı, başlangıcı ve alınacak parçalar"
 //	@Success		200	{object}	event.Copied	"Aynı id ile yapılmış kopya"
 //	@Success		201	{object}	event.Copied	"Kopya oluşturuldu"
-//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; id, name ya da startDate eksik"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; id, name ya da startDate eksik; başka ekibe kopyada ownerTeam ekip değil (event_owner_team_invalid: reason)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kaynak ya da hedef ekipte yetki yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409	{object}	openapi.Problem	"id başka bir etkinliğin ya da bu kaynağın başka ekipteki kopyasının (kodsuz)"
-//	@Failure		503	{object}	openapi.Problem	"Ekip denetim kaydı yazılamadı, kopya yapılmadı (audit_unavailable)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Failure		503	{object}	openapi.Problem	"Ekip denetim kaydı yazılamadı, kopya yapılmadı (audit_unavailable) ya da sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/events/{id}/copy [post]
 func (h *EventHandler) Copy(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -819,7 +832,7 @@ func (h *EventHandler) statusChange(c fiber.Ctx, change func(ctx context.Context
 // Create is POST /v1/events.
 //
 //	@Summary		Etkinlik oluştur
-//	@Description	Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. ownerTeam bir ekibin kodudur (GET /owner-teams listesindekiler); boş ya da yönetim kökünün adı (YK, DK, ADMIN) kulübün kendi etkinliğidir; lider grubu, yönetim kökünün altındaki grup (ör. BASKAN) ya da bilinmeyen kod 400 event_owner_team_invalid. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				createEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -827,12 +840,13 @@ func (h *EventHandler) statusChange(c fiber.Ctx, change func(ctx context.Context
 //	@Produce		json
 //	@Param			body	body		eventBody	true	"Etkinlik"
 //	@Success		201	{object}	event.Event
-//	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz; ad ya da yer eksik, status, sertifika kuralı, feedbackMode ya da entryMode geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz; ad ya da yer eksik, status, sertifika kuralı, feedbackMode ya da entryMode geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Owner team'de oluşturma yetkisi yok; formun Forms'taki ekibinde değil (forms_access_denied); kapak görseli başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
 //	@Failure		409	{object}	openapi.Problem	"Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 1 MiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
-//	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable) ya da yeni sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/events [post]
 func (h *EventHandler) Create(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -862,13 +876,14 @@ func (h *EventHandler) Create(c fiber.Ctx) error {
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Param			body	body		eventPatchRequest	true	"Değişecek alanlar"
 //	@Success		200	{object}	event.Event
-//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği ya da yeni Owner team'i düzenleme yetkisi yok; Ortak düzenleyici kişi haklarının bitişini ileri alıyor (co_organizer_person_dates); formun Forms'taki ekibinde değil (forms_access_denied); görsel başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 1 MiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
-//	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable) ya da yeni sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/events/{id} [put]
 func (h *EventHandler) Update(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -903,13 +918,14 @@ func (h *EventHandler) Update(c fiber.Ctx) error {
 //	@Param			id	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Param			body	body		eventPatchRequest	true	"Değişecek alanlar"
 //	@Success		200	{object}	event.Event
-//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği ya da yeni Owner team'i düzenleme yetkisi yok; Ortak düzenleyici kişi haklarının bitişini ileri alıyor (co_organizer_person_dates); formun Forms'taki ekibinde değil (forms_access_denied); görsel başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Form başka bir etkinlikte ya da oturumda kullanılıyor (form_in_use: formId, görebilene event)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 1 MiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
-//	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable)"
+//	@Failure		503	{object}	openapi.Problem	"Forms okunamadı (forms_unavailable) ya da yeni sahip ekip denetlenemedi, Keycloak grupları okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/events/{id} [patch]
 func (h *EventHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
 
@@ -928,6 +944,7 @@ func (h *EventHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği silme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Taslak değil, yalnız event:manage arşivler (event_not_draft)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id} [delete]
 func (h *EventHandler) Delete(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -960,6 +977,7 @@ func (h *EventHandler) Delete(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; Media başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/images [post]
 func (h *EventHandler) AddImages(c fiber.Ctx) error {
@@ -985,6 +1003,7 @@ func (h *EventHandler) AddImages(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da Media galeride değil; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/images [delete]
 func (h *EventHandler) RemoveImages(c fiber.Ctx) error {
 	return h.eventMediaChange(c, func(p authz.Principal, id uuid.UUID, ids []uuid.UUID) (event.Event, error) {
@@ -1061,6 +1080,7 @@ func (h *EventHandler) OrderFiles(list event.MediaList) fiber.Handler {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; Media başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/files [post]
 func (h *EventHandler) AddEventFiles(c fiber.Ctx) error { return h.AddFiles(event.Files)(c) }
@@ -1082,6 +1102,7 @@ func (h *EventHandler) AddEventFiles(c fiber.Ctx) error { return h.AddFiles(even
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da Media listede değil; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/files [delete]
 func (h *EventHandler) RemoveEventFiles(c fiber.Ctx) error { return h.RemoveFiles(event.Files)(c) }
 
@@ -1103,6 +1124,7 @@ func (h *EventHandler) RemoveEventFiles(c fiber.Ctx) error { return h.RemoveFile
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Gövde listenin bütün öğelerini tam bir kez saymıyor (kodsuz)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/files/order [put]
 func (h *EventHandler) OrderEventFiles(c fiber.Ctx) error { return h.OrderFiles(event.Files)(c) }
 
@@ -1122,6 +1144,7 @@ func (h *EventHandler) OrderEventFiles(c fiber.Ctx) error { return h.OrderFiles(
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; Media başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/videos [post]
 func (h *EventHandler) AddEventVideos(c fiber.Ctx) error { return h.AddFiles(event.Videos)(c) }
@@ -1143,6 +1166,7 @@ func (h *EventHandler) AddEventVideos(c fiber.Ctx) error { return h.AddFiles(eve
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da Media listede değil; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/videos [delete]
 func (h *EventHandler) RemoveEventVideos(c fiber.Ctx) error { return h.RemoveFiles(event.Videos)(c) }
 
@@ -1164,6 +1188,7 @@ func (h *EventHandler) RemoveEventVideos(c fiber.Ctx) error { return h.RemoveFil
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Gövde listenin bütün öğelerini tam bir kez saymıyor (kodsuz)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/videos/order [put]
 func (h *EventHandler) OrderEventVideos(c fiber.Ctx) error { return h.OrderFiles(event.Videos)(c) }
 
@@ -1192,6 +1217,7 @@ type posterBody struct {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok; görsel başka Owner team'in etkinliğinde kullanılıyor (media_team_mismatch)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da video etkinliğin değil; kişinin göremediği taslak etkinlik de 404"
 //	@Failure		409	{object}	openapi.Problem	"Kapak aynı anda başka istekle değişip duruyor (kodsuz)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/videos/{mediaId}/poster [put]
 func (h *EventHandler) SetVideoPoster(c fiber.Ctx) error {
@@ -1220,6 +1246,7 @@ func (h *EventHandler) SetVideoPoster(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da video etkinliğin değil; kişinin göremediği taslak etkinlik de 404"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/videos/{mediaId}/poster [delete]
 func (h *EventHandler) ClearVideoPoster(c fiber.Ctx) error {
 	return h.videoPosterChange(c, func() (*uuid.UUID, bool) { return nil, true })
@@ -1313,6 +1340,7 @@ func (h *EventHandler) CertificateRule(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/certificate-rule [put]
 func (h *EventHandler) SetCertificateRule(c fiber.Ctx) error {
 	p, err := caller(c)

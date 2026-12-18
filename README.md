@@ -180,7 +180,7 @@ flowchart LR
 | Events | RabbitMQ (`amqp091-go`), CloudEvents, AsyncAPI 3.0 contract |
 | Cache / gate | Redis 7 (`go-redis/v9`), only for the account access gate |
 | Object storage | Cloudflare R2 through `aws-sdk-go-v2/service/s3` |
-| PDF and images | Gotenberg 8, `pdf-tools` (Python 3.12: pypdfium2, pikepdf, fontTools, OTS), `go-qrcode` |
+| PDF and images | Gotenberg 9 (9.14.0), `pdf-tools` (Python 3.12: pypdfium2, pikepdf, fontTools, OTS), `go-qrcode` |
 | Video | `media-frame` (ffmpeg on Alpine) |
 | HTML sanitising | `bluemonday` |
 | Container | multi-stage Docker builds, `linux/amd64`, on GHCR |
@@ -280,7 +280,8 @@ most:
   ([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md),
   [ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md)).
   There are no `/internal` routes; the one route the edge hides is `GET /v1/metrics` (Prometheus text), which core
-  itself also refuses to requests that came through the edge.
+  itself also refuses to requests that came through the edge or from outside its own container (only 127.0.0.1
+  and ::1 are answered).
 - **Reference:** there is no OpenAPI file in this repository yet. A shared API reference page (Scalar) at the root
   of `api.yildizskylab.com` is being prepared and is not live yet. Until then each area's document under
   [`docs/`](docs) is the contract.

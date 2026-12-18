@@ -84,6 +84,7 @@ type audienceAnswer struct {
 //	@Failure		400			{object}	openapi.Problem	"Gövde ya da sorgu geçersiz (audience_invalid), ekip bilinmiyor (audience_team_unknown), uyeler/ekipler görünürlüğü kapalı (audience_visibility_not_enabled)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Servis hesabı değil (audience_service_only) ya da audience:read yok (audience_role_missing)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (audience_resolve_rate_limited; retryAfterSeconds)"
 //	@Failure		503			{object}	openapi.Problem	"Duyuru tercihleri kapalı (audience_unavailable) ya da kişi dizini cevap vermiyor (audience_directory_unavailable)"
 //	@Router			/audiences/resolve [post]

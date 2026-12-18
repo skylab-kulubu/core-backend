@@ -42,7 +42,7 @@ func TestPostgresPlacedPublishKeepsTheMediaLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gotenberg := (&gotenbergContract{pages: 1}).server(t)
+	gotenberg := (&gotenbergContract{}).server(t)
 	tools := &pdfToolsContract{widthPt: 595.276, heightPt: 841.89, pages: 1}
 	store := certificate.NewPostgresStore(pool)
 	service := certificate.NewServiceWithOptions(store, ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), authz.NewAuthorizer(authz.DefaultPolicy()),

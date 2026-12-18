@@ -34,8 +34,10 @@ route deletes a Team with every Group under it when all of them are Sub-teams or
 group with a Group under it, or any other Group, refuses), nobody is in any
 of them (Leader groups included; `not_empty` counts the members and the
 Groups under it), none maps a role or is protected, and core's records name
-none of their codes (`code_in_use` with `records`, the kinds). Every code
-given up is retired in the first turn, Leader groups' aside; the second
+none of their codes (`code_in_use` with `records`, the kinds). Codes are
+compared and retired blanks aside (a name from before the Team code rule
+may carry them). Every code given up is retired in the first turn, Leader
+groups' aside; the second
 turn refuses (`group_tree_mismatch`) when the set of codes changed in
 between. Privileged deletes any Team so, top Teams included; a Leader (team
 delegation on) only a Sub-team they manage strictly, decided again inside

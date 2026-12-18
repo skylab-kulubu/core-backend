@@ -64,6 +64,7 @@ func (h *FeedbackHandler) RemindWith(reminders FeedbackReminders) *FeedbackHandl
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/feedback/close [post]
 func (h *FeedbackHandler) CloseEvent(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -96,6 +97,7 @@ func (h *FeedbackHandler) CloseEvent(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok, ya da görülemeyen taslağın"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/sessions/{id}/feedback/close [post]
 func (h *FeedbackHandler) CloseSession(c fiber.Ctx) error {
 	p, ev, t, done, err := h.sessionTarget(c)
@@ -151,6 +153,7 @@ func (h *FeedbackHandler) SendWith(sender FeedbackSender) *FeedbackHandler {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		409	{object}	openapi.Problem	"Etkinliğin formu yok (feedback_form_missing) ya da gönderilemez: taslak ya da iptal edilmiş etkinlik (feedback_not_sendable)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/feedback/send [post]
 func (h *FeedbackHandler) SendEventNow(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -185,6 +188,7 @@ func (h *FeedbackHandler) SendEventNow(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Etkinliği düzenleme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok, ya da görülemeyen taslağın"
 //	@Failure		409	{object}	openapi.Problem	"Oturumun formu yok (feedback_form_missing) ya da gönderilemez: taslak, iptal edilmiş etkinlik ya da oturum (feedback_not_sendable)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/sessions/{id}/feedback/send [post]
 func (h *FeedbackHandler) SendSessionNow(c fiber.Ctx) error {
 	p, ev, t, done, err := h.sessionTarget(c)

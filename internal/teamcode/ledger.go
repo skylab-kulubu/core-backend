@@ -2,6 +2,7 @@ package teamcode
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 )
@@ -30,18 +31,19 @@ type Ledger interface {
 
 // Records are the codes core's own records hold.
 type Records interface {
-	// Held reports whether an Owner team record of core (an Event, a
+	// Held reports, blanks aside, whether an Owner team record of core (an Event, a
 	// certificate, a certificate template or its Owner team binding, an
-	// Event's Co-organizer team) or a retired code holds code, compared
-	// without case.
+	// Event's Co-organizer team, a certificate font) or a retired code holds
+	// code, compared without case.
 	Held(ctx context.Context, code string) (bool, error)
 	// References are the kinds of Owner team record of core that hold
-	// code (RecordEvent, …, in that order), compared without case; none is
+	// code (RecordEvent, …, in that order), compared without case and
+	// blanks aside; none is
 	// nil. Retired codes are left out: deleting a Group may be retried
 	// after its code was durably retired. A kind, never a record's id.
 	References(ctx context.Context, code string) ([]string, error)
-	// Retire records code as given up by the Group groupID for reason: no
-	// new Group gets it again. groupID is the Keycloak id, recorded only
+	// Retire records code, blanks around it trimmed, as given up by the
+	// Group groupID for reason: no new Group gets it again. groupID is the Keycloak id, recorded only
 	// when it is a UUID. Retiring a retired code again changes nothing.
 	Retire(ctx context.Context, code, groupID, reason string) error
 }
@@ -56,10 +58,13 @@ const (
 	// RecordEventCoOrganizer: an Event names the code as one of its
 	// Co-organizer teams (event_co_organizers, docs/co-organizers.md).
 	RecordEventCoOrganizer = "event_co_organizer"
+	// RecordCertificateFont: a team's certificate font (certificate_fonts,
+	// docs/certificate-fonts.md); the club's fonts name no code.
+	RecordCertificateFont = "certificate_font"
 )
 
 // recordKinds are the kinds in the order References answers them.
-var recordKinds = []string{RecordEvent, RecordCertificate, RecordCertificateTemplate, RecordTemplateBinding, RecordEventCoOrganizer}
+var recordKinds = []string{RecordEvent, RecordCertificate, RecordCertificateTemplate, RecordTemplateBinding, RecordEventCoOrganizer, RecordCertificateFont}
 
 // MemoryLedger is a Ledger in this process only: a lock no other core sees
 // and the codes Hold gave it. For tests and for a service without a
@@ -85,7 +90,7 @@ func (l *MemoryLedger) HoldAs(kind string, codes ...string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, code := range codes {
-		key := strings.ToLower(code)
+		key := strings.ToLower(strings.TrimSpace(code))
 		if l.held[key] == nil {
 			l.held[key] = map[string]bool{}
 		}
@@ -129,6 +134,7 @@ type memoryRecords struct {
 }
 
 func (r *memoryRecords) Held(_ context.Context, code string) (bool, error) {
+	code = strings.TrimSpace(code)
 	r.ledger.mu.Lock()
 	defer r.ledger.mu.Unlock()
 	if len(r.ledger.held[strings.ToLower(code)]) > 0 {
@@ -148,6 +154,7 @@ func (r *memoryRecords) Held(_ context.Context, code string) (bool, error) {
 }
 
 func (r *memoryRecords) References(_ context.Context, code string) ([]string, error) {
+	code = strings.TrimSpace(code)
 	r.ledger.mu.Lock()
 	defer r.ledger.mu.Unlock()
 	var out []string
@@ -160,6 +167,10 @@ func (r *memoryRecords) References(_ context.Context, code string) ([]string, er
 }
 
 func (r *memoryRecords) Retire(_ context.Context, code, _, reason string) error {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return errors.New("teamcode: retire: no code")
+	}
 	r.retired[code] = reason
 	return nil
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
@@ -32,6 +34,7 @@ func namesTree(t *testing.T) (*identity.Memory, *teamcode.MemoryLedger, identity
 		{ID: "g-gecekodu", Name: "GECEKODU", Path: "/UYELER/ORGANIZASYON/GECEKODU"},
 		{ID: "g-old", Name: "Eski Editörler", Path: "/UYELER/Eski Editörler"},
 		{ID: "g-lower", Name: "artlab", Path: "/UYELER/ORGANIZASYON/artlab"},
+		{ID: "g-blank", Name: " BLANK ", Path: "/UYELER/ORGANIZASYON/ BLANK "},
 	} {
 		dir.PutGroup(g)
 	}
@@ -206,6 +209,203 @@ func TestService_RenameKeepsWhatIsNotANewCode(t *testing.T) {
 		t.Fatalf("back to a retired code: %v", err)
 	}
 	_ = dir
+}
+
+// A rename on the Group's own route (PATCH, the panel's Settings) is
+// refused while core's records name the old code, as a Team code change
+// is: they would keep the old code and lose their Group. A Group that is no
+// Team (under a Privileged root) is refused the same way. A change of case
+// and the same name keep the code and are not asked; nothing names a code
+// that renames freely.
+func TestService_RenameRefusedWhileRecordsNameTheOldCode(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, group, to string
+		kind, held      string
+		records         []string
+	}{
+		{name: "a team an Event names", group: "g-weblab", to: "WEB", kind: teamcode.RecordEvent, held: "WEBLAB", records: []string{teamcode.RecordEvent}},
+		{name: "a certificate in another case", group: "g-weblab", to: "WEB", kind: teamcode.RecordCertificate, held: "weblab", records: []string{teamcode.RecordCertificate}},
+		{name: "a Sub-team a template binding names", group: "g-agc", to: "AGC-YENI", kind: teamcode.RecordTemplateBinding, held: "AGC", records: []string{teamcode.RecordTemplateBinding}},
+		{name: "a Co-organizer team", group: "g-skysec", to: "SKYSEC-X", kind: teamcode.RecordEventCoOrganizer, held: "SKYSEC", records: []string{teamcode.RecordEventCoOrganizer}},
+		{name: "a team's certificate font", group: "g-weblab", to: "WEB", kind: teamcode.RecordCertificateFont, held: "WEBLAB", records: []string{teamcode.RecordCertificateFont}},
+		{name: "a name from before the rule, blanks around it", group: "g-blank", to: "BLANKLAB", kind: teamcode.RecordEvent, held: "BLANK", records: []string{teamcode.RecordEvent}},
+		{name: "a Group under a Privileged root", group: "g-baskan", to: "BASKAN-YRD", kind: teamcode.RecordCertificateTemplate, held: "BASKAN", records: []string{teamcode.RecordCertificateTemplate}},
+		{name: "a change of case", group: "g-lower", to: "ARTLAB", kind: teamcode.RecordEvent, held: "artlab"},
+		{name: "the same name", group: "g-weblab", to: " WEBLAB ", kind: teamcode.RecordEvent, held: "WEBLAB"},
+		{name: "another code named", group: "g-weblab", to: "WEB", kind: teamcode.RecordEvent, held: "SKYSEC"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, ledger, svc := namesTree(t)
+			ledger.HoldAs(tc.kind, tc.held)
+			before, err := dir.GetGroup(context.Background(), tc.group)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir.Ops = nil
+			_, err = svc.UpdateGroup(context.Background(), privileged(), tc.group, tc.to, nil)
+			after, _ := dir.GetGroup(context.Background(), tc.group)
+			if tc.records == nil {
+				if err != nil {
+					t.Fatalf("rename %s to %s: %v", before.Name, tc.to, err)
+				}
+				return
+			}
+			var structure *identity.TeamStructureError
+			if !errors.As(err, &structure) || structure.Status != 409 || structure.Code != identity.CodeCodeInUse || !slices.Equal(structure.Records, tc.records) {
+				t.Fatalf("rename %s to %s: %v; want code_in_use %v", before.Name, tc.to, err, tc.records)
+			}
+			if retired := ledger.Retired(); after.Name != before.Name || len(retired) != 0 || slices.Contains(dir.Ops, "UpdateGroup") {
+				t.Fatalf("a refused rename changed something: %+v, retired %v, ops %v", after, retired, dir.Ops)
+			}
+		})
+	}
+}
+
+// A name from before the rule, with blanks around it, is retired blanks
+// aside on both renames (the Group's own and a Team code change): no Group
+// gets the code again, however it is asked for.
+func TestService_RenameRetiresTheOldCodeBlanksAside(t *testing.T) {
+	t.Parallel()
+	for _, route := range []string{"PATCH", "PUT code"} {
+		t.Run(route, func(t *testing.T) {
+			t.Parallel()
+			dir, ledger, svc := namesTree(t)
+			ctx := context.Background()
+			// The Team code route takes a Keycloak id only.
+			id := uuid.NewString()
+			dir.PutGroup(identity.Group{ID: id, Name: " BLANK ", Path: "/UYELER/ARGE/ BLANK "})
+			var err error
+			if route == "PATCH" {
+				_, err = svc.UpdateGroup(ctx, privileged(), id, "BLANKLAB", nil)
+			} else {
+				_, err = svc.ChangeTeamCode(ctx, privileged(), id, "BLANKLAB")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if retired := ledger.Retired(); len(retired) != 1 || retired["BLANK"] != teamcode.ReasonRenamed {
+				t.Fatalf("retired %q, want BLANK", retired)
+			}
+			if _, err := svc.CreateGroup(ctx, privileged(), "g-orga", "BLANK"); refusal(err) != teamcode.NameTaken {
+				t.Fatalf("the retired code given again: %v", err)
+			}
+		})
+	}
+}
+
+// renamedBeforeWrite is a directory where another rename lands between a
+// write's read of the Group and its write: the rename that held the lock
+// while an attribute write, which takes none, read the Group.
+type renamedBeforeWrite struct {
+	*identity.Memory
+	once   sync.Once
+	before func()
+}
+
+func (d *renamedBeforeWrite) UpdateGroup(ctx context.Context, g identity.Group) (identity.Group, error) {
+	d.once.Do(d.before)
+	return d.Memory.UpdateGroup(ctx, g)
+}
+
+// A write of attributes only (the Group's PATCH with its own name, a Team's
+// settings) sends no name: a rename that landed since it read the Group
+// stays, rather than being turned back to the name it read.
+func TestService_AttributeWritesKeepARenameThatLandedMeanwhile(t *testing.T) {
+	t.Parallel()
+	members := identity.CompetitionManagersMembers
+	for name, write := range map[string]func(identity.Service) error{
+		"PATCH with its own name": func(svc identity.Service) error {
+			_, err := svc.UpdateGroup(context.Background(), privileged(), "g-skysec", "SKYSEC", map[string]string{"public_listing": "false"})
+			return err
+		},
+		"PATCH without a name": func(svc identity.Service) error {
+			_, err := svc.UpdateGroup(context.Background(), privileged(), "g-skysec", "", map[string]string{"public_listing": "false"})
+			return err
+		},
+		"Team settings": func(svc identity.Service) error {
+			_, err := svc.SetTeamSettings(context.Background(), privileged(), "g-skysec", identity.TeamSettingsChange{CompetitionManagers: &members})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			mem, _, _ := namesTree(t)
+			dir := &renamedBeforeWrite{Memory: mem, before: func() {
+				mem.PutGroup(identity.Group{ID: "g-skysec", Name: "SKYSEC2", Path: "/UYELER/ARGE/SKYSEC2"})
+			}}
+			svc := identity.NewServiceWithOptions(dir, user.NewMemoryStore(), authz.NewAuthorizer(authz.DefaultPolicy()), identity.Options{TeamCodes: teamcode.NewMemoryLedger()})
+			if err := write(svc); err != nil {
+				t.Fatal(err)
+			}
+			after, _ := mem.GetGroup(context.Background(), "g-skysec")
+			if after.Name != "SKYSEC2" || after.Path != "/UYELER/ARGE/SKYSEC2" {
+				t.Fatalf("the rename was turned back: %+v", after)
+			}
+		})
+	}
+}
+
+// renamedMeanwhile is a Ledger whose lock, when first taken, lets another
+// rename land first: the one that held the lock while this one waited.
+type renamedMeanwhile struct {
+	*teamcode.MemoryLedger
+	once   sync.Once
+	before func()
+}
+
+func (l *renamedMeanwhile) Locked(ctx context.Context, write func(context.Context, teamcode.Records) error) error {
+	l.once.Do(l.before)
+	return l.MemoryLedger.Locked(ctx, write)
+}
+
+// Two renames of one Group at once (A to B, A to C): the second reads the
+// Group again inside the lock, so it gives up B, not A. B is checked
+// against core's records and retired; A, retired by the first, is not
+// asked again.
+func TestService_RenameReadsTheGroupInsideTheLock(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		held    bool
+		want    string
+		retired string
+	}{
+		{name: "the name given meanwhile is named by a record", held: true, want: identity.CodeCodeInUse},
+		{name: "the name given meanwhile is retired", retired: "SKYSEC2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, _, _ := namesTree(t)
+			ledger := &renamedMeanwhile{MemoryLedger: teamcode.NewMemoryLedger()}
+			ledger.before = func() {
+				dir.PutGroup(identity.Group{ID: "g-skysec", Name: "SKYSEC2", Path: "/UYELER/ARGE/SKYSEC2"})
+				if tc.held {
+					ledger.Hold("SKYSEC2")
+				}
+			}
+			svc := identity.NewServiceWithOptions(dir, user.NewMemoryStore(), authz.NewAuthorizer(authz.DefaultPolicy()), identity.Options{TeamCodes: ledger})
+			_, err := svc.UpdateGroup(context.Background(), privileged(), "g-skysec", "SKYSEC3", nil)
+			after, _ := dir.GetGroup(context.Background(), "g-skysec")
+			var structure *identity.TeamStructureError
+			if tc.want != "" {
+				if !errors.As(err, &structure) || structure.Code != tc.want {
+					t.Fatalf("rename: %v; want %s", err, tc.want)
+				}
+				if after.Name != "SKYSEC2" || len(ledger.Retired()) != 0 {
+					t.Fatalf("a refused rename changed something: %+v, retired %v", after, ledger.Retired())
+				}
+				return
+			}
+			if err != nil || after.Name != "SKYSEC3" {
+				t.Fatalf("rename: %+v, %v", after, err)
+			}
+			if retired := ledger.Retired(); len(retired) != 1 || retired[tc.retired] != teamcode.ReasonRenamed {
+				t.Fatalf("retired %v, want %s", retired, tc.retired)
+			}
+		})
+	}
 }
 
 // A member creates and renames nothing: the rule comes after the decision.

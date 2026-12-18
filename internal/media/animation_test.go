@@ -8,7 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/gif"
-	"image/png"
+	"image/jpeg"
 	"testing"
 
 	"github.com/skylab-kulubu/core-backend/internal/media"
@@ -84,11 +84,11 @@ func TestService_PurposeKeepsAnAnimatedGIFAnimated(t *testing.T) {
 	if got.Image[1].Bounds() != image.Rect(100, 100, 300, 200) || !isRed(got.Image[0].At(10, 10)) {
 		t.Fatalf("frames changed: %v, %v", got.Image[1].Bounds(), got.Image[0].At(10, 10))
 	}
-	card, ok := blobs.Get(created.Key + "/card.png")
+	card, ok := blobs.Get(created.Key + "/card.jpg")
 	if !ok {
 		t.Fatalf("no card size: %v", blobs.Keys())
 	}
-	still, err := png.Decode(bytes.NewReader(card))
+	still, err := jpeg.Decode(bytes.NewReader(card))
 	if err != nil || still.Bounds().Size() != image.Pt(400, 300) || !isRed(still.At(200, 150)) {
 		t.Fatalf("card %v %v, want the first frame at 400×300", err, still)
 	}

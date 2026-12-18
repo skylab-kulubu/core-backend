@@ -44,6 +44,9 @@ type Service interface {
 	RemoveUserExtraRole(ctx context.Context, p authz.Principal, id uuid.UUID, role ClientRole) error
 	LogoutAllSessions(ctx context.Context, p authz.Principal, id uuid.UUID) error
 	ListPublicTeams(ctx context.Context) ([]PublicTeam, error)
+	// OwnerTeams are the Teams a record may name as its Owner team or as a
+	// Co-organizer (GET /v1/owner-teams), listed on the sites or not.
+	OwnerTeams(ctx context.Context, p authz.Principal) ([]OwnerTeam, error)
 	PublicMembers(ctx context.Context, team string) (Roster, error)
 	PublicLeaders(ctx context.Context, team string) (Roster, error)
 	// ManagedGroups is the caller's managed tree (docs/team-delegation.md).
@@ -423,6 +426,10 @@ func (s *service) CreateGroup(ctx context.Context, p authz.Principal, parentRef,
 	if err := s.nothingUnderLeaderGroups(parentPath); err != nil {
 		return Group{}, err
 	}
+	// A new Group is a new Team for the Owner team list and decisions on
+	// every core process; forgotten even when the write fails: it may have
+	// reached Keycloak.
+	defer s.forgetAllGroups()
 	var created Group
 	err = s.codes.Locked(ctx, func(ctx context.Context, records teamcode.Records) error {
 		if err := s.nameFree(ctx, records, scope, parentPath+"/"+name, name, ""); err != nil {
@@ -440,8 +447,10 @@ func (s *service) CreateGroup(ctx context.Context, p authz.Principal, parentRef,
 
 // UpdateGroup writes the Group's attributes, and its name when name is a new
 // one. A new name passes the Team code rule as a create's does, and the old
-// one is retired with the write: no new Group takes it again. The same name,
-// blanks aside, is no rename, whatever rule the name predates.
+// one is retired with the write: no new Group takes it again. A rename is
+// refused with code_in_use while core's records still name the old code, as
+// a Team code change is. The same name, blanks aside, is no rename, whatever
+// rule the name predates; a change of case keeps the code.
 func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, name string, attrs map[string]string) (Group, error) {
 	if err := s.allow(p, authz.TypeGroup, authz.Update); err != nil {
 		return Group{}, err
@@ -457,6 +466,74 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || name == strings.TrimSpace(g.Name) {
+		// Attributes only, under the Team code lock as every other Group
+		// write of core: Keycloak's write sends every attribute, so a Team
+		// settings write or a rename that ran meanwhile is read again by
+		// id inside the lock and not written back over. No name is sent:
+		// the one Keycloak has stays.
+		return s.lockedAttributes(ctx, g.ID, func(fresh Group) Group {
+			if attrs != nil {
+				fresh.Attributes = attrs
+			}
+			return fresh
+		})
+	}
+	// A new name is a new path for the Group and everything under it;
+	// forgotten even when the write fails: it may have reached Keycloak.
+	defer s.forgetAllGroups()
+	var updated Group
+	err = s.codes.Locked(ctx, func(ctx context.Context, records teamcode.Records) error {
+		// Read again by id inside the lock, as a Team code change does: a
+		// rename that ran while this one waited changed the name it gives
+		// up, and that name is the one to check and retire.
+		fresh, err := s.dir.GetGroup(ctx, g.ID)
+		if err != nil {
+			return err
+		}
+		if attrs != nil {
+			fresh.Attributes = attrs
+		}
+		updated, err = s.renameGroup(ctx, records, fresh, name)
+		return err
+	})
+	if err != nil {
+		return Group{}, err
+	}
+	return updated, nil
+}
+
+// lockedAttributes writes the attributes change makes of the Group id,
+// read again inside the Team code lock: no core write of the Group can land
+// between the read and the write. No name is sent, so the one Keycloak has
+// stays. A lock the database cannot give is teamcode.ErrUnavailable (503
+// audit_unavailable): the write was not made, as when the Team audit record
+// cannot open its row, which this write needs anyway.
+func (s *service) lockedAttributes(ctx context.Context, id string, change func(Group) Group) (Group, error) {
+	var updated Group
+	err := s.codes.Locked(ctx, func(ctx context.Context, _ teamcode.Records) error {
+		fresh, err := s.dir.GetGroup(ctx, id)
+		if err != nil {
+			return err
+		}
+		g := change(fresh)
+		g.Name = ""
+		updated, err = s.dir.UpdateGroup(ctx, g)
+		return err
+	})
+	if err != nil {
+		return Group{}, err
+	}
+	return updated, nil
+}
+
+// renameGroup renames g, read inside the Team code lock, to name (blanks
+// trimmed): the Team code rule, the role placement, the records that name
+// the old code and the new name's place are checked, and the old code is
+// retired with the write. A name that is already g's, blanks aside, only
+// writes g.
+func (s *service) renameGroup(ctx context.Context, records teamcode.Records, g Group, name string) (Group, error) {
+	old := strings.TrimSpace(g.Name)
+	if name == old {
 		return s.dir.UpdateGroup(ctx, g)
 	}
 	subgroups, err := s.dir.Subgroups(ctx, g.ID)
@@ -473,37 +550,28 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 	if err := s.renameKeepsPlacement(ctx, g, name, len(subgroups) > 0); err != nil {
 		return Group{}, err
 	}
-	// A new name is a new path for the Group and everything under it;
-	// forgotten even when the write fails: it may have reached Keycloak.
-	defer s.forgetAllGroups()
-	old := g.Name
-	g.Name = name
-	var updated Group
-	err = s.codes.Locked(ctx, func(ctx context.Context, records teamcode.Records) error {
-		// A change of case keeps the code: the records that hold it are
-		// this Group's own, and nothing is retired.
-		sameCode := strings.EqualFold(strings.TrimSpace(old), name)
-		checked := scope
-		if sameCode {
-			checked = teamcode.AtPath
-		}
-		path := g.Path[:strings.LastIndex(g.Path, "/")+1] + name
-		if err := s.nameFree(ctx, records, checked, path, name, g.ID); err != nil {
-			return err
-		}
-		if !sameCode && !s.names.Reserved(old) {
-			if err := records.Retire(ctx, old, g.ID, teamcode.ReasonRenamed); err != nil {
-				return err
-			}
-		}
-		var err error
-		updated, err = s.dir.UpdateGroup(ctx, g)
-		return err
-	})
-	if err != nil {
+	// A change of case keeps the code: the records that hold it are this
+	// Group's own, and nothing is retired.
+	sameCode := strings.EqualFold(old, name)
+	checked := scope
+	if sameCode {
+		checked = teamcode.AtPath
+	} else if err := codeInUse(ctx, records, old); err != nil {
+		// The records that name the old code would lose their Group.
 		return Group{}, err
 	}
-	return updated, nil
+	path := g.Path[:strings.LastIndex(g.Path, "/")+1] + name
+	if err := s.nameFree(ctx, records, checked, path, name, g.ID); err != nil {
+		return Group{}, err
+	}
+	if !sameCode && !s.names.Reserved(old) {
+		// Retired blanks aside, as the name a later Group asks for is.
+		if err := records.Retire(ctx, old, g.ID, teamcode.ReasonRenamed); err != nil {
+			return Group{}, err
+		}
+	}
+	g.Name = name
+	return s.dir.UpdateGroup(ctx, g)
 }
 
 // nameFree checks that no Group of the realm but except sits at path and,

@@ -27,6 +27,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/clamd"
+	"github.com/skylab-kulubu/core-backend/internal/clientconfig"
 	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
@@ -63,6 +64,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 	"github.com/skylab-kulubu/core-backend/internal/season"
@@ -326,6 +328,12 @@ func main() {
 	// The apps launcher's catalogue (docs/shell.md): one that does not
 	// read stops startup.
 	shellCatalogue, err := shell.LoadCatalogue()
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// The mobile app's configuration (docs/client-config.md): one that does
+	// not read stops startup.
+	clientConfig, err := clientconfig.Load()
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -673,8 +681,9 @@ func main() {
 	az := authz.NewAuthorizer(authzPolicy, authz.WithRoleMetrics(authzRoleMetrics), authz.WithTeamTree(teamTree),
 		authz.WithTeamSettings(teamTree))
 	// The capabilities route's editableSites: the configured Site clients
-	// a person holds cms:access on, read with core's own service account.
-	// A hint for the admin panel, never an authorization.
+	// a person holds cms:access on, read with core's own service account: a
+	// hint for the admin panel. The same answer is a CMS image's upload rule
+	// (cmsImageUploaders).
 	cmsSites, err := editablesites.SitesFromEnv(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1232,6 +1241,7 @@ func main() {
 		Scans:              mediaScans,
 		CoOrganizerSeats:   events,
 		NewsAuthors:        newsAuthors,
+		CMSEditors:         cmsImageUploaders(editableSites),
 	})
 	certSvc := certificate.NewServiceWithOptions(certs, tickets, events, users, az, render, sky, certificate.Options{
 		PublicAPIOrigin:  os.Getenv("PUBLIC_API_ORIGIN"),
@@ -1246,6 +1256,7 @@ func main() {
 		MailPDF:          certificatePDFAttachment,
 		PDFTools:         pdfTools,
 		Uploads:          mediaSvc,
+		OwnerTeams:       ownerteam.New(teamTree, authzPolicy),
 	})
 	worker("certificate issuance worker", certificate.MaintainIssuance(workers, certSvc, 2*time.Second, 10, func(err error) {
 		log.Printf("certificate issuance worker: %v", err)
@@ -1666,6 +1677,7 @@ func main() {
 		Authz:                     az,
 		EditableSites:             editableSites,
 		Shell:                     shellLauncher,
+		ClientConfig:              &clientConfig,
 		ShellProfiles:             users,
 		ManagedTeams:              delegation,
 		AttendanceMail:            tickets,
@@ -2010,6 +2022,37 @@ type newsUploaders struct {
 
 func (n *newsUploaders) NewsAuthor(ctx context.Context, p authz.Principal) bool {
 	return n.svc != nil && n.svc.NewsAuthor(ctx, p)
+}
+
+// cmsImageUploaders is a CMS image's upload rule (media.CMSEditors) from the
+// editable sites; nil, not knowing, when there are none to read.
+func cmsImageUploaders(sites *editablesites.Sites) media.CMSEditors {
+	if sites == nil {
+		return nil
+	}
+	return siteEditors{sites: sites}
+}
+
+type siteEditors struct {
+	sites *editablesites.Sites
+}
+
+// CMSEditor is whether p edits some site. Sites that could not be read are
+// an error only when none of the others answers yes.
+func (e siteEditors) CMSEditor(ctx context.Context, p authz.Principal) (bool, error) {
+	id, err := uuid.Parse(p.ID)
+	if err != nil {
+		return false, nil
+	}
+	sites, _, err := e.sites.For(ctx, id)
+	if len(sites) > 0 {
+		return true, nil
+	}
+	if err != nil {
+		// The error names nobody (editablesites).
+		log.Printf("cms image upload: cannot tell whether the uploader edits a site: %v", err)
+	}
+	return false, err
 }
 
 // newsPublisher is the News publisher's inscribed (docs/news-workflow.md
