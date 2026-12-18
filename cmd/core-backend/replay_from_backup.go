@@ -130,7 +130,7 @@ func parseReplayOptions(args []string, out io.Writer, now time.Time) (replayOpti
 	flags := flag.NewFlagSet(replayFromBackupCommandName, flag.ContinueOnError)
 	flags.SetOutput(out)
 	flags.Usage = func() {
-		fmt.Fprintf(out, "usage: %s=<dsn> %s=<dsn> core-backend %s --service <skynotify|cms|forms> --dumped-at <RFC 3339> [--keycloak-realm e-skylab] [--apply]\n",
+		fmt.Fprintf(out, "usage: %s=<dsn> %s=<dsn> core-backend %s --service <skynotify|cms|forms|skymail> --dumped-at <RFC 3339> [--keycloak-realm e-skylab] [--apply]\n",
 			coreSnapshotDatabaseURL, keycloakSnapshotDatabaseURL, replayFromBackupCommandName)
 		fmt.Fprintln(out, "T is when the service dump was taken (the start of the dump), not when it was restored.")
 		fmt.Fprintf(out, "%s and %s are the core and Keycloak dumps taken with the service dump at T, restored into temporary databases.\n",
