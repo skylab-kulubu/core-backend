@@ -42,6 +42,8 @@ const (
 	// attendance closed by itself (docs/certificate-rule.md); the row's
 	// ref is the finalization's batch id.
 	KindCertificateAutoFinalized Kind = "certificate_auto_finalized"
+	// KindProblemAnswered references a pending answer revision, not the report.
+	KindProblemAnswered Kind = "problem_answered"
 )
 
 // Outcome is how a row ended.
@@ -141,6 +143,12 @@ type Row struct {
 	// the key limit are read against it, as first_tried_at was written by
 	// it, so the application's clock never shifts them.
 	ClaimedAt time.Time
+	// Only for a private answer. The database's remaining time at Claim,
+	// carried on a monotonic clock so time spent on earlier rows counts.
+	answerDeadline time.Time
+	// Losing a lease leaves the revision for another worker. Only the
+	// answer deadline above expires its text permanently.
+	answerLeaseDeadline time.Time
 }
 
 // Store keeps the rows (PostgresStore).
@@ -171,7 +179,7 @@ type Worker struct {
 // takes a line with no address, name or variable.
 func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
 	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
-	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized} {
+	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered} {
 		if d, ok := deliverers[kind]; ok && d != nil {
 			w.deliverers[kind] = d
 			w.kinds = append(w.kinds, kind)
@@ -221,6 +229,9 @@ func (w *Worker) Pass(ctx context.Context, limit int) (int, error) {
 			break
 		}
 		outcome, code, retryIn := w.deliver(ctx, row)
+		if row.Kind == KindProblemAnswered && (outcome == leaseLost || time.Until(row.answerLeaseDeadline) <= 0) {
+			continue
+		}
 		// The send is done; its result is written even while stopping.
 		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		err := w.store.Finish(finishCtx, row.ID, row.ClaimToken, outcome, code, retryIn)
@@ -232,10 +243,16 @@ func (w *Worker) Pass(ctx context.Context, limit int) (int, error) {
 	return len(rows), nil
 }
 
+// leaseLost is local to a worker. Never persist it as an outcome.
+const leaseLost Outcome = "lease_lost"
+
 // deliver sends one claimed row and says how it ends: an outcome, or ""
 // and how long until it is tried again. Every time it compares is the
 // database's (ClaimedAt, FirstTriedAt).
 func (w *Worker) deliver(ctx context.Context, row Row) (Outcome, string, time.Duration) {
+	if row.Kind == KindProblemAnswered && time.Until(row.answerLeaseDeadline) <= 0 {
+		return leaseLost, "", 0
+	}
 	now := row.ClaimedAt
 	first := row.FirstTriedAt
 	if first.IsZero() {
@@ -247,11 +264,25 @@ func (w *Worker) deliver(ctx context.Context, row Row) (Outcome, string, time.Du
 		w.logf("WARN mail outbox %s %s: expired before it went", row.Kind, row.ID)
 		return Expired, "expired", 0
 	}
-	sendCtx, cancel := context.WithTimeout(ctx, SendTimeout)
+	timeout := SendTimeout
+	if row.Kind == KindProblemAnswered {
+		timeout = min(timeout, time.Until(row.answerDeadline))
+		if timeout <= 0 {
+			outbox.GaveUp(outbox.MailOutbox, outbox.Expired, 1)
+			return Expired, "expired", 0
+		}
+		timeout = min(timeout, time.Until(row.answerLeaseDeadline))
+		if timeout <= 0 {
+			return leaseLost, "", 0
+		}
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	err := w.deliverers[row.Kind].DeliverMail(sendCtx, row.Ref, IdempotencyKey(row.Kind, row.ID))
 	var refused *mail.SendError
 	switch {
+	case row.Kind == KindProblemAnswered && errors.Is(err, ErrLeaseLost):
+		return leaseLost, "", 0
 	case err == nil:
 		return Sent, "", 0
 	case errors.Is(err, ErrNothingToSend):
@@ -329,6 +360,8 @@ func (w *Worker) Run(ctx context.Context, interval time.Duration) <-chan struct{
 			}
 			for {
 				n, err := w.Pass(ctx, Batch)
+				// Check the hourly schedule even when the queue never drains.
+				w.purge(ctx)
 				if err != nil {
 					w.logf("ERROR mail outbox: claim failed (%s)", errorClass(err))
 					break
@@ -337,7 +370,6 @@ func (w *Worker) Run(ctx context.Context, interval time.Duration) <-chan struct{
 					break
 				}
 			}
-			w.purge(ctx)
 		}
 	}()
 	return done

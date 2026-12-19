@@ -10,10 +10,17 @@ Commands to SkyNotify stay HTTP with an `Idempotency-Key` (commands go over HTTP
 | --- | --- | --- | --- | --- |
 | `consent_confirmation` | a pending contact consent is recorded, or the same grant is given again and its resend is due ([contact-consents.md](contact-consents.md)) | the `contact_consents` row | the grant's transaction (`consent.Service.Grant`) | `consent.Service.DeliverMail` |
 | `certificate_auto_finalized` | an Event's attendance closes by itself ([certificate-rule.md](certificate-rule.md)) | the finalization's `certificate_batches` row | the batch's transaction (`certificate.PostgresStore.CreateBatch`) | the certificate service's `DeliverMail` |
+| `problem_answered` | a problem report's answer changes | one pending `problem_report_answer_notices` revision | the report update transaction | the answer deliverer when registered |
 
 A row holds ids only: no address, name or variable. The deliverer reads them when it sends, so a row of a person erased since (their consent rows are deleted, their account gone) has nothing left to send and is settled `skipped`. One row of a kind and ref waits at a time (`mail_outbox_waiting_key`); a finalization's mail is written once ever (`mail_outbox_auto_finalized_key`).
 
 The immediate certificate issuance (`certificate.NewService`, `LegacyImmediate`) used to send the certificate mail inline when its queue could not be written. It now writes the certificate and its `certificate_mails` row in one transaction ([certificate-mail.md](certificate-mail.md)).
+
+## Private answers
+
+Migration `20261219151000` adds one pending copy of each changed answer. Closing or reopening alone creates none. An earlier revision blocks a later one for the same report while its outbox row is pending and unexpired, including during a lease or retry delay. A correction can proceed as soon as its predecessor expires, even before cleanup. Every retry uses the same outbox row and the same text. Only the reporter receives the notification. The answer belongs in the email body. The inbox summary omits it.
+
+Finishing a revision removes its pending text in the same transaction. Deleting the report also removes all copies. The original report keeps its current answer under its [normal retention rule](data-lifecycle.md). The worker also limits this kind to `MailKeyLimit` (48 hours) from enqueue, including time before the first claim. It checks the time left before dispatch. If the worker loses its lease first, it leaves the revision for another worker to claim under the same key. The worker checks its hourly purge schedule after every batch. The purge settles expired rows, skips missing reports and removes obsolete copies even without an answer deliverer. After downtime the first purge does that work. The down migration refuses pending revisions and removes this kind's settled identifiers before restoring the previous kinds.
 
 ## Worker
 

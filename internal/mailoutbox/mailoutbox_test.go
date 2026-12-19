@@ -195,3 +195,91 @@ func TestWorkerStoppingTriesNoFurtherRow(t *testing.T) {
 		t.Fatal("the row not tried was settled")
 	}
 }
+
+// A private answer can age out between the claim and its turn in the batch.
+func TestWorkerProblemAnswerDeadline(t *testing.T) {
+	now := time.Now()
+	row := Row{ID: uuid.New(), Kind: KindProblemAnswered, Ref: uuid.New(), Attempts: 1, FirstTriedAt: now, ClaimedAt: now}
+	for _, ttl := range []time.Duration{-time.Second, 0, time.Minute} {
+		row.answerDeadline = now.Add(ttl)
+		row.answerLeaseDeadline = now.Add(time.Minute)
+		store := &memStore{rows: []Row{row}}
+		d := &answer{}
+		worker := NewWorker(store, map[Kind]Deliverer{KindProblemAnswered: d}, nil)
+		if n, err := worker.Pass(t.Context(), Batch); err != nil || n != 1 {
+			t.Fatalf("pass: %d %v", n, err)
+		}
+		if ttl <= 0 {
+			if len(d.keys) != 0 || store.finished[row.ID].outcome != Expired {
+				t.Fatal("expired answer sent")
+			}
+		} else if len(d.keys) != 1 || d.keys[0] != IdempotencyKey(KindProblemAnswered, row.ID) || store.finished[row.ID].outcome != Sent {
+			t.Fatal("live answer lost")
+		}
+	}
+}
+
+// A lease can lapse while an earlier row is being delivered. A new pass
+// must be able to deliver the same row under its original key.
+func TestWorkerProblemAnswerLostLease(t *testing.T) {
+	now := time.Now()
+	row := Row{ID: uuid.New(), Kind: KindProblemAnswered, Ref: uuid.New(), Attempts: 1, FirstTriedAt: now, ClaimedAt: now,
+		answerDeadline: now.Add(time.Hour), answerLeaseDeadline: now.Add(-time.Second)}
+	d := &answer{}
+	store := &memStore{}
+	worker := NewWorker(store, map[Kind]Deliverer{KindProblemAnswered: d}, nil)
+	pass := func() {
+		t.Helper()
+		store.rows = []Row{row}
+		if n, err := worker.Pass(t.Context(), Batch); err != nil || n != 1 {
+			t.Fatalf("pass: %d %v", n, err)
+		}
+	}
+	pass()
+	if len(d.keys) != 0 || len(store.finished) != 0 {
+		t.Fatal("lost lease sent or settled")
+	}
+	row.answerLeaseDeadline = now.Add(time.Minute)
+	d.err = ErrLeaseLost
+	pass()
+	if len(d.keys) != 1 || len(store.finished) != 0 {
+		t.Fatal("deliverer's lost lease was settled")
+	}
+	d.err = nil
+	pass()
+	if len(d.keys) != 2 || d.keys[0] != d.keys[1] || store.finished[row.ID].outcome != Sent {
+		t.Fatal("new claim failed to deliver with the original key")
+	}
+}
+
+type busyStore struct {
+	memStore
+	purged chan int
+}
+
+func (s *busyStore) Purge(context.Context, time.Duration) (int64, error) {
+	s.purged <- len(s.rows)
+	return 0, nil
+}
+
+// A busy queue can serve full batches for hours. The purge must get a turn
+// before the backlog drains.
+func TestWorkerPurgesBetweenFullBatches(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	store := &busyStore{purged: make(chan int, 2)}
+	for range 2 * Batch {
+		store.rows = append(store.rows, Row{ID: uuid.New(), Kind: KindConsentConfirmation, Ref: uuid.New(), Attempts: 1})
+	}
+	w := NewWorker(store, map[Kind]Deliverer{KindConsentConfirmation: &answer{}}, nil)
+	done := w.Run(ctx, time.Hour)
+	defer func() { cancel(); <-done }()
+	w.Kick()
+	select {
+	case left := <-store.purged:
+		if left != Batch {
+			t.Fatalf("first purge left %d waiting, want %d", left, Batch)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("purge did not run")
+	}
+}

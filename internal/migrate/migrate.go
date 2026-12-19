@@ -2694,6 +2694,37 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			  AND actual.tgattr::text = attribute.attnum::text
 			  AND encode(actual.tgargs, 'hex') = encode(convert_to(expected.column_name, 'UTF8'), 'hex') || '00'
 		  )`,
+	// An immutable pending revision belongs to one report. Settling its
+	// outbox row deletes that copy in the same transaction.
+	20261219151000: `
+		SELECT 1
+		WHERE to_regclass('public.mail_outbox_problem_answered_key') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.mail_outbox')
+			  AND conname='mail_outbox_kind_check' AND convalidated
+			  AND pg_get_constraintdef(oid) LIKE '%''problem_answered''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''consent_confirmation''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''certificate_auto_finalized''%'
+		  )
+		  AND 3 = (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid=to_regclass('public.problem_report_answer_notices') AND convalidated
+			  AND pg_get_constraintdef(oid) IN ('PRIMARY KEY (id)', 'UNIQUE (report_id, revision_at)',
+				'FOREIGN KEY (report_id) REFERENCES problem_reports(id) ON DELETE CASCADE')
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE tgrelid=to_regclass('public.mail_outbox') AND tgname='mail_outbox_clear_problem_answer'
+			  AND tgtype=25 AND tgenabled='O' AND NOT tgisinternal AND tgqual IS NULL
+			  AND tgfoid=to_regprocedure('public.clear_problem_report_answer_notice()')
+			  AND tgattr::text='' AND tgnargs=0
+			  AND EXISTS (
+				SELECT 1 FROM pg_proc p WHERE p.oid=tgfoid
+				  AND p.prosrc LIKE '%OLD.kind = ''problem_answered''%'
+				  AND p.prosrc LIKE '%NEW.done_at IS NOT NULL%'
+				  AND p.prosrc LIKE '%DELETE FROM public.problem_report_answer_notices WHERE id = OLD.ref_id%'
+			  )
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
