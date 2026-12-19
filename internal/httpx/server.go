@@ -1036,9 +1036,13 @@ func New(deps Deps) *fiber.App {
 	}
 	if deps.EventMessages != nil {
 		messages := handlers.NewEventMessageHandler(deps.EventMessages)
+		noStore := func(c fiber.Ctx) error {
+			c.Set(fiber.HeaderCacheControl, "no-store")
+			return c.Next()
+		}
 		app.Get("/v1/events/:eventId/messages", messages.List)
-		app.Post("/v1/events/:eventId/messages", body16K, messages.Send)
-		app.Post("/v1/events/:eventId/messages/:messageId/cancel", body16K, messages.Cancel)
+		app.Post("/v1/events/:eventId/messages", noStore, body16K, messages.Send)
+		app.Post("/v1/events/:eventId/messages/:messageId/cancel", noStore, body16K, messages.Cancel)
 	}
 	if deps.Raffles != nil {
 		raffles := handlers.NewRaffleHandler(deps.Raffles)

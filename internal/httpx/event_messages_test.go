@@ -160,7 +160,7 @@ func (a *messageAPI) request(t *testing.T, who, method, path, body, key string, 
 		return nil
 	}
 	raw := documentedResponse(t, method, docPath, resp)
-	if want < 300 && resp.Header.Get(fiber.HeaderCacheControl) != "no-store" {
+	if (want < 300 || want == http.StatusRequestEntityTooLarge) && resp.Header.Get(fiber.HeaderCacheControl) != "no-store" {
 		t.Fatal("cacheable message")
 	}
 	if want >= 400 {
@@ -288,6 +288,7 @@ func TestEventMessageGuardsAndProblems(t *testing.T) {
 				api.request(t, who, method, path, body, "", status, "")
 			}
 			if method == http.MethodPost {
+				api.gate.decision = accessgate.Allowed
 				api.request(t, "leader", method, path, strings.Repeat("a", 16385), "", 413, "body_too_large")
 			}
 			api.gate.decision = accessgate.Blocked
