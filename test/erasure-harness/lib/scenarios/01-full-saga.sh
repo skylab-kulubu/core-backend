@@ -49,7 +49,8 @@ scenario_1() {
   check 'request completes within 120 s' wait_request "$DEL_REQUEST" completed 120
   steps=$(steps_of "$DEL_REQUEST")
   log "  steps: $steps"
-  check 'all nine steps are checkpointed' eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST'")" 9
+  check 'all fourteen steps are checkpointed' eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST'")" 14
+  check 'SkyMail (the stub) confirmed its step' steps_done "$DEL_REQUEST" erase_skymail
   # core stamps every checkpoint of one pass with the pass's start time, so the order is read
   # from the other side: Keycloak's admin events (disable, logout, delete) and the services'
   # receipt times.
