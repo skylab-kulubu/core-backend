@@ -122,7 +122,7 @@ func memoryDepsDecidedBy(dir *identity.Memory, options identity.Options, az auth
 		Media: media.NewServiceWithOptions(media.NewMemoryStore(), media.NewMemoryBlob(), az, "",
 			media.ServiceOptions{ServiceProducts: clients.Products(), CMSEditors: everyoneEditsASite{}}),
 		URLs:         shorturl.NewService(shorturl.NewMemoryStore(), az),
-		Competitions: competition.NewService(competition.NewMemoryStore(tickets, users), events, az),
+		Competitions: competition.NewService(competition.NewMemoryStore(events, tickets, users), events, az),
 		Certificates: certificate.NewService(
 			certificate.NewMemoryStore(), tickets, events, users, az, nil, nil, "https://api.example.test",
 		),

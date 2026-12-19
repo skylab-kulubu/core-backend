@@ -16,9 +16,9 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 )
 
-// Service is the organizers' side of competitions. Every call is decided by
-// the authorizer on the Event's Owner team (authz.TypeCompetition): a
-// Leader of that team, or competition:manage.
+// Service is the organizers' side of competitions, and Mine a person's own.
+// Every other call is decided by the authorizer on the Event's Owner team
+// (authz.TypeCompetition): a Leader of that team, or competition:manage.
 type Service interface {
 	Create(ctx context.Context, p authz.Principal, eventID uuid.UUID, in CreateInput) (Competition, error)
 	ListByEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID, visibility lifecycle.Visibility) ([]Competition, error)
@@ -43,6 +43,10 @@ type Service interface {
 	// no personal data beyond the name (Candidate).
 	EntrantCandidates(ctx context.Context, p authz.Principal, id uuid.UUID, filter CandidateFilter) ([]Candidate, error)
 	Leaderboard(ctx context.Context, p authz.Principal, id uuid.UUID) (Leaderboard, error)
+
+	// Mine are the Competitions the caller's own Tickets are in, the
+	// latest Event first. Not an organizer's call: any signed-in person's.
+	Mine(ctx context.Context, p authz.Principal) ([]MyCompetition, error)
 }
 
 // Limits of what an organizer types in.

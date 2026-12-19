@@ -4877,6 +4877,106 @@
                 },
                 "type": "object"
             },
+            "competition.MyCompetition": {
+                "properties": {
+                    "competition": {
+                        "$ref": "#/components/schemas/competition.MyCompetitionInfo"
+                    },
+                    "entrant": {
+                        "$ref": "#/components/schemas/competition.MyEntrant"
+                    },
+                    "event": {
+                        "$ref": "#/components/schemas/competition.MyCompetitionEvent"
+                    },
+                    "result": {
+                        "$ref": "#/components/schemas/competition.MyResult",
+                        "description": "Result is the last published result, null until one is. Core does not\npublish results yet, so it is always null today."
+                    }
+                },
+                "type": "object"
+            },
+            "competition.MyCompetitionEvent": {
+                "properties": {
+                    "endDate": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "AGC Buluşması",
+                        "type": "string"
+                    },
+                    "startDate": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.MyCompetitionInfo": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "AGC 7. Hafta",
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "open",
+                            "running",
+                            "closed",
+                            "cancelled"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.MyEntrant": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "individual",
+                            "team"
+                        ],
+                        "type": "string"
+                    },
+                    "teamName": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.MyResult": {
+                "properties": {
+                    "entrants": {
+                        "example": 24,
+                        "type": "integer"
+                    },
+                    "publishedAt": {
+                        "type": "string"
+                    },
+                    "rank": {
+                        "example": 3,
+                        "type": "integer"
+                    },
+                    "score": {
+                        "description": "Score is a decimal with at most three places, as text.",
+                        "example": "50.5",
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 1,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "competitor.Competitor": {
                 "properties": {
                     "createdAt": {
@@ -17365,6 +17465,56 @@
                 "summary": "Bağlantıyla abonelikten çık",
                 "tags": [
                     "Duyuru tercihleri"
+                ]
+            }
+        },
+        "/competitions/me": {
+            "get": {
+                "description": "Girişli kişinin biletinin yarışmacı olduğu yarışmalar: yarışma, etkinlik, yarışmacı ve ilan edilmiş sonuç. Hesaba bağlanmış misafir bileti de sayılır. Başlangıcı en geç olan etkinlik önce gelir, tarihsiz olanlar sonda. Taslak ya da arşivdeki yarışma ve etkinlik, çekilmiş ya da çıkarılmış yarışmacı ve iptal edilmiş bilet listelenmez; iptal edilen yarışma cancelled durumuyla listelenir, gerekçesi gelmez. result, sonuç ilan edilene kadar null'dır; ilan edilmemiş puan hiçbir alanda yoktur. teamName bireysel yarışmacıda, startDate ve endDate tarihsiz etkinlikte null'dır. Yanıt saklanmaz (no-store). Yetki: girişli her kişi, yalnız kendi kayıtları; servis hesabı 403 alır.",
+                "operationId": "listMyCompetitions",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.MyCompetition"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Katıldığım yarışmaları listele",
+                "tags": [
+                    "Yarışmalar"
                 ]
             }
         },
