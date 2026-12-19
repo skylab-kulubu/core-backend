@@ -4889,7 +4889,8 @@
                         "$ref": "#/components/schemas/competition.MyCompetitionEvent"
                     },
                     "result": {
-                        "$ref": "#/components/schemas/competition.MyResult"
+                        "$ref": "#/components/schemas/competition.MyResult",
+                        "description": "Result is the last published result, null until one is. Core does not\npublish results yet, so it is always null today."
                     }
                 },
                 "type": "object"
@@ -4952,7 +4953,6 @@
                 "type": "object"
             },
             "competition.MyResult": {
-                "description": "Result is the last published result, null until one is. Core does not\npublish results yet, so it is always null today.",
                 "properties": {
                     "entrants": {
                         "example": 24,
