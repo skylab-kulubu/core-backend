@@ -2,7 +2,6 @@ package event_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -52,12 +51,11 @@ func TestPostgresCertificateRule(t *testing.T) {
 	foreign := session(otherDay, "Başka", "TALK")
 
 	six := 6
-	if _, err := svc.SetCertificateRule(ctx, copyLeader, ev.ID, event.CertificateRuleInput{
+	_, err := svc.SetCertificateRule(ctx, copyLeader, ev.ID, event.CertificateRuleInput{
 		Rule: "count", MinCount: &six,
 		Sessions: []event.SessionCertificateFlags{{ID: a.ID, Counted: false}, {ID: foreign.ID, Counted: true}},
-	}); !errors.Is(err, event.ErrInvalid) {
-		t.Fatalf("another Event's Session: %v", err)
-	}
+	})
+	wantCertificateRefusal(t, err, "session_list_invalid", "invalid_session")
 	stored, err := store.Get(ctx, ev.ID)
 	if err != nil || stored.AttendanceMinCount != nil {
 		t.Fatalf("a refused write wrote the threshold: %+v %v", stored, err)

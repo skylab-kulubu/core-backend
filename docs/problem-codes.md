@@ -53,6 +53,26 @@ The fields that reject null with `field_not_nullable` are `ranked`,
 `attendanceAutoFinalize`, `waitlistEnabled`, `attendanceWelcomeMail`,
 `attendanceRecordedMail`, `notifyTicketHolders` and `formResponsesAutoTicket`.
 
+## Event certificate rules and Session marks
+
+`GET` and `PUT /v1/events/{id}/certificate-rule` use `invalid_id` with
+`param` set to `id`. A malformed PUT body returns `invalid_body`. The
+following 400 responses include a fixed `reason`. Rule validation also
+applies when creating or editing an Event. The flags apply both to the
+rule's Session list and to individual Session writes.
+
+| `code` | `reason` | Meaning |
+|---|---|---|
+| `certificate_rule_invalid` | `unknown_rule` | The rule must be `none`, `once` or `count`. A blank rule on the Event itself still defaults to `none`. |
+| `certificate_rule_invalid` | `min_count_too_low` | The `count` threshold, when set, must be at least 1. |
+| `certificate_rule_invalid` | `ratio_read_only` | Only an Event edit may keep an existing `ratio` rule unchanged. |
+| `certificate_rule_invalid` | `ratio_out_of_range` | A retained ratio must be greater than 0 and at most 1. |
+| `certificate_flags_invalid` | `missing_flag` | The rule needs both `counted` and `required` for each listed Session. On a Session write, `certificateCounted` and `certificateRequired` may be omitted but cannot be null. |
+| `certificate_flags_invalid` | `required_not_counted` | A required Session must be counted. |
+| `session_list_invalid` | `id_required` | A listed Session needs a nonzero UUID. |
+| `session_list_invalid` | `duplicate_id` | Each Session may appear only once. |
+| `session_list_invalid` | `invalid_session` | The list must contain only current Sessions of this Event on current days. The response omits their identities and ownership. |
+
 ## Event mail list
 
 `POST /v1/events/{eventId}/mail-list` with no body synchronizes the full

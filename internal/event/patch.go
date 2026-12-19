@@ -96,8 +96,8 @@ type Patch struct {
 	NotifyTicketHolders optional.Field[bool] `json:"notifyTicketHolders"`
 }
 
-// InvalidError identifies a refused Event edit (docs/problem-codes.md).
-// Fields carry only the JSON field name or a limit, never the submitted value.
+// InvalidError identifies a refused Event or Session write (docs/problem-codes.md).
+// Fields carry only a JSON field name, a limit or a fixed reason.
 type InvalidError struct {
 	Code   string
 	Fields map[string]any

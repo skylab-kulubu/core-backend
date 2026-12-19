@@ -1318,7 +1318,7 @@ func (h *EventHandler) CertificateRule(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	rule, err := h.svc.CertificateRule(c.Context(), p, id)
 	if err != nil {
@@ -1352,16 +1352,16 @@ func (h *EventHandler) SetCertificateRule(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var body certificateRuleBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	in := event.CertificateRuleInput{Rule: body.Rule, MinCount: body.MinCount, AutoFinalize: body.AutoFinalize, Sessions: make([]event.SessionCertificateFlags, 0, len(body.Sessions))}
 	for _, sess := range body.Sessions {
 		if sess.Counted == nil || sess.Required == nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "certificate_flags_invalid", fiber.Map{"reason": "missing_flag"})
 		}
 		in.Sessions = append(in.Sessions, event.SessionCertificateFlags{ID: sess.ID, Counted: *sess.Counted, Required: *sess.Required})
 	}

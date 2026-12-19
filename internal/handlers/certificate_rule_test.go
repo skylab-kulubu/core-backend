@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -43,8 +44,11 @@ func TestCertificateRuleHTTP(t *testing.T) {
 		networking["certificateCounted"] != false || final["certificateCounted"] != true || final["certificateRequired"] != true {
 		t.Fatalf("marks %v %v %v", talk, networking, final)
 	}
-	if status, out := sendEventJSON(t, app, fiber.MethodPost, "/v1/sessions", `{"eventDayId":"`+day["id"].(string)+`","speakerName":"Ada","title":"X","sessionType":"TALK","certificateCounted":false,"certificateRequired":true}`); status != fiber.StatusBadRequest {
+	if status, out := sendEventJSON(t, app, fiber.MethodPost, "/v1/sessions", `{"eventDayId":"`+day["id"].(string)+`","speakerName":"Ada","title":"X","sessionType":"TALK","certificateCounted":false,"certificateRequired":true}`); status != fiber.StatusBadRequest || out["code"] != "certificate_flags_invalid" || out["reason"] != "required_not_counted" {
 		t.Fatalf("required, not counted: %d %v", status, out)
+	}
+	if status, out := sendEventJSON(t, app, fiber.MethodPut, "/v1/sessions/"+final["id"].(string), `{"title":"Final","speakerName":"Can","sessionType":"TALK","certificateRequired":null}`); status != fiber.StatusBadRequest || out["code"] != "certificate_flags_invalid" || out["reason"] != "missing_flag" {
+		t.Fatalf("null mark: %d %v", status, out)
 	}
 	// A Session update that leaves the marks out keeps them.
 	status, kept := sendEventJSON(t, app, fiber.MethodPut, "/v1/sessions/"+final["id"].(string), `{"title":"Final","speakerName":"Can","sessionType":"TALK"}`)
@@ -96,15 +100,30 @@ func TestCertificateRuleHTTP(t *testing.T) {
 		t.Fatalf("created on %d %v", status, on)
 	}
 
-	for name, refused := range map[string]string{
-		"ratio":                 `{"rule":"ratio","minCount":null,"sessions":[]}`,
-		"threshold 0":           `{"rule":"count","minCount":0,"sessions":[]}`,
-		"required, not counted": fmt.Sprintf(`{"rule":"count","sessions":[{"id":%q,"counted":false,"required":true}]}`, talk["id"]),
-		"a mark left out":       fmt.Sprintf(`{"rule":"count","sessions":[{"id":%q,"counted":false}]}`, talk["id"]),
-		"another Event's":       `{"rule":"count","sessions":[{"id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","counted":true,"required":false}]}`,
+	for _, method := range []string{fiber.MethodGet, fiber.MethodPut} {
+		got := callCoded(t, app, method, "/v1/events/bad/certificate-rule", "")
+		wantCode(t, method, got, fiber.StatusBadRequest, "invalid_id")
+		if got.body["param"] != "id" {
+			t.Fatalf("%s: %s", method, got.raw)
+		}
+	}
+	wantCode(t, "malformed", callCoded(t, app, fiber.MethodPut, path, `{"rule":1}`), fiber.StatusBadRequest, "invalid_body")
+	mark := fmt.Sprintf(`{"id":%q,"counted":true,"required":false}`, talk["id"])
+	for _, tc := range []struct{ body, code, reason string }{
+		{`{"rule":"ratio"}`, "certificate_rule_invalid", "ratio_read_only"},
+		{`{"rule":"private-value"}`, "certificate_rule_invalid", "unknown_rule"},
+		{`{"rule":"count","minCount":0}`, "certificate_rule_invalid", "min_count_too_low"},
+		{fmt.Sprintf(`{"rule":"count","sessions":[{"id":%q,"counted":false,"required":true}]}`, talk["id"]), "certificate_flags_invalid", "required_not_counted"},
+		{fmt.Sprintf(`{"rule":"count","sessions":[{"id":%q,"counted":false}]}`, talk["id"]), "certificate_flags_invalid", "missing_flag"},
+		{`{"rule":"count","sessions":[{"counted":true,"required":false}]}`, "session_list_invalid", "id_required"},
+		{`{"rule":"count","sessions":[` + mark + `,` + mark + `]}`, "session_list_invalid", "duplicate_id"},
+		{`{"rule":"count","sessions":[{"id":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","counted":true,"required":false}]}`, "session_list_invalid", "invalid_session"},
 	} {
-		if status, out := sendEventJSON(t, app, fiber.MethodPut, path, refused); status != fiber.StatusBadRequest {
-			t.Fatalf("%s: %d %v", name, status, out)
+		got := callCoded(t, app, fiber.MethodPut, path, tc.body)
+		wantCode(t, tc.body, got, fiber.StatusBadRequest, tc.code)
+		if got.body["title"] != "Bad Request" || got.body["detail"] != "Bad Request" || got.body["reason"] != tc.reason ||
+			strings.Contains(got.raw, "private-value") || strings.Contains(got.raw, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa") {
+			t.Fatalf("%s: %s", tc.body, got.raw)
 		}
 	}
 	// A refused write wrote nothing.
@@ -114,12 +133,27 @@ func TestCertificateRuleHTTP(t *testing.T) {
 
 	// The ratio rule is refused on PATCH; another team's leader may not
 	// read or write the rule.
-	if status, out := sendEventJSON(t, app, fiber.MethodPatch, "/v1/events/"+eventID, `{"attendanceRule":"ratio","attendanceRatio":0.75}`); status != fiber.StatusBadRequest {
-		t.Fatalf("patch ratio %d %v", status, out)
+	for _, tc := range []struct{ field, reason string }{
+		{`"attendanceRule":"ratio","attendanceRatio":0.75`, "ratio_read_only"},
+		{`"attendanceRule":"unknown"`, "unknown_rule"},
+		{`"attendanceRule":"count","attendanceMinCount":-1`, "min_count_too_low"},
+	} {
+		for _, got := range []codedAnswer{
+			callCoded(t, app, fiber.MethodPost, "/v1/events", `{"name":"X","ownerTeam":"WEBLAB","location":"YTÜ",`+tc.field+`}`),
+			callCoded(t, app, fiber.MethodPatch, "/v1/events/"+eventID, `{`+tc.field+`}`),
+		} {
+			wantCode(t, tc.field, got, fiber.StatusBadRequest, "certificate_rule_invalid")
+			if got.body["reason"] != tc.reason {
+				t.Fatalf("%s: %s", tc.field, got.raw)
+			}
+		}
 	}
 	other := scheduleApp(t, authn.Identity{ID: uuid.MustParse("33333333-3333-3333-3333-333333333333"), Groups: []string{"/UYELER/ARGE/AIRLAB/LIDERLER"}}, events, seasons)
 	if status, out := sendEventJSON(t, other, fiber.MethodPut, path, `{"rule":"once","sessions":[]}`); status != fiber.StatusForbidden {
 		t.Fatalf("another team writes %d %v", status, out)
+	}
+	if status, out := sendEventJSON(t, other, fiber.MethodPut, path, `{"rule":"unknown"}`); status != fiber.StatusForbidden || out["reason"] != nil {
+		t.Fatalf("another team validates the rule %d %v", status, out)
 	}
 	if status, out := sendEventJSON(t, other, fiber.MethodGet, path, ""); status != fiber.StatusForbidden {
 		t.Fatalf("another team reads %d %v", status, out)
