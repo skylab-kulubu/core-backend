@@ -2716,6 +2716,62 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			  AND pg_get_constraintdef(oid) LIKE '%''consent_confirmation''%'
 			  AND pg_get_constraintdef(oid) LIKE '%''certificate_auto_finalized''%'
 		  )`,
+	// The Event message queue, its delivery ledger and the Team audit checks.
+	20261219160000: `
+		SELECT 1
+		WHERE to_regclass('public.event_messages') IS NOT NULL
+		  AND to_regclass('public.event_message_sends') IS NOT NULL
+		  AND to_regclass('public.event_messages_request_key') IS NOT NULL
+		  AND to_regclass('public.event_messages_ready_idx') IS NOT NULL
+		  AND to_regclass('public.event_messages_event_idx') IS NOT NULL
+		  AND to_regclass('public.event_messages_age_idx') IS NOT NULL
+		  AND to_regclass('public.event_message_sends_ticket_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.event_messages')
+			  AND conname = 'event_messages_request_author_check' AND convalidated AND contype = 'c'
+			  AND regexp_replace(pg_get_constraintdef(oid), '[()[:space:]]', '', 'g')
+					= 'CHECKrequest_hashISNULLORcreated_byISNOTNULL'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger t
+			JOIN pg_proc p ON p.oid = t.tgfoid
+			JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.attname = 'created_by'
+			JOIN pg_attribute h ON h.attrelid = t.tgrelid AND h.attname = 'request_hash'
+			WHERE t.tgrelid = to_regclass('public.event_messages')
+			  AND t.tgname = 'event_messages_require_active_author'
+			  AND t.tgtype = 23 AND t.tgenabled = 'O' AND t.tgqual IS NULL
+			  AND NOT t.tgisinternal AND t.tgnargs = 0
+			  AND t.tgattr::text = a.attnum::text || ' ' || h.attnum::text
+			  AND t.tgfoid = to_regprocedure('public.event_messages_guard_author()')
+			  AND p.prolang = (SELECT oid FROM pg_language WHERE lanname='plpgsql')
+			  AND btrim(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) =
+				  btrim(regexp_replace($guard$
+BEGIN
+    IF NEW.created_by IS NULL THEN
+        RETURN NEW;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.created_by::TEXT, 6001410475649093715));
+    IF EXISTS (
+        SELECT 1 FROM public.users WHERE id = NEW.created_by AND account_state <> 'active'
+    ) OR EXISTS (
+        SELECT 1 FROM public.account_deletion_requests WHERE subject_id = NEW.created_by
+    ) THEN
+        RAISE EXCEPTION 'account subject is not active'
+			USING ERRCODE = '23514', CONSTRAINT = 'active_account_reference';
+    END IF;
+    RETURN NEW;
+END
+$guard$, '[[:space:]]+', ' ', 'g'))
+		  )
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.team_audit_records')
+			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_actor_basis_check',
+				'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+			  AND convalidated AND pg_get_constraintdef(oid) LIKE '%event.message.send%'
+			  AND pg_get_constraintdef(oid) LIKE '%event.message.cancel%'
+		  ) = 4`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

@@ -66,6 +66,13 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 				[]any{id(), id(), ago(5 * time.Hour), ago(4 * time.Hour)}},
 			{`INSERT INTO ticket_notifications (ticket_id, created_at, next_attempt_at, attempts) VALUES ($1, $2, $3, 3)`,
 				[]any{id(), ago(2 * time.Hour), now.Add(time.Hour)}},
+			// An Event message is due once its undo minute has elapsed.
+			// A retry still counts from that instant. A cancellation is final.
+			{`INSERT INTO event_messages (id, event_id, title, body, audience, created_at, due_at, next_attempt_at, status, attempts, started_at)
+				VALUES ($1, $2, 'T', 'B', '{active}', $3, $4, $5, 'sending', 1, $4),
+				       ($6, $2, 'T', 'B', '{active}', $7, $8, $8, 'queued', 0, NULL),
+				       ($9, $2, 'T', 'B', '{active}', $3, $4, $4, 'cancelled', 0, NULL)`,
+				[]any{id(), id(), ago(time.Hour), ago(59 * time.Minute), now.Add(time.Minute), id(), now, now.Add(time.Minute), id()}},
 			// Gathered for UpdateNotificationWindow: due 15 minutes after.
 			{`INSERT INTO event_update_notifications (id, event_id, created_at, next_attempt_at) VALUES ($1, $2, $3, $4)`,
 				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
@@ -165,6 +172,7 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 		EventStatusMails:         {1, 2 * time.Hour},
 		TicketNotifications:      {1, 2 * time.Hour},
 		EventUpdateNotifications: {2, 2*time.Hour - 15*time.Minute},
+		EventMessages:            {2, 59 * time.Minute},
 		FeedbackMails:            {3, 2 * time.Hour},
 		EventReminderMails:       {1, 2 * time.Hour},
 		CertificateMails:         {1, 2 * time.Hour},

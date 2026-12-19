@@ -1238,6 +1238,81 @@
                 },
                 "type": "object"
             },
+            "EventMessageCreated": {
+                "properties": {
+                    "audience": {
+                        "items": {
+                            "$ref": "#/components/schemas/eventmessage.Group"
+                        },
+                        "maxItems": 2,
+                        "minItems": 1,
+                        "type": "array",
+                        "uniqueItems": true
+                    },
+                    "body": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "sendsAt": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/eventmessage.Status"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "EventMessageList": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/eventmessage.Item"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "EventMessageRequest": {
+                "properties": {
+                    "aboutThisEvent": {
+                        "type": "boolean"
+                    },
+                    "audience": {
+                        "items": {
+                            "$ref": "#/components/schemas/eventmessage.Group"
+                        },
+                        "maxItems": 2,
+                        "minItems": 1,
+                        "type": "array",
+                        "uniqueItems": true
+                    },
+                    "body": {
+                        "maxLength": 1000,
+                        "type": "string"
+                    },
+                    "title": {
+                        "maxLength": 80,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "aboutThisEvent",
+                    "audience",
+                    "body",
+                    "title"
+                ],
+                "type": "object"
+            },
             "EventOrganizersRequest": {
                 "properties": {
                     "people": {
@@ -6783,6 +6858,107 @@
                 },
                 "type": "object"
             },
+            "eventmessage.Counts": {
+                "properties": {
+                    "emailOff": {
+                        "type": "integer"
+                    },
+                    "guests": {
+                        "type": "integer"
+                    },
+                    "people": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "eventmessage.Creator": {
+                "properties": {
+                    "id": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "eventmessage.Group": {
+                "enum": [
+                    "active",
+                    "waitlisted"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "Active",
+                    "Waitlisted"
+                ]
+            },
+            "eventmessage.Item": {
+                "properties": {
+                    "audience": {
+                        "items": {
+                            "$ref": "#/components/schemas/eventmessage.Group"
+                        },
+                        "maxItems": 2,
+                        "minItems": 1,
+                        "type": "array",
+                        "uniqueItems": true
+                    },
+                    "body": {
+                        "type": "string"
+                    },
+                    "counts": {
+                        "$ref": "#/components/schemas/eventmessage.Counts"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "createdBy": {
+                        "$ref": "#/components/schemas/eventmessage.Creator"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "sendsAt": {
+                        "type": "string"
+                    },
+                    "sentAt": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/eventmessage.Status"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "eventmessage.Status": {
+                "enum": [
+                    "queued",
+                    "sending",
+                    "sent",
+                    "cancelled",
+                    "failed"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "Queued",
+                    "Sending",
+                    "Sent",
+                    "Cancelled",
+                    "Failed"
+                ]
+            },
             "feedback.Count": {
                 "properties": {
                     "answered": {
@@ -11484,7 +11660,7 @@
                         "type": "object"
                     },
                     "changes": {
-                        "description": "Changes is how many changes a refused write of the list asked for\n(its one denied row); Reason is why a row was written without a\nwrite of the list (\"copy\": an Event's copy carried it). Absent on\nevery other row.",
+                        "description": "Changes is how many changes a refused write of the list asked for\n(its one denied row); Reason is why a row was written without a\nwrite of the list (\"copy\": an Event's copy carried it). It can also\nbe \"replayed\" on event.message.send when another submit won the race.",
                         "type": "integer"
                     },
                     "client": {
@@ -26084,6 +26260,342 @@
                     }
                 ],
                 "summary": "E-posta listesini eşitle",
+                "tags": [
+                    "Etkinlikler"
+                ]
+            }
+        },
+        "/events/{eventId}/messages": {
+            "get": {
+                "description": "Yeniden eskiye. Düzenleyici ve DK tüm mesajları durum, yazar ve sayılarla görür. Bilet sahibi yalnız kendi güncel bilet durumuna gönderilmiş mesajların id, title, body ve sentAt alanlarını görür. İptal edilmiş bilet erişim sağlamaz. Servis hesapları okuyamaz. Yanıt saklanmaz (no-store).",
+                "operationId": "listEventMessages",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EventMessageList"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Mesajları okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok, arşivde ya da görülemeyen taslak"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinlik mesajlarını listele",
+                "tags": [
+                    "Etkinlikler"
+                ]
+            },
+            "post": {
+                "description": "Etkinliği düzenleyebilen kişi, yayımdaki etkinliğin kayıtlılarına (active), bekleyenlerine (waitlisted) ya da ikisine birden yazar. DK ve servis hesapları gönderemez. Başlık en çok 80, düz metin en çok 1000 karakterdir. aboutThisEvent true ile mesajın yalnız bu etkinlikle ilgili olduğu ve tanıtım içermediği doğrulanır. Kanalı alıcının tercihleri belirler. İlk 60 saniye içinde geri alınabilir. Aynı kişi ve etkinlik için aynı anahtar önceki kaydı döndürür. Son 24 saatte geri alınmayan beş mesajdan sonra Retry-After saniye cinsinden bekleme süresidir.",
+                "operationId": "sendEventMessage",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Tekrar anahtarı, en çok 128 bayt",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/EventMessageRequest",
+                                "description": "Başlık, mesaj, kitle ve beyan"
+                            }
+                        }
+                    },
+                    "description": "Başlık, mesaj, kitle ve beyan",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EventMessageCreated"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz kimlik (invalid_id), gövde (invalid_body), alan (event_message_invalid, fields), eksik beyan (event_message_statement_required) veya uzun anahtar (request_key_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Mesaj gönderme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok, arşivde ya da görülemeyen taslak"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik taslak (event_not_published), iptal edilmiş (event_cancelled), bitişinden yedi gün geçmiş (event_ended) ya da seçilen kitle boş (event_message_no_recipients)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Son 24 saatin mesaj sınırı doldu (event_message_rate_limited, Retry-After)",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Yeniden denemeden önce beklenecek saniye",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinlik mesajını sıraya al",
+                "tags": [
+                    "Etkinlikler"
+                ]
+            }
+        },
+        "/events/{eventId}/messages/{messageId}/cancel": {
+            "post": {
+                "description": "Etkinliği düzenleyebilen kişi ilk 60 saniyede sıradaki mesajı geri alabilir. DK ve servis hesapları geri alamaz.",
+                "operationId": "cancelEventMessage",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Mesaj kimliği",
+                        "in": "path",
+                        "name": "messageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Mesaj geri alındı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Mesajı geri alma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik veya mesaj yok, etkinlik arşivde ya da görülemeyen taslak"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Süre dolmuş ya da mesaj artık sırada değil (event_message_already_sending)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinlik mesajını geri al",
                 "tags": [
                     "Etkinlikler"
                 ]

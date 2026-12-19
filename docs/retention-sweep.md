@@ -208,6 +208,17 @@ Problem reports (rule set v18)
 |---|---|---|---|
 | `problem_reports_age` | a `problem_reports` row, open or closed | `ProblemReportPeriod`, 365 days after `created_at` | row deleted, including the description, device details, reply and request key digest |
 
+Event messages (rule set v18)
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `event_messages_age` | an `event_messages` row in any status | `EventMessagePeriod`, 365 days after `created_at` | deletes the message and its `event_message_sends` rows |
+
+The cutoff uses the submission time. A retry, delivery or withdrawal leaves
+that time unchanged. The rule runs independently of `EVENT_MESSAGES` and
+follows the sweep mode above. The delivery worker handles the separate
+[two-hour deadline](data-lifecycle.md#event-messages).
+
 ## Schedule, lock and periods
 
 - Every replica looks once an hour (`retention.CheckInterval`). The run is due

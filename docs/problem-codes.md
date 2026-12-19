@@ -246,6 +246,24 @@ A missing or invalid token gets `401`.
 | 429 | `problem_report_rate_limited` | `retryAfterSeconds` | Five submissions in the last 24 hours. The `Retry-After` header gives the same wait in seconds. |
 | 503 | `problem_report_unavailable` | | Core could not verify access, resolve the configured owner or reach the report store. `PUT /v1/groups/{id}/settings` returns it too, with `Retry-After`, when it cannot read the owner team for `problemReportAccess`. |
 
+## Event messages
+
+The [Event message routes](event-messages.md) use the request codes above.
+An unseen draft or archived Event returns 404. Missing permission returns
+403. An unavailable audit record blocks a write with 503.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `event_message_invalid` | `fields` lists invalid names among `title`, `body`, `audience` |
+| 400 | `event_message_statement_required` | `aboutThisEvent` must be true |
+| 400 | `request_key_too_long` | The trimmed Idempotency-Key exceeds 128 bytes |
+| 409 | `event_not_published`, `event_cancelled`, `event_ended` | The Event is a draft, cancelled or at least seven days past its end |
+| 409 | `event_message_no_recipients` | The selected audience is empty |
+| 409 | `event_message_already_sending` | The minute to undo has ended or the message is no longer queued |
+| 413 | `body_too_large` | `max` is 16384 bytes on either POST |
+| 429 | `event_message_rate_limited` | Five messages in 24 hours for this Event. Retry-After gives whole seconds, rounded up |
+| 503 | `audit_unavailable` | The Team audit record could not be opened |
+
 ## Tickets and door
 
 Apply, Guest apply, the Ticket lists, Session check-ins (desk, scan, the

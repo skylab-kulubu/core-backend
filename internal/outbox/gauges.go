@@ -38,6 +38,7 @@ var sources = map[string]source{
 	// created_at again.
 	TicketNotifications:      {due: "created_at"},
 	EventUpdateNotifications: {due: "created_at + make_interval(secs => $2::float8)"},
+	EventMessages:            {where: "status IN ('queued', 'sending')", due: "due_at"},
 	// A request mail waits for the person's day to end and may be pushed
 	// later; core keeps no first due time. Untried: its planned time. Tried
 	// and failed: since it was queued (an upper bound).

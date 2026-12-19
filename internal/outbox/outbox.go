@@ -36,6 +36,7 @@ const (
 	EventStatusMails         = "event_status_mails"
 	TicketNotifications      = "ticket_notifications"
 	EventUpdateNotifications = "event_update_notifications"
+	EventMessages            = "event_messages"
 	FeedbackMails            = "feedback_mails"
 	EventReminderMails       = "event_reminder_mails"
 	CertificateMails         = "certificate_mails"
@@ -75,6 +76,7 @@ var (
 		{EventStatusMails, expiredOrRefused},
 		{TicketNotifications, expiredOrRefused},
 		{EventUpdateNotifications, expiredOrRefused},
+		{EventMessages, expiredOrRefused},
 		{FeedbackMails, expiredOrRefused},
 		{EventReminderMails, expiredOrRefused},
 		{CertificateMails, expiredOrRefused},

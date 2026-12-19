@@ -43,8 +43,9 @@ var hiddenFromOpenAPI = map[string]bool{
 	"GET /v1/go/.well-known/assetlinks.json":            true,
 }
 
-// unusedRaffles is never called: the app is only read for its routes.
+// These services are never called. The app is only read for its routes.
 type unusedRaffles struct{ handlers.Raffles }
+type unusedEventMessages struct{ handlers.EventMessages }
 
 // openAPIApp is the app with every route group server.go can mount: the
 // groups TestEveryRouteButThePublicOnesReadsTheBearer assembles, and the ones
@@ -83,6 +84,7 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 		t.Fatal(err)
 	}
 	deps.Raffles = unusedRaffles{}
+	deps.EventMessages = unusedEventMessages{}
 	deps.TicketImages = &ticketimage.Service{}
 	deps.ProblemReports = &problemreport.Service{}
 	deps.ProblemReportTeams = &problemreport.TeamService{}

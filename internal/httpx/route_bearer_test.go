@@ -82,6 +82,9 @@ var routesBehindBearerSample = []string{
 	"GET /v1/dashboard/summary",
 	"GET /v1/dashboard/event-stats",
 	"POST /v1/events/:id/feedback/send",
+	"GET /v1/events/:eventId/messages",
+	"POST /v1/events/:eventId/messages",
+	"POST /v1/events/:eventId/messages/:messageId/cancel",
 	"POST /v1/events/:id/forms/:formId/backfill",
 	"GET /v1/events/:id/forms/:formId/questions",
 	"GET /v1/events/:id/forms/:formId/mapping",
@@ -174,6 +177,7 @@ func TestEveryRouteButThePublicOnesReadsTheBearer(t *testing.T) {
 	deps.FeedbackSender = unusedFeedbackSender{}
 	deps.FeedbackReminders = unusedFeedbackReminder{}
 	deps.EventMail = unusedEventMail{}
+	deps.EventMessages = unusedEventMessages{}
 	deps.FormBackfills = unusedFormBackfills{}
 	deps.FormMappings = unusedFormMappings{}
 	deps.FormRespondents = unusedFormRespondents{}
