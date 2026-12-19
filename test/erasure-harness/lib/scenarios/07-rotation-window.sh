@@ -34,11 +34,11 @@ scenario_7() {
 
   check 'Account Center: login, Sudo mode, prepare, confirmation inside the window' ac_bff_delete "$person"
   check 'the service steps defer on the token endpoint' \
-    wait_until 60 2 request_where "$DEL_REQUEST" "last_error_code IN ('erase_skynotify_failed','erase_cms_failed','erase_forms_failed') AND status = 'pending'"
+    wait_until 60 2 request_where "$DEL_REQUEST" "last_error_code IN ('erase_skynotify_failed','erase_cms_failed','erase_forms_failed','erase_skymail_failed') AND status = 'pending'"
   log "  request: $(pg super_skylab "SELECT status, attempt_count, last_error_code, next_attempt_at FROM account_deletion_requests WHERE id = '$DEL_REQUEST'" | tr '\t' ' ')"
   check 'no attempt spent' eq "$(request_field "$DEL_REQUEST" attempt_count)" 0
   check 'no service step and nothing after them ran' \
-    eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST' AND step NOT IN ('disable_identity','logout_sessions')")" 0
+    eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST' AND step IN ('erase_skynotify','erase_cms','erase_forms','erase_skymail','anonymize_core','erase_profile_media','erase_staged_uploads','delete_identity')")" 0
   local failure
   failure=$(docker logs "$(dc ps -q core)" 2>&1 | grep 'token unavailable' | tail -n1 || true)
   log "  core: ${failure#* }"
@@ -58,7 +58,7 @@ scenario_7() {
   ac_bff_status
   check "Account Center's status page shows the completed request ($(jq -r '.status + " updatedAt=" + .updatedAt' <<<"$HTTP_BODY" 2>/dev/null))" \
     eq "$HTTP_STATUS/$(jq -r .status <<<"$HTTP_BODY" 2>/dev/null)" 200/completed
-  check 'all nine steps are checkpointed' eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST'")" 9
+  check 'all fourteen steps are checkpointed' eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST'")" 14
   check 'only the completing pass is counted (attempt_count 1)' eq "$(request_field "$DEL_REQUEST" attempt_count)" 1
   check 'Keycloak user deleted (404)' eq "$(kc_user_status "$subject")" 404
   scenario_end

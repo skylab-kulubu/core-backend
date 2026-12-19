@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Scenario 1 — the full saga (audit gates 2 and 5): Sudo mode, intake, marker, worker and the
-# nine steps; then PII queries in every service database, receipts and counts, the preserved
+# fourteen steps; then PII queries in every service database, receipts and counts, the preserved
 # records, the person's Media and Keycloak's 404.
 
 # backup_databases NAME: custom-format dumps of every service database (scenario 11 restores them)
@@ -26,7 +26,7 @@ wait_request() { # wait_request REQUEST STATUS TIMEOUT
 scenario_1() {
   local person=p1 subject request receipts marker ttl steps hits
   subject=${P_ID[$person]}
-  scenario_begin S1 'full saga: Sudo mode, intake, marker, nine steps, PII 0, receipts, preserved records, Keycloak 404'
+  scenario_begin S1 'full saga: Sudo mode, intake, marker, fourteen steps, PII 0, receipts, preserved records, Keycloak 404'
   backup_databases pre-s1
 
   check 'p1 exists in Keycloak before the request' eq "$(kc_user_status "$subject")" 200
@@ -49,13 +49,14 @@ scenario_1() {
   check 'request completes within 120 s' wait_request "$DEL_REQUEST" completed 120
   steps=$(steps_of "$DEL_REQUEST")
   log "  steps: $steps"
-  check 'all nine steps are checkpointed' eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST'")" 9
+  check 'all fourteen steps are checkpointed' eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST'")" 14
+  check 'SkyMail (the stub) confirmed its step' steps_done "$DEL_REQUEST" erase_skymail
   # core stamps every checkpoint of one pass with the pass's start time, so the order is read
   # from the other side: Keycloak's admin events (disable, logout, delete) and the services'
   # receipt times.
   check_saga_order "$subject" "$DEL_REQUEST"
   if [[ $(pg super_skylab "SELECT count(DISTINCT completed_at) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST'") == 1 ]]; then
-    note 'core stamps all nine checkpoints of a one-pass request with the same completed_at (the pass start), not the time each step finished'
+    note 'core stamps all fourteen checkpoints of a one-pass request with the same completed_at (the pass start), not the time each step finished'
   fi
   ac_bff_status
   check "Account Center's status page says completed, partial=false" eq "$HTTP_STATUS/$(jq -r '.status + "/" + (.partial|tostring)' <<<"$HTTP_BODY")" 200/completed/false

@@ -64,8 +64,8 @@ func TestPostgresWorkerPersistsProgressAcrossRestart(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM account_deletion_steps WHERE request_id = $1`, request.ID).Scan(&stepCount); err != nil {
 		t.Fatal(err)
 	}
-	if stepCount != 13 {
-		t.Fatalf("step count = %d, want 13", stepCount)
+	if stepCount != 14 {
+		t.Fatalf("step count = %d, want 14", stepCount)
 	}
 }
 
@@ -94,7 +94,7 @@ func TestPostgresServiceErasureKeepsProofAndHonoursTheFence(t *testing.T) {
 		return out
 	}
 
-	// One service unavailable: the other two are checkpointed with their
+	// One service unavailable: the other three are checkpointed with their
 	// counts in the same pass, and the request waits without spending an attempt.
 	f := newErasureFixtureWith(t, store)
 	f.services[user.DeletionStepEraseCMS].set(answerStatus(http.StatusServiceUnavailable, "60"))
@@ -103,7 +103,8 @@ func TestPostgresServiceErasureKeepsProofAndHonoursTheFence(t *testing.T) {
 		t.Fatalf("worked=%v err=%v", worked, err)
 	}
 	proof := stepCounts(f.request.ID)
-	if len(proof) != 2 || proof["erase_skynotify"] != `{"skynotify_rows_erased": 1}` || proof["erase_forms"] != `{"forms_rows_erased": 1}` {
+	if len(proof) != 3 || proof["erase_skynotify"] != `{"skynotify_rows_erased": 1}` || proof["erase_forms"] != `{"forms_rows_erased": 1}` ||
+		proof["erase_skymail"] != `{"skymail_rows_erased": 1}` {
 		t.Fatalf("proof after first pass = %v", proof)
 	}
 	state := f.state()
@@ -119,7 +120,7 @@ func TestPostgresServiceErasureKeepsProofAndHonoursTheFence(t *testing.T) {
 	if state := f.state(); state.Status != user.DeletionRequestCompleted {
 		t.Fatalf("request = %+v", state)
 	}
-	if proof := stepCounts(f.request.ID); len(proof) != 3 || proof["erase_cms"] != `{"collection_items_updated": 2}` {
+	if proof := stepCounts(f.request.ID); len(proof) != 4 || proof["erase_cms"] != `{"collection_items_updated": 2}` {
 		t.Fatalf("proof = %v", proof)
 	}
 	if f.services[user.DeletionStepEraseSkyNotify].callCount() != 1 || f.services[user.DeletionStepEraseForms].callCount() != 1 {
@@ -150,7 +151,7 @@ func TestPostgresServiceErasureKeepsProofAndHonoursTheFence(t *testing.T) {
 		}
 	}
 	rows.Close()
-	if err := rows.Err(); err != nil || proofRows != 3 {
+	if err := rows.Err(); err != nil || proofRows != 4 {
 		t.Fatalf("proof query rows for the request = %d err=%v", proofRows, err)
 	}
 
