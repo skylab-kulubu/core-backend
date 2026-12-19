@@ -50,6 +50,7 @@ func (s *reportStore) Mine(_ context.Context, reporter uuid.UUID) ([]problemrepo
 func reportDeps(t *testing.T) (httpx.Deps, *reportStore) {
 	t.Helper()
 	d := memoryDeps()
+	d.AccountAccessGate = &httpAccessGate{decision: accessgate.Allowed}
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	s := &reportStore{member: uuid.New(), admin: uuid.New(), team: uuid.New(), row: problemreport.Report{
 		ID: uuid.New(), App: "skyapp", Kind: "bug", Description: "Etkinlikler sekmesi boş kalıyor.",

@@ -142,6 +142,7 @@ func TestTeamProblemReportCapabilities(t *testing.T) {
 	}
 	d := memoryDepsOver(dir, identity.Options{})
 	d.ProblemReports, d.ParseToken = personal.ProblemReports, personal.ParseToken
+	d.AccountAccessGate = personal.AccountAccessGate
 	policy := authz.DefaultPolicy()
 	teams := identity.NewTeamDelegation(policy, dir, dir, identity.TeamDelegationOptions{})
 	apps, err := identity.LoadProblemReportApps(dir)
