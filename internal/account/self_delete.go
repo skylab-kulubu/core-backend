@@ -270,7 +270,7 @@ func selfDeletionView(record SelfDeletionRecord) SelfDeletionView {
 // it has no erase endpoint (user.OperatorStepErrorCode).
 func awaitsOperatorStep(code string) bool {
 	for _, service := range erasure.Registry() {
-		if code == user.OperatorStepErrorCode(service.Step) {
+		if want := user.OperatorStepErrorCode(service.Step); want != "" && code == want {
 			return true
 		}
 	}

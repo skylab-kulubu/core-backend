@@ -116,12 +116,13 @@ service_ready() { # service_ready URL
 }
 
 provision_services() {
-  log "starting core, SkyNotify, CMS, the Forms stub and the hold proxy"
-  dc up -d core skynotify cms forms hold-proxy
+  log "starting core, SkyNotify, CMS, the Forms and SkyMail stubs and the hold proxy"
+  dc up -d core skynotify cms forms skymail hold-proxy
   wait_until 180 3 service_ready http://core:8080/v1/ready || { dc logs --tail 60 core >&2; return 1; }
   wait_until 180 3 service_ready http://skynotify:3000/ready || { dc logs --tail 60 skynotify >&2; return 1; }
   wait_until 180 3 service_ready http://cms:5000/health/ready || { dc logs --tail 60 cms >&2; return 1; }
   wait_until 60 2 service_ready http://forms:8080/api/health || { dc logs --tail 60 forms >&2; return 1; }
+  wait_until 60 2 service_ready http://skymail:3000/health || { dc logs --tail 60 skymail >&2; return 1; }
   log "services ready"
 }
 
