@@ -2,7 +2,8 @@
 // (e-mail today; the in-app inbox, push and SMS later), which News
 // (duyuru, haber) a person wants, per source (club-wide or one team), with
 // one master switch per channel (the Duyuru tercihi of ADR 0067), and the
-// signed one-click link of every such mail that turns its categories off.
+// signed one-click link of every such mail that turns its categories off;
+// and which of an Event's notifications reach a person's phone (events.go).
 // Only explicit choices are stored; everything else is computed from the
 // current Keycloak team tree. Transactional messages never read them. See
 // docs/communication-preferences.md.
@@ -87,8 +88,8 @@ func (c Category) String() string {
 	switch c.Scope {
 	case ScopeAll:
 		return string(ScopeAll)
-	case ScopeClub:
-		return string(ScopeClub) + ":" + string(c.Kind)
+	case ScopeClub, ScopeEvent:
+		return string(c.Scope) + ":" + string(c.Kind)
 	}
 	return string(ScopeTeam) + ":" + c.GroupID + ":" + string(c.Kind)
 }
@@ -123,16 +124,20 @@ type Channel string
 
 const (
 	ChannelEmail Channel = "email"
+	// ChannelPush is a notification on the person's phone. Only the Event
+	// categories and its own master switch have it (events.go): News has no
+	// push, so it is not one of Channels.
+	ChannelPush Channel = "push"
 )
 
-// Channels are the channels core keeps preferences for, in the order
+// Channels are the channels core keeps News preferences for, in the order
 // screens show them. A new one (inbox, push, sms) is added here and to the
-// table's channel CHECK together.
+// table's CHECKs together.
 var Channels = []Channel{ChannelEmail}
 
 func (c Channel) valid() bool { return slices.Contains(Channels, c) }
 
-// ParseChannel reads a channel's name.
+// ParseChannel reads a News channel's name.
 func ParseChannel(raw string) (Channel, error) {
 	if c := Channel(raw); c.valid() {
 		return c, nil

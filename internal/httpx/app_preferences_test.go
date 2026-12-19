@@ -253,7 +253,7 @@ func TestAppPreferencesMetricsOnTheMetricsRoute(t *testing.T) {
 	if got := e.send(t, e.token(t, "skyforms"), fiber.MethodPut, appPrefRoot+"/forms/forms.list", `{"value":1}`); got.status != fiber.StatusOK {
 		t.Fatalf("put: %d", got.status)
 	}
-	resp, err := e.app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil), fiber.TestConfig{Timeout: 0})
+	resp, err := testFromInside(e.app, httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,9 +3,12 @@ package handlers
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -26,7 +29,7 @@ type competitionEnv struct {
 func newCompetitionEnv() competitionEnv {
 	events := event.NewMemoryStore()
 	tickets := ticket.NewMemoryStore()
-	store := competition.NewMemoryStore(tickets, user.NewMemoryStore())
+	store := competition.NewMemoryStore(events, tickets, user.NewMemoryStore())
 	return competitionEnv{events: events, tickets: tickets,
 		svc: competition.NewService(store, events, authz.NewAuthorizer(authz.DefaultPolicy()))}
 }
@@ -42,6 +45,7 @@ func (e competitionEnv) app(ident *authn.Identity) *fiber.App {
 	})
 	app.Get("/v1/events/:eventId/competitions", h.ListByEvent)
 	app.Post("/v1/events/:eventId/competitions", h.Create)
+	app.Get("/v1/competitions/me", h.Mine)
 	app.Get("/v1/competitions/:id", h.Get)
 	app.Patch("/v1/competitions/:id", h.Update)
 	for _, action := range []string{"open", "start", "close", "reopen", "cancel"} {
@@ -252,5 +256,75 @@ func TestCompetitionHTTPOwnEntrantAndCandidates(t *testing.T) {
 	}
 	if got := competitionCall(t, app, fiber.MethodGet, base+"/entrant-candidates?checkedIn=1", ""); got.status != fiber.StatusBadRequest {
 		t.Errorf("checkedIn=1: %d", got.status)
+	}
+}
+
+// The person's own list: the exact keys the mobile app reads
+// (docs/mobile-competitions.md), and no score the organizers wrote.
+func TestMyCompetitionsHTTP(t *testing.T) {
+	e := newCompetitionEnv()
+	start := time.Now().UTC().Add(time.Hour)
+	ev, err := e.events.Create(t.Context(), event.Event{Name: "AGC Buluşması", Location: "YTÜ", OwnerTeam: "AGC", StartDate: &start})
+	if err != nil {
+		t.Fatal(err)
+	}
+	me := uuid.New()
+	tk, err := e.tickets.Create(t.Context(), ticket.Ticket{EventID: ev.ID, TicketType: ticket.Registered, OwnerID: &me})
+	if err != nil {
+		t.Fatal(err)
+	}
+	organizer := e.app(&authn.Identity{ID: uuid.New(), Groups: []string{"/UYELER/YK"}})
+	created := competitionCall(t, organizer, "POST", "/v1/events/"+ev.ID.String()+"/competitions", `{"name":"AGC 7. Hafta"}`)
+	one := "/v1/competitions/" + created.body["id"].(string)
+	added := competitionCall(t, organizer, "POST", one+"/entrants", `{"ticketIds":["`+tk.ID.String()+`"]}`)
+	entrantID := added.list[0].(map[string]any)["id"].(string)
+	if got := competitionCall(t, organizer, "POST", one+"/open", ""); got.status != fiber.StatusOK {
+		t.Fatalf("open %d %s", got.status, got.raw)
+	}
+	if got := competitionCall(t, organizer, "POST", one+"/scores", `{"entrantId":"`+entrantID+`","points":73291.5}`); got.status != fiber.StatusCreated {
+		t.Fatalf("score %d %s", got.status, got.raw)
+	}
+
+	mine := e.app(&authn.Identity{ID: me})
+	got := competitionCall(t, mine, "GET", "/v1/competitions/me", "")
+	if got.status != fiber.StatusOK || len(got.list) != 1 {
+		t.Fatalf("mine %d %s", got.status, got.raw)
+	}
+	if strings.Contains(got.raw, "73291") {
+		t.Errorf("an unpublished score is in the answer: %s", got.raw)
+	}
+	row := got.list[0].(map[string]any)
+	for path, want := range map[string][]string{
+		"":            {"competition", "entrant", "event", "result"},
+		"competition": {"id", "name", "status"},
+		"event":       {"endDate", "id", "name", "startDate"},
+		"entrant":     {"id", "kind", "teamName"},
+	} {
+		object := row
+		if path != "" {
+			object = row[path].(map[string]any)
+		}
+		if keys := slices.Sorted(maps.Keys(object)); !slices.Equal(keys, want) {
+			t.Errorf("%q has keys %v, want %v", path, keys, want)
+		}
+	}
+	if row["result"] != nil || row["entrant"].(map[string]any)["teamName"] != nil || row["event"].(map[string]any)["endDate"] != nil {
+		t.Errorf("result, teamName and endDate are not null: %s", got.raw)
+	}
+
+	resp, err := mine.Test(httptest.NewRequest("GET", "/v1/competitions/me", nil))
+	if err != nil || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Errorf("Cache-Control %q %v", resp.Header.Get("Cache-Control"), err)
+	}
+	if got := competitionCall(t, e.app(&authn.Identity{ID: uuid.New()}), "GET", "/v1/competitions/me", ""); got.raw != "[]" {
+		t.Errorf("somebody else's list %s, want []", got.raw)
+	}
+	for want, ident := range map[int]*authn.Identity{
+		fiber.StatusUnauthorized: nil,
+		fiber.StatusForbidden:    {ID: uuid.New(), ServiceAccount: true},
+	} {
+		if got := competitionCall(t, e.app(ident), "GET", "/v1/competitions/me", ""); got.status != want {
+			t.Errorf("%+v: %d, want %d", ident, got.status, want)
+		}
 	}
 }

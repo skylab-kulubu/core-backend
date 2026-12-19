@@ -3350,7 +3350,7 @@ How it reads the video:
 - One ffmpeg runs at a time, and two requests may wait for it. Each request
   logs one line (status, code, time, bytes read), never the address.
 
-Its container (`Dockerfile.frame`) is Alpine with its `ffmpeg` package and
+Its container (`Dockerfile.frame`) is Alpine with its `ffmpeg6` package and
 the Go binary; its `HEALTHCHECK` runs `media-frame health`. What confines it
 on the server:
 

@@ -10,6 +10,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
+# Debian's security fixes that came after the base image, from
+# snapshot.debian.org's archive of one moment: the same packages on every
+# build. Move the date to take newer fixes; a newer base image's digest makes
+# the step unnecessary.
+# An archived Release file expires about a week after its date, so only that
+# check is off; its signature is still verified.
+ARG DEBIAN_SNAPSHOT=20261218T000000Z
+RUN apt-get update -o Acquire::Check-Valid-Until=false --snapshot "$DEBIAN_SNAPSHOT" \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --snapshot "$DEBIAN_SNAPSHOT" \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-deps --require-hashes -r requirements.txt

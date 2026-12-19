@@ -40,18 +40,18 @@ type fixture struct {
 
 // newFixture is an AGC Event, not active: adding Entrants no longer
 // depends on the Event being active (spec §7).
-func newFixture(t *testing.T, store func(ticket.Store, userStore) competition.Store) fixture {
+func newFixture(t *testing.T, store func(event.Store, ticket.Store, userStore) competition.Store) fixture {
 	t.Helper()
 	return newFixtureWith(t, event.NewMemoryStore(), ticket.NewMemoryStore(), user.NewMemoryStore(), store)
 }
 
-func newFixtureWith(t *testing.T, events event.Store, tickets ticket.Store, users userStore, store func(ticket.Store, userStore) competition.Store) fixture {
+func newFixtureWith(t *testing.T, events event.Store, tickets ticket.Store, users userStore, store func(event.Store, ticket.Store, userStore) competition.Store) fixture {
 	t.Helper()
 	ev, err := events.Create(t.Context(), event.Event{Name: "AGC Hafta 3", Location: "YTÜ", OwnerTeam: "AGC", Active: false})
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := store(tickets, users)
+	st := store(events, tickets, users)
 	return fixture{
 		svc:   competition.NewService(st, events, authz.NewAuthorizer(authz.DefaultPolicy())),
 		store: st, events: events, tickets: tickets, users: users, event: ev,
@@ -64,8 +64,8 @@ func (f fixture) decidedBy(az authz.Authorizer) fixture {
 	return f
 }
 
-func memoryStore(tickets ticket.Store, users userStore) competition.Store {
-	return competition.NewMemoryStore(tickets, users)
+func memoryStore(events event.Store, tickets ticket.Store, users userStore) competition.Store {
+	return competition.NewMemoryStore(events, tickets, users)
 }
 
 func (f fixture) registered(t *testing.T, first, last string) ticket.Ticket {
@@ -201,7 +201,7 @@ func TestServiceAuthorizesOrganizersOnly(t *testing.T) {
 		t.Errorf("YK get: %v", err)
 	}
 	holder := authz.Principal{ID: uuid.NewString(), Roles: []string{authz.RoleCompetitionManage}}
-	roles := competition.NewService(competition.NewMemoryStore(f.tickets, f.users), f.events, authz.NewAuthorizer(func() authz.Policy {
+	roles := competition.NewService(competition.NewMemoryStore(f.events, f.tickets, f.users), f.events, authz.NewAuthorizer(func() authz.Policy {
 		p := authz.DefaultPolicy()
 		p.RoleMode = authz.RoleModeRoles
 		return p

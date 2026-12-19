@@ -280,7 +280,8 @@ most:
   ([ADR 0101](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0101-service-to-service-endpoints-are-public-v1-routes-guarded-by-application-permissions.md),
   [ADR 0059](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0059-authorization-follows-the-microsoft-model.md)).
   There are no `/internal` routes; the one route the edge hides is `GET /v1/metrics` (Prometheus text), which core
-  itself also refuses to requests that came through the edge.
+  itself also refuses to requests that came through the edge or from outside its own container (only 127.0.0.1
+  and ::1 are answered).
 - **Reference:** there is no OpenAPI file in this repository yet. A shared API reference page (Scalar) at the root
   of `api.yildizskylab.com` is being prepared and is not live yet. Until then each area's document under
   [`docs/`](docs) is the contract.
@@ -291,7 +292,7 @@ most:
 | Events | `/v1/events`, `/v1/event-days`, `/v1/sessions`, `/v1/seasons`, `/v1/event-themes`, `/v1/map-regions` | [event-drafts](docs/event-drafts.md), [event-updates](docs/event-updates.md), [co-organizers](docs/co-organizers.md) |
 | Tickets and the door | `/v1/events/{id}/applications…`, `/v1/tickets`, `/v1/door`, `/v1/public/tickets/{key}` | [ticket-page](docs/ticket-page.md), [venue-entry](docs/venue-entry.md), [guest-apply](docs/guest-apply.md) |
 | Certificates | `/v1/certificates`, `/v1/certificate-templates`, `/v1/certificate-template-bindings`, `/v1/certificate-assets`, `/v1/certificate-fonts`, `/v1/certificate-batches`, `/v1/public/certificates/{serial}` | [certificate-rule](docs/certificate-rule.md), [mobile-certificates-v2](docs/mobile-certificates-v2.md) |
-| Competitions | `/v1/competitions`, `/v1/competitors` | [competitions](docs/competitions.md) |
+| Competitions | `/v1/competitions`, `/v1/competitors` | [competitions](docs/competitions.md), [mobile-competitions](docs/mobile-competitions.md) |
 | SkyPass | `/v1/skypass` (card, QR, verify, wallet, `jwks`), `/v1/door/jwks` | [skypass-card](docs/skypass-card.md), [skypass-google-wallet](docs/skypass-google-wallet.md) |
 | People and Teams | `/v1/users`, `/v1/groups`, `/v1/teams`, `/v1/management-memberships`, `/v1/apps`, `/v1/client-roles`, `/v1/team-audit-records` | [user-accounts](docs/user-accounts.md), [team-delegation](docs/team-delegation.md), [app-assignments](docs/app-assignments.md) |
 | Team workspace | `/v1/workspaces` | [team-workspace](docs/team-workspace.md) |
@@ -554,6 +555,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [certificate-rule](docs/certificate-rule.md) ·
 [certificate-template-errors](docs/certificate-template-errors.md) ·
 [mobile-certificates-v2](docs/mobile-certificates-v2.md) ·
+[mobile-competitions](docs/mobile-competitions.md) ·
 [pdf-tools](pdf-tools/README.md)
 
 **Forms and short links**

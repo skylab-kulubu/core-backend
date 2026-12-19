@@ -392,6 +392,39 @@ func (s *PostgresStore) Candidates(ctx context.Context, competitionID, eventID u
 	return out, rows.Err()
 }
 
+func (s *PostgresStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([]MyCompetition, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT c.id, c.name, c.status, ev.id, ev.name, ev.start_date, ev.end_date,
+			e.id, e.kind, NULLIF(e.team_name, '')
+		FROM competition_entrants e
+		JOIN competitions c ON c.id = e.competition_id
+		JOIN events ev ON ev.id = c.event_id
+		WHERE e.status = 'active'
+		  AND e.id IN (
+			SELECT m.entrant_id FROM competition_entrant_members m
+			JOIN tickets t ON t.id = m.ticket_id
+			WHERE t.owner_id = $1 AND t.status = 'active')
+		  AND c.status <> 'draft' AND c.archived_at IS NULL
+		  AND c.status_before_event_cancel IS DISTINCT FROM 'draft'
+		  AND ev.status <> 'draft' AND ev.archived_at IS NULL
+		ORDER BY ev.start_date DESC NULLS LAST, c.created_at DESC, c.id`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MyCompetition{}
+	for rows.Next() {
+		var m MyCompetition
+		if err := rows.Scan(&m.Competition.ID, &m.Competition.Name, &m.Competition.Status,
+			&m.Event.ID, &m.Event.Name, &m.Event.StartDate, &m.Event.EndDate,
+			&m.Entrant.ID, &m.Entrant.Kind, &m.Entrant.TeamName); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 func deref(s *string) string {
 	if s == nil {
 		return ""
