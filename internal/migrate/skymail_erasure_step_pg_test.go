@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	skyMailStepVersion          = "20261212220000"
-	skyMailValidationVersion    = "20261212220100"
-	skyMailValidationVersionInt = int64(20261212220100)
+	skyMailStepVersion          = "20261220100000"
+	skyMailValidationVersion    = "20261220100100"
+	skyMailValidationVersionInt = int64(20261220100100)
 )
 
 // The CHECK allows SkyMail alongside the existing steps. Rollback must

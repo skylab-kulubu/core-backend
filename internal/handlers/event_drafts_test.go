@@ -61,7 +61,7 @@ func newDraftEnv(t *testing.T) *draftEnv {
 		users: user.NewMemoryStore(), seasons: season.NewMemoryStore(),
 	}
 	az := authz.NewAuthorizer(authz.DefaultPolicy())
-	e.comps = competition.NewService(competition.NewMemoryStore(e.tickets, e.users), e.events, az)
+	e.comps = competition.NewService(competition.NewMemoryStore(e.events, e.tickets, e.users), e.events, az)
 	e.events.ReadTicketsFrom(func(id uuid.UUID) bool {
 		listed, _ := e.tickets.ListByEvent(ctx, id)
 		return len(listed) > 0

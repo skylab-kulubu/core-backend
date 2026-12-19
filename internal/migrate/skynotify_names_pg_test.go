@@ -18,7 +18,7 @@ const (
 	skyNotifyNamesVersionInt = int64(20261125210000)
 	// Test both images and their rollback before the shared mailbox
 	// service reuses erase_skymail.
-	skyMailStepVersionInt = int64(20261212220000)
+	skyMailStepVersionInt = int64(20261220100000)
 )
 
 // The rollback file the window runs by hand is the migration's down and the

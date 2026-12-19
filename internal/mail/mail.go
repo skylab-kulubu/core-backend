@@ -142,6 +142,11 @@ type SkyNotify struct {
 	// that mail off.
 	EventCancelledTemplateKey  string
 	EventReinstatedTemplateKey string
+	// EventStatusNotification sends a member's Event status mail as a
+	// Notification of the template's type (EVENT_STATUS_NOTIFICATION):
+	// SkyNotify sends it by e-mail and to the inbox. Off, it goes by
+	// address alone.
+	EventStatusNotification bool
 	// FeedbackRequestTemplateKey and FeedbackReminderTemplateKey address
 	// the feedback mails (docs/event-feedback.md); empty turns that mail
 	// off.

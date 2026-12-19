@@ -6,8 +6,9 @@ Season and Tickets; the Competition stores none of them again. This first
 slice is what AGC's weekly event needs: one Stage scored by hand
 (`manual`), individual Entrants from the Event's Tickets, guests included, and
 the organizers' live table. Result publication and the public routes (ticket
-04), bulk scoring from attendance (03), Series (05) and the `/v1/competitors/me`
-bridge for sky-app (06) come next. The old `/v1/competitors…` routes stay;
+04), bulk scoring from attendance (03) and Series (05) come next. A person
+reads the Competitions they are in with `GET /v1/competitions/me` (**A
+person's own list** below). The old `/v1/competitors…` routes stay;
 since 2026-11-23 only who manages the Event's Competitions (this rule)
 writes someone else's competitor there (a plain member enters and
 withdraws only themselves:
@@ -15,7 +16,8 @@ withdraws only themselves:
 
 ## Who
 
-Every route needs a signed-in organizer of the Competition: a Leader
+Every route but `GET /v1/competitions/me` needs a signed-in organizer of the
+Competition: a Leader
 (`LIDERLER`, `KOORDINATORLER`) of the Event's Owner team or of a Team above
 it, or a holder of `competition:manage` ([authz-roles.md](authz-roles.md)).
 Membership of the team alone manages nothing, unless the Team's own setting
@@ -97,6 +99,7 @@ Competitions (`404`).
 |---|---|---|
 | `GET /v1/events/{eventId}/competitions[?lifecycle=current\|inactive\|all]` | | `200` list (oldest first) |
 | `POST /v1/events/{eventId}/competitions` | `{name, description?, entrantMode?}` | `201` Competition; `404` without the Event |
+| `GET /v1/competitions/me` | | `200` the caller's own list, see **A person's own list** below |
 | `GET /v1/competitions/{id}` | | `200` |
 | `PATCH /v1/competitions/{id}` | `{name?, description?}` | `200` |
 | `POST /v1/competitions/{id}/open`, `/start`, `/close`, `/reopen` | | `200` |
@@ -112,6 +115,24 @@ Competitions (`404`).
 
 Errors are RFC 9457 problem details; `400` and `409` carry a `code` where the
 panel can act on it.
+
+### A person's own list
+
+`GET /v1/competitions/me` is for any signed-in person, not only organizers:
+the Competitions one of their active Tickets is an active Entrant of, a guest
+Ticket linked to their account ([guest-account-links.md](guest-account-links.md))
+included. The answer, field by field: [mobile-competitions.md](mobile-competitions.md).
+
+- Left out: a draft or archived Competition, one of a draft or archived Event
+  (for who may see drafts too), one that was still a draft when its Event was
+  cancelled, and a withdrawn or disqualified Entrant.
+- A cancelled Competition is listed as `cancelled`, without its reason.
+- No live score or rank is in it, only a published result's (`result`). Core
+  does not publish results yet, so `result` is `null` today.
+- The Event that starts last comes first; one without a date comes last.
+- A service account is `403`; the answer is `Cache-Control: no-store`.
+
+The old `GET /v1/competitors/me` does not change.
 
 ### Writing a score
 

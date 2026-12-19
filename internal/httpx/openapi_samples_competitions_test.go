@@ -139,6 +139,22 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 	}
 	competitionsSampleStatus(t, post, "/competitions/{id}/open", call(yk, post, one+"/open", ""), fiber.StatusConflict)
 
+	// A member enters with their own Ticket and reads their own list; "me"
+	// is not read as a Competition's id.
+	member := groupToken(t, keys, uuid.NewString())
+	applied := sendJSON(t, app, member, post, "/v1/events/"+eventID+"/applications/me", "")
+	if applied.status != fiber.StatusCreated {
+		t.Fatalf("apply %d %v", applied.status, applied.body)
+	}
+	competitionsSampleStatus(t, post, "/competitions/{id}/entrants",
+		call(yk, post, one+"/entrants", `{"ticketIds":["`+applied.body["id"].(string)+`"]}`), fiber.StatusCreated)
+	mine := competitionsSampleStatus(t, get, "/competitions/me", call(member, get, "/v1/competitions/me", ""), fiber.StatusOK)
+	if !strings.Contains(string(mine), `"id":"`+id+`"`) {
+		t.Errorf("the member's own list %s, want competition %s", mine, id)
+	}
+	competitionsSampleStatus(t, get, "/competitions/me", call("", get, "/v1/competitions/me", ""), fiber.StatusUnauthorized)
+	competitionsSampleStatus(t, get, "/competitions/me", call(serviceToken(t, keys, "forms"), get, "/v1/competitions/me", ""), fiber.StatusForbidden)
+
 	scored := competitionsSampleStatus(t, post, "/competitions/{id}/scores",
 		call(yk, post, one+"/scores", `{"entrantId":"`+entrantID+`","points":50.5}`), fiber.StatusCreated)
 	entryID := competitionsSampleField(t, scored, "id")
