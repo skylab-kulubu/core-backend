@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -19,11 +20,17 @@ type UserReader interface {
 	Get(ctx context.Context, id uuid.UUID) (user.User, error)
 }
 
+// EventReader reads a Competition's Event.
+type EventReader interface {
+	Get(ctx context.Context, id uuid.UUID) (event.Event, error)
+}
+
 // MemoryStore is the Store for tests and the in-memory server. It keeps the
 // same rules as the database: one Entrant per Ticket, one live manual score
 // per Entrant and Stage, rows only revoked.
 type MemoryStore struct {
 	mu           sync.Mutex
+	events       EventReader
 	tickets      ticket.Store
 	users        UserReader
 	competitions map[uuid.UUID]Competition
@@ -36,9 +43,9 @@ type memoryEntrant struct {
 	ticketIDs []uuid.UUID
 }
 
-func NewMemoryStore(tickets ticket.Store, users UserReader) *MemoryStore {
+func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) *MemoryStore {
 	return &MemoryStore{
-		tickets: tickets, users: users,
+		events: events, tickets: tickets, users: users,
 		competitions: map[uuid.UUID]Competition{},
 		entrants:     map[uuid.UUID][]memoryEntrant{},
 		entries:      map[uuid.UUID][]Entry{},
@@ -268,6 +275,73 @@ func (s *MemoryStore) Candidates(ctx context.Context, competitionID, eventID uui
 			CheckedIn: len(t.CheckIns) > 0, Entrant: taken[t.ID],
 		})
 	}
+	return out, nil
+}
+
+func (s *MemoryStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([]MyCompetition, error) {
+	type entry struct {
+		competition Competition
+		entrant     memoryEntrant
+	}
+	s.mu.Lock()
+	entries := []entry{}
+	for id, list := range s.entrants {
+		c := s.competitions[id]
+		if c.Status == StatusDraft || c.ArchivedAt != nil {
+			continue
+		}
+		for _, e := range list {
+			if e.Status == EntrantActive {
+				entries = append(entries, entry{cloneCompetition(c), e})
+			}
+		}
+	}
+	s.mu.Unlock()
+	slices.SortFunc(entries, func(a, b entry) int {
+		return b.competition.CreatedAt.Compare(a.competition.CreatedAt)
+	})
+	out := []MyCompetition{}
+	for _, e := range entries {
+		own := false
+		for _, tid := range e.entrant.ticketIDs {
+			t, err := s.tickets.Get(ctx, tid)
+			if err != nil && !errors.Is(err, ticket.ErrNotFound) {
+				return nil, err
+			}
+			own = own || (err == nil && t.Active() && t.OwnerID != nil && *t.OwnerID == owner)
+		}
+		if !own {
+			continue
+		}
+		ev, err := s.events.Get(ctx, e.competition.EventID)
+		if errors.Is(err, event.ErrNotFound) || (err == nil && ev.Status == event.StatusDraft) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		m := MyCompetition{
+			Competition: MyCompetitionInfo{ID: e.competition.ID, Name: e.competition.Name, Status: e.competition.Status},
+			Event:       MyCompetitionEvent{ID: ev.ID, Name: ev.Name, StartDate: ev.StartDate, EndDate: ev.EndDate},
+			Entrant:     MyEntrant{ID: e.entrant.ID, Kind: e.entrant.Kind},
+		}
+		if e.entrant.TeamName != "" {
+			m.Entrant.TeamName = &e.entrant.TeamName
+		}
+		out = append(out, m)
+	}
+	slices.SortStableFunc(out, func(a, b MyCompetition) int {
+		switch x, y := a.Event.StartDate, b.Event.StartDate; {
+		case x == nil && y == nil:
+			return 0
+		case x == nil:
+			return 1
+		case y == nil:
+			return -1
+		default:
+			return y.Compare(*x)
+		}
+	})
 	return out, nil
 }
 

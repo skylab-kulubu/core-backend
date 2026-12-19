@@ -1079,7 +1079,12 @@ func main() {
 	teamMembership, groupRolesNotice, teamMembershipMetrics, teamMembershipStopped := startTeamMembershipMail(
 		workers, teammail.NewPostgresQueue(pool), teammail.NewPostgresNoticeQueue(pool), sky, dir, users, privilegedRoots, log.Printf)
 	worker("team membership mail", teamMembershipStopped)
-	worker("event status mail", startEventStatusMail(workers, events, tickets, users, sky, log.Printf))
+	// A member's Event status mail as a Notification (inbox and e-mail).
+	eventStatusNotification, err := eventStatusNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	worker("event status mail", startEventStatusMail(workers, eventStatusNotification, events, tickets, users, sky, log.Printf))
 	// A member's feedback mail as a Notification (inbox and e-mail), ticket 13.
 	feedbackNotification, err := feedbackNotificationOn(os.Getenv)
 	if err != nil {

@@ -154,6 +154,31 @@ func (h *CompetitionHandler) ListByEvent(c fiber.Ctx) error {
 	return c.JSON(list)
 }
 
+// Mine is GET /v1/competitions/me.
+//
+//	@Summary		Katıldığım yarışmaları listele
+//	@Description	Girişli kişinin biletinin yarışmacı olduğu yarışmalar: yarışma, etkinlik, yarışmacı ve ilan edilmiş sonuç. Hesaba bağlanmış misafir bileti de sayılır. Başlangıcı en geç olan etkinlik önce gelir, tarihsiz olanlar sonda. Taslak ya da arşivdeki yarışma ve etkinlik, çekilmiş ya da çıkarılmış yarışmacı ve iptal edilmiş bilet listelenmez; iptal edilen yarışma cancelled durumuyla listelenir, gerekçesi gelmez. result, sonuç ilan edilene kadar null'dır; ilan edilmemiş puan hiçbir alanda yoktur. teamName bireysel yarışmacıda, startDate ve endDate tarihsiz etkinlikte null'dır. Yanıt saklanmaz (no-store). Yetki: girişli her kişi, yalnız kendi kayıtları; servis hesabı 403 alır.
+//	@ID				listMyCompetitions
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{array}		competition.MyCompetition
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabı"
+//	@Router			/competitions/me [get]
+func (h *CompetitionHandler) Mine(c fiber.Ctx) error {
+	p, err := caller(c)
+	if err != nil {
+		return competitionError(c, err)
+	}
+	list, err := h.svc.Mine(c.Context(), p)
+	if err != nil {
+		return competitionError(c, err)
+	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.JSON(list)
+}
+
 // withCompetition runs do for the caller and the :id competition.
 func (h *CompetitionHandler) withCompetition(c fiber.Ctx, do func(p authz.Principal, id uuid.UUID) (any, int, error)) error {
 	p, err := caller(c)

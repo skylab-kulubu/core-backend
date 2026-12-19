@@ -2655,15 +2655,25 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		WHERE to_regclass('public.mail_outbox') IS NOT NULL
 		  AND to_regclass('public.mail_outbox_waiting_key') IS NOT NULL
 		  AND to_regclass('public.mail_outbox_auto_finalized_key') IS NOT NULL`,
+	// The Event notification choices (docs/communication-preferences.md): the
+	// channel check takes 'push' and the category check scope 'event'.
+	20261219120000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.communication_preferences')
+			  AND ((conname = 'communication_preferences_channel_check' AND pg_get_constraintdef(oid) LIKE '%''push''%')
+				OR (conname = 'communication_preferences_category_check' AND pg_get_constraintdef(oid) LIKE '%''event''%'))
+		) = 2`,
 	// SkyMail's step is allowed alongside SkyNotify's. Check the new shape
 	// independently of validation so a restart can resume between the two.
-	20261212220000: `
+	20261220100000: `
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.account_deletion_steps')
 		  AND conname = 'account_deletion_steps_step_check'
 		  AND pg_get_constraintdef(oid) LIKE '%''erase_skymail''%'
 		  AND pg_get_constraintdef(oid) LIKE '%''erase_skynotify''%'`,
-	20261212220100: `
+	20261220100100: `
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.account_deletion_steps')
 		  AND conname = 'account_deletion_steps_step_check'
