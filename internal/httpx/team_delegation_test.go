@@ -109,7 +109,9 @@ type delegationSetup struct {
 	reads     bool           // the audit record's reading route reads the rows written
 	// leaderCodes is TEAM_DELEGATION_LEADER_CODES=on: Leaders change
 	// Sub-team codes too. Off (the default), only Privileged does.
-	leaderCodes bool
+	leaderCodes    bool
+	problemReports bool
+	newsWorkflow   bool
 	// The Team structure limits; zero is the default.
 	depth, pathLen, subTeams int
 }
@@ -157,6 +159,14 @@ func newDelegationEnv(t *testing.T, setup delegationSetup) *delegationEnv {
 	az := authz.NewAuthorizer(policy)
 	e.codes = teamcode.NewMemoryLedger()
 	options := identity.Options{TeamCodes: e.codes, TeamAudit: e.audit, Membership: e.heard}
+	options.NewsWorkflow = setup.newsWorkflow
+	if setup.problemReports {
+		apps, err := identity.LoadProblemReportApps(e.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		options.ProblemReportApps = apps
+	}
 	if setup.reads {
 		options.AuditRecords = e.audit
 	}

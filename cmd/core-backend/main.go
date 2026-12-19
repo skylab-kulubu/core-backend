@@ -677,6 +677,17 @@ func main() {
 	// above an Event's Owner team leads it too (ADR-0065 decision 2,
 	// ekip-yetkileri ticket 12). The realm's Groups are kept a minute.
 	teamTree := identity.NewTeamTree(dir, identity.TeamTreeOptions{Logf: log.Printf})
+	problemReports, err := onOff(os.Getenv, "PROBLEM_REPORTS")
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	reportApps, err := identity.LoadProblemReportApps(dir)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	if !problemReports {
+		reportApps = nil
+	}
 	// The same Groups carry the Teams' own settings (team_competition_manage).
 	az := authz.NewAuthorizer(authzPolicy, authz.WithRoleMetrics(authzRoleMetrics), authz.WithTeamTree(teamTree),
 		authz.WithTeamSettings(teamTree))
@@ -1570,6 +1581,7 @@ func main() {
 		TeamPage:              &identity.TeamPageVisibility{Consents: consents},
 		TeamWorkspace:         workspaceConfig.Opens,
 		NewsWorkflow:          newsMode == news.ModeOn,
+		ProblemReportApps:     reportApps,
 	})
 	terms.UseMemberships(identityService)
 	// Keycloak's console changes in the same record (docs/console-audit.md,

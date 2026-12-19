@@ -39,3 +39,9 @@ var ShellApps []byte
 //
 //go:embed client-config.json
 var ClientConfig []byte
+
+// ProblemReportApps maps application keys to their owner Team codes.
+// Core validates the file on startup, even with PROBLEM_REPORTS off.
+//
+//go:embed problem-report-apps.json
+var ProblemReportApps []byte

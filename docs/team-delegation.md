@@ -206,8 +206,9 @@ nothing changes.
 
 `PUT /v1/groups/{id}/settings` `{"competitionManagers": "leaders" |
 "members", "newsMemberAuthoring": "leaders" | "members",
+"problemReportAccess": "leaders" | "members",
 "meetingLateMinutes": 0–240, "absenceNoticeExcused": true | false}` writes a Team's own settings as its Group's attributes and
-answers all of them (the last two are the team workspace's, taken and
+answers the applicable settings (the last two are the team workspace's, taken and
 answered only on a top Team whose workspace is open:
 [team-workspace.md](team-workspace.md#team-settings)). A field left out keeps its value; at least one is
 given; an unknown field or value is `400`, so the attributes that stay
@@ -219,6 +220,22 @@ Leader group, an area or a root: `400`). Each change is a
 `group.attributes` row with the old and new value, a refusal a `denied`
 row, as every delegated write. The panel reads the values from the Group's
 attributes (`GET /v1/groups/{id}`).
+
+- `problemReportAccess` determines who on the app's Team may read, answer
+  and close problem reports. The default, `leaders`, covers the Team's
+  Leaders and coordinators. Only an explicit `members` opens access to the
+  whole Team. This choice does not change who receives notifications.
+  The setting follows the manager and protected Group rules above.
+  `PROBLEM_REPORTS` defaults to `off`. Setting this field requires `on`
+  and a unique owner Team. Otherwise the whole change is rejected (400).
+  Omitting it keeps the choice, skips the owner lookup and leaves this
+  field out of the response.
+  [The app register](../config/problem-report-apps.json) maps `skyapp` to
+  `MOBILAB`. Core checks the file at startup and resolves the code to the
+  single Group at `/UYELER/ARGE/MOBILAB` when saving the choice.
+  The Group attribute is `team_problem_report_access`. Missing, ambiguous
+  or invalid values mean `leaders`. Creating or editing a Group through
+  the general routes cannot set or clear this choice.
 
 - **Retired: `membersManageCompetitors`** (`members_manage_competitors`,
   retired 2026-11-23: any member could add anyone under any name). It let every member of the Owner team add, edit
