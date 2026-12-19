@@ -1,6 +1,10 @@
 package authz
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/google/uuid"
+)
 
 type Action string
 
@@ -147,6 +151,9 @@ type Resource struct {
 	// news:manage (docs/news-workflow.md). It is read from Keycloak, so the
 	// media service asks the News service with the request's context.
 	NewsAuthor bool
+	// ProblemReporterID is the active person confirmed for this request
+	// by PrincipalFor. Leave it zero when the directory cannot confirm them.
+	ProblemReporterID uuid.UUID
 	// CMSEditor says, for Upload on TypeMedia, that the caller holds
 	// cms:access on some configured Site client (MediaUploaderCMSEditor;
 	// docs/authz-roles.md "Editable sites"). It is read from Keycloak by the
@@ -186,6 +193,8 @@ type Policy struct {
 	AppAssignments bool
 	// EventMessages is true only while the message routes and worker are on.
 	EventMessages bool
+	// ProblemReports gates screenshot uploads independently of Team workspaces.
+	ProblemReports bool
 	// TeamWorkspace is whether a team workspace is open (TEAM_WORKSPACE
 	// pilot or on, docs/team-workspace.md). Off, nobody uploads for it
 	// (MediaUploaderTeamWorkspace).
@@ -272,6 +281,8 @@ const (
 	// assignment it belongs to, and that the uploader is its person, is
 	// checked when the submission links it.
 	MediaUploaderTeamWorkspace MediaUploader = "team_workspace"
+	// MediaUploaderProblemReporter is the person submitting a problem report.
+	MediaUploaderProblemReporter MediaUploader = "problem_reporter"
 	// MediaUploaderNewsAuthor is a person (no service account) who writes
 	// News now (Resource.NewsAuthor): a News image or file
 	// (docs/news-workflow.md "Media"). Off while NEWS_WORKFLOW is off.

@@ -3,6 +3,8 @@ package authz
 import (
 	"slices"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 type Authorizer interface {
@@ -425,6 +427,10 @@ var mediaUploaders = map[MediaUploader]func(a *authorizer, p Principal, r Resour
 	// attachments. Core owns no service account here (ServiceProducts).
 	MediaUploaderServiceOnly: func(_ *authorizer, p Principal, r Resource) bool {
 		return isServiceProduct(p.Product) && p.Product == r.MediaOwner && hasRole(p, "media:attach")
+	},
+	MediaUploaderProblemReporter: func(a *authorizer, p Principal, r Resource) bool {
+		return a.policy.ProblemReports && !p.ServiceAccount && p.Product == "" && r.MediaOwner == ProductCore &&
+			r.ProblemReporterID != uuid.Nil && r.ProblemReporterID.String() == p.ID
 	},
 	// A person (no service account) while a team workspace is open.
 	MediaUploaderTeamWorkspace: func(a *authorizer, p Principal, _ Resource) bool {
