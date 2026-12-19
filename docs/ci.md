@@ -30,6 +30,10 @@ Two workflows: **Checks** (`.github/workflows/checks.yml`) tests, **GHCR**
   service image the same way and asks `/healthz`, an inspect and a font
   sanitize. In a full run, and in a fast one when `pdf-tools/` or a workflow
   changed.
+- **`frame`**: the frame service's image (`Dockerfile.frame`): the tests that
+  run ffmpeg, run in the image against its own ffmpeg, and the service
+  started once. In a full run, and in a fast one when the Dockerfile,
+  `cmd/media-frame`, `internal/mediaframe` or a workflow changed.
 - **`test (N)`**: the shards. `testplan plan` splits the packages by the
   last runs' timings (the `test-timings-*` Actions cache; without it, a
   second a test); a package longer than a shard's share is split by its
