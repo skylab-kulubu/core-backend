@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/skylab-kulubu/core-backend/internal/account"
+	"github.com/skylab-kulubu/core-backend/internal/coreevents"
 	"github.com/skylab-kulubu/core-backend/internal/formsfeed"
 	"github.com/skylab-kulubu/core-backend/internal/keycloakevents"
 	"github.com/skylab-kulubu/skykit-go/events"
@@ -106,6 +108,8 @@ func TestAsyncAPIExamplesAreWhatCoreReads(t *testing.T) {
 			readKeycloakExample(t, ex.label, ex.message)
 		case formsfeed.Queue:
 			readFormsExample(t, ex.label, ex.message)
+		case account.ErasureReplyQueue:
+			readErasureReplyExample(t, ex.label, ex.message)
 		default:
 			// The DLQs, core.retry and its wait queues hold copies of the same
 			// messages.
@@ -113,7 +117,7 @@ func TestAsyncAPIExamplesAreWhatCoreReads(t *testing.T) {
 		}
 		seen[ex.address]++
 	}
-	if seen["core.keycloak"] == 0 || seen[formsfeed.Queue] == 0 {
+	if seen["core.keycloak"] == 0 || seen[formsfeed.Queue] == 0 || seen[account.ErasureReplyQueue] != 2 {
 		t.Fatalf("examples read: %v", seen)
 	}
 }
@@ -152,6 +156,8 @@ func TestProducerExamplesAreReadByCore(t *testing.T) {
 				readKeycloakExample(t, ex.label, ex.message)
 			case formsfeed.Queue:
 				readFormsExample(t, ex.label, ex.message)
+			case account.ErasureReplyQueue:
+				readErasureReplyExample(t, ex.label, ex.message)
 			default:
 				t.Fatalf("%s: a queue this test does not know: %s", p.File, p.Queue)
 			}
@@ -169,6 +175,20 @@ func readKeycloakExample(t *testing.T, label string, m events.Message) {
 		t.Fatalf("%s: read as %+v", label, e)
 	}
 	if _, err := keycloakevents.Of(e); err != nil {
+		t.Fatalf("%s: %v", label, err)
+	}
+}
+
+// readErasureReplyExample hands the example over with its type's routing key,
+// as the service publishes it.
+func readErasureReplyExample(t *testing.T, label string, m events.Message) {
+	t.Helper()
+	e, err := events.DecodeCloudEvent(m)
+	if err != nil {
+		t.Fatalf("%s: %v", label, err)
+	}
+	m.RoutingKey = strings.TrimPrefix(e.Type, coreevents.TypePrefix)
+	if _, err := account.DecodeErasureReply(m); err != nil {
 		t.Fatalf("%s: %v", label, err)
 	}
 }

@@ -10,7 +10,9 @@ exchange in `cmd/core-backend/events_settings.go`, Keycloak's format in
 
 Queues core reads: `core.keycloak`, whose events wake the user sync (below), and, with its own switch, `core.forms`, whose events write
 Tickets, mark feedback invites answered and close feedback forms' reminders
-by the one Ticket rule (below).
+by the one Ticket rule (below). With `ACCOUNT_ERASURE_TRANSPORTS`
+set it also reads `core.erasure`, the services' replies to the erasure event
+([account-erasure-command.md](account-erasure-command.md#13-erasure-event) §13).
 
 ## Off by default
 

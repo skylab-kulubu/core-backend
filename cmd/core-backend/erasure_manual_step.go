@@ -21,7 +21,8 @@ import (
 // carried out by hand (docs/account-lifecycle.md, A service without its
 // endpoint). The worker's call to a service that has no erase endpoint yet
 // gets 404 and the request goes to manual intervention under
-// erase_<service>_rejected_404; the operator erases the person's data in that
+// erase_<service>_rejected_404, or the service's transport is manual
+// (ACCOUNT_ERASURE_TRANSPORTS) and the code is erase_<service>_manual; the operator erases the person's data in that
 // service directly, then runs this inside the core container:
 //
 //	core-backend erasure-manual-step --request <request_id> --service cms --counts '{"actor_columns_replaced":2}'
@@ -66,7 +67,7 @@ func parseErasureManualStepOptions(args []string, errOut io.Writer) (erasureManu
 	flags := flag.NewFlagSet(erasureManualStepCommandName, flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	request := flags.String("request", "", "the deletion request's id (request_id), never the subject")
-	service := flags.String("service", "", "the service whose erasure the operator carried out: skynotify, cms or forms")
+	service := flags.String("service", "", "the service whose erasure the operator carried out: skynotify, cms, forms or skymail")
 	counts := flags.String("counts", "", `what the operator's change reported, as the service would: {"actor_columns_replaced":2}`)
 	if err := flags.Parse(args); err != nil {
 		return erasureManualStepOptions{}, 2
@@ -83,11 +84,7 @@ func parseErasureManualStepOptions(args []string, errOut io.Writer) (erasureManu
 	}
 	var ok bool
 	if options.service, ok = erasure.ServiceNamed(strings.TrimSpace(*service)); !ok {
-		fmt.Fprintln(errOut, "--service must be skynotify, cms or forms")
-		return erasureManualStepOptions{}, 2
-	}
-	if options.service.Step == user.DeletionStepEraseSkyMail {
-		fmt.Fprintln(errOut, "--service skymail: SkyMail erases through its own endpoint; a 404 from it means ACCOUNT_ERASURE_SKYMAIL_URL is wrong. Fix the URL and let the request run again")
+		fmt.Fprintln(errOut, "--service must be skynotify, cms, forms or skymail")
 		return erasureManualStepOptions{}, 2
 	}
 	if strings.TrimSpace(*counts) == "" {
@@ -118,7 +115,7 @@ func erasureManualStepCommand(ctx context.Context, out, errOut io.Writer, now ti
 		return erasureManualStepExitRefused
 	case errors.Is(err, user.ErrOperatorStepRefused):
 		fmt.Fprintf(errOut, "request_id=%s is not in manual_intervention under %s, or %s is checkpointed already; nothing changed\n",
-			options.requestID, user.OperatorStepErrorCode(step), step)
+			options.requestID, strings.Join(user.OperatorStepErrorCodes(step), " or "), step)
 		return erasureManualStepExitRefused
 	case err != nil:
 		fmt.Fprintf(errOut, "database: %v; most likely nothing changed: run it again (exit 3 then means it was recorded)\n", err)

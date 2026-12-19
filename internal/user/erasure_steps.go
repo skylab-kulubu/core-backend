@@ -60,31 +60,37 @@ func (s *PostgresStore) CompleteServiceErasureStep(ctx context.Context, requestI
 // service confirmed.
 const OperatorRecordedCount = "operator_recorded"
 
-// OperatorStepErrorCode is the only last_error_code under which
+// OperatorStepErrorCodes are the only last_error_codes under which
 // RecordOperatorErasureStep records step: the service answered 404, it has no
-// erase endpoint yet. Empty for SkyMail: its endpoint is there, so a 404 is a
-// wrong ACCOUNT_ERASURE_SKYMAIL_URL, and recording the step by hand would
-// complete the request with the person's data still in SkyMail.
-func OperatorStepErrorCode(step DeletionStep) string {
+// erase endpoint yet, or its transport is manual. SkyMail's has no 404: its
+// endpoint is there, so a 404 is a wrong ACCOUNT_ERASURE_SKYMAIL_URL, and
+// recording the step by hand would complete the request with the person's data
+// still in SkyMail.
+func OperatorStepErrorCodes(step DeletionStep) []string {
 	if step == DeletionStepEraseSkyMail {
-		return ""
+		return []string{ManualErrorCode(step)}
 	}
-	return string(step) + "_rejected_404"
+	return []string{string(step) + "_rejected_404", ManualErrorCode(step)}
 }
+
+// ManualErrorCode is the last_error_code of a request that waits for an
+// operator to erase the person in a service whose transport is manual.
+func ManualErrorCode(step DeletionStep) string { return string(step) + "_manual" }
 
 // RecordOperatorErasureStep checkpoints a service erasure step an operator
 // carried out by hand, for a service that has no erase endpoint yet: the
-// worker's call got 404 and sent the request to manual intervention under
-// `<step>_rejected_404`. counts are what the operator's change reported;
+// worker's call got 404, or the service's transport is manual, and the request
+// went to manual intervention under `<step>_rejected_404` or `<step>_manual`.
+// counts are what the operator's change reported;
 // OperatorRecordedCount is added to them. The request goes back to pending,
 // as the person's retry does (RetrySelfDeletion), and the worker goes on with
-// the saga. Only SkyNotify's, the CMS's and Forms' steps are recorded this way,
-// and only under that 404 code: any other failure (a refused token, a 409, an
+// the saga. Only SkyNotify's, the CMS's, Forms' and SkyMail's steps are recorded this way,
+// and only under those two codes: any other failure (a refused token, a 409, an
 // unreachable service) is the operator's to fix and retry, never to record by
-// hand. A request that does not wait on that step's 404, or has the step
+// hand. A request that does not wait on that step by one of them, or has the step
 // checkpointed, is refused with ErrOperatorStepRefused and nothing changes.
 func (s *PostgresStore) RecordOperatorErasureStep(ctx context.Context, requestID uuid.UUID, step DeletionStep, at time.Time, counts map[string]int64) error {
-	if step != DeletionStepEraseSkyNotify && step != DeletionStepEraseCMS && step != DeletionStepEraseForms {
+	if step != DeletionStepEraseSkyNotify && step != DeletionStepEraseCMS && step != DeletionStepEraseForms && step != DeletionStepEraseSkyMail {
 		return ErrOperatorStepRefused
 	}
 	recorded := maps.Clone(counts)
@@ -112,12 +118,12 @@ func (s *PostgresStore) RecordOperatorErasureStep(ctx context.Context, requestID
 	if err != nil {
 		return err
 	}
-	if status != DeletionRequestManualIntervention || code != OperatorStepErrorCode(step) {
+	if status != DeletionRequestManualIntervention || !slices.Contains(OperatorStepErrorCodes(step), code) {
 		return ErrOperatorStepRefused
 	}
 	tag, err := tx.Exec(ctx, `
-		INSERT INTO account_deletion_steps (request_id, step, completed_at, counts)
-		VALUES ($1, $2, $3, $4::jsonb)
+		INSERT INTO account_deletion_steps (request_id, step, completed_at, counts, transport)
+		VALUES ($1, $2, $3, $4::jsonb, 'operator')
 		ON CONFLICT (request_id, step) DO NOTHING
 	`, requestID, step, at, string(raw))
 	if err != nil {
@@ -253,17 +259,17 @@ type ErasureClaimState struct {
 }
 
 // ErasureClaimState reads the request's claim check state for the step. A
-// request core does not hold is ErrNotFound. Core does not publish the
-// erasure event yet, so no request is dispatched and every claim check is
-// answered as not live.
+// request core does not hold is ErrNotFound. Dispatched only when an erasure
+// event was meant for that step.
 func (s *PostgresStore) ErasureClaimState(ctx context.Context, requestID uuid.UUID, step DeletionStep) (ErasureClaimState, error) {
 	var state ErasureClaimState
 	err := s.pool.QueryRow(ctx, `
 		SELECT request.subject_id, request.status = 'completed',
-			EXISTS (SELECT 1 FROM account_deletion_steps done WHERE done.request_id = request.id AND done.step = $2)
+			EXISTS (SELECT 1 FROM account_deletion_steps done WHERE done.request_id = request.id AND done.step = $2),
+			EXISTS (SELECT 1 FROM account_deletion_dispatches dispatch WHERE dispatch.request_id = request.id AND $2 = ANY (dispatch.steps))
 		FROM account_deletion_requests request
 		WHERE request.id = $1
-	`, requestID, string(step)).Scan(&state.SubjectID, &state.Finished, &state.StepCompleted)
+	`, requestID, string(step)).Scan(&state.SubjectID, &state.Finished, &state.StepCompleted, &state.Dispatched)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErasureClaimState{}, ErrNotFound
 	}
@@ -273,7 +279,8 @@ func (s *PostgresStore) ErasureClaimState(ctx context.Context, requestID uuid.UU
 	return state, nil
 }
 
-// ErasureClaimState is PostgresStore.ErasureClaimState over the memory store.
+// ErasureClaimState is PostgresStore.ErasureClaimState over the memory store,
+// which publishes no erasure event: no request is dispatched.
 func (s *MemoryStore) ErasureClaimState(_ context.Context, requestID uuid.UUID, step DeletionStep) (ErasureClaimState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

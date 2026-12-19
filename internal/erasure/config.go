@@ -65,6 +65,10 @@ type Service struct {
 	// docs/account-erasure-command.md §12). Empty for a service that needs no
 	// addresses or has no event consumer: the claim check refuses it.
 	ClientID string
+	// EventSource is the CloudEvents source of the service's replies to the
+	// erasure event (docs/account-erasure-command.md §13). Empty for a
+	// service without a consumer of it.
+	EventSource string
 }
 
 // internalCommandPath is the command path of a service that keeps it on its
@@ -73,13 +77,13 @@ const internalCommandPath = "/internal/v1/account-erasures/"
 
 var registry = []Service{
 	{Name: "skynotify", Step: user.DeletionStepEraseSkyNotify, URLVar: "ACCOUNT_ERASURE_SKYNOTIFY_URL", Scope: "account-erase-skynotify",
-		CommandPath: "/v1/account-erasures/", ClientID: "skynotify-backend"},
+		CommandPath: "/v1/account-erasures/", ClientID: "skynotify-backend", EventSource: "https://notify.yildizskylab.com"},
 	// The CMS is inscribed (ADR-0056), which keeps no accounts and has no
 	// access gate; it holds the person's sub in its editor columns only.
 	{Name: "cms", Step: user.DeletionStepEraseCMS, URLVar: "ACCOUNT_ERASURE_CMS_URL", Scope: "account-erase-cms",
 		CommandPath: internalCommandPath, WaitAfterIdentityClosed: UngatedServiceWait},
 	{Name: "forms", Step: user.DeletionStepEraseForms, URLVar: "ACCOUNT_ERASURE_FORMS_URL", Scope: "account-erase-forms",
-		CommandPath: internalCommandPath, ClientID: "forms"},
+		CommandPath: internalCommandPath, ClientID: "forms", EventSource: "https://forms.yildizskylab.com"},
 	// SkyMail, the club's shared mailbox, requires the application's erase
 	// permission on its public /v1 route.
 	// No wait: SkyMail has an account access gate of its own
@@ -90,7 +94,7 @@ var registry = []Service{
 	// is being erased before it erases anything. It keeps nothing under the
 	// person's addresses (it works from the sub), so it gets none.
 	{Name: "skymail", Step: user.DeletionStepEraseSkyMail, URLVar: "ACCOUNT_ERASURE_SKYMAIL_URL", Scope: "account-erase-skymail",
-		CommandPath: "/v1/account-erasures/", NoAddresses: true},
+		CommandPath: "/v1/account-erasures/", NoAddresses: true, EventSource: "https://mail.yildizskylab.com"},
 }
 
 // Registry returns every service that holds personal data outside core, in
@@ -133,8 +137,13 @@ type Endpoint struct {
 
 // Config is the erasure command configuration.
 type Config struct {
+	// Endpoints are the services sent the HTTP command (Transport.Commands).
 	Endpoints []Endpoint
-	ClientID  string
+	// Transports is how each service is asked; nil is HTTP for all.
+	Transports Transports
+	// ReplyTimeout is how long a reply to the erasure event is waited for.
+	ReplyTimeout time.Duration
+	ClientID     string
 	// ClientSecret reads ACCOUNT_ERASURE_CLIENT_SECRET from the configuration
 	// each time it is called. Config keeps no copy of the secret, which
 	// rotates nightly (ADR-0050). Nil while the worker is off.
@@ -148,17 +157,29 @@ type Config struct {
 }
 
 // ConfigFromEnv reads the configuration. While the worker is off nothing is
-// read or required. While it is on, every service URL and the client
-// credentials are required, and an error names the variable, never its value.
+// read or required. While it is on, the URL of every service sent the HTTP
+// command and, with any such service, the client credentials are required;
+// an error names the variable, never its value.
 func ConfigFromEnv(getenv func(string) string, enabled bool) (Config, error) {
 	config := Config{
 		AlertAfter:                  DefaultAlertAfter,
 		PeriodicDestructionInterval: DefaultPeriodicDestructionInterval,
+		ReplyTimeout:                DefaultReplyTimeout,
 	}
 	if !enabled {
 		return config, nil
 	}
+	var err error
+	if config.Transports, err = TransportsFromEnv(getenv); err != nil {
+		return Config{}, err
+	}
+	if config.ReplyTimeout, err = duration(getenv, ReplyTimeoutEnv, DefaultReplyTimeout, 0); err != nil {
+		return Config{}, err
+	}
 	for _, service := range registry {
+		if !config.Transports.Of(service.Step).Commands() {
+			continue
+		}
 		raw, err := required(getenv, service.URLVar)
 		if err != nil {
 			return Config{}, err
@@ -169,16 +190,17 @@ func ConfigFromEnv(getenv func(string) string, enabled bool) (Config, error) {
 		}
 		config.Endpoints = append(config.Endpoints, Endpoint{Service: service, BaseURL: base})
 	}
-	var err error
-	if config.ClientID, err = required(getenv, "ACCOUNT_ERASURE_CLIENT_ID"); err != nil {
-		return Config{}, err
+	if len(config.Endpoints) > 0 {
+		if config.ClientID, err = required(getenv, "ACCOUNT_ERASURE_CLIENT_ID"); err != nil {
+			return Config{}, err
+		}
+		// Startup only proves the secret is there; the value is not kept.
+		secret := func() (string, error) { return required(getenv, clientSecretVar) }
+		if _, err = secret(); err != nil {
+			return Config{}, err
+		}
+		config.ClientSecret = secret
 	}
-	// Startup only proves the secret is there; the value is not kept.
-	secret := func() (string, error) { return required(getenv, clientSecretVar) }
-	if _, err = secret(); err != nil {
-		return Config{}, err
-	}
-	config.ClientSecret = secret
 	if config.AlertAfter, err = duration(getenv, "ACCOUNT_ERASURE_ALERT_AFTER", DefaultAlertAfter, 0); err != nil {
 		return Config{}, err
 	}

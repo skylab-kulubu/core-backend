@@ -16,7 +16,8 @@ import (
 
 // The producer's side of the catalog (ADR-0071): every
 // example core's asyncapi.json gives for core.events is what core's own code
-// writes for that event (coreevents.Envelope with memberstate.Data), and
+// writes for that event (coreevents.Envelope with memberstate.Data, or
+// coreevents.ErasureRequested for the erasure event), and
 // every type core publishes has its message. CI checks the examples against
 // the schemas and the CloudEvents rule (scripts/asyncapi).
 func TestAsyncAPIExamplesAreWhatCorePublishes(t *testing.T) {
@@ -55,16 +56,29 @@ func TestAsyncAPIExamplesAreWhatCorePublishes(t *testing.T) {
 		}
 		for _, ex := range m.Examples {
 			var in struct {
-				ID   uuid.UUID        `json:"id"`
-				Type string           `json:"type"`
-				Time time.Time        `json:"time"`
-				Data memberstate.Data `json:"data"`
+				ID   uuid.UUID       `json:"id"`
+				Type string          `json:"type"`
+				Time time.Time       `json:"time"`
+				Data json.RawMessage `json:"data"`
 			}
 			if err := json.Unmarshal(ex.Payload, &in); err != nil {
 				t.Fatal(err)
 			}
 			key := strings.TrimPrefix(in.Type, coreevents.TypePrefix)
-			body, err := coreevents.Envelope(in.ID, coreevents.Event{Type: key, Time: in.Time, Data: in.Data})
+			var data any
+			if key == coreevents.TypeErasureRequested {
+				var requested coreevents.ErasureRequested
+				err = json.Unmarshal(in.Data, &requested)
+				data = requested
+			} else {
+				var member memberstate.Data
+				err = json.Unmarshal(in.Data, &member)
+				data = member
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := coreevents.Envelope(in.ID, coreevents.Event{Type: key, Time: in.Time, Data: data})
 			if err != nil {
 				t.Fatal(err)
 			}

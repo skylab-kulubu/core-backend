@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -267,10 +268,11 @@ func selfDeletionView(record SelfDeletionRecord) SelfDeletionView {
 
 // awaitsOperatorStep says code is the one manual intervention an operator
 // ends by carrying out a service's step by hand: the service answered 404,
-// it has no erase endpoint (user.OperatorStepErrorCode).
+// it has no erase endpoint, or its transport is manual
+// (user.OperatorStepErrorCodes).
 func awaitsOperatorStep(code string) bool {
 	for _, service := range erasure.Registry() {
-		if want := user.OperatorStepErrorCode(service.Step); want != "" && code == want {
+		if slices.Contains(user.OperatorStepErrorCodes(service.Step), code) {
 			return true
 		}
 	}

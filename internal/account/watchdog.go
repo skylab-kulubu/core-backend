@@ -53,7 +53,7 @@ func LogAttention(logger *log.Logger) func(Attention) {
 	}
 }
 
-// ErasureGauges are the watchdog's four unlabelled gauges. Nothing is
+// ErasureGauges are the watchdog's five unlabelled gauges. Nothing is
 // rendered until the first successful count, so a watchdog that cannot read
 // the database never reports a reassuring zero.
 type ErasureGauges struct {
@@ -62,15 +62,16 @@ type ErasureGauges struct {
 	open      int
 	overdue   int
 	manual    int
+	awaiting  int
 	oldestAge time.Duration
 }
 
 func NewErasureGauges() *ErasureGauges { return &ErasureGauges{} }
 
-func (g *ErasureGauges) set(open, overdue, manual int, oldestAge time.Duration) {
+func (g *ErasureGauges) set(open, overdue, manual, awaiting int, oldestAge time.Duration) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.counted, g.open, g.overdue, g.manual, g.oldestAge = true, open, overdue, manual, oldestAge
+	g.counted, g.open, g.overdue, g.manual, g.awaiting, g.oldestAge = true, open, overdue, manual, awaiting, oldestAge
 }
 
 // Prometheus renders the gauges in the text exposition format.
@@ -91,6 +92,7 @@ func (g *ErasureGauges) Prometheus() string {
 		{"skylab_account_erasure_open_requests", int64(g.open)},
 		{"skylab_account_erasure_overdue_requests", int64(g.overdue)},
 		{"skylab_account_erasure_manual_intervention_requests", int64(g.manual)},
+		{"skylab_account_erasure_awaiting_reply_requests", int64(g.awaiting)},
 		{"skylab_account_erasure_oldest_open_age_seconds", int64(g.oldestAge / time.Second)},
 	} {
 		out.WriteString("# TYPE " + metric.name + " gauge\n")
@@ -146,7 +148,7 @@ func (w *Watchdog) RunOnce(ctx context.Context) error {
 		return err
 	}
 	now := w.config.Now()
-	var open, overdue, manual int
+	var open, overdue, manual, awaiting int
 	var oldest time.Time
 	current := make(map[attentionKey]bool)
 	for _, request := range requests {
@@ -156,6 +158,9 @@ func (w *Watchdog) RunOnce(ctx context.Context) error {
 		open++
 		if oldest.IsZero() || request.CreatedAt.Before(oldest) {
 			oldest = request.CreatedAt
+		}
+		if request.AwaitsReply() {
+			awaiting++
 		}
 		if request.Status == user.DeletionRequestManualIntervention {
 			manual++
@@ -171,7 +176,7 @@ func (w *Watchdog) RunOnce(ctx context.Context) error {
 	if !oldest.IsZero() && now.After(oldest) {
 		oldestAge = now.Sub(oldest)
 	}
-	w.gauges.set(open, overdue, manual, oldestAge)
+	w.gauges.set(open, overdue, manual, awaiting, oldestAge)
 	return nil
 }
 

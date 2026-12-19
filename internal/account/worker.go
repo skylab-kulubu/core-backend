@@ -385,6 +385,16 @@ func (w *Worker) passAddresses(ctx context.Context, request user.DeletionRequest
 // names the step, and the request_id. It never carries the subject, and the
 // cause carries no address or name.
 func (w *Worker) retry(ctx context.Context, request user.DeletionRequest, now time.Time, code string, cause error, permanent bool) error {
+	return w.retryWith(ctx, request, now, code, cause, permanent, func(next time.Time, manual, refundAttempt bool) error {
+		// updated_at is the moment of this change, read now rather than at the
+		// start of the pass; the next attempt's time goes only to next_attempt_at.
+		return w.store.RetryDeletionRequest(ctx, request.ID, *request.LeaseToken, w.config.Now(), next, code, manual, refundAttempt)
+	})
+}
+
+// retryWith is retry with release writing the decision.
+func (w *Worker) retryWith(ctx context.Context, request user.DeletionRequest, now time.Time, code string, cause error, permanent bool,
+	release func(next time.Time, manual, refundAttempt bool) error) error {
 	if request.LeaseToken == nil {
 		return fmt.Errorf("account erasure %s request_id=%s: without lease token: %w", code, request.ID, cause)
 	}
@@ -418,9 +428,7 @@ func (w *Worker) retry(ctx context.Context, request user.DeletionRequest, now ti
 		manual = false
 		refundAttempt = true
 	}
-	// updated_at is the moment of this change, read now rather than at the
-	// start of the pass; the next attempt's time goes only to next_attempt_at.
-	if err := w.store.RetryDeletionRequest(ctx, request.ID, *request.LeaseToken, w.config.Now(), next, code, manual, refundAttempt); err != nil {
+	if err := release(next, manual, refundAttempt); err != nil {
 		return fmt.Errorf("account erasure %s request_id=%s; checkpoint retry: %w", code, request.ID, err)
 	}
 	return fmt.Errorf("account erasure %s request_id=%s: %w", code, request.ID, cause)

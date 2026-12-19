@@ -130,6 +130,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == erasureManualStepCommandName {
 		os.Exit(runErasureManualStep(os.Args[2:], os.Getenv, os.Stdout, os.Stderr))
 	}
+	if len(os.Args) > 1 && os.Args[1] == erasureRedispatchCommandName {
+		os.Exit(runErasureRedispatch(os.Args[2:], os.Getenv, os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == mediaScanSelfTestCommandName {
 		os.Exit(runMediaScanSelfTest(os.Args[2:], os.Getenv, os.Stdout, os.Stderr))
 	}
@@ -931,6 +934,18 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	// The broker's settings, the consumer's and the publisher's
+	// (docs/integration-events.md, docs/core-events.md). A setting core
+	// cannot read stops startup, naming the variable and never its value.
+	eventsConfig := brokerConfig(os.Getenv)
+	// The services' replies to the erasure event (docs/account-erasure-command.md
+	// §13), read while ACCOUNT_ERASURE_TRANSPORTS is set: also after every
+	// service went back to HTTP, so a late reply is not left in the queue.
+	// Checked before the erasure worker starts.
+	erasureReplies, err := erasureRepliesFor(workerEnabled, erasureConfig, eventsConfig)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	if err := validateAccountErasureGate(workerEnabled, gateConfig.Mode); err != nil {
 		obslog.Fatal(err)
 	}
@@ -957,9 +972,11 @@ func main() {
 		log.Printf("account erasure watchdog: alert after %s; periodic destruction interval %s",
 			erasureConfig.AlertAfter, erasureConfig.PeriodicDestructionInterval)
 		accountIdentity := identity.NewAccountIdentity(dir)
-		// SkyNotify, CMS and Forms each get the Erasure command after logout and
-		// before core is anonymized (ADR-0051): one client per registry entry,
-		// each with its own core-erasure token for its own erase scope. The
+		// Every registry service is asked to erase the person after logout and
+		// before core is anonymized (ADR-0051), by its transport
+		// (ACCOUNT_ERASURE_TRANSPORTS, HTTP when unset): one client per service
+		// sent the command, each with its own core-erasure token for its own
+		// erase scope. The
 		// secret source is handed on as it is and read for every token
 		// request. The addresses are read afresh on every pass from Keycloak
 		// and core's row, and kept nowhere.
@@ -1318,10 +1335,6 @@ func main() {
 	// core.keycloak's events (docs/integration-events.md): they wake the
 	// user sync, and with Keycloak they remove a person deleted outside the
 	// erasure saga and wake the deleted teams cleanup.
-	// The broker's settings, the consumer's and the publisher's
-	// (docs/integration-events.md, docs/core-events.md). A setting core
-	// cannot read stops startup, naming the variable and never its value.
-	eventsConfig := brokerConfig(os.Getenv)
 	// SkyMail's club membership question (docs/club-members.md), which
 	// core's member events read too.
 	clubMembers := clubMembersFor(keycloakConfigured, dir, users, privilegedRoots)
@@ -1405,7 +1418,7 @@ func main() {
 	worker("respondent ticket jobs", (&formsfeed.TicketJobs{
 		Queue: formRespondents.Jobs, Respondents: formRespondents, Logf: log.Printf,
 	}).Run(workers))
-	eventsMetrics, eventsStopped := startEvents(workers, pool, eventsConfig, publishing, keycloakEventHandling, formsEvents, coreEvents)
+	eventsMetrics, eventsStopped := startEvents(workers, pool, eventsConfig, publishing, keycloakEventHandling, formsEvents, coreEvents, erasureReplies)
 	// The pulls share core.forms' switch (EVENTS_FORMS_ENABLED, the one
 	// switch of Forms' integration), whether or not the broker is on.
 	var formPuller *formsfeed.Puller
@@ -1617,7 +1630,7 @@ func main() {
 	// The claim check of an erasure event (docs/account-erasure-command.md
 	// §12): the person's addresses come from the saga's own source, read
 	// afresh for every call and kept nowhere.
-	erasureClaims := account.NewErasureClaims(users, account.NewErasureAddresses(identity.NewAccountIdentity(dir), users))
+	erasureClaims := account.NewErasureClaims(users, account.NewErasureAddresses(identity.NewAccountIdentity(dir), users), erasureConfig.Transports)
 	app := httpx.New(httpx.Deps{
 		Observability: obs.NewHTTP(obs.HTTPOptions{}),
 		Users:         user.NewService(users, dir),

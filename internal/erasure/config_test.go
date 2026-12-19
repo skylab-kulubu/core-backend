@@ -17,18 +17,18 @@ func TestRegistryListsTheFourServicesInSagaOrder(t *testing.T) {
 		// SkyNotify and Forms read the addresses back from the claim check
 		// with their own service accounts.
 		{Name: "skynotify", Step: user.DeletionStepEraseSkyNotify, URLVar: "ACCOUNT_ERASURE_SKYNOTIFY_URL", Scope: "account-erase-skynotify",
-			CommandPath: "/v1/account-erasures/", ClientID: "skynotify-backend"},
+			CommandPath: "/v1/account-erasures/", ClientID: "skynotify-backend", EventSource: "https://notify.yildizskylab.com"},
 		// inscribed has no access gate: its step waits until a token issued
 		// before the identity was closed has expired (300 s + 30 s skew).
 		{Name: "cms", Step: user.DeletionStepEraseCMS, URLVar: "ACCOUNT_ERASURE_CMS_URL", Scope: "account-erase-cms",
 			CommandPath: "/internal/v1/account-erasures/", WaitAfterIdentityClosed: 6 * time.Minute},
 		{Name: "forms", Step: user.DeletionStepEraseForms, URLVar: "ACCOUNT_ERASURE_FORMS_URL", Scope: "account-erase-forms",
-			CommandPath: "/internal/v1/account-erasures/", ClientID: "forms"},
+			CommandPath: "/internal/v1/account-erasures/", ClientID: "forms", EventSource: "https://forms.yildizskylab.com"},
 		// SkyMail exposes a public /v1 route. Its own account
 		// access gate refuses an older token, so no wait. It keeps nothing
 		// under the person's addresses, so it gets none.
 		{Name: "skymail", Step: user.DeletionStepEraseSkyMail, URLVar: "ACCOUNT_ERASURE_SKYMAIL_URL", Scope: "account-erase-skymail",
-			CommandPath: "/v1/account-erasures/", NoAddresses: true},
+			CommandPath: "/v1/account-erasures/", NoAddresses: true, EventSource: "https://mail.yildizskylab.com"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("registry = %+v", got)
