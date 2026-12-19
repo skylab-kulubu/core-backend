@@ -134,14 +134,14 @@ After an operator fixes a rejection, the existing retry path returns the request
 
 **Replies that do not come.** The service's dead-letter queue alarms about an hour after its first failure, long before the timeout. The operator looks at that queue, at `core.erasure.dlq` and at both consumers, and fixes the cause. Then one of two:
 
-- **The event is still in the service's dead-letter queue:** it is moved back. The service erases and replies, and the reply brings the request back by itself, from `erase_<service>_reply_timeout` too.
-- **Anything else** (the event is gone, or core's own `core.erasure.dlq` holds the reply): the event is published once more. A service that is done already answers from its receipt with a new reply.
+- **The service's dead-letter queue holds the event after all its delayed retries were spent:** it can be moved back. The service erases and replies, and the reply brings the request back by itself, from `erase_<service>_reply_timeout` too.
+- **Anything else** (the event was refused at once, because the service's events were off or the address read was refused; the event is gone; core's own `core.erasure.dlq` holds the reply; or it is not clear which): the event is published once more. A service that is done already answers from its receipt with a new reply.
 
       core-backend erasure-redispatch --request <request_id>
 
   It takes a request under `erase_<service>_awaiting_reply` or `erase_<service>_reply_timeout` (exit 3 otherwise, or while the worker holds the request; nothing changed) and brings it back at once; the next pass publishes a new event, once.
 
-A reply is not moved back from `core.erasure.dlq`. Core takes the service from the routing key it was published with, and a message moved back by hand comes with the queue's name instead, unless it had gone through a delayed retry: it would be refused again. The service is never read from the message itself, so a reply that was refused as forged stays refused. Once the request has gone on, the message can be deleted.
+Why not simply move every message back: a message moved by hand comes with the queue's name for its routing key, and only one that has gone through a delayed retry still carries the key it was published with. Both the services and core refuse a message without it, so it would land in the dead-letter queue again. A reply is never moved back from `core.erasure.dlq`. The service is never read from the message itself, so a reply that was refused as forged stays refused. Once the request has gone on, the message can be deleted.
 
 The person's own retry asks for the event once more too, under `erase_<service>_reply_timeout` only. A request in `manual_intervention` for one service goes on when that service's reply is taken, whatever its code (`_reply_timeout`, or `_rejected_<http>` and `_failed` of the HTTP command while the service is on `both`). A reply of a service that core asked over HTTP and that has confirmed already is acknowledged and changes nothing.
 

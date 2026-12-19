@@ -508,28 +508,40 @@ func TestATransportChangeReachesAnOpenRequest(t *testing.T) {
 // for them as soon as it had it. Core's own steps are done here, so it is the
 // service group that reads them.
 func TestNoEventGoesOutWhileTheAddressesCannotBeRead(t *testing.T) {
-	s := newEventSaga(t)
-	s.transports("skynotify=event,skymail=event,forms=event,cms=http")
-	for _, step := range []user.DeletionStep{
-		user.DeletionStepDisableIdentity, user.DeletionStepLogoutSessions, user.DeletionStepEraseContactConsents,
-		user.DeletionStepEraseSkyPassWallet, user.DeletionStepEraseCommunicationPreferences, user.DeletionStepEraseAppPreferences,
+	for _, tc := range []struct {
+		cms    string
+		status user.DeletionRequestStatus
+		code   string
+	}{
+		{"http", user.DeletionRequestPending, "erase_skynotify_awaiting_reply"},
+		// No command needs the addresses here: the event alone does.
+		{"manual", user.DeletionRequestManualIntervention, "erase_cms_manual"},
 	} {
-		if _, err := s.pool.Exec(context.Background(), `INSERT INTO account_deletion_steps (request_id, step, completed_at) VALUES ($1, $2, $3)`,
-			s.request.ID, string(step), s.now); err != nil {
-			t.Fatal(err)
-		}
-	}
-	readable := s.config.Services.Addresses
-	s.config.Services.Addresses = &fixedAddresses{err: errors.New("Keycloak down")}
-	s.expect(s.pass(), user.DeletionRequestPending, "erasure_addresses_failed")
-	if len(s.published()) != 0 || s.sent[user.DeletionStepEraseCMS] != 0 {
-		t.Fatalf("events %v, commands %v", s.published(), s.sent)
-	}
-	s.config.Services.Addresses = readable
-	s.now = s.now.Add(time.Minute)
-	s.expect(s.pass(), user.DeletionRequestPending, "erase_skynotify_awaiting_reply")
-	if len(s.published()) != 1 {
-		t.Fatalf("events %v once the addresses could be read", s.published())
+		t.Run("cms="+tc.cms, func(t *testing.T) {
+			s := newEventSaga(t)
+			s.transports("skynotify=event,skymail=event,forms=event,cms=" + tc.cms)
+			for _, step := range []user.DeletionStep{
+				user.DeletionStepDisableIdentity, user.DeletionStepLogoutSessions, user.DeletionStepEraseContactConsents,
+				user.DeletionStepEraseSkyPassWallet, user.DeletionStepEraseCommunicationPreferences, user.DeletionStepEraseAppPreferences,
+			} {
+				if _, err := s.pool.Exec(context.Background(), `INSERT INTO account_deletion_steps (request_id, step, completed_at) VALUES ($1, $2, $3)`,
+					s.request.ID, string(step), s.now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			readable := s.config.Services.Addresses
+			s.config.Services.Addresses = &fixedAddresses{err: errors.New("Keycloak down")}
+			s.expect(s.pass(), user.DeletionRequestPending, "erasure_addresses_failed")
+			if len(s.published()) != 0 || s.sent[user.DeletionStepEraseCMS] != 0 {
+				t.Fatalf("events %v, commands %v", s.published(), s.sent)
+			}
+			s.config.Services.Addresses = readable
+			s.now = s.now.Add(time.Minute)
+			s.expect(s.pass(), tc.status, tc.code)
+			if len(s.published()) != 1 {
+				t.Fatalf("events %v once the addresses could be read", s.published())
+			}
+		})
 	}
 }
 
