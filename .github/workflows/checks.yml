@@ -20,7 +20,8 @@ name: Checks
 # PostgreSQL server and each test a database of its own on it.
 # pdf-tools/ (the Python PDF service) has a job of its own: its image's tests,
 # run in the image, and the image itself started once; in a full run and when
-# pdf-tools/ or a workflow changed.
+# pdf-tools/ or a workflow changed. So has the frame service's image
+# (Dockerfile.frame): the tests that run ffmpeg, against the image's own.
 # One required check: gate.
 on:
   pull_request:
@@ -60,6 +61,7 @@ jobs:
       promoted: ${{ steps.scope.outputs.promoted }}
       lint: ${{ steps.scope.outputs.lint }}
       pdf_tools: ${{ steps.scope.outputs.pdf_tools }}
+      frame: ${{ steps.scope.outputs.frame }}
       tests: ${{ steps.plan.outputs.tests }}
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
@@ -103,20 +105,20 @@ jobs:
           out "full=$FULL"
           if [[ $FULL == true && $PROMOTABLE == true ]] && bash scripts/ci/tested-tree.sh "$(git rev-parse 'HEAD^{tree}')"; then
             echo 'promoted: this tree passed a full run already; nothing to test again'
-            out promoted=true lint=false pdf_tools=false
+            out promoted=true lint=false pdf_tools=false frame=false
             : > packages.txt
             exit 0
           fi
           out promoted=false
           if [[ $FULL == true ]]; then
             echo 'full run: every package'
-            out lint=true pdf_tools=true
+            out lint=true pdf_tools=true frame=true
             go run ./scripts/ci/testplan affected -all > packages.txt
             exit 0
           fi
           if ! changed=$(git diff --name-only --no-renames HEAD^1 HEAD) || [[ -z $changed ]]; then
             echo 'the PR diff could not be read: every package' >&2
-            out lint=true pdf_tools=true
+            out lint=true pdf_tools=true frame=true
             go run ./scripts/ci/testplan affected -all > packages.txt
             exit 0
           fi
@@ -124,6 +126,7 @@ jobs:
           # vet or build.
           if grep -qvE '(\.md$|^pdf-tools/)' <<<"$changed"; then out lint=true; else out lint=false; fi
           if grep -qE '^(pdf-tools/|\.github/workflows/)' <<<"$changed"; then out pdf_tools=true; else out pdf_tools=false; fi
+          if grep -qE '^(Dockerfile\.frame$|cmd/media-frame/|internal/mediaframe/|\.github/workflows/)' <<<"$changed"; then out frame=true; else out frame=false; fi
           go run ./scripts/ci/testplan affected <<<"$changed" > packages.txt
           echo "fast run: the tests of $(wc -l < packages.txt) packages"
 
@@ -279,7 +282,7 @@ jobs:
       # ffmpeg and ffprobe for the tests that run the real tools
       # (internal/mediaframe, internal/faststart): static builds copied out of
       # this image, pinned by digest. 6.1, as production's frame service
-      # (Alpine 3.22's ffmpeg 6.1.2, Dockerfile.frame). Not apt: its index
+      # (Alpine's ffmpeg6 package, Dockerfile.frame). Not apt: its index
       # update hung often enough to fail shards.
       FFMPEG_IMAGE: mwader/static-ffmpeg:6.1.1@sha256:a44cd22b260c527f54e99517186a209b805d0a2319e0886d356e840f62a72132
       # The Gotenberg internal/testgotenberg runs (its Image), about 650 MB:
@@ -454,12 +457,59 @@ jobs:
           docker logs pdf-tools 2>&1 | tail -50 || true
           docker rm -f -v pdf-tools || true
 
+  # The frame service's image (Dockerfile.frame): its service starts with the
+  # limits it runs with, and the tests that run ffmpeg run in it, against its
+  # own ffmpeg (the shards run them against FFMPEG_IMAGE's).
+  frame:
+    needs: scope
+    if: needs.scope.outputs.frame == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build the image
+        run: docker build -f Dockerfile.frame -t media-frame .
+
+      - name: The tests that run ffmpeg, in the image
+        run: |
+          set -o pipefail
+          CGO_ENABLED=0 go test -c -o mediaframe.test ./internal/mediaframe
+          docker run --rm --read-only --tmpfs /tmp --security-opt no-new-privileges \
+            --cap-drop ALL --memory 512m --cpus 1 --network none \
+            -v "$PWD/mediaframe.test:/mediaframe.test:ro" --entrypoint /mediaframe.test \
+            media-frame -test.v -test.run '^TestRealFFmpeg' | tee frame-tests.log
+          # Run, not skipped for want of an ffmpeg.
+          grep -q '^--- PASS: TestRealFFmpegTakesTheFrameAskedFor' frame-tests.log
+          if grep -q -- '--- SKIP' frame-tests.log; then exit 1; fi
+
+      - name: The service starts and is healthy
+        run: |
+          docker run -d --name media-frame --read-only --tmpfs /tmp --security-opt no-new-privileges \
+            --cap-drop ALL --memory 512m --cpus 1 -e MEDIA_FRAME_ALLOWED_HOSTS=storage.example.com media-frame
+          for _ in $(seq 1 30); do
+            docker exec media-frame /usr/local/bin/media-frame health && break
+            sleep 1
+          done
+          docker exec media-frame /usr/local/bin/media-frame health
+          docker logs media-frame 2>&1 | grep -F 'ffmpeg version 6.1'
+
+      - if: always()
+        run: |
+          docker logs media-frame 2>&1 | tail -50 || true
+          docker rm -f -v media-frame || true
+
   # The one required check; it also records the shards' timings.
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: always()
-    needs: [scope, lint, test, pdf-tools]
+    needs: [scope, lint, test, pdf-tools, frame]
     steps:
       - name: Every selected job passed
         env:
