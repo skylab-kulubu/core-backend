@@ -452,7 +452,7 @@ func (h *CertificateHandler) CreateEventTemplate(c fiber.Ctx) error {
 	}
 	var input certificate.EventTemplateInput
 	if err := c.Bind().Body(&input); err != nil {
-		return certError(c, certificate.ErrInvalid)
+		return badBody(c)
 	}
 	result, err := h.svc.CreateEventTemplate(c.Context(), p, eventID, input)
 	if err != nil {
@@ -651,7 +651,7 @@ func (h *CertificateHandler) SetBinding(c fiber.Ctx) error {
 	}
 	var input certificate.Binding
 	if err := c.Bind().Body(&input); err != nil {
-		return certError(c, certificate.ErrInvalid)
+		return badBody(c)
 	}
 	result, err := h.svc.SetBinding(c.Context(), p, input)
 	if err != nil {

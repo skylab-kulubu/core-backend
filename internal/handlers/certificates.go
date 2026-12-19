@@ -24,8 +24,7 @@ func certError(c fiber.Ctx, err error) error {
 	if handled, problemErr := linkProblem(c, err); handled {
 		return problemErr
 	}
-	// A template's layout, asset or rendering refused, with what to change
-	// (docs/certificate-template-errors.md).
+	// Caller-correctable issuance and template problems.
 	var refused *certificate.InvalidError
 	var unavailable *certificate.UnavailableError
 	var eventTemplateExists *certificate.EventTemplateExistsError
@@ -205,7 +204,7 @@ func (h *CertificateHandler) ListByEvent(c fiber.Ctx) error {
 	}
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "eventId")
 	}
 	listed, err := h.svc.ListByEvent(c.Context(), p, eventID)
 	if err != nil {
@@ -290,7 +289,7 @@ func (h *CertificateHandler) Recompute(c fiber.Ctx) error {
 	}
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "eventId")
 	}
 	issued, err := h.svc.Finalize(c.Context(), p, eventID)
 	if err != nil {

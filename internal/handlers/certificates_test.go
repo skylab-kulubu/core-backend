@@ -51,12 +51,16 @@ func TestCertificateIssueProblemCodes(t *testing.T) {
 	h := NewCertificateHandler(svc)
 	appAs := func(ident authn.Identity) *fiber.App {
 		app := fiber.New()
-		app.Post("/v1/events/:eventId/certificates/issue", func(c fiber.Ctx) error {
+		app.Use(func(c fiber.Ctx) error {
 			if ident.ID != uuid.Nil {
 				c.Locals(authn.LocalsIdentity, ident)
 			}
-			return h.Issue(c)
+			return c.Next()
 		})
+		app.Get("/v1/events/:eventId/certificates", h.ListByEvent)
+		app.Post("/v1/events/:eventId/certificates/issue", h.Issue)
+		app.Post("/v1/events/:eventId/certificates/finalize", h.Finalize)
+		app.Post("/v1/events/:eventId/certificates/recompute", h.Recompute)
 		return app
 	}
 	app := appAs(weblabLeader())
@@ -73,6 +77,37 @@ func TestCertificateIssueProblemCodes(t *testing.T) {
 	}
 	for _, body := range []string{"null", `{}`, `{"ticketId":null}`, `{"ticketId":"` + uuid.Nil.String() + `"}`} {
 		wantCode(t, body, callCoded(t, app, fiber.MethodPost, path, body), fiber.StatusBadRequest, "ticket_id_required")
+	}
+	for _, got := range []codedAnswer{
+		callCoded(t, app, fiber.MethodGet, "/v1/events/bad/certificates", ""),
+		callCoded(t, app, fiber.MethodPost, "/v1/events/bad/certificates/recompute", ""),
+	} {
+		wantCode(t, "event id", got, fiber.StatusBadRequest, "invalid_id")
+		if got.body["param"] != "eventId" {
+			t.Fatalf("param: %s", got.raw)
+		}
+	}
+	for _, action := range []string{"finalize", "recompute"} {
+		endpoint := "/v1/events/" + ev.ID.String() + "/certificates/" + action
+		wantCode(t, action+" member", callCoded(t, appAs(partialMember()), fiber.MethodPost, endpoint, ""), fiber.StatusForbidden, "")
+		wantCode(t, action, callCoded(t, app, fiber.MethodPost, endpoint, ""), fiber.StatusBadRequest, "attendance_rule_required")
+	}
+	other, err := events.Create(ctx, event.Event{Name: "Private", Location: "YTÜ", OwnerTeam: "ARTLAB", Status: event.StatusDraft})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := tickets.Create(ctx, ticket.Ticket{EventID: other.ID, TicketType: ticket.Guest, GuestEmail: "private@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignBody := `{"ticketId":"` + foreign.ID.String() + `"}`
+	wantCode(t, "member", callCoded(t, appAs(partialMember()), fiber.MethodPost, path, foreignBody), fiber.StatusForbidden, "")
+	wantCode(t, "unknown Ticket", callCoded(t, app, fiber.MethodPost, path, `{"ticketId":"`+uuid.NewString()+`"}`), fiber.StatusNotFound, "")
+	got = callCoded(t, app, fiber.MethodPost, path, foreignBody)
+	wantCode(t, "unusable Ticket", got, fiber.StatusBadRequest, "ticket_invalid")
+	if got.body["title"] != "Bad Request" || got.body["detail"] != "Bad Request" || len(got.body) != 6 ||
+		strings.Contains(got.raw, foreign.ID.String()) || strings.Contains(got.raw, other.ID.String()) || strings.Contains(got.raw, foreign.GuestEmail) {
+		t.Fatalf("unexpected Ticket details: %s", got.raw)
 	}
 	// Only an issuer learns that a valid Ticket already has a certificate.
 	body := `{"ticketId":"` + tk.ID.String() + `"}`

@@ -50,6 +50,7 @@ func TestCertificateEventTemplateHTTP(t *testing.T) {
 		app.Post("/v1/events/:eventId/certificate-template", ch.CreateEventTemplate)
 		app.Get("/v1/certificate-templates", ch.ListTemplates)
 		app.Put("/v1/certificate-template-bindings", ch.SetBinding)
+		app.Delete("/v1/certificate-template-bindings/:scope/:scopeKey", ch.ClearBinding)
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := app.Test(req)
@@ -63,6 +64,17 @@ func TestCertificateEventTemplateHTTP(t *testing.T) {
 	}
 	path := "/v1/events/" + ev.ID.String() + "/certificate-template"
 
+	for _, tc := range []struct{ body, code string }{
+		{`{"from":3}`, "invalid_body"},
+		{`{"from":"bad"}`, "template_from_invalid"},
+	} {
+		if status, out := call(member, fiber.MethodPost, path, tc.body); status != fiber.StatusBadRequest || out["code"] != tc.code {
+			t.Fatalf("%s: %d %v", tc.body, status, out)
+		}
+	}
+	if status, _ := call(other, fiber.MethodPost, path, `{"from":"bad"}`); status != fiber.StatusForbidden {
+		t.Fatalf("other team with bad source: %d", status)
+	}
 	if status, _ := call(other, fiber.MethodPost, path, `{"from":"blank"}`); status != fiber.StatusForbidden {
 		t.Fatalf("other team: %d", status)
 	}
@@ -92,5 +104,24 @@ func TestCertificateEventTemplateHTTP(t *testing.T) {
 		`{"scope":"ownerTeam","scopeKey":"GECEKODU","templateId":"`+created["id"].(string)+`"}`)
 	if status != fiber.StatusBadRequest || refused["code"] != certificate.CodeTemplateEventScoped {
 		t.Fatalf("scoped: %d %v", status, refused)
+	}
+	unrelated, err := store.CreateTemplate(ctx, certificate.Template{ID: uuid.New(), Name: "Private", OwnerTeam: "ARTLAB", SourceKind: "sky"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const bindings = "/v1/certificate-template-bindings"
+	for _, tc := range []struct{ method, suffix, body, code string }{
+		{fiber.MethodPut, "", `{"templateId":1}`, "invalid_body"},
+		{fiber.MethodPut, "", `{"scope":"event"}`, "template_id_required"},
+		{fiber.MethodPut, "", `{"scope":"other","templateId":"` + unrelated.ID.String() + `"}`, "binding_scope_invalid"},
+		{fiber.MethodPut, "", `{"scope":"event","scopeKey":"bad","templateId":"` + unrelated.ID.String() + `"}`, "binding_scope_key_invalid"},
+		{fiber.MethodPut, "", `{"scope":"event","scopeKey":"` + ev.ID.String() + `","templateId":"` + unrelated.ID.String() + `"}`, "template_binding_invalid"},
+		{fiber.MethodDelete, "/club/SKY_LAB", "", "binding_scope_invalid"},
+		{fiber.MethodDelete, "/event/bad", "", "binding_scope_key_invalid"},
+	} {
+		status, out := call(member, tc.method, bindings+tc.suffix, tc.body)
+		if status != fiber.StatusBadRequest || out["code"] != tc.code || out["title"] != "Bad Request" || out["detail"] != "Bad Request" || len(out) != 6 {
+			t.Fatalf("%s: %d %v", tc.code, status, out)
+		}
 	}
 }

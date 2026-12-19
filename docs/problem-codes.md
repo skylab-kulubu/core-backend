@@ -110,20 +110,47 @@ verified application code to supply as `upstreamCode`. The response omits
 that field, the remote path and the remote body. A permission refusal by
 SkyNotify still returns 403.
 
-## Manual certificate issue
+## Certificate issue and attendance finalization
 
-`POST /v1/events/{eventId}/certificates/issue` distinguishes these request
-errors before checking the Ticket.
+`POST /v1/events/{eventId}/certificates/issue` checks the request shape
+before looking up the Ticket. Only an authorized issuer can reach the
+Ticket check.
 
 | Status | `code` | Meaning |
 |---|---|---|
 | 400 | `invalid_id` | The path value is not a UUID. The response includes `param: "eventId"`. |
 | 400 | `invalid_body` | The body cannot be decoded, including a malformed `ticketId` UUID. |
 | 400 | `ticket_id_required` | The decoded request has no `ticketId`, a null value or the all-zero UUID. |
+| 400 | `ticket_invalid` | This Ticket cannot be used for the request. The response includes no Ticket, Event or owner details. |
 
 The existing `justification_required` and `justification_too_long` codes
-still apply. A Ticket with an active certificate still returns 409 without
-a code. A draft or cancelled Event keeps its own 409 code.
+still apply. A missing Ticket still returns 404. A Ticket with an active
+certificate still returns 409 without a code. A draft or cancelled Event
+keeps its own 409 code.
+
+Under `/v1/events/{eventId}/certificates`, the list and `/recompute`
+use the same `invalid_id` response as `/issue`. Once finalization is open,
+`POST /finalize` and its older name `POST /recompute` return 400
+`attendance_rule_required` when the attendance rule is `none`.
+
+## Certificate template selection
+
+`POST /v1/events/{eventId}/certificate-template` and
+`PUT /v1/certificate-template-bindings` use `invalid_body` for an
+undecodable body. The last two scope checks also apply to
+`DELETE /v1/certificate-template-bindings/{scope}/{scopeKey}`.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `template_from_invalid` | The starting template's `from` must be empty, `blank`, `current` or a UUID. |
+| 400 | `template_id_required` | The binding needs a nonzero `templateId`. |
+| 400 | `template_binding_invalid` | The chosen template cannot be bound here. The response omits the template's owner. |
+| 400 | `binding_scope_invalid` | The scope must be `event` or `ownerTeam`. PUT also accepts `club`. |
+| 400 | `binding_scope_key_invalid` | An Event needs a UUID key and an Owner team needs a nonblank key. |
+
+Existing `owner_team_invalid`, `template_event_scoped` and
+`template_event_exists` responses keep their meanings. An unavailable
+source template selected by UUID still returns 404.
 
 ## Tickets and door
 
