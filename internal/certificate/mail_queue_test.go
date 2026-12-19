@@ -354,8 +354,10 @@ func TestCertificateMailRevokedAndRefused(t *testing.T) {
 	if _, err := f.svc.ResendEventMails(ctx, stranger, f.event.ID, certificate.ResendAll); !errors.Is(err, certificate.ErrForbidden) && !errors.Is(err, certificate.ErrNotFound) {
 		t.Fatalf("stranger resend all: %v", err)
 	}
-	if _, err := f.svc.ResendEventMails(ctx, f.leader, f.event.ID, "everyone"); !errors.Is(err, certificate.ErrInvalid) {
-		t.Fatalf("unknown scope: %v", err)
+	for _, scope := range []string{"", "everyone", "ALL", " failed "} {
+		if _, err := f.svc.ResendEventMails(ctx, f.leader, f.event.ID, scope); !errors.Is(err, certificate.ErrInvalid) || problemCode(err) != "resend_scope_invalid" {
+			t.Fatalf("scope %q: %v", scope, err)
+		}
 	}
 	// The queue keeps one issued mail per certificate: a job that issues
 	// again after a crash queues none.
@@ -372,8 +374,10 @@ func TestCertificateMailWithoutQueueSendsDirectly(t *testing.T) {
 		t.Fatalf("process %d %v", n, err)
 	}
 	var unavailable *certificate.UnavailableError
-	if _, err := svc.ResendEventMails(context.Background(), leader, ev.ID, certificate.ResendAll); !errors.As(err, &unavailable) || unavailable.Code != certificate.CodeMailUnavailable {
-		t.Fatalf("resend without a queue: %v", err)
+	for _, scope := range []string{certificate.ResendAll, "everyone"} {
+		if _, err := svc.ResendEventMails(context.Background(), leader, ev.ID, scope); !errors.As(err, &unavailable) || unavailable.Code != certificate.CodeMailUnavailable {
+			t.Fatalf("resend without a queue: %v", err)
+		}
 	}
 	_ = mailer
 }

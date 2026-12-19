@@ -20,6 +20,13 @@ func NewCertificateHandler(svc certificate.Service) *CertificateHandler {
 	return &CertificateHandler{svc: svc}
 }
 
+// Only the caller helpers report these path errors. A service refusal
+// keeps its own code, even on a route with the same parameter.
+var (
+	errCertBadEventID = errors.New("certificate: malformed eventId")
+	errCertBadID      = errors.New("certificate: malformed id")
+)
+
 func certError(c fiber.Ctx, err error) error {
 	if handled, problemErr := linkProblem(c, err); handled {
 		return problemErr
@@ -44,6 +51,10 @@ func certError(c fiber.Ctx, err error) error {
 			fiber.Map{"templateId": eventTemplateExists.TemplateID})
 	case errors.Is(err, fiber.ErrUnauthorized):
 		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
+	case errors.Is(err, errCertBadEventID):
+		return badID(c, "eventId")
+	case errors.Is(err, errCertBadID):
+		return badID(c, "id")
 	case errors.Is(err, certificate.ErrForbidden):
 		return problem(c, fiber.StatusForbidden, "Forbidden")
 	case errors.Is(err, certificate.ErrNotFound):

@@ -128,10 +128,26 @@ still apply. A missing Ticket still returns 404. A Ticket with an active
 certificate still returns 409 without a code. A draft or cancelled Event
 keeps its own 409 code.
 
-Under `/v1/events/{eventId}/certificates`, the list and `/recompute`
-use the same `invalid_id` response as `/issue`. Once finalization is open,
+Once finalization is open under `/v1/events/{eventId}/certificates`,
 `POST /finalize` and its older name `POST /recompute` return 400
 `attendance_rule_required` when the attendance rule is `none`.
+
+## Certificate request parameters and mail retries
+
+These routes check authentication before parsing a path ID. A malformed
+path ID takes precedence over a malformed body.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `invalid_id` | `param` is `eventId` on the Event's certificate routes, including `/finalize`, `/recompute`, `/certificate-batches` and `/certificate-template`. |
+| 400 | `invalid_id` | `param` is `id` on routes for an individual batch, template, asset or font. |
+| 400 | `invalid_query` | On `GET /v1/certificate-templates`, a nonempty `eventId` must be a UUID. The response includes `param` set to `eventId`. |
+| 400 | `invalid_body` | The JSON for template creation, editing, preview or an Event mail retry cannot be decoded. A preview still accepts an omitted sample. |
+| 400 | `resend_scope_invalid` | On `POST /v1/events/{eventId}/certificates/mail/resend`, `scope` must be `failed` or `all`. |
+
+An unavailable mail queue still returns 503 `certificate_mail_unavailable`
+before the service checks the scope. Repeating an `all` request within
+the cooldown still returns 429 `resend_too_soon`.
 
 ## Certificate template selection
 

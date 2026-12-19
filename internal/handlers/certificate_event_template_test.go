@@ -94,8 +94,12 @@ func TestCertificateEventTemplateHTTP(t *testing.T) {
 	if choices, ok := state["choices"].([]any); !ok || len(choices) != 0 {
 		t.Fatalf("choices: %v", state["choices"])
 	}
-	if status, _ := call(member, fiber.MethodGet, "/v1/certificate-templates?eventId=nope", ""); status != fiber.StatusBadRequest {
-		t.Fatalf("bad eventId: %d", status)
+	if status, out := call(member, fiber.MethodGet, "/v1/certificate-templates?eventId=nope", ""); status != fiber.StatusBadRequest ||
+		out["code"] != "invalid_query" || out["param"] != "eventId" || out["instance"] != "/v1/certificate-templates" {
+		t.Fatalf("bad eventId: %d %v", status, out)
+	}
+	if status, _ := call(member, fiber.MethodGet, "/v1/certificate-templates?eventId=", ""); status != fiber.StatusOK {
+		t.Fatalf("empty eventId: %d", status)
 	}
 	if status, _ := call(member, fiber.MethodGet, "/v1/certificate-templates?eventId="+ev.ID.String(), ""); status != fiber.StatusOK {
 		t.Fatalf("list: %d", status)

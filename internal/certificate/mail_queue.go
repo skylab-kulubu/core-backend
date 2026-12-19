@@ -354,7 +354,7 @@ func (s *service) ResendEventMails(ctx context.Context, p authz.Principal, event
 		return MailResend{}, notSetUp(CodeMailUnavailable)
 	}
 	if scope != ResendFailed && scope != ResendAll {
-		return MailResend{}, ErrInvalid
+		return MailResend{}, invalid(CodeResendScopeInvalid)
 	}
 	ev, err := s.visibleEvent(ctx, p, eventID)
 	if err != nil {

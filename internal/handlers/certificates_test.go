@@ -119,6 +119,75 @@ func TestCertificateIssueProblemCodes(t *testing.T) {
 	}
 }
 
+func TestCertificateV2RequestProblems(t *testing.T) {
+	t.Parallel()
+	store := certificate.NewMemoryStore()
+	svc := certificate.NewServiceWithOptions(store, ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(),
+		authz.NewAuthorizer(authz.DefaultPolicy()), nil, nil, certificate.Options{Templates: store, Jobs: store})
+	h := NewCertificateHandler(svc)
+	routes := []struct {
+		method, path string
+		handler      fiber.Handler
+	}{
+		{"GET", "/v1/events/:eventId/certificates/summary", h.Summary},
+		{"GET", "/v1/events/:eventId/certificates/attendance", h.Attendance},
+		{"POST", "/v1/events/:eventId/certificates/finalize", h.Finalize},
+		{"POST", "/v1/events/:eventId/certificates/rescan", h.Rescan},
+		{"GET", "/v1/events/:eventId/certificates/template", h.Resolve},
+		{"POST", "/v1/events/:eventId/certificates/preview", h.PreviewEvent},
+		{"GET", "/v1/events/:eventId/certificate-batches", h.ListBatches},
+		{"GET", "/v1/events/:eventId/certificate-template", h.EventTemplate},
+		{"POST", "/v1/events/:eventId/certificate-template", h.CreateEventTemplate},
+		{"POST", "/v1/events/:eventId/certificates/mail/resend", h.ResendEventMails},
+		{"GET", "/v1/certificate-batches/:id", h.GetBatch},
+		{"POST", "/v1/certificate-batches/:id/retry", h.RetryBatch},
+		{"GET", "/v1/certificate-templates/:id", h.GetTemplate},
+		{"PUT", "/v1/certificate-templates/:id", h.UpdateTemplate},
+		{"POST", "/v1/certificate-templates/:id/publish", h.PublishTemplate},
+		{"POST", "/v1/certificate-templates/:id/preview", h.PreviewTemplate},
+		{"GET", "/v1/certificate-assets/:id/info", h.AssetInfo},
+		{"GET", "/v1/certificate-assets/:id/preview", h.AssetPreview},
+		{"GET", "/v1/certificate-assets/:id/text", h.AssetText},
+		{"POST", "/v1/certificate-assets/:id/text-conversion", h.ConvertAssetText},
+		{"GET", "/v1/certificate-fonts/:id/file", h.FontFile},
+		{"DELETE", "/v1/certificate-fonts/:id", h.ArchiveFont},
+	}
+	app, anonymous := fiber.New(), fiber.New()
+	app.Use(func(c fiber.Ctx) error {
+		c.Locals(authn.LocalsIdentity, weblabLeader())
+		return c.Next()
+	})
+	for _, r := range routes {
+		app.Add([]string{r.method}, r.path, r.handler)
+		anonymous.Add([]string{r.method}, r.path, r.handler)
+	}
+	app.Post("/v1/certificate-templates", h.CreateTemplate)
+	for _, r := range routes {
+		param := "id"
+		if strings.Contains(r.path, ":eventId") {
+			param = "eventId"
+		}
+		path := strings.Replace(r.path, ":"+param, "bad", 1)
+		wantCode(t, path, callCoded(t, anonymous, r.method, path, "{"), fiber.StatusUnauthorized, "")
+		got := callCoded(t, app, r.method, path, "{")
+		wantCode(t, path, got, fiber.StatusBadRequest, "invalid_id")
+		if got.body["param"] != param || got.body["title"] != "Bad Request" || got.body["detail"] != "Bad Request" {
+			t.Fatalf("%s %s: %s", r.method, path, got.raw)
+		}
+	}
+	template := "/v1/certificate-templates/" + uuid.NewString()
+	for _, tc := range []struct{ method, path string }{
+		{"POST", "/v1/certificate-templates"},
+		{"PUT", template},
+		{"POST", template + "/preview"},
+		{"POST", "/v1/events/" + uuid.NewString() + "/certificates/mail/resend"},
+	} {
+		wantCode(t, tc.path, callCoded(t, app, tc.method, tc.path, "{"), fiber.StatusBadRequest, "invalid_body")
+	}
+	// A preview with no sample still reaches the template lookup.
+	wantCode(t, "empty preview", callCoded(t, app, fiber.MethodPost, template+"/preview", ""), fiber.StatusNotFound, "")
+}
+
 func TestCertificateHTTP_VerifyPDFAndCheckInIssue(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

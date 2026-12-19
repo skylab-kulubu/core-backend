@@ -285,7 +285,7 @@ func (h *CertificateHandler) GetBatch(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return certError(c, certificate.ErrInvalid)
+		return badID(c, "id")
 	}
 	result, err := h.svc.GetBatch(c.Context(), p, id)
 	if err != nil {
@@ -318,7 +318,7 @@ func (h *CertificateHandler) RetryBatch(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return certError(c, certificate.ErrInvalid)
+		return badID(c, "id")
 	}
 	result, err := h.svc.RetryBatch(c.Context(), p, id)
 	if err != nil {
@@ -382,7 +382,7 @@ func (h *CertificateHandler) ListTemplates(c fiber.Ctx) error {
 	if raw := c.Query("eventId"); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
-			return certError(c, certificate.ErrInvalid)
+			return badQuery(c, "eventId")
 		}
 		filter.EventID = &id
 	}
@@ -514,7 +514,7 @@ func (h *CertificateHandler) CreateTemplate(c fiber.Ctx) error {
 	}
 	var input certificate.TemplateDraft
 	if err := c.Bind().Body(&input); err != nil {
-		return certError(c, certificate.ErrInvalid)
+		return badBody(c)
 	}
 	result, err := h.svc.CreateTemplate(c.Context(), p, input)
 	if err != nil {
@@ -550,7 +550,7 @@ func (h *CertificateHandler) UpdateTemplate(c fiber.Ctx) error {
 	}
 	var input certificate.TemplateDraft
 	if err := c.Bind().Body(&input); err != nil {
-		return certError(c, certificate.ErrInvalid)
+		return badBody(c)
 	}
 	result, err := h.svc.UpdateTemplate(c.Context(), p, id, input)
 	if err != nil {
@@ -615,7 +615,7 @@ func (h *CertificateHandler) PreviewTemplate(c fiber.Ctx) error {
 	var sample certificate.PreviewData
 	if c.Request().Header.ContentLength() > 0 {
 		if err := c.Bind().Body(&sample); err != nil {
-			return certError(c, certificate.ErrInvalid)
+			return badBody(c)
 		}
 	}
 	pdf, err := h.svc.PreviewTemplate(c.Context(), p, id, sample)
@@ -720,7 +720,7 @@ func certificateEventCaller(c fiber.Ctx) (authz.Principal, uuid.UUID, error) {
 	}
 	id, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return authz.Principal{}, uuid.Nil, certificate.ErrInvalid
+		return authz.Principal{}, uuid.Nil, errCertBadEventID
 	}
 	return p, id, nil
 }
@@ -732,7 +732,7 @@ func certificateTemplateCaller(c fiber.Ctx) (authz.Principal, uuid.UUID, error) 
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return authz.Principal{}, uuid.Nil, certificate.ErrInvalid
+		return authz.Principal{}, uuid.Nil, errCertBadID
 	}
 	return p, id, nil
 }
@@ -801,7 +801,7 @@ func (h *CertificateHandler) ResendEventMails(c fiber.Ctx) error {
 	}
 	var body resendMailsBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	result, err := h.svc.ResendEventMails(c.Context(), p, eventID, body.Scope)
 	if err != nil {

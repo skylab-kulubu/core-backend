@@ -10,7 +10,7 @@ func (e *InvalidError) Is(target error) bool { return target == ErrInvalid }
 
 func invalid(code string) error { return &InvalidError{Code: code} }
 
-// Issuance and template selection. These codes carry no information about
+// Issuance, mail and template selection. These codes carry no information about
 // the owner or Event of a Ticket or template.
 const (
 	CodeTicketInvalid          = "ticket_invalid"
@@ -20,6 +20,7 @@ const (
 	CodeBindingScopeInvalid    = "binding_scope_invalid"
 	CodeBindingScopeKeyInvalid = "binding_scope_key_invalid"
 	CodeTemplateBindingInvalid = "template_binding_invalid"
+	CodeResendScopeInvalid     = "resend_scope_invalid"
 )
 
 // UnavailableError is a renderer that could not be reached, is not set up
