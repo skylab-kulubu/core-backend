@@ -33,6 +33,20 @@ on `/v1/events/{id}`), cancellation and its reversal (`POST` on the same
 path with `/cancel` or `/uncancel`) use `invalid_id` with `param: "id"`
 and `invalid_body`. Both POST routes still accept an omitted body.
 
+## Event creation and copying
+
+`POST /v1/events` and `POST /v1/events/{id}/copy` return `invalid_body`
+when the request cannot be decoded. Copying also uses `invalid_id` with
+`param` set to `id` for a malformed source path.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `field_required` | On creation, `field` names the missing or empty `name` or `location`. |
+| 400 | `event_status_invalid` | A new Event can be `draft` or `published`. An empty or omitted status defaults to `published`. |
+| 400 | `feedback_mode_invalid` | Creation accepts the feedback modes below. An empty mode defaults to `event`. |
+| 400 | `entry_mode_invalid` | Creation accepts the entry modes below. |
+| 400 | `copy_fields_required` | A copy needs a nonzero `id`, a nonblank `name` and a `startDate`. |
+
 ## Event edits and cancellation
 
 The service checks visibility and edit rights before validating the fields
@@ -52,6 +66,10 @@ The fields that reject null with `field_not_nullable` are `ranked`,
 `registrationClosed`, `feedbackMode`, `feedbackAutoSend`,
 `attendanceAutoFinalize`, `waitlistEnabled`, `attendanceWelcomeMail`,
 `attendanceRecordedMail`, `notifyTicketHolders` and `formResponsesAutoTicket`.
+
+Creating or updating a Session with `feedbackAutoSend` set to null also
+returns `field_not_nullable` with `field` set to `feedbackAutoSend`.
+When creating an Event, a null or omitted `feedbackAutoSend` defaults to true.
 
 ## Event certificate rules and Session marks
 

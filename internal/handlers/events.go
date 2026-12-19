@@ -786,11 +786,14 @@ func (h *EventHandler) Copy(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var body copyBody
-	if err := c.Bind().Body(&body); err != nil || body.ID == nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	if body.ID == nil {
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "copy_fields_required")
 	}
 	// The Co-organizers a copy carries are recorded (docs/co-organizers.md).
 	copied, fresh, err := h.svc.Copy(auditContext(c, p), p, id, event.CopyInput{
@@ -858,7 +861,7 @@ func (h *EventHandler) Create(c fiber.Ctx) error {
 	}
 	var body eventBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.svc.Create(c.Context(), p, body.asEvent())
 	if err != nil {
