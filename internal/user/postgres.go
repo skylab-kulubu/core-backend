@@ -763,6 +763,10 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE team_tasks SET created_by = NULL WHERE created_by = $1`,
 		`UPDATE team_tasks SET updated_by = NULL WHERE updated_by = $1`,
 		`UPDATE team_tasks SET archived_by = NULL WHERE archived_by = $1`,
+		// Remove a person's reports, including their device details and
+		// replies. Other people's reports forget who answered them.
+		`DELETE FROM problem_reports WHERE reporter_id = $1`,
+		`UPDATE problem_reports SET answered_by = NULL WHERE answered_by = $1`,
 	}
 	for _, statement := range statements {
 		if _, err := tx.Exec(ctx, statement, id); err != nil {
