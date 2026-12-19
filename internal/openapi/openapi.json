@@ -324,13 +324,15 @@
             "CommunicationPreferenceChange": {
                 "properties": {
                     "category": {
-                        "description": "Category is all (the master switch), club:<kind> or\nteam:<groupId>:<kind>; kind is duyuru or haber.",
+                        "description": "Category is all (the master switch), club:<kind> or\nteam:<groupId>:<kind>, kind duyuru or haber; or event:updates,\nevent:reminders or event:messages.",
                         "example": "club:duyuru",
                         "type": "string"
                     },
                     "channel": {
+                        "description": "Channel is email for all, club, team and event:messages; push for all\nand the event categories.",
                         "enum": [
-                            "email"
+                            "email",
+                            "push"
                         ],
                         "type": "string"
                     },
@@ -4580,16 +4582,32 @@
             },
             "commpref.Channel": {
                 "enum": [
-                    "email"
+                    "email",
+                    "push"
                 ],
                 "type": "string",
                 "x-enum-varnames": [
-                    "ChannelEmail"
+                    "ChannelEmail",
+                    "ChannelPush"
                 ]
             },
             "commpref.ChannelCells": {
                 "additionalProperties": {
                     "$ref": "#/components/schemas/commpref.Cell"
+                },
+                "type": "object"
+            },
+            "commpref.EventCells": {
+                "properties": {
+                    "messages": {
+                        "$ref": "#/components/schemas/commpref.ChannelCells"
+                    },
+                    "reminders": {
+                        "$ref": "#/components/schemas/commpref.ChannelCells"
+                    },
+                    "updates": {
+                        "$ref": "#/components/schemas/commpref.ChannelCells"
+                    }
                 },
                 "type": "object"
             },
@@ -4665,7 +4683,7 @@
             "commpref.Screen": {
                 "properties": {
                     "channels": {
-                        "description": "Channels are the channels of every switch below, in order.",
+                        "description": "Channels are the channels of every News switch below, in order.",
                         "items": {
                             "$ref": "#/components/schemas/commpref.Channel"
                         },
@@ -4675,6 +4693,10 @@
                     "club": {
                         "$ref": "#/components/schemas/commpref.KindCells",
                         "description": "Club is club-wide mail."
+                    },
+                    "events": {
+                        "$ref": "#/components/schemas/commpref.EventCells",
+                        "description": "Events are the notifications of the person's Events; not News, so\ntheir channels are their own, not Channels."
                     },
                     "followable": {
                         "description": "Followable are the publicly listed teams outside both lists.",
@@ -4694,10 +4716,10 @@
                     },
                     "master": {
                         "$ref": "#/components/schemas/commpref.ChannelCells",
-                        "description": "Master is each channel's master switch (\"all\")."
+                        "description": "Master is each channel's master switch (\"all\"): email's is for the\nNews below, push's for every notification on the phone."
                     },
                     "partial": {
-                        "description": "Partial marks the answer to a tracking-only PUT while Keycloak did\nnot answer: only tracking is read, the rest is empty; read the screen\nagain.",
+                        "description": "Partial marks the answer to a PUT that needed no team tree (tracking,\nEvent notifications) while Keycloak did not answer: push's master\nswitch, events and tracking are read, the rest is empty; read the\nscreen again.",
                         "type": "boolean"
                     },
                     "teams": {
@@ -47420,7 +47442,7 @@
         },
         "/users/me/communication-preferences": {
             "get": {
-                "description": "Hesap Merkezi'nin \"İletişim tercihleri\" ekranı: her kanalın ana anahtarı, kulüp geneli ve kişinin ekipleri (alt ekipler dahil) için duyuru ve haber anahtarları, takip ettiği öteki ekipler ve takip edilebilecek herkese açık ekipler. Her anahtar kanal başına verilir (bugün yalnız email). Ekip adları Keycloak'tan okunur; okunamazsa 503 (communication_preference_teams_unavailable, Retry-After). Servis hesabı 403 alır.",
+                "description": "Hesap Merkezi'nin \"İletişim tercihleri\" ekranı: her kanalın ana anahtarı, kulüp geneli ve kişinin ekipleri (alt ekipler dahil) için duyuru ve haber anahtarları, takip ettiği öteki ekipler ve takip edilebilecek herkese açık ekipler. Bunların her anahtarı channels'taki kanallar için verilir (bugün yalnız email). events etkinlik bildirimlerinin anahtarlarıdır: updates (bilet, değişiklik, iptal, görev) ve reminders (hatırlatma, geri bildirim) yalnız push, messages (düzenleyicinin mesajı) email ve push; hepsi kişi kapatana kadar açık. master.push telefona giden bütün bildirimleri kapatır; master.email yalnız duyuru ve haberi kapatır, etkinlik bildirimlerine dokunmaz. Ekip adları Keycloak'tan okunur; okunamazsa 503 (communication_preference_teams_unavailable, Retry-After). Servis hesabı 403 alır.",
                 "operationId": "getOwnCommunicationPreferences",
                 "responses": {
                     "200": {
@@ -47475,7 +47497,7 @@
                 ]
             },
             "put": {
-                "description": "Girişli kişinin anahtarlarını değiştirir ve yeni ekranı döner. items: kategori (all, club:<tür>, team:<grupId>:<tür>; tür duyuru ya da haber), kanal (email) ve enabled true, false ya da null (seçimi unut: anahtar üstteki ekipten ya da varsayılandan alır). En çok 200 değişiklik. tracking eski açılma ve tıklama takibi anahtarı: true ya da false olmalı, sonra yok sayılır (eski Hesap Merkezi için). İkisinden biri olmalı; bilinmeyen alan 400. Ekibi takip etmek (kişinin içinde olmadığı ekip) yalnız Üyelere açık. Silinmekte ya da silinmiş hesap 403. Servis hesabı 403 alır.",
+                "description": "Girişli kişinin anahtarlarını değiştirir ve yeni ekranı döner. items: kategori (all, club:<tür>, team:<grupId>:<tür>; tür duyuru ya da haber; ya da event:updates, event:reminders, event:messages), kanal (all, club, team ve event:messages için email; all ve event kategorileri için push; başka birleşim 400) ve enabled true, false ya da null (seçimi unut: anahtar üstteki ekipten ya da varsayılandan alır). En çok 200 değişiklik. tracking eski açılma ve tıklama takibi anahtarı: true ya da false olmalı, sonra yok sayılır (eski Hesap Merkezi için). İkisinden biri olmalı; bilinmeyen alan 400. Yalnız etkinlik bildirimleri ve push değişiyorsa ekipler okunamasa da yazılır; yanıt o zaman partial: true ile gelir ve ekip ve duyuru anahtarları boştur. Ekibi takip etmek (kişinin içinde olmadığı ekip) yalnız Üyelere açık. Silinmekte ya da silinmiş hesap 403. Servis hesabı 403 alır.",
                 "operationId": "updateOwnCommunicationPreferences",
                 "requestBody": {
                     "content": {

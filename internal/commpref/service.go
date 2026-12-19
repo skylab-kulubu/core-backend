@@ -172,12 +172,16 @@ type TeamRef struct {
 
 // Screen is the Account center's "İletişim tercihleri" model. Every
 // switch is given per channel, so the screen can show categories times
-// channels; today e-mail is the only channel.
+// channels; today e-mail is the only channel of News.
 type Screen struct {
-	// Channels are the channels of every switch below, in order.
+	// Channels are the channels of every News switch below, in order.
 	Channels []Channel `json:"channels"`
-	// Master is each channel's master switch ("all").
+	// Master is each channel's master switch ("all"): email's is for the
+	// News below, push's for every notification on the phone.
 	Master ChannelCells `json:"master"`
+	// Events are the notifications of the person's Events; not News, so
+	// their channels are their own, not Channels.
+	Events EventCells `json:"events"`
 	// Club is club-wide mail.
 	Club KindCells `json:"club"`
 	// Teams are the person's teams, as trees from their top teams, every
@@ -192,9 +196,10 @@ type Screen struct {
 	// channel, no category of the lists above. Kept for one release after
 	// B9 for an older Account center.
 	Tracking TrackingState `json:"tracking"`
-	// Partial marks the answer to a tracking-only PUT while Keycloak did
-	// not answer: only tracking is read, the rest is empty; read the screen
-	// again.
+	// Partial marks the answer to a PUT that needed no team tree (tracking,
+	// Event notifications) while Keycloak did not answer: push's master
+	// switch, events and tracking are read, the rest is empty; read the
+	// screen again.
 	Partial bool `json:"partial,omitempty"`
 }
 
@@ -252,6 +257,8 @@ func screen(tree *Tree, m Membership, settings []Setting) Screen {
 		return KindCells{Duyuru: cells(duyuru), Haber: cells(haber)}
 	}
 	out.Master = cells(Master())
+	out.Master[ChannelPush] = pushMaster(settings)
+	out.Events = eventCells(settings)
 	out.Club = kinds(Category{Scope: ScopeClub})
 	var row func(id string) TeamRow
 	row = func(id string) TeamRow {
@@ -352,6 +359,8 @@ func (s *Service) Update(ctx context.Context, person uuid.UUID, changes []Change
 	}
 	seen := map[key]bool{}
 	news := make([]Change, 0, len(changes))
+	// teams is whether a change needs the team tree: every News switch does.
+	teams := false
 	for _, change := range changes {
 		k := key{change.Channel, change.Category}
 		if change.Category == Tracking() {
@@ -361,21 +370,30 @@ func (s *Service) Update(ctx context.Context, person uuid.UUID, changes []Change
 			seen[k] = true
 			continue
 		}
-		if !change.Channel.valid() || !change.Category.Valid() || seen[k] {
+		event := eventSwitch(change.Channel, change.Category)
+		if (!event && (!change.Channel.valid() || !change.Category.Valid())) || seen[k] {
 			return Screen{}, ErrInvalid
 		}
+		teams = teams || !event
 		seen[k] = true
 		news = append(news, change)
 	}
-	// MaxChanges bounds the News items; the old tracking switch comes on
+	// MaxChanges bounds the items; the old tracking switch comes on
 	// top.
 	if len(news) > MaxChanges {
 		return Screen{}, ErrInvalid
 	}
-	if len(news) == 0 {
-		return s.trackingOnly(ctx, person)
-	}
 	changes = news
+	if !teams {
+		// The old tracking switch alone (B9, nothing to write) and the Event
+		// notifications, anybody's: no Keycloak read decides them.
+		if len(changes) > 0 {
+			if err := s.store.Apply(ctx, person, changes, SourceAccountCenter, s.now().UTC()); err != nil {
+				return Screen{}, err
+			}
+		}
+		return s.readOrPartial(ctx, person)
+	}
 	tree, err := s.tree(ctx)
 	if err != nil {
 		return Screen{}, err
@@ -413,31 +431,14 @@ func (s *Service) Update(ctx context.Context, person uuid.UUID, changes []Change
 	return s.screen(tree, m, settings), nil
 }
 
-// trackingOnly answers a PUT of the old tracking switch alone (B9): nothing
-// is written; the screen is read as GET reads it. While Keycloak does not
-// answer, the screen is answered partial, as it was before B9, so an older
-// Account center still gets 200.
-func (s *Service) trackingOnly(ctx context.Context, person uuid.UUID) (Screen, error) {
-	settings, err := s.store.List(ctx, person)
-	if err != nil {
-		return Screen{}, err
-	}
-	tree, err := s.tree(ctx)
-	if err == nil {
-		var groups []identity.Group
-		if groups, err = s.dir.GroupsForUser(ctx, person); err == nil {
-			return s.screen(tree, tree.Membership(identity.GroupPaths(groups)), settings), nil
-		}
-	}
-	return partialScreen(s.TrackingMode()), nil
-}
-
-// partialScreen is the answer to a tracking-only PUT while Keycloak did not
-// answer: the tracking field, no team and no News switch.
-func partialScreen(mode TrackingMode) Screen {
+// partialScreen is the answer to a PUT that needed no team tree while
+// Keycloak did not answer: the tracking field and the Event notifications
+// with push's master switch, no team and no News switch.
+func partialScreen(mode TrackingMode, settings []Setting) Screen {
 	return Screen{
 		Channels:   slices.Clone(Channels),
-		Master:     ChannelCells{},
+		Master:     ChannelCells{ChannelPush: pushMaster(settings)},
+		Events:     eventCells(settings),
 		Club:       KindCells{Duyuru: ChannelCells{}, Haber: ChannelCells{}},
 		Teams:      []TeamRow{},
 		Following:  []TeamRow{},

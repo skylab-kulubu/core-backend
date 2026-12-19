@@ -127,13 +127,13 @@ func TestCommunicationPreferencesTableKeepsOneRowPerCategory(t *testing.T) {
 			t.Fatalf("%v accepted", bad)
 		}
 	}
-	// The channel defaults to e-mail, the only one today; a channel that
-	// has not shipped is refused until its CHECK widens.
+	// The channel defaults to e-mail; a channel that has not shipped is
+	// refused until its CHECK widens.
 	var channel string
 	if err := pool.QueryRow(ctx, `SELECT channel FROM communication_preferences WHERE user_id = $1 AND scope = 'all'`, person).Scan(&channel); err != nil || channel != "email" {
 		t.Fatalf("channel = %q %v", channel, err)
 	}
-	for _, other := range []string{"push", "inbox", "sms", ""} {
+	for _, other := range []string{"inbox", "sms", ""} {
 		if _, err := pool.Exec(ctx, `INSERT INTO communication_preferences (user_id, channel, scope, enabled, source) VALUES ($1, $2, 'all', false, 'admin')`, uuid.New(), other); err == nil ||
 			!strings.Contains(err.Error(), "communication_preferences_channel_check") {
 			t.Fatalf("channel %q: %v", other, err)
