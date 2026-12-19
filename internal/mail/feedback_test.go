@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/google/uuid"
@@ -71,7 +72,7 @@ func TestSkyNotifyFeedbackNotifiesAMember(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 	}))
 	t.Cleanup(srv.Close)
-	sky := &SkyNotify{BaseURL: srv.URL, FeedbackReminderTemplateKey: DefaultFeedbackReminderTemplateKey, FeedbackNotification: true, Tokens: StaticToken("tok"), HTTP: srv.Client()}
+	sky := &SkyNotify{BaseURL: srv.URL, FeedbackReminderTemplateKey: DefaultFeedbackReminderTemplateKey, FeedbackNotification: true, Tokens: StaticToken("tok"), HTTP: srv.Client(), EventChannels: allEventChannels}
 	sub, eventID := uuid.New(), uuid.New()
 	items := []FeedbackItem{{Title: "Açılış", URL: "https://forms.yildizskylab.com/x?davet=a"}}
 
@@ -88,7 +89,7 @@ func TestSkyNotifyFeedbackNotifiesAMember(t *testing.T) {
 		t.Fatalf("recipients %v", got.body["recipients"])
 	}
 	r := recipients[0].(map[string]any)
-	if r["sub"] != sub.String() || r["email"] != "ada@example.test" || r["name"] != "Ada Lovelace" || r["allowed_channels"] != nil {
+	if r["sub"] != sub.String() || r["email"] != "ada@example.test" || r["name"] != "Ada Lovelace" || !reflect.DeepEqual(r["allowed_channels"], []any{"email", "push"}) {
 		t.Fatalf("recipient %v", r)
 	}
 	vars, _ := got.body["variables"].(map[string]any)

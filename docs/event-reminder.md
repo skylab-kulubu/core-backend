@@ -22,11 +22,9 @@ SkyNotify's Notification type `event.reminder` says. It is off until
 | core down at 18:00 | planned on its first pass after, until 3 hours before the start; later, not at all |
 | A row not sent by the Event's own day (00:00 Istanbul) | given up: the mail says "Yarın" |
 
-This is a transactional mail about the holder's own Ticket, not an
-announcement: the type is required (no preferences, no consent, no
-unsubscribe link) and rides SkyNotify's `system` lane, so it
-leaves from the transactional mailbox. Luma lets people turn its reminder
-off; this is a deviation.
+This required e-mail concerns the holder's own Ticket. It goes through
+SkyNotify's `system` lane from the transactional mailbox, without an
+unsubscribe link. The holder can turn off push reminders.
 
 Istanbul keeps UTC+3 all year; the day is read from `Europe/Istanbul` all the
 same.
@@ -62,15 +60,16 @@ pass (every 15 s, every replica)
   Idempotency-Key: core:event.reminder:<eventId>:<startsUnix>:<ticketId>
 
   {"type": "event.reminder",
-   "recipients": [{"sub": "<ownerId>"}],
+   "recipients": [{"sub": "<ownerId>", "allowed_channels": ["email", "push"]}],
    "variables": {"EventId": "…", "EventName": "…", "StartsAt": "25.11.2026 10:00", "Venue": "…",
                  "OwnerTeam": "…", "TicketUrl": "…", "TicketQrUrl": "…", "TicketCode": "…", "MapUrl": "…"},
    "source": {"kind": "event", "ref": "<eventId>"},
    "expires_at": "<the Event's end>"}
   ```
 
-  The key names the type `event.reminder` whatever template key is set. The
-  type is required, so no `allowed_channels`.
+  The key names the type `event.reminder` whatever template key is set.
+  E-mail is required. [`event:reminders`](communication-preferences.md#event-notifications)
+  determines whether the list includes `push`.
 - A guest gets the template alone, by address: `POST /v1/mail_tasks/single`
   with `template_key` = `SKYNOTIFY_EVENT_REMINDER_TEMPLATE_KEY`, the same
   variables and the guest's name. No inbox item.
@@ -99,11 +98,12 @@ holds more than ~7,000 active Tickets.
 
 ## Retries
 
-- A member's key is the same on every try: a retry after a lost answer is
-  SkyNotify's `Idempotent-Replayed`.
+- A member's key stays the same. SkyNotify replays its answer for the same
+  body. A changed preference can yield `422 notification.idempotency_key_reused`,
+  which counts as sent.
 - A guest's mail has no key. When it went out and no answer came, SkyNotify may
   have taken it: counted as uncertain and not tried again.
-- `400` and `422` are permanent (refused), except
+- Other `400` and `422` responses are permanent refusals except
   `notification.type_unknown` (the type not seeded yet). That, and anything
   else (SkyNotify down, `401`, `403`, `409`, `404`), keeps the row, tried again
   30 seconds later, doubling to 30 minutes, until the Event's day begins;

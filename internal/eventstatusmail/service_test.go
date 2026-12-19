@@ -484,6 +484,11 @@ func TestSkyNotifysAnswersToANotification(t *testing.T) {
 	if report := e.pass(t); report.Retried != 1 || report.Rejected != 0 {
 		t.Fatalf("unknown type %+v", report)
 	}
+	e.mail.fail["ada@example.com"] = &mail.SendError{Status: 500, Code: "notification.idempotency_key_reused"}
+	e.shift += time.Hour
+	if report := e.pass(t); report.Retried != 1 || report.Sent != 0 {
+		t.Fatalf("a server failure is not a receipt: %+v", report)
+	}
 	e.mail.fail["ada@example.com"] = &mail.SendError{Status: 422, Code: "notification.idempotency_key_reused"}
 	e.shift += time.Hour
 	if report := e.pass(t); report.Mails != 1 || report.Sent != 1 || report.Rejected != 0 {
