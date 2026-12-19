@@ -224,7 +224,6 @@
                 "type": "object"
             },
             "CapabilityFeatures": {
-                "description": "Features are what core sends now whatever an Event asks for\n(capabilityFeatures).",
                 "properties": {
                     "attendanceRecordedMail": {
                         "type": "boolean"
@@ -291,13 +290,13 @@
                         "type": "string"
                     },
                     "storeUrl": {
-                        "$ref": "#/components/schemas/ClientStoreURLs"
+                        "$ref": "#/components/schemas/ClientStoreURLs",
+                        "description": "StoreURL: both stores' addresses, the platform's to open; null for a\nstore the app is not in yet."
                     }
                 },
                 "type": "object"
             },
             "ClientStoreURLs": {
-                "description": "StoreURL: both stores' addresses, the platform's to open; null for a\nstore the app is not in yet.",
                 "properties": {
                     "android": {
                         "anyOf": [
@@ -1088,7 +1087,8 @@
                         "type": "string"
                     },
                     "entryMode": {
-                        "$ref": "#/components/schemas/event.EntryMode"
+                        "$ref": "#/components/schemas/event.EntryMode",
+                        "description": "EntryMode on create: per_session, venue, or none for automatic\n(docs/venue-entry.md)."
                     },
                     "externalRegistrationUrl": {
                         "description": "ExternalRegistrationURL on create: an https address, none for none\n(docs/attendee-import.md).",
@@ -2034,7 +2034,8 @@
                         "uniqueItems": false
                     },
                     "features": {
-                        "$ref": "#/components/schemas/CapabilityFeatures"
+                        "$ref": "#/components/schemas/CapabilityFeatures",
+                        "description": "Features are what core sends now whatever an Event asks for\n(capabilityFeatures)."
                     },
                     "managedTeams": {
                         "description": "ManagedTeams are the Teams the caller is a Leader of, read from\nKeycloak's current membership with core's service account\n(docs/team-delegation.md), in path order. A hint for the admin\npanel's \"Ekiplerim\" menu: core decides every request. Empty with\nteam delegation off, and when Keycloak cannot be read.",
@@ -2045,13 +2046,16 @@
                         "uniqueItems": false
                     },
                     "news": {
-                        "$ref": "#/components/schemas/news.Capabilities"
+                        "$ref": "#/components/schemas/news.Capabilities",
+                        "description": "News is the News switch, the Teams whose News the caller writes and\nreviews, whether they approve and manage, and the surfaces they may\ntarget (docs/news-workflow.md): the panel's News menu. A hint: every\nrequest is decided again."
                     },
                     "noOwnerTeam": {
-                        "$ref": "#/components/schemas/authz.ScopeCapabilities"
+                        "$ref": "#/components/schemas/authz.ScopeCapabilities",
+                        "description": "NoOwnerTeam are the decisions for a record without an Owner team."
                     },
                     "otherTeams": {
-                        "$ref": "#/components/schemas/authz.ScopeCapabilities"
+                        "$ref": "#/components/schemas/authz.ScopeCapabilities",
+                        "description": "OtherTeams are the decisions for a record of an Owner team the caller\nis in no Group of."
                     },
                     "permissions": {
                         "description": "Permissions are the roles of the contract (PermissionRoles) the\ncaller holds as the role mode reads them, in the contract's order. In\nthe groups mode a Privileged member holds them all.",
@@ -2070,7 +2074,8 @@
                         "uniqueItems": false
                     },
                     "workspace": {
-                        "$ref": "#/components/schemas/workspace.Capabilities"
+                        "$ref": "#/components/schemas/workspace.Capabilities",
+                        "description": "Workspace is the team workspace's switch, the caller's workspaces\nwith their role, and whether they see the club overview\n(docs/team-workspace.md): the panel's \"İşlerim\" and \"Ekibim\"\nmenu. A hint: every request is decided again."
                     }
                 },
                 "type": "object"
@@ -2207,7 +2212,8 @@
                             {
                                 "type": "null"
                             }
-                        ]
+                        ],
+                        "description": "ProfilePicture is the person's picture in core, null when they have\nnone or have no core record (openapi.nullableProperties)."
                     }
                 },
                 "required": [
@@ -2219,7 +2225,8 @@
             "NewsApproveRequest": {
                 "properties": {
                     "email": {
-                        "$ref": "#/components/schemas/news.EmailDecision"
+                        "$ref": "#/components/schemas/news.EmailDecision",
+                        "description": "Email: approved false takes the version's e-mail request off."
                     },
                     "featuredUntil": {
                         "description": "FeaturedUntil replaces the version's; left out, the version's;\nnull, not featured.",
@@ -2257,7 +2264,8 @@
                         "uniqueItems": false
                     },
                     "classification": {
-                        "$ref": "#/components/schemas/news.Change"
+                        "$ref": "#/components/schemas/news.Change",
+                        "description": "Change sorts the fields readers see that a change between them\nnarrows (restrictive) and widens (expansive)."
                     },
                     "from": {
                         "type": "integer"
@@ -2660,7 +2668,8 @@
                         "type": "integer"
                     },
                     "status": {
-                        "$ref": "#/components/schemas/ticket.Status"
+                        "$ref": "#/components/schemas/ticket.Status",
+                        "description": "Status is active, waitlisted or cancelled; the empty status of a\nTicket made in memory reads as active (Active)."
                     },
                     "statusChangedAt": {
                         "type": "string"
@@ -2829,7 +2838,6 @@
                 "type": "object"
             },
             "ShellProfilePicture": {
-                "description": "ProfilePicture is the person's picture in core, null when they have\nnone or have no core record (openapi.nullableProperties).",
                 "properties": {
                     "url": {
                         "description": "URL is the picture's card size (400 px), or the picture itself when\ncore has no card size of it, on the public CDN.",
@@ -3387,7 +3395,6 @@
                 ]
             },
             "authz.ScopeCapabilities": {
-                "description": "NoOwnerTeam are the decisions for a record without an Owner team.",
                 "properties": {
                     "can": {
                         "additionalProperties": {
@@ -3583,7 +3590,6 @@
                 "type": "object"
             },
             "certificate.BackgroundPlacement": {
-                "description": "BackgroundPlacement places the background; nil (a layout written\nbefore it) prints the background as before (LegacyImagePlacement,\nLegacyPDFPlacement), and is stored as before, so the checksum of\nsuch a layout does not change.",
                 "properties": {
                     "fit": {
                         "type": "string"
@@ -3702,7 +3708,8 @@
                         "type": "string"
                     },
                     "mail": {
-                        "$ref": "#/components/schemas/certificate.MailState"
+                        "$ref": "#/components/schemas/certificate.MailState",
+                        "description": "Mail is its latest mail in the Event's list (ListByEvent), nil\nelsewhere and for a certificate issued before the queue."
                     },
                     "ownerId": {
                         "type": "string"
@@ -3746,7 +3753,8 @@
                         "type": "string"
                     },
                     "mail": {
-                        "$ref": "#/components/schemas/certificate.MailState"
+                        "$ref": "#/components/schemas/certificate.MailState",
+                        "description": "Mail is the active certificate's latest mail (docs/certificate-mail.md);\nleft out for a revoked one and one issued before the queue."
                     },
                     "revokedAt": {
                         "type": "string"
@@ -3928,7 +3936,8 @@
                         "$ref": "#/components/schemas/certificate.EventTemplateSummary"
                     },
                     "resolution": {
-                        "$ref": "#/components/schemas/certificate.ResolvedTemplate"
+                        "$ref": "#/components/schemas/certificate.ResolvedTemplate",
+                        "description": "Resolution is the template a certificate issued now takes (event\nbinding, team binding, club default); nil when none resolves."
                     }
                 },
                 "type": "object"
@@ -4060,7 +4069,8 @@
                         "type": "string"
                     },
                     "backgroundPlacement": {
-                        "$ref": "#/components/schemas/certificate.BackgroundPlacement"
+                        "$ref": "#/components/schemas/certificate.BackgroundPlacement",
+                        "description": "BackgroundPlacement places the background; nil (a layout written\nbefore it) prints the background as before (LegacyImagePlacement,\nLegacyPDFPlacement), and is stored as before, so the checksum of\nsuch a layout does not change."
                     },
                     "elements": {
                         "items": {
@@ -4093,7 +4103,6 @@
                 "type": "object"
             },
             "certificate.MailState": {
-                "description": "Mail is the active certificate's latest mail (docs/certificate-mail.md);\nleft out for a revoked one and one issued before the queue.",
                 "properties": {
                     "attempts": {
                         "type": "integer"
@@ -4187,7 +4196,6 @@
                 "type": "object"
             },
             "certificate.PublicAttendance": {
-                "description": "Attendance is the attendance the certificate was issued on, absent\nfor one issued before core kept it. It names no Session, check-in\ntime or manual issue.",
                 "properties": {
                     "attended": {
                         "type": "integer"
@@ -4204,7 +4212,8 @@
             "certificate.PublicCertificate": {
                 "properties": {
                     "attendance": {
-                        "$ref": "#/components/schemas/certificate.PublicAttendance"
+                        "$ref": "#/components/schemas/certificate.PublicAttendance",
+                        "description": "Attendance is the attendance the certificate was issued on, absent\nfor one issued before core kept it. It names no Session, check-in\ntime or manual issue."
                     },
                     "coOrganizerNames": {
                         "description": "CoOrganizerNames names the Co-organizer teams shown outside the panel\nwhen it was issued (its snapshot, docs/co-organizers.md); left out\nfor none and for a certificate issued before core kept it.",
@@ -4267,7 +4276,6 @@
                 "type": "object"
             },
             "certificate.ResolvedTemplate": {
-                "description": "Resolution is the template a certificate issued now takes (event\nbinding, team binding, club default); nil when none resolves.",
                 "properties": {
                     "source": {
                         "type": "string"
@@ -4587,11 +4595,9 @@
                 "additionalProperties": {
                     "$ref": "#/components/schemas/commpref.Cell"
                 },
-                "description": "Master is each channel's master switch (\"all\"): email's is for the\nNews below, push's for every notification on the phone.",
                 "type": "object"
             },
             "commpref.EventCells": {
-                "description": "Events are the notifications of the person's Events; not News, so\ntheir channels are their own, not Channels.",
                 "properties": {
                     "messages": {
                         "$ref": "#/components/schemas/commpref.ChannelCells"
@@ -4606,7 +4612,6 @@
                 "type": "object"
             },
             "commpref.KindCells": {
-                "description": "Club is club-wide mail.",
                 "properties": {
                     "duyuru": {
                         "$ref": "#/components/schemas/commpref.ChannelCells"
@@ -4686,10 +4691,12 @@
                         "uniqueItems": false
                     },
                     "club": {
-                        "$ref": "#/components/schemas/commpref.KindCells"
+                        "$ref": "#/components/schemas/commpref.KindCells",
+                        "description": "Club is club-wide mail."
                     },
                     "events": {
-                        "$ref": "#/components/schemas/commpref.EventCells"
+                        "$ref": "#/components/schemas/commpref.EventCells",
+                        "description": "Events are the notifications of the person's Events; not News, so\ntheir channels are their own, not Channels."
                     },
                     "followable": {
                         "description": "Followable are the publicly listed teams outside both lists.",
@@ -4708,7 +4715,8 @@
                         "uniqueItems": false
                     },
                     "master": {
-                        "$ref": "#/components/schemas/commpref.ChannelCells"
+                        "$ref": "#/components/schemas/commpref.ChannelCells",
+                        "description": "Master is each channel's master switch (\"all\"): email's is for the\nNews below, push's for every notification on the phone."
                     },
                     "partial": {
                         "description": "Partial marks the answer to a PUT that needed no team tree (tracking,\nEvent notifications) while Keycloak did not answer: push's master\nswitch, events and tracking are read, the rest is empty; read the\nscreen again.",
@@ -4723,7 +4731,8 @@
                         "uniqueItems": false
                     },
                     "tracking": {
-                        "$ref": "#/components/schemas/commpref.TrackingState"
+                        "$ref": "#/components/schemas/commpref.TrackingState",
+                        "description": "Tracking is whether the person is tracked (TrackingState): no\nchannel, no category of the lists above. Kept for one release after\nB9 for an older Account center."
                     }
                 },
                 "type": "object"
@@ -4792,7 +4801,6 @@
                 ]
             },
             "commpref.TrackingState": {
-                "description": "Tracking is whether the person is tracked (TrackingState): no\nchannel, no category of the lists above. Kept for one release after\nB9 for an older Account center.",
                 "properties": {
                     "effective": {
                         "description": "Effective is whether core lets SkyNotify track the person now; for the\nsigned-in person, the same as Enabled.",
@@ -5106,7 +5114,6 @@
                 "type": "object"
             },
             "dashboard.Club": {
-                "description": "Club counts the published Events, whoever owns them: what everyone\nmay see.",
                 "properties": {
                     "eventsByMonth": {
                         "items": {
@@ -5126,22 +5133,25 @@
                 "type": "object"
             },
             "dashboard.Compare": {
-                "description": "Compare is nil for a caller the summary covers no Event of and who\nmay not read people.",
                 "properties": {
                     "applications": {
-                        "$ref": "#/components/schemas/dashboard.Period"
+                        "$ref": "#/components/schemas/dashboard.Period",
+                        "description": "Applications are the covered Events' Tickets that came in in the\nperiod. The periods are calendar days in TimeZone: the last\nCompareDays of Home.Daily, today included, and the CompareDays before."
                     },
                     "attendees": {
-                        "$ref": "#/components/schemas/dashboard.Period"
+                        "$ref": "#/components/schemas/dashboard.Period",
+                        "description": "Attendees are the covered Events' Tickets checked in during the\nperiod, each once however often it came: the applicant list's\n\"checked in\" (TicketCounts.CheckedIn), for the period."
                     },
                     "days": {
                         "type": "integer"
                     },
                     "events": {
-                        "$ref": "#/components/schemas/dashboard.Period"
+                        "$ref": "#/components/schemas/dashboard.Period",
+                        "description": "Events are the covered published Events that started in the period."
                     },
                     "newMembers": {
-                        "$ref": "#/components/schemas/dashboard.Period"
+                        "$ref": "#/components/schemas/dashboard.Period",
+                        "description": "NewMembers are the active Members registered in the period; nil\nwhen the caller may not read people or the tree could not be read."
                     }
                 },
                 "type": "object"
@@ -5297,16 +5307,17 @@
                 "type": "object"
             },
             "dashboard.Home": {
-                "description": "Home is the panel's home page: left out when core has no HomeStore\n(development) and for a product's service account.",
                 "properties": {
                     "certificates": {
                         "$ref": "#/components/schemas/dashboard.CertificateCounts"
                     },
                     "club": {
-                        "$ref": "#/components/schemas/dashboard.Club"
+                        "$ref": "#/components/schemas/dashboard.Club",
+                        "description": "Club counts the published Events, whoever owns them: what everyone\nmay see."
                     },
                     "compare": {
-                        "$ref": "#/components/schemas/dashboard.Compare"
+                        "$ref": "#/components/schemas/dashboard.Compare",
+                        "description": "Compare is nil for a caller the summary covers no Event of and who\nmay not read people."
                     },
                     "daily": {
                         "description": "Daily, Monthly, Teams, Sessions and Certificates are the covered\nEvents' charts (home_charts.go); empty or nil when none is covered.",
@@ -5324,7 +5335,8 @@
                         "uniqueItems": false
                     },
                     "season": {
-                        "$ref": "#/components/schemas/dashboard.SeasonSummary"
+                        "$ref": "#/components/schemas/dashboard.SeasonSummary",
+                        "description": "Season is the season running now, or else the one that ended last,\nwith its published Events; nil without one."
                     },
                     "sessions": {
                         "type": "integer"
@@ -5337,7 +5349,8 @@
                         "uniqueItems": false
                     },
                     "todo": {
-                        "$ref": "#/components/schemas/dashboard.Todo"
+                        "$ref": "#/components/schemas/dashboard.Todo",
+                        "description": "Todo is nil for a caller who can act on none of its items: who may\nedit no Event, issue no certificate and handle no data subject\nrequest."
                     },
                     "week": {
                         "$ref": "#/components/schemas/dashboard.Week"
@@ -5410,7 +5423,6 @@
                 "type": "object"
             },
             "dashboard.Members": {
-                "description": "Members is nil for a caller who may not read people.",
                 "properties": {
                     "active": {
                         "type": "integer"
@@ -5468,7 +5480,6 @@
                 "type": "object"
             },
             "dashboard.Period": {
-                "description": "NewMembers are the active Members registered in the period; nil\nwhen the caller may not read people or the tree could not be read.",
                 "properties": {
                     "current": {
                         "type": "integer"
@@ -5497,7 +5508,6 @@
                 "type": "object"
             },
             "dashboard.SeasonSummary": {
-                "description": "Season is the season running now, or else the one that ended last,\nwith its published Events; nil without one.",
                 "properties": {
                     "endDate": {
                         "type": "string"
@@ -5522,7 +5532,6 @@
                 "type": "object"
             },
             "dashboard.SubjectRequestCounts": {
-                "description": "SubjectRequests is nil for a caller who may not handle data subject\nrequests.",
                 "properties": {
                     "open": {
                         "type": "integer"
@@ -5553,14 +5562,16 @@
                         "type": "string"
                     },
                     "home": {
-                        "$ref": "#/components/schemas/dashboard.Home"
+                        "$ref": "#/components/schemas/dashboard.Home",
+                        "description": "Home is the panel's home page: left out when core has no HomeStore\n(development) and for a product's service account."
                     },
                     "homeUnavailable": {
                         "description": "HomeUnavailable is true when Home could not be read; it is left out\nand the rest of the summary stands.",
                         "type": "boolean"
                     },
                     "members": {
-                        "$ref": "#/components/schemas/dashboard.Members"
+                        "$ref": "#/components/schemas/dashboard.Members",
+                        "description": "Members is nil for a caller who may not read people."
                     },
                     "membersUnavailable": {
                         "description": "MembersUnavailable is true when the caller may read people but the\ndirectory could not be read; the rest of the summary still stands.",
@@ -5610,7 +5621,6 @@
                 "type": "object"
             },
             "dashboard.Todo": {
-                "description": "Todo is nil for a caller who can act on none of its items: who may\nedit no Event, issue no certificate and handle no data subject\nrequest.",
                 "properties": {
                     "drafts": {
                         "description": "Drafts are the covered drafts the caller may edit (publish), by\nstart date, undated last.",
@@ -5637,7 +5647,8 @@
                         "uniqueItems": false
                     },
                     "subjectRequests": {
-                        "$ref": "#/components/schemas/dashboard.SubjectRequestCounts"
+                        "$ref": "#/components/schemas/dashboard.SubjectRequestCounts",
+                        "description": "SubjectRequests is nil for a caller who may not handle data subject\nrequests."
                     }
                 },
                 "type": "object"
@@ -5889,7 +5900,6 @@
                 "type": "object"
             },
             "event.EntryMode": {
-                "description": "EntryMode on create: per_session, venue, or none for automatic\n(docs/venue-entry.md).",
                 "enum": [
                     "per_session",
                     "venue"
@@ -6019,7 +6029,8 @@
                         "type": "string"
                     },
                     "entryMode": {
-                        "$ref": "#/components/schemas/event.EntryMode"
+                        "$ref": "#/components/schemas/event.EntryMode",
+                        "description": "EntryMode is what a door scan writes (docs/venue-entry.md):\nper_session, venue, or nil for automatic. EffectiveEntryMode is the\nmode the door works in now, which the store derives from it and from\nwhether the Event has a live Session; a write never sets it."
                     },
                     "externalRegistrationUrl": {
                         "description": "ExternalRegistrationURL is where people register when the Event's\nsign-up runs on another product's form (Microsoft Forms and the\nlike): an https address, left out for none. Anyone who sees the Event\nsees it, for a \"Kayıt ol\" that opens it (docs/attendee-import.md).",
@@ -6042,7 +6053,8 @@
                         "type": "string"
                     },
                     "feedbackMode": {
-                        "$ref": "#/components/schemas/event.FeedbackMode"
+                        "$ref": "#/components/schemas/event.FeedbackMode",
+                        "description": "FeedbackMode is where the Event asks for feedback; FeedbackFormURL\nand FeedbackFormAlias are its feedback form and the short link alias\nit gives it, a form whose answers write no Ticket; FeedbackAutoSend\nmails the form when the Event ends (etkinlik geri bildirim formu,\nticket 02; docs/event-feedback.md)."
                     },
                     "fileCount": {
                         "type": "integer"
@@ -6156,7 +6168,8 @@
                         "type": "string"
                     },
                     "status": {
-                        "$ref": "#/components/schemas/event.Status"
+                        "$ref": "#/components/schemas/event.Status",
+                        "description": "Status is the stored status; only the status endpoints change it."
                     },
                     "theme": {
                         "description": "Theme is the key of the Event's theme (docs/event-theme.md): the look\nof its PDF ticket, its participants' mails and its ticket page; nil\nfor Kurumsal, and for a key the catalogue no longer has. A write takes\na key of the catalogue (ErrThemeUnknown otherwise); nil, \"\" or\n\"kurumsal\" is Kurumsal. TicketAccentColor is the ticket page's colour\nit gives, #RRGGBB in capitals, nil for none. Anyone who sees the\nEvent sees both.",
@@ -6186,7 +6199,8 @@
                         "uniqueItems": false
                     },
                     "viewer": {
-                        "$ref": "#/components/schemas/event.Viewer"
+                        "$ref": "#/components/schemas/event.Viewer",
+                        "description": "Viewer is what the signed-in caller may do on the Event (ProjectFor\nanswers it); left out for who is signed out."
                     },
                     "waitlistCount": {
                         "type": "integer"
@@ -6213,7 +6227,6 @@
                 "type": "object"
             },
             "event.FeedbackMode": {
-                "description": "FeedbackMode is where the Event asks for feedback; FeedbackFormURL\nand FeedbackFormAlias are its feedback form and the short link alias\nit gives it, a form whose answers write no Ticket; FeedbackAutoSend\nmails the form when the Event ends (etkinlik geri bildirim formu,\nticket 02; docs/event-feedback.md).",
                 "enum": [
                     "event",
                     "per_session",
@@ -6245,7 +6258,6 @@
                 "type": "object"
             },
             "event.Management": {
-                "description": "OwnerRule is who of the Owner team edits the Event: leaders, or\nmembers for an Owner team whose rule opens editing to them.",
                 "enum": [
                     "leaders",
                     "members"
@@ -6267,16 +6279,19 @@
                         "type": "string"
                     },
                     "poster": {
-                        "$ref": "#/components/schemas/event.Poster"
+                        "$ref": "#/components/schemas/event.Poster",
+                        "description": "Poster is a video's poster image: the one its organizers uploaded\n(media redesign ticket 24) while it can be served, else the frame core\ntook of the video (ticket 25) while that can be served. A file has\nnone, and neither has a video without either."
                     },
                     "scanResult": {
-                        "$ref": "#/components/schemas/media.ScanResult"
+                        "$ref": "#/components/schemas/media.ScanResult",
+                        "description": "ScanResult is why the malware scan rejected it: only on a rejected\nitem, which only the Event's organizers see."
                     },
                     "size": {
                         "type": "integer"
                     },
                     "status": {
-                        "$ref": "#/components/schemas/media.Status"
+                        "$ref": "#/components/schemas/media.Status",
+                        "description": "Status is the Media's: attached once it can be served, scanning while\nits malware scan runs, rejected once the scan rejected it."
                     },
                     "type": {
                         "type": "string"
@@ -6329,7 +6344,8 @@
                         "type": "boolean"
                     },
                     "ownerRule": {
-                        "$ref": "#/components/schemas/event.Management"
+                        "$ref": "#/components/schemas/event.Management",
+                        "description": "OwnerRule is who of the Owner team edits the Event: leaders, or\nmembers for an Owner team whose rule opens editing to them."
                     },
                     "ownerTeam": {
                         "type": "string"
@@ -6375,7 +6391,6 @@
                 "type": "object"
             },
             "event.Poster": {
-                "description": "Poster is a video's poster image: the one its organizers uploaded\n(media redesign ticket 24) while it can be served, else the frame core\ntook of the video (ticket 25) while that can be served. A file has\nnone, and neither has a video without either.",
                 "properties": {
                     "id": {
                         "type": "string"
@@ -6442,7 +6457,8 @@
                         "type": "string"
                     },
                     "effectiveEntryMode": {
-                        "$ref": "#/components/schemas/event.EntryMode"
+                        "$ref": "#/components/schemas/event.EntryMode",
+                        "description": "EffectiveEntryMode is the mode the door works in (Event's): the door\napps open the day's \"Alana giriş\" screen on venue."
                     },
                     "endDate": {
                         "type": "string"
@@ -6547,7 +6563,6 @@
                 "type": "object"
             },
             "event.Status": {
-                "description": "Status is the stored status; only the status endpoints change it.",
                 "enum": [
                     "draft",
                     "published",
@@ -6561,7 +6576,6 @@
                 ]
             },
             "event.Viewer": {
-                "description": "Viewer is what the signed-in caller may do on the Event (ProjectFor\nanswers it); left out for who is signed out.",
                 "properties": {
                     "can": {
                         "additionalProperties": {
@@ -6834,7 +6848,6 @@
                 "type": "object"
             },
             "githubactivity.PrivateTotals": {
-                "description": "PrivateRepositories is left out while fewer than two private\nrepositories are active: one alone would be its own figures.",
                 "properties": {
                     "active": {
                         "type": "integer"
@@ -6912,7 +6925,8 @@
                         "type": "integer"
                     },
                     "privateRepositories": {
-                        "$ref": "#/components/schemas/githubactivity.PrivateTotals"
+                        "$ref": "#/components/schemas/githubactivity.PrivateTotals",
+                        "description": "PrivateRepositories is left out while fewer than two private\nrepositories are active: one alone would be its own figures."
                     }
                 },
                 "type": "object"
@@ -6963,7 +6977,8 @@
                         "$ref": "#/components/schemas/identity.AccountLockout"
                     },
                     "logins": {
-                        "$ref": "#/components/schemas/identity.AccountLogins"
+                        "$ref": "#/components/schemas/identity.AccountLogins",
+                        "description": "Logins is nil when the sign-in events cannot be read."
                     },
                     "requiredActions": {
                         "items": {
@@ -7058,7 +7073,6 @@
                 "type": "object"
             },
             "identity.AccountLogins": {
-                "description": "Logins is nil when the sign-in events cannot be read.",
                 "properties": {
                     "events": {
                         "items": {
@@ -7092,7 +7106,6 @@
                 "type": "object"
             },
             "identity.AppActor": {
-                "description": "AssignedBy and AssignedAt are the last app.assign row that ended ok,\nwhen no later app.unassign did; nil without one (made before the\npanel, or in Keycloak's console) or for a caller who does not read\nthe audit record (AppAssignments.AuditVisible).",
                 "properties": {
                     "id": {
                         "type": "string"
@@ -7113,7 +7126,8 @@
                         "type": "string"
                     },
                     "assignedBy": {
-                        "$ref": "#/components/schemas/identity.AppActor"
+                        "$ref": "#/components/schemas/identity.AppActor",
+                        "description": "AssignedBy and AssignedAt are the last app.assign row that ended ok,\nwhen no later app.unassign did; nil without one (made before the\npanel, or in Keycloak's console) or for a caller who does not read\nthe audit record (AppAssignments.AuditVisible)."
                     },
                     "email": {
                         "type": "string"
@@ -7330,7 +7344,8 @@
                         "type": "string"
                     },
                     "group": {
-                        "$ref": "#/components/schemas/identity.AuditGroup"
+                        "$ref": "#/components/schemas/identity.AuditGroup",
+                        "description": "Group is nil for an app row about a person."
                     },
                     "id": {
                         "type": "string"
@@ -7342,10 +7357,12 @@
                         "type": "string"
                     },
                     "successor": {
-                        "$ref": "#/components/schemas/identity.AuditPerson"
+                        "$ref": "#/components/schemas/identity.AuditPerson",
+                        "description": "Successor is who a membership.term.handover handed the term to\n(after.successorId, named); nil on every other row."
                     },
                     "target": {
-                        "$ref": "#/components/schemas/identity.AuditPerson"
+                        "$ref": "#/components/schemas/identity.AuditPerson",
+                        "description": "Target is the person of a member, leader, term or app row."
                     },
                     "via": {
                         "description": "Via is how the change came (invitation, access_request,\naccess_review); absent for a direct change.",
@@ -7355,7 +7372,6 @@
                 "type": "object"
             },
             "identity.AuditGroup": {
-                "description": "Group is nil for an app row about a person.",
                 "properties": {
                     "currentPath": {
                         "type": "string"
@@ -7370,7 +7386,6 @@
                 "type": "object"
             },
             "identity.AuditPerson": {
-                "description": "Successor is who a membership.term.handover handed the term to\n(after.successorId, named); nil on every other row.",
                 "properties": {
                     "displayName": {
                         "type": "string"
@@ -7429,7 +7444,8 @@
                         "type": "string"
                     },
                     "status": {
-                        "$ref": "#/components/schemas/user.ReadStatus"
+                        "$ref": "#/components/schemas/user.ReadStatus",
+                        "description": "Status and DisplayName are what the user reads (GET /v1/users/{id},\nGET /v1/users, PATCH /v1/users/{id}) answer for every person: an erased\nor deletion-pending person is answered as erasedPerson. Other answers\nleave them empty and omit them."
                     },
                     "username": {
                         "type": "string"
@@ -7497,7 +7513,8 @@
                         "type": "string"
                     },
                     "status": {
-                        "$ref": "#/components/schemas/user.ReadStatus"
+                        "$ref": "#/components/schemas/user.ReadStatus",
+                        "description": "Status and DisplayName are what the user reads (GET /v1/users/{id},\nGET /v1/users, PATCH /v1/users/{id}) answer for every person: an erased\nor deletion-pending person is answered as erasedPerson. Other answers\nleave them empty and omit them."
                     },
                     "username": {
                         "type": "string"
@@ -7776,7 +7793,8 @@
                         "type": "string"
                     },
                     "status": {
-                        "$ref": "#/components/schemas/user.ReadStatus"
+                        "$ref": "#/components/schemas/user.ReadStatus",
+                        "description": "Status and DisplayName are what the user reads (GET /v1/users/{id},\nGET /v1/users, PATCH /v1/users/{id}) answer for every person: an erased\nor deletion-pending person is answered as erasedPerson. Other answers\nleave them empty and omit them."
                     },
                     "username": {
                         "type": "string"
@@ -7921,7 +7939,8 @@
                         "type": "string"
                     },
                     "status": {
-                        "$ref": "#/components/schemas/user.ReadStatus"
+                        "$ref": "#/components/schemas/user.ReadStatus",
+                        "description": "Status and DisplayName are what the user reads (GET /v1/users/{id},\nGET /v1/users, PATCH /v1/users/{id}) answer for every person: an erased\nor deletion-pending person is answered as erasedPerson. Other answers\nleave them empty and omit them."
                     },
                     "username": {
                         "type": "string"
@@ -8017,7 +8036,8 @@
                         "type": "string"
                     },
                     "status": {
-                        "$ref": "#/components/schemas/user.ReadStatus"
+                        "$ref": "#/components/schemas/user.ReadStatus",
+                        "description": "Status and DisplayName are what the user reads (GET /v1/users/{id},\nGET /v1/users, PATCH /v1/users/{id}) answer for every person: an erased\nor deletion-pending person is answered as erasedPerson. Other answers\nleave them empty and omit them."
                     },
                     "studentCardUid": {
                         "type": "string"
@@ -8268,7 +8288,8 @@
                         "type": "string"
                     },
                     "scanResult": {
-                        "$ref": "#/components/schemas/media.ScanResult"
+                        "$ref": "#/components/schemas/media.ScanResult",
+                        "description": "ScanResult is how the malware scan ended: clean, or, on a rejected\nMedia, why it was rejected. Empty for a Media that needs no scan or\nis still waiting for it."
                     },
                     "size": {
                         "type": "integer"
@@ -8281,7 +8302,8 @@
                         "type": "object"
                     },
                     "status": {
-                        "$ref": "#/components/schemas/media.Status"
+                        "$ref": "#/components/schemas/media.Status",
+                        "description": "Status is pending until a Media attachment links the Media to a\nrecord, attached while one does, and detached once the last one is\nremoved. A Media of a purpose that needs a malware scan is scanning\nuntil its scan ends: clean, it takes the status its Media attachments\ngive it; otherwise it is rejected, and its object is deleted. Archive\nand purge are recorded apart (DeletedAt, BlobPurgedAt)."
                     },
                     "type": {
                         "type": "string"
@@ -8296,7 +8318,8 @@
                         "type": "string"
                     },
                     "visibility": {
-                        "$ref": "#/components/schemas/media.Visibility"
+                        "$ref": "#/components/schemas/media.Visibility",
+                        "description": "Visibility is where the Media's object is: the public bucket, served\nfrom the CDN, or the private bucket, encrypted, read only through a\nread link. It is fixed when the Media is stored."
                     },
                     "width": {
                         "description": "Width and Height are an image's size in pixels as shown (upright):\nafter re-encoding for a purpose that re-encodes. Zero when core does\nnot know it: not an image, uploaded without a purpose, or stored\nbefore core recorded sizes.",
@@ -8407,7 +8430,6 @@
                 ]
             },
             "media.ScanResult": {
-                "description": "ScanResult is how the malware scan ended: clean, or, on a rejected\nMedia, why it was rejected. Empty for a Media that needs no scan or\nis still waiting for it.",
                 "enum": [
                     "clean",
                     "infected",
@@ -8431,7 +8453,6 @@
                 ]
             },
             "media.Status": {
-                "description": "Status is pending until a Media attachment links the Media to a\nrecord, attached while one does, and detached once the last one is\nremoved. A Media of a purpose that needs a malware scan is scanning\nuntil its scan ends: clean, it takes the status its Media attachments\ngive it; otherwise it is rejected, and its object is deleted. Archive\nand purge are recorded apart (DeletedAt, BlobPurgedAt).",
                 "enum": [
                     "pending",
                     "attached",
@@ -8463,7 +8484,6 @@
                 "type": "object"
             },
             "media.Visibility": {
-                "description": "Visibility is where the Media's object is: the public bucket, served\nfrom the CDN, or the private bucket, encrypted, read only through a\nread link. It is fixed when the Media is stored.",
                 "enum": [
                     "public",
                     "private"
@@ -8599,7 +8619,6 @@
                 "type": "object"
             },
             "news.Capabilities": {
-                "description": "News is the News switch, the Teams whose News the caller writes and\nreviews, whether they approve and manage, and the surfaces they may\ntarget (docs/news-workflow.md): the panel's News menu. A hint: every\nrequest is decided again.",
                 "properties": {
                     "canApprove": {
                         "type": "boolean"
@@ -8638,7 +8657,6 @@
                 "type": "object"
             },
             "news.Change": {
-                "description": "Change sorts the fields readers see that a change between them\nnarrows (restrictive) and widens (expansive).",
                 "properties": {
                     "expansive": {
                         "items": {
@@ -8709,7 +8727,6 @@
                 "type": "object"
             },
             "news.Content": {
-                "description": "Terms are what it shows readers (YK's surfaces, e-mail, time and\nfeaturing in place of the content's own).",
                 "properties": {
                     "attachments": {
                         "items": {
@@ -8995,7 +9012,6 @@
                 "type": "object"
             },
             "news.EmailDecision": {
-                "description": "Email: approved false takes the version's e-mail request off.",
                 "properties": {
                     "approved": {
                         "type": "boolean"
@@ -9546,7 +9562,6 @@
                 "type": "object"
             },
             "news.Version": {
-                "description": "LastDecided is the latest version that came back (returned,\nrejected, withdrawn, dropped), with its note: on GET only.",
                 "properties": {
                     "approval": {
                         "description": "Approval is how the version may go out: ApprovalApproved (YK) or\nApprovalRestricted (a narrowing of the live version\nRestrictedFrom); empty, it may not.",
@@ -9970,7 +9985,8 @@
                         "uniqueItems": false
                     },
                     "terms": {
-                        "$ref": "#/components/schemas/news.Content"
+                        "$ref": "#/components/schemas/news.Content",
+                        "description": "Terms are what it shows readers (YK's surfaces, e-mail, time and\nfeaturing in place of the content's own)."
                     },
                     "title": {
                         "type": "string"
@@ -10002,7 +10018,8 @@
                         "type": "string"
                     },
                     "draft": {
-                        "$ref": "#/components/schemas/news.Version"
+                        "$ref": "#/components/schemas/news.Version",
+                        "description": "Draft, Pending and Live are the versions the pointers name, read\nwith the record."
                     },
                     "draftVersionId": {
                         "type": "string"
@@ -10021,7 +10038,8 @@
                         "type": "string"
                     },
                     "lastDecided": {
-                        "$ref": "#/components/schemas/news.Version"
+                        "$ref": "#/components/schemas/news.Version",
+                        "description": "LastDecided is the latest version that came back (returned,\nrejected, withdrawn, dropped), with its note: on GET only."
                     },
                     "live": {
                         "$ref": "#/components/schemas/news.Version"
@@ -10946,7 +10964,6 @@
                 ]
             },
             "teamaudit.ExportInfo": {
-                "description": "Export is a ticket.export row's download; absent on every other row.",
                 "properties": {
                     "format": {
                         "type": "string"
@@ -10967,7 +10984,6 @@
                 "type": "object"
             },
             "teamaudit.ImportCounts": {
-                "description": "Import is a ticket.import row's counts; absent on every other row.",
                 "properties": {
                     "created": {
                         "description": "Created are the Tickets written active, Waitlisted those written on\nthe waiting list (on a preview: that would be); Members of them went\nto an account holder, Guests to nobody's account.",
@@ -11018,7 +11034,6 @@
                 "type": "object"
             },
             "teamaudit.RaffleInfo": {
-                "description": "Raffle is a raffle.* row's raffle; absent on every other row.",
                 "properties": {
                     "alternates": {
                         "type": "integer"
@@ -11088,7 +11103,8 @@
                         "type": "string"
                     },
                     "export": {
-                        "$ref": "#/components/schemas/teamaudit.ExportInfo"
+                        "$ref": "#/components/schemas/teamaudit.ExportInfo",
+                        "description": "Export is a ticket.export row's download; absent on every other row."
                     },
                     "fields": {
                         "items": {
@@ -11107,7 +11123,8 @@
                         "type": "string"
                     },
                     "import": {
-                        "$ref": "#/components/schemas/teamaudit.ImportCounts"
+                        "$ref": "#/components/schemas/teamaudit.ImportCounts",
+                        "description": "Import is a ticket.import row's counts; absent on every other row."
                     },
                     "kind": {
                         "description": "Kind is the Leader group of a leader.add or leader.remove row\n(LIDERLER or KOORDINATORLER); absent on every other row.",
@@ -11145,7 +11162,8 @@
                         "type": "string"
                     },
                     "raffle": {
-                        "$ref": "#/components/schemas/teamaudit.RaffleInfo"
+                        "$ref": "#/components/schemas/teamaudit.RaffleInfo",
+                        "description": "Raffle is a raffle.* row's raffle; absent on every other row."
                     },
                     "reason": {
                         "type": "string"
@@ -11394,7 +11412,8 @@
                         "type": "string"
                     },
                     "status": {
-                        "$ref": "#/components/schemas/user.ReadStatus"
+                        "$ref": "#/components/schemas/user.ReadStatus",
+                        "description": "Status is the account's read status (active, deletion_pending,\ndeleted), as the Ticket owners carry it; none without a row."
                     }
                 },
                 "type": "object"
@@ -11652,7 +11671,8 @@
                         "uniqueItems": false
                     },
                     "ticketStatus": {
-                        "$ref": "#/components/schemas/ticket.Status"
+                        "$ref": "#/components/schemas/ticket.Status",
+                        "description": "TicketStatus is the Ticket already there, on an existing row."
                     },
                     "unknownSessions": {
                         "items": {
@@ -11742,7 +11762,8 @@
                         "type": "string"
                     },
                     "status": {
-                        "$ref": "#/components/schemas/user.ReadStatus"
+                        "$ref": "#/components/schemas/user.ReadStatus",
+                        "description": "Status and DisplayName are set on a ticket's owner, as the user reads\nanswer them (identity.Person): a deletion-pending owner is answered\nwith the id, the status and \"Silinmiş kullanıcı\" only."
                     }
                 },
                 "type": "object"
@@ -11765,7 +11786,6 @@
                 "type": "object"
             },
             "ticket.Status": {
-                "description": "TicketStatus is the Ticket already there, on an existing row.",
                 "enum": [
                     "active",
                     "waitlisted",
@@ -11868,7 +11888,8 @@
                         "type": "string"
                     },
                     "status": {
-                        "$ref": "#/components/schemas/ticket.Status"
+                        "$ref": "#/components/schemas/ticket.Status",
+                        "description": "Status is active, waitlisted or cancelled; the empty status of a\nTicket made in memory reads as active (Active)."
                     },
                     "statusChangedAt": {
                         "type": "string"
@@ -12142,7 +12163,6 @@
                 "type": "object"
             },
             "user.ReadStatus": {
-                "description": "Status and DisplayName are set on a ticket's owner, as the user reads\nanswer them (identity.Person): a deletion-pending owner is answered\nwith the id, the status and \"Silinmiş kullanıcı\" only.",
                 "enum": [
                     "active",
                     "deletion_pending",
@@ -12209,7 +12229,6 @@
                 "type": "object"
             },
             "workspace.Assignment": {
-                "description": "Mine is the caller's own assignment; nil without one.",
                 "properties": {
                     "canSubmit": {
                         "description": "CanSubmit is on the caller's own assignment only: whether they may\nsend a version now; SubmitRefusal then names why not, as the\nsubmission would answer (task_not_open, assignment_excused,\nassignment_accepted, submission_closed, not_in_scope).",
@@ -12519,7 +12538,6 @@
                 "type": "object"
             },
             "workspace.AttendanceStatus": {
-                "description": "Status is their row's, or pending while the meeting is not closed.",
                 "enum": [
                     "present",
                     "late",
@@ -12565,7 +12583,6 @@
                 "type": "object"
             },
             "workspace.Capabilities": {
-                "description": "Workspace is the team workspace's switch, the caller's workspaces\nwith their role, and whether they see the club overview\n(docs/team-workspace.md): the panel's \"İşlerim\" and \"Ekibim\"\nmenu. A hint: every request is decided again.",
                 "properties": {
                     "clubOverview": {
                         "type": "boolean"
@@ -12817,7 +12834,8 @@
                         "type": "string"
                     },
                     "mine": {
-                        "$ref": "#/components/schemas/workspace.MyAttendance"
+                        "$ref": "#/components/schemas/workspace.MyAttendance",
+                        "description": "Mine is the caller's own row and absence notice; nil when the caller\nis in no scope of it."
                     },
                     "occurrenceDate": {
                         "type": "string"
@@ -12874,7 +12892,6 @@
                 ]
             },
             "workspace.MyAttendance": {
-                "description": "Mine is the caller's own row and absence notice; nil when the caller\nis in no scope of it.",
                 "properties": {
                     "awaitingCode": {
                         "description": "AwaitingCode: the attendance is open and they have no row: the\n\"Yoklama kodu\" field waits for them.",
@@ -12890,7 +12907,8 @@
                         "type": "string"
                     },
                     "status": {
-                        "$ref": "#/components/schemas/workspace.AttendanceStatus"
+                        "$ref": "#/components/schemas/workspace.AttendanceStatus",
+                        "description": "Status is their row's, or pending while the meeting is not closed."
                     }
                 },
                 "type": "object"
@@ -13279,7 +13297,8 @@
                         "type": "integer"
                     },
                     "mine": {
-                        "$ref": "#/components/schemas/workspace.Assignment"
+                        "$ref": "#/components/schemas/workspace.Assignment",
+                        "description": "Mine is the caller's own assignment; nil without one."
                     },
                     "people": {
                         "items": {
@@ -13419,7 +13438,8 @@
                         "type": "string"
                     },
                     "mine": {
-                        "$ref": "#/components/schemas/workspace.MyAttendance"
+                        "$ref": "#/components/schemas/workspace.MyAttendance",
+                        "description": "Mine is the caller's own row and absence notice; nil when the caller\nis in no scope of it."
                     },
                     "occurrenceDate": {
                         "type": "string"
