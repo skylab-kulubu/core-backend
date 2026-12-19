@@ -72,6 +72,21 @@ verified application code to supply as `upstreamCode`. The response omits
 that field, the remote path and the remote body. A permission refusal by
 SkyNotify still returns 403.
 
+## Manual certificate issue
+
+`POST /v1/events/{eventId}/certificates/issue` distinguishes these request
+errors before checking the Ticket.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `invalid_id` | The path value is not a UUID. The response includes `param: "eventId"`. |
+| 400 | `invalid_body` | The body cannot be decoded, including a malformed `ticketId` UUID. |
+| 400 | `ticket_id_required` | The decoded request has no `ticketId`, a null value or the all-zero UUID. |
+
+The existing `justification_required` and `justification_too_long` codes
+still apply. A Ticket with an active certificate still returns 409 without
+a code. A draft or cancelled Event keeps its own 409 code.
+
 ## Tickets and door
 
 Apply, Guest apply, the Ticket lists, Session check-ins (desk, scan, the

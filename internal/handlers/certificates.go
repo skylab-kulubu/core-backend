@@ -248,11 +248,14 @@ func (h *CertificateHandler) Issue(c fiber.Ctx) error {
 	}
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "eventId")
 	}
 	var body issueBody
-	if err := c.Bind().Body(&body); err != nil || body.TicketID == uuid.Nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	if body.TicketID == uuid.Nil {
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "ticket_id_required")
 	}
 	created, err := h.svc.QueueManual(c.Context(), p, eventID, body.TicketID, body.Justification)
 	if err != nil {

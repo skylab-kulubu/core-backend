@@ -31,6 +31,59 @@ func (r *recCertMail) Certificate(context.Context, string, string, map[string]st
 	r.n++
 }
 
+func TestCertificateIssueProblemCodes(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	events, tickets, store := event.NewMemoryStore(), ticket.NewMemoryStore(), certificate.NewMemoryStore()
+	ev, err := events.Create(ctx, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, err := tickets.Create(ctx, ticket.Ticket{EventID: ev.ID, TicketType: ticket.Guest, GuestEmail: "guest@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(ctx, certificate.Certificate{EventID: ev.ID, TicketID: tk.ID, Serial: "ACTIVE"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	svc := certificate.NewServiceWithOptions(store, tickets, events, user.NewMemoryStore(),
+		authz.NewAuthorizer(authz.DefaultPolicy()), nil, nil, certificate.Options{Templates: store, Jobs: store})
+	h := NewCertificateHandler(svc)
+	appAs := func(ident authn.Identity) *fiber.App {
+		app := fiber.New()
+		app.Post("/v1/events/:eventId/certificates/issue", func(c fiber.Ctx) error {
+			if ident.ID != uuid.Nil {
+				c.Locals(authn.LocalsIdentity, ident)
+			}
+			return h.Issue(c)
+		})
+		return app
+	}
+	app := appAs(weblabLeader())
+	badPath := "/v1/events/bad/certificates/issue"
+	path := "/v1/events/" + ev.ID.String() + "/certificates/issue"
+	wantCode(t, "anonymous", callCoded(t, appAs(authn.Identity{}), fiber.MethodPost, badPath, "{"), fiber.StatusUnauthorized, "")
+	got := callCoded(t, app, fiber.MethodPost, badPath, "{")
+	wantCode(t, "event id", got, fiber.StatusBadRequest, "invalid_id")
+	if got.body["param"] != "eventId" {
+		t.Fatalf("param: %s", got.raw)
+	}
+	for _, body := range []string{"", "{", "[]", `{"ticketId":"wrong"}`, `{"ticketId":3}`, `{"justification":3}`} {
+		wantCode(t, body, callCoded(t, app, fiber.MethodPost, path, body), fiber.StatusBadRequest, "invalid_body")
+	}
+	for _, body := range []string{"null", `{}`, `{"ticketId":null}`, `{"ticketId":"` + uuid.Nil.String() + `"}`} {
+		wantCode(t, body, callCoded(t, app, fiber.MethodPost, path, body), fiber.StatusBadRequest, "ticket_id_required")
+	}
+	// Only an issuer learns that a valid Ticket already has a certificate.
+	body := `{"ticketId":"` + tk.ID.String() + `"}`
+	wantCode(t, "member", callCoded(t, appAs(partialMember()), fiber.MethodPost, path, body), fiber.StatusForbidden, "")
+	got = callCoded(t, app, fiber.MethodPost, path, body)
+	wantCode(t, "active certificate", got, fiber.StatusConflict, "")
+	if _, present := got.body["code"]; present {
+		t.Fatalf("expected a codeless conflict: %s", got.raw)
+	}
+}
+
 func TestCertificateHTTP_VerifyPDFAndCheckInIssue(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
