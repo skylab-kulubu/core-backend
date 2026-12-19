@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"math"
@@ -10,16 +11,37 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 )
 
-// ProblemReportHandler serves a person's own reports (docs/problem-reports.md).
-type ProblemReportHandler struct {
-	reports *problemreport.Service
+// ProblemReportTeams decides each read using the current directory.
+type ProblemReportTeams interface {
+	List(context.Context, authz.Principal, problemreport.TeamQuery) (problemreport.TeamPage, error)
+	Detail(context.Context, authz.Principal, uuid.UUID) (problemreport.TeamDetail, error)
+	CapabilitiesFor(context.Context, authz.Principal) (problemreport.Capabilities, error)
 }
 
-func NewProblemReportHandler(reports *problemreport.Service) *ProblemReportHandler {
-	return &ProblemReportHandler{reports: reports}
+// ProblemReportHandler serves personal and team reads (docs/problem-reports.md).
+type ProblemReportHandler struct {
+	reports *problemreport.Service
+	teams   ProblemReportTeams
+}
+
+func NewProblemReportHandler(reports *problemreport.Service, teams ProblemReportTeams) *ProblemReportHandler {
+	return &ProblemReportHandler{reports: reports, teams: teams}
+}
+
+// Reject non-person callers before parsing any body, path or query.
+func problemReportCaller(c fiber.Ctx) (authz.Principal, error) {
+	p, err := caller(c)
+	if err != nil {
+		return authz.Principal{}, err
+	}
+	if p.ServiceAccount || p.Product != "" || p.ID == uuid.Nil.String() {
+		return authz.Principal{}, problemreport.ErrForbidden
+	}
+	return p, nil
 }
 
 // A submission returns only a receipt. A retry can already have an answer.
@@ -35,6 +57,10 @@ func problemReportError(c fiber.Ctx, err error) error {
 	var invalid *problemreport.InvalidError
 	var limited *problemreport.RateLimitError
 	switch {
+	case errors.Is(err, fiber.ErrUnauthorized):
+		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
+	case errors.Is(err, problemreport.ErrNotFound):
+		return problemCode(c, fiber.StatusNotFound, "Not Found", "problem_report_not_found")
 	case errors.Is(err, problemreport.ErrForbidden):
 		return problemCode(c, fiber.StatusForbidden, "Forbidden", "problem_report_forbidden")
 	case errors.As(err, &invalid):
@@ -82,13 +108,9 @@ func problemReportError(c fiber.Ctx, err error) error {
 //	@Failure		503	{object}	openapi.Problem	"Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
 //	@Router			/problem-reports [post]
 func (h *ProblemReportHandler) Create(c fiber.Ctx) error {
-	p, err := caller(c)
+	p, err := problemReportCaller(c)
 	if err != nil {
-		return err
-	}
-	// Reject service accounts before parsing even a malformed body.
-	if p.ServiceAccount || p.Product != "" {
-		return problemReportError(c, problemreport.ErrForbidden)
+		return problemReportError(c, err)
 	}
 	var in problemreport.Input
 	mediaType, _, err := mime.ParseMediaType(c.Get(fiber.HeaderContentType))
@@ -120,9 +142,9 @@ func (h *ProblemReportHandler) Create(c fiber.Ctx) error {
 //	@Failure		503	{object}	openapi.Problem	"Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
 //	@Router			/problem-reports/me [get]
 func (h *ProblemReportHandler) Mine(c fiber.Ctx) error {
-	p, err := caller(c)
+	p, err := problemReportCaller(c)
 	if err != nil {
-		return err
+		return problemReportError(c, err)
 	}
 	reports, err := h.reports.Mine(c.Context(), p)
 	if err != nil {
@@ -132,4 +154,84 @@ func (h *ProblemReportHandler) Mine(c fiber.Ctx) error {
 		reports = []problemreport.Report{}
 	}
 	return c.JSON(reports)
+}
+
+// List is GET /v1/problem-reports.
+//
+//	@Summary		Yetkili olduğun uygulamalardaki sorun bildirimlerini listele
+//	@Description	Erişim her sayfada güncel ekip üyeliği ve ayarına göre denetlenir. Önce açık bildirimler, aynı durumda en yeni bildirimler gelir. Boş sonuçta items boş dizidir. Son sayfada nextCursor boş metindir. Yanıt önbelleğe alınmaz.
+//	@ID				listTeamProblemReports
+//	@Tags			Sorun bildirimleri
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			app	query	string	false	"Uygulama adı. Atlanırsa erişilebilen tüm uygulamalar"
+//	@Param			status	query	string	false	"Durum"	Enums(open,closed)
+//	@Param			cursor	query	string	false	"Önceki sayfanın nextCursor değeri"
+//	@Param			limit	query	int	false	"Sayfadaki en fazla kayıt sayısı"	minimum(1)	maximum(100)	default(50)
+//	@Success		200	{object}	problemreport.TeamPage
+//	@Failure		400	{object}	openapi.Problem	"Geçersiz süzgeç veya sayfa (problem_report_invalid, fields) ya da bilinmeyen uygulama (problem_report_app_unknown)"
+//	@Failure		401	{object}	openapi.Problem	"Oturum yok veya geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Listeye erişim yok (problem_report_forbidden)"
+//	@Failure		404	{object}	openapi.Problem	"PROBLEM_REPORTS kapalı"
+//	@Failure		500	{object}	openapi.Problem	"Beklenmeyen hata"
+//	@Failure		503	{object}	openapi.Problem	"Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
+//	@Router			/problem-reports [get]
+func (h *ProblemReportHandler) List(c fiber.Ctx) error {
+	p, err := problemReportCaller(c)
+	if err != nil {
+		return problemReportError(c, err)
+	}
+	query := problemreport.TeamQuery{App: c.Query("app"), Status: c.Query("status"), Cursor: c.Query("cursor")}
+	args := c.Request().URI().QueryArgs()
+	for _, key := range []string{"app", "status", "cursor", "limit"} {
+		if len(args.PeekMulti(key)) > 1 {
+			return problemReportError(c, &problemreport.InvalidError{Fields: []string{key}})
+		}
+	}
+	if args.Has("limit") {
+		// Only an omitted limit may use the service's zero-value default.
+		limit, err := strconv.ParseUint(c.Query("limit"), 10, 8)
+		if err != nil || limit == 0 {
+			return problemReportError(c, &problemreport.InvalidError{Fields: []string{"limit"}})
+		}
+		query.Limit = int(limit)
+	}
+	page, err := h.teams.List(c.Context(), p, query)
+	if err != nil {
+		return problemReportError(c, err)
+	}
+	return c.JSON(page)
+}
+
+// Detail is GET /v1/problem-reports/:id.
+//
+//	@Summary		Sorun bildiriminin ayrıntılarını getir
+//	@Description	Bildiren kişi kendi kaydını görür. Diğer okuyucuların erişimi kaydın uygulaması ve sahibi olan ekip üzerinden yeniden denetlenir. Yalnız bu okuyuculara reporter içinde bildirenin kimliği ve adı döner. Cevap verilmemişse answer null olur. Yanıt önbelleğe alınmaz.
+//	@ID				getProblemReport
+//	@Tags			Sorun bildirimleri
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path	string	true	"Bildirim kimliği (UUID)"
+//	@Success		200	{object}	problemreport.TeamDetail
+//	@Failure		400	{object}	openapi.Problem	"Geçersiz bildirim kimliği (problem_report_invalid, fields)"
+//	@Failure		401	{object}	openapi.Problem	"Oturum yok veya geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Bildirime erişim yok (problem_report_forbidden)"
+//	@Failure		404	{object}	openapi.Problem	"Bildirim bulunamadı (problem_report_not_found) veya PROBLEM_REPORTS kapalı"
+//	@Failure		500	{object}	openapi.Problem	"Beklenmeyen hata"
+//	@Failure		503	{object}	openapi.Problem	"Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
+//	@Router			/problem-reports/{id} [get]
+func (h *ProblemReportHandler) Detail(c fiber.Ctx) error {
+	p, err := problemReportCaller(c)
+	if err != nil {
+		return problemReportError(c, err)
+	}
+	id, ok := pathID(c, "id")
+	if !ok || id == uuid.Nil {
+		return problemReportError(c, &problemreport.InvalidError{Fields: []string{"id"}})
+	}
+	detail, err := h.teams.Detail(c.Context(), p, id)
+	if err != nil {
+		return problemReportError(c, err)
+	}
+	return c.JSON(detail)
 }

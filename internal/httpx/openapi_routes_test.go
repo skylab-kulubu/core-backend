@@ -85,6 +85,7 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	deps.Raffles = unusedRaffles{}
 	deps.TicketImages = &ticketimage.Service{}
 	deps.ProblemReports = &problemreport.Service{}
+	deps.ProblemReportTeams = &problemreport.TeamService{}
 	deps.MapRegions = &mapregion.Service{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
 	deps.SelfDeletion = unusedSelfDeletion{}

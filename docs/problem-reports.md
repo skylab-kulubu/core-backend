@@ -1,15 +1,15 @@
-# Personal problem reports
+# Problem reports
 
 `PROBLEM_REPORTS` defaults to `off`. With the switch off, Core registers
-neither route. Core validates the embedded
+no report routes. Core validates the embedded
 [app register](../config/problem-report-apps.json) at startup in both modes.
 It resolves the configured team in the current directory on submission.
 For `skyapp` this is `/UYELER/ARGE/MOBILAB`.
 
-Both routes use the signed-in person's bearer token. A service account
-gets `403`. The reporter always comes from the session. A query parameter,
-a role or a team membership cannot select another person's reports. Both
-the receipt and the list carry `Cache-Control: no-store`.
+All routes use the signed-in person's bearer token. A service account
+gets `403`. The reporter on submission and the owner of the `/me` list
+always come from the session, regardless of query parameters or roles.
+Responses carry `Cache-Control: no-store`.
 
 ## Submit a report
 
@@ -63,7 +63,7 @@ with the same key returns `409`. A missing or blank key starts a new submission.
 The limit is five new reports per person across all apps in a rolling
 24-hour window. A `429` includes the remaining wait in seconds in both
 `Retry-After` and `retryAfterSeconds`. See the
-[problem codes](problem-codes.md#personal-problem-reports).
+[problem codes](problem-codes.md#problem-reports).
 
 ## Read my reports
 
@@ -73,3 +73,41 @@ Each entry contains `id`, `app`, `kind`, `description`, `context`, `status`,
 `answer`, `createdAt` and `updatedAt`. Until a reply exists, `answer` is
 `null`. Reporter, team and responder identifiers and the key digest stay
 out of both responses.
+
+## Team access
+
+With the switch on, `GET /v1/users/me/capabilities` includes two panel
+hints in `can`. When the directory cannot be read both values are false.
+With the switch off both keys are absent.
+
+| Current membership | `problemReport.read` | `problemReport.manage` |
+|---|---|---|
+| ADMIN or YK | true | true |
+| DK, including a DK member on the owner team | true | false |
+| Eligible member of an app's owner team | true | true |
+| Other people, including reporters with personal access only | false | false |
+
+The owner team's `problemReportAccess` setting defaults to `leaders`
+(leaders and coordinators). Only `members` extends access to the whole
+team. Core rechecks the person's active account and current memberships
+on each team request. Changing the setting or removing a member takes
+effect even with an old token or cursor. Team access applies only to the
+configured app and its stored owner together. A new owner cannot inherit
+an earlier team's reports.
+
+## List and open reports
+
+`GET /v1/problem-reports` lists accessible applications together. Use
+`app` to select one, `status` for `open` or `closed` and `limit` for the
+page size (1–100, default 50). Pass the previous `nextCursor` as `cursor`.
+Send each parameter at most once. Open reports come first, followed by
+closed ones. Each group is ordered by creation time and ID descending.
+An empty page is `{"items":[],"nextCursor":""}`. An empty `nextCursor` marks
+the end. Each item has `id`, `app`, `kind`, `preview` (the first 160 characters),
+`appVersion`, `platform`, `status` and `createdAt`.
+
+`GET /v1/problem-reports/{id}` returns the fields of a personal report.
+For another person's report only authorized readers receive the detail,
+including `reporter` with just `id` and `displayName`. Reporters can still
+open their own report after a team change. Their response omits `reporter`
+even if they can also read the team list.

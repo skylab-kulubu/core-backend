@@ -229,20 +229,21 @@ Character limits count characters, not bytes. The existing
 `unknown_entrant` and `unknown_stage` (400) codes keep their meanings and
 status codes.
 
-## Personal problem reports
+## Problem reports
 
-[Submitting a report and reading one's own reports](problem-reports.md)
-require a personal bearer token. A missing or invalid token gets `401`.
+[Problem reports](problem-reports.md) require a personal bearer token.
+A missing or invalid token gets `401`.
 
 | Status | `code` | Extension | Meaning |
 |---|---|---|---|
-| 400 | `problem_report_invalid` | `fields` | Names of fields to correct. `body` covers malformed JSON, invalid types, nulls, extra or repeated fields and the wrong content type. |
+| 400 | `problem_report_invalid` | `fields` | Names of fields to correct, including an invalid `id` or list filter. `body` covers malformed JSON, invalid types, nulls, extra or repeated fields and the wrong content type. |
 | 400 | `problem_report_app_unknown` | | The app is absent from the register. |
-| 403 | `problem_report_forbidden` | | The caller cannot act as a person on this account. |
+| 403 | `problem_report_forbidden` | | The caller cannot act as a person on this account or lacks access to the selected reports. |
+| 404 | `problem_report_not_found` | | No visible report with this ID exists. With the feature off the route itself returns a plain 404 problem. |
 | 409 | `idempotency_conflict` | | The person already used this key for different content. |
 | 413 | `body_too_large` | `max` | The POST body exceeds 256 KiB. |
 | 429 | `problem_report_rate_limited` | `retryAfterSeconds` | Five submissions in the last 24 hours. The `Retry-After` header gives the same wait in seconds. |
-| 503 | `problem_report_unavailable` | | Core could not resolve the configured owner or reach the report store. |
+| 503 | `problem_report_unavailable` | | Core could not verify access, resolve the configured owner or reach the report store. |
 
 ## Tickets and door
 

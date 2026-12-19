@@ -686,11 +686,8 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
-	var personalReports *problemreport.Service
 	if !problemReports {
 		reportApps = nil
-	} else {
-		personalReports = problemreport.NewService(problemreport.NewPostgresStore(pool), reportApps)
 	}
 	// The same Groups carry the Teams' own settings (team_competition_manage).
 	az := authz.NewAuthorizer(authzPolicy, authz.WithRoleMetrics(authzRoleMetrics), authz.WithTeamTree(teamTree),
@@ -1587,6 +1584,14 @@ func main() {
 		NewsWorkflow:          newsMode == news.ModeOn,
 		ProblemReportApps:     reportApps,
 	})
+	var personalReports *problemreport.Service
+	var reportTeams handlers.ProblemReportTeams
+	if reportApps != nil {
+		store := problemreport.NewPostgresStore(pool)
+		personalReports = problemreport.NewService(store, reportApps)
+		access := problemreport.NewAuthorizer(reportApps, identityService, delegation, authzPolicy)
+		reportTeams = problemreport.NewTeamService(store, access)
+	}
 	terms.UseMemberships(identityService)
 	// Keycloak's console changes in the same record (docs/console-audit.md,
 	// KEYCLOAK_CONSOLE_AUDIT): read back from Keycloak's admin events and
@@ -1653,6 +1658,7 @@ func main() {
 		Seasons:                season.NewService(seasons, az),
 		SubjectRequests:        subjectrequest.NewService(subjectrequest.NewPostgresStore(pool), az, nil),
 		ProblemReports:         personalReports,
+		ProblemReportTeams:     reportTeams,
 		Tickets:                ticketSvc,
 		Competitors:            competitor.NewService(competitors, events, az),
 		Media:                  mediaSvc,

@@ -193,8 +193,9 @@ var nullableProperties = map[string][]string{
 	// GET /v1/client-config: a store the app is not in (docs/client-config.md).
 	"ClientStoreURLs": {"ios", "android"},
 	// A new report has no answer yet.
-	"ProblemReportReceipt": {"answer"},
-	"problemreport.Report": {"answer"},
+	"ProblemReportReceipt":     {"answer"},
+	"problemreport.TeamDetail": {"answer"},
+	"problemreport.Report":     {"answer"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,
