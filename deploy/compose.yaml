@@ -102,6 +102,8 @@ services:
       MANAGEMENT_TERMS_AUTO_REMOVE: ${MANAGEMENT_TERMS_AUTO_REMOVE:-off}
       MANAGEMENT_TERMS_WEEKLY_SUMMARY: ${MANAGEMENT_TERMS_WEEKLY_SUMMARY:-on}
       SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY: ${SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY-club.management-term}
+      # A member's Event status mail as a Notification (docs/event-cancel.md).
+      EVENT_STATUS_NOTIFICATION: ${EVENT_STATUS_NOTIFICATION:-off}
       # A member's feedback mail as a Notification (docs/event-feedback.md).
       FEEDBACK_NOTIFICATION: ${FEEDBACK_NOTIFICATION:-off}
       # The new Ticket's Notification (docs/ticket-created-notification.md).

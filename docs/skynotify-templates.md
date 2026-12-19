@@ -77,7 +77,9 @@ A sixth and a seventh, the Event status mails `core.event-cancelled` and
 Event's Ticket holders are told when the organizer asks, and told again when
 the cancellation is undone. `SKYNOTIFY_EVENT_CANCELLED_TEMPLATE_KEY` and
 `SKYNOTIFY_EVENT_REINSTATED_TEMPLATE_KEY` address them (unset: the key above;
-empty: off). See [event-cancel.md](event-cancel.md#mails).
+empty: off). A member's goes as a Notification once
+`EVENT_STATUS_NOTIFICATION=on`, so it lands in the inbox too. See
+[event-cancel.md](event-cancel.md#mails).
 
 An eighth, `event.ticket-created`, is no mail of core's own but a
 Notification ([ADR 0070](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0070-communication-is-one-service-core-says-what-and-to-whom-the-service-picks-the-channel.md)): core posts `POST /v1/notifications` with the
