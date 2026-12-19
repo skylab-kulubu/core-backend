@@ -223,7 +223,7 @@ func (s *Service) deliver(ctx context.Context, claimed event.StatusMail, report 
 		err := s.config.Mail.EventStatus(ctx, kind, IdempotencyKey(kind, claimed.ID, r.sub), to, ev.ID, mailVars, ev.EndsAt())
 		var refused *mail.SendError
 		switch {
-		case errors.As(err, &refused) && refused.KeyReused():
+		case errors.As(err, &refused) && refused.NotificationKeyReused():
 			// An earlier try went, its answer was lost and the Event's name
 			// or reason changed since: the person has it.
 		case errors.As(err, &refused) && refused.Permanent():

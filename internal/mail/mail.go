@@ -147,6 +147,9 @@ type SkyNotify struct {
 	// SkyNotify sends it by e-mail and to the inbox. Off, it goes by
 	// address alone.
 	EventStatusNotification bool
+	// EventChannels reads the channels each recipient allows for this
+	// kind of Event notification, once per attempt.
+	EventChannels func(context.Context, string, []uuid.UUID) (map[uuid.UUID][]string, error)
 	// FeedbackRequestTemplateKey and FeedbackReminderTemplateKey address
 	// the feedback mails (docs/event-feedback.md); empty turns that mail
 	// off.

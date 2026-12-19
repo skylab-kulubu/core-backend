@@ -84,13 +84,19 @@ the News ones, with their own channels.
 - No unsubscribe link, News audience or recipient question takes these
   categories or `push`.
 
-**For a send** (`commpref.Service.EventChannels`): the channels each of up to
-1000 people lets a kind reach them on, read in one query; who has no row gets
-every channel, and `email` is always there for a kind without an e-mail switch.
-It works without `COMMUNICATION_PREFERENCE_KEY`. When it cannot be read there is
-no answer: the caller tries the notification again later, it never assumes one.
-No send reads it yet, so today these switches are kept and change nothing that
-is sent.
+**On each send attempt** core reads the preferences for up to 1000 people in
+one query (`commpref.Service.EventChannels`). This works without
+`COMMUNICATION_PREFERENCE_KEY`. If the read fails, the queue tries again later.
+
+For the categories above, each recipient of `POST /v1/notifications` gets
+`allowed_channels`. The default is `["email", "push"]`. Required e-mail stays
+on even when push is off. An organizer's message can have an empty list
+(`[]`). Joining the waiting list, a full registration and attendance notices
+omit the field. Guest mail goes by address as before.
+
+The key stays the same on a retry. If a preference changed after SkyNotify
+accepted the first request, `422 notification.idempotency_key_reused` counts
+as sent.
 
 Migration `20261219120000_event_notification_preferences` widens the table's two
 checks. The release before reads the new rows and passes over them (its screen,

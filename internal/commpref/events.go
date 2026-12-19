@@ -156,6 +156,24 @@ func (s *Service) EventChannels(ctx context.Context, k Kind, people []uuid.UUID)
 	return out, nil
 }
 
+// NotificationChannels adapts EventChannels to SkyNotify's string keys.
+// Keep an explicit empty list when a person turned every channel off.
+func (s *Service) NotificationChannels(ctx context.Context, kind string, people []uuid.UUID) (map[uuid.UUID][]string, error) {
+	allowed, err := s.EventChannels(ctx, Kind(kind), people)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID][]string, len(allowed))
+	for person, channels := range allowed {
+		names := make([]string, len(channels))
+		for i, channel := range channels {
+			names[i] = string(channel)
+		}
+		out[person] = names
+	}
+	return out, nil
+}
+
 // readOrPartial is the screen after a write that needed no team tree; while
 // Keycloak does not answer it is the partial one, since the write stands.
 func (s *Service) readOrPartial(ctx context.Context, person uuid.UUID) (Screen, error) {

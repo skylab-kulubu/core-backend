@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -90,6 +91,48 @@ const (
 	kindCoOrganizer   = "co_organizer"
 )
 
+// An empty kind leaves allowed_channels out. Those types never send push.
+var eventNotificationKinds = map[string]string{
+	TicketCreatedType:                  "updates",
+	TicketCancelledType:                "updates",
+	WaitlistPromotedType:               "updates",
+	EventUpdatedType:                   "updates",
+	EventChangedType:                   "updates",
+	DefaultEventCancelledTemplateKey:   "updates",
+	DefaultEventReinstatedTemplateKey:  "updates",
+	DoorStaffAddedType:                 "updates",
+	CoOrganizerAddedType:               "updates",
+	CoOrganizerRemovedType:             "updates",
+	EventReminderType:                  "reminders",
+	DefaultFeedbackRequestTemplateKey:  "reminders",
+	DefaultFeedbackReminderTemplateKey: "reminders",
+	"event.message":                    "messages",
+	WaitlistJoinedType:                 "",
+	"event.registration-full":          "",
+	AttendanceWelcomeType:              "",
+	AttendanceRecordedType:             "",
+}
+
+// An override changes the template key. The original type still decides
+// which preference applies.
+func eventPreferenceKind(kind, typ string) string {
+	switch kind {
+	case kindEventReminder:
+		typ = EventReminderType
+	case "feedback_" + string(FeedbackRequest):
+		typ = DefaultFeedbackRequestTemplateKey
+	case "feedback_" + string(FeedbackReminder):
+		typ = DefaultFeedbackReminderTemplateKey
+	case "event_" + string(EventStatusCancelled):
+		typ = DefaultEventCancelledTemplateKey
+	case "event_" + string(EventStatusReinstated):
+		typ = DefaultEventReinstatedTemplateKey
+	case kindAttendance:
+		return ""
+	}
+	return eventNotificationKinds[typ]
+}
+
 // Notification is one POST /v1/notifications (SkyNotify docs/notifications.md):
 // what happened and to whom; SkyNotify picks the channels and the text.
 type Notification struct {
@@ -131,10 +174,9 @@ func PDFAttachment(filename string, data []byte) Attachment {
 }
 
 // NotificationRecipient is one person, by Keycloak subject. AllowedChannels
-// is what their preferences allow: nil leaves it out (a required type does
-// not read it), a pointer to an empty list sends [] (an optional type the
-// person allows no channel of; SkyNotify refuses an optional type without the
-// field).
+// is what their preferences allow. A nil pointer leaves it out, a pointer
+// to an empty list sends []. Even a required type needs explicit permission
+// for push. Its e-mail still goes whatever the list says.
 type NotificationRecipient struct {
 	Sub uuid.UUID `json:"sub"`
 	// Email and Name, when given, are the address and name core read for the
@@ -155,13 +197,41 @@ type NotificationSource struct {
 	Ref  string `json:"ref"`
 }
 
-// Notify posts n under idempotencyKey (the same on every try of the same
+// NotificationKeyReused reports that SkyNotify already took a different
+// body under this notification's key, e.g. before a preference changed.
+func (e *SendError) NotificationKeyReused() bool {
+	return e.Status == http.StatusUnprocessableEntity && e.Code == "notification.idempotency_key_reused"
+}
+
+// notify posts n under idempotencyKey (the same on every try of the same
 // notification). It reports what SkyNotify answered, as Membership does: the
 // notification waits in core's queue until SkyNotify has taken it. A refusal is
 // warned about in the log with kind and no recipient.
-func (s *SkyNotify) Notify(ctx context.Context, kind, idempotencyKey string, n Notification) error {
+func (s *SkyNotify) notify(ctx context.Context, kind, idempotencyKey string, n Notification) error {
 	if s.noBaseURL() {
 		return ErrTemplateUnconfigured
+	}
+	preference := eventPreferenceKind(kind, n.Type)
+	if preference != "" {
+		if s.EventChannels == nil {
+			return &SendError{}
+		}
+		people := make([]uuid.UUID, len(n.Recipients))
+		for i, r := range n.Recipients {
+			people[i] = r.Sub
+		}
+		allowed, err := s.EventChannels(ctx, preference, people)
+		if err != nil {
+			return &SendError{}
+		}
+		n.Recipients = slices.Clone(n.Recipients)
+		for i, sub := range people {
+			channels := allowed[sub]
+			if channels == nil {
+				return &SendError{}
+			}
+			n.Recipients[i].AllowedChannels = &channels
+		}
 	}
 	if n.ExpiresAt != nil && !n.ExpiresAt.After(time.Now()) {
 		n.ExpiresAt = nil
@@ -195,8 +265,12 @@ func (s *SkyNotify) Notify(ctx context.Context, kind, idempotencyKey string, n N
 		return nil
 	}
 	answer := diagnosticBody(resp.Body)
+	refused := &SendError{Status: resp.StatusCode, Code: answerCode(answer)}
+	if preference != "" && refused.NotificationKeyReused() {
+		return nil
+	}
 	warn(s.Logger, eventCallFailed, kind, resp.StatusCode, sendReason(resp.StatusCode), diagnosticCode(answer))
-	return &SendError{Status: resp.StatusCode, Code: answerCode(answer)}
+	return refused
 }
 
 // answerCode is the code of SkyNotify's error body ({"code": …}, its
@@ -263,7 +337,7 @@ func (s *SkyNotify) DoorStaffAdded(ctx context.Context, idempotencyKey string, s
 	for name, value := range vars {
 		variables[name] = value
 	}
-	return s.Notify(ctx, kindDoorStaff, idempotencyKey, Notification{
+	return s.notify(ctx, kindDoorStaff, idempotencyKey, Notification{
 		Type:       DoorStaffAddedType,
 		Recipients: []NotificationRecipient{{Sub: sub}},
 		Variables:  variables,
@@ -285,7 +359,7 @@ func (s *SkyNotify) CoOrganizer(ctx context.Context, typ, idempotencyKey string,
 	for _, sub := range subs {
 		recipients = append(recipients, NotificationRecipient{Sub: sub})
 	}
-	return s.Notify(ctx, kindCoOrganizer, idempotencyKey, Notification{
+	return s.notify(ctx, kindCoOrganizer, idempotencyKey, Notification{
 		Type:       typ,
 		Recipients: recipients,
 		Variables:  variables,
@@ -319,7 +393,7 @@ func (s *SkyNotify) tellHolderVariables(ctx context.Context, kind, typ, idempote
 		variables = map[string]any{}
 	}
 	if holder.Sub != uuid.Nil {
-		return s.Notify(ctx, kind, idempotencyKey, Notification{
+		return s.notify(ctx, kind, idempotencyKey, Notification{
 			Type:        typ,
 			Recipients:  []NotificationRecipient{{Sub: holder.Sub}},
 			Variables:   variables,

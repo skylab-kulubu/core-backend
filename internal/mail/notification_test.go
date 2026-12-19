@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +41,7 @@ func notificationServer(t *testing.T, status int, answer string) (*httptest.Serv
 
 func TestTicketCreatedForAMemberPostsANotification(t *testing.T) {
 	srv, got := notificationServer(t, http.StatusCreated, `{}`)
-	sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok")}
+	sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), EventChannels: allEventChannels}
 	sub := uuid.New()
 	end := time.Now().Add(48 * time.Hour).UTC().Truncate(time.Second)
 	err := sky.TicketCreated(context.Background(), "core:event.ticket-created:x:v1", TicketHolder{Sub: sub, Email: "unused@example.com"},
@@ -63,10 +64,9 @@ func TestTicketCreatedForAMemberPostsANotification(t *testing.T) {
 		t.Fatalf("recipients %v", c.body["recipients"])
 	}
 	r := recipients[0].(map[string]any)
-	// A required type: no allowed_channels, and no address (SkyNotify reads
-	// the Primary e-mail from Keycloak).
-	if r["sub"] != sub.String() || len(r) != 1 {
-		t.Fatalf("recipient %v, want the subject alone", r)
+	// SkyNotify reads the primary e-mail from Keycloak.
+	if r["sub"] != sub.String() || len(r) != 2 || !reflect.DeepEqual(r["allowed_channels"], []any{"email", "push"}) {
+		t.Fatalf("recipient %v, want the subject and its channels", r)
 	}
 	if c.body["expires_at"] != end.Format(time.RFC3339) {
 		t.Fatalf("expires_at %v, want %s", c.body["expires_at"], end.Format(time.RFC3339))
@@ -91,26 +91,26 @@ func TestTicketCreatedForAGuestPostsTheTemplateByAddress(t *testing.T) {
 }
 
 func TestNotifyReportsRefusalsAndLogsNoPerson(t *testing.T) {
-	srv, _ := notificationServer(t, http.StatusUnprocessableEntity, `{"error":"notification.idempotency_key_reused"}`)
+	srv, _ := notificationServer(t, http.StatusUnprocessableEntity, `{"error":"notification.invalid"}`)
 	var logs bytes.Buffer
-	sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), Logger: log.New(&logs, "", 0)}
+	sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), Logger: log.New(&logs, "", 0), EventChannels: allEventChannels}
 	past := time.Now().Add(-time.Hour)
-	err := sky.Notify(context.Background(), "ticket_created", "k", Notification{Type: TicketCreatedType, Recipients: []NotificationRecipient{{Sub: uuid.New()}}, ExpiresAt: &past})
+	err := sky.notify(context.Background(), "ticket_created", "k", Notification{Type: TicketCreatedType, Recipients: []NotificationRecipient{{Sub: uuid.New()}}, ExpiresAt: &past})
 	var refused *SendError
 	if !errors.As(err, &refused) || refused.Status != http.StatusUnprocessableEntity || !refused.Permanent() {
 		t.Fatalf("err %v, want a permanent 422", err)
 	}
 	line := logs.String()
-	if !strings.Contains(line, `"kind":"ticket_created"`) || !strings.Contains(line, `"code":"notification.idempotency_key_reused"`) {
+	if !strings.Contains(line, `"kind":"ticket_created"`) || !strings.Contains(line, `"code":"notification.invalid"`) {
 		t.Fatalf("log %q", line)
 	}
 }
 
 func TestNotifyLeavesAPastExpiryOut(t *testing.T) {
 	srv, got := notificationServer(t, http.StatusCreated, `{}`)
-	sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok")}
+	sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), EventChannels: allEventChannels}
 	past := time.Now().Add(-time.Hour)
-	if err := sky.Notify(context.Background(), "ticket_created", "k", Notification{Type: TicketCreatedType, Recipients: []NotificationRecipient{{Sub: uuid.New()}}, ExpiresAt: &past}); err != nil {
+	if err := sky.notify(context.Background(), "ticket_created", "k", Notification{Type: TicketCreatedType, Recipients: []NotificationRecipient{{Sub: uuid.New()}}, ExpiresAt: &past}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := (*got)[0].body["expires_at"]; ok {
@@ -120,7 +120,7 @@ func TestNotifyLeavesAPastExpiryOut(t *testing.T) {
 
 func TestNotifyWithoutSkyNotifyIsUnconfigured(t *testing.T) {
 	var sky *SkyNotify
-	if err := sky.Notify(context.Background(), "k", "k", Notification{}); !errors.Is(err, ErrTemplateUnconfigured) {
+	if err := sky.notify(context.Background(), "k", "k", Notification{}); !errors.Is(err, ErrTemplateUnconfigured) {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -156,7 +156,7 @@ func TestNotifySendsAnEmptyChannelListAndLeavesANilOneOut(t *testing.T) {
 	srv, got := notificationServer(t, http.StatusCreated, `{}`)
 	sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok")}
 	none := []string{}
-	if err := sky.Notify(context.Background(), "k", "k", Notification{Type: "event.reminder", Recipients: []NotificationRecipient{
+	if err := sky.notify(context.Background(), "k", "k", Notification{Type: "club.news", Recipients: []NotificationRecipient{
 		{Sub: uuid.New(), AllowedChannels: &none},
 		{Sub: uuid.New()},
 	}}); err != nil {
@@ -174,7 +174,7 @@ func TestNotifySendsAnEmptyChannelListAndLeavesANilOneOut(t *testing.T) {
 
 func TestEventUpdatedPostsItsTypeToAMemberAndItsTemplateToAGuest(t *testing.T) {
 	srv, got := notificationServer(t, http.StatusCreated, `{}`)
-	sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok")}
+	sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), EventChannels: allEventChannels}
 	sub := uuid.New()
 	vars := map[string]string{"EventName": "Gece", "NewVenue": "Kongre Merkezi"}
 	source := NotificationSource{Kind: "event", Ref: "e"}
@@ -202,7 +202,7 @@ func TestEventUpdatedPostsItsTypeToAMemberAndItsTemplateToAGuest(t *testing.T) {
 
 func TestEventReminderPostsTheGivenTypeToAMemberAndItsTemplateToAGuest(t *testing.T) {
 	srv, got := notificationServer(t, http.StatusCreated, `{}`)
-	sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok")}
+	sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), EventChannels: allEventChannels}
 	sub := uuid.New()
 	vars := map[string]any{"EventName": "Gece", "StartsAt": "25.11.2026 10:00"}
 	source := NotificationSource{Kind: "event", Ref: "e"}
@@ -231,13 +231,13 @@ func TestEventReminderPostsTheGivenTypeToAMemberAndItsTemplateToAGuest(t *testin
 func TestNotifyTakesAnUnknownTypeAsOneToTryAgain(t *testing.T) {
 	for answer, permanent := range map[string]bool{
 		`{"code":"notification.type_unknown","message":"There is no notification type of this key in use (GET /notification_types)."}`: false,
-		`{"error":"notification.type_unknown"}`: false,
-		`{"code":"notification.idempotency_key_reused","message":"This Idempotency-Key was already used for a different request."}`: true,
-		`{"code":"ada@example.test"}`: true,
+		`{"error":"notification.type_unknown"}`:   false,
+		`{"code":"other.idempotency_key_reused"}`: true,
+		`{"code":"ada@example.test"}`:             true,
 	} {
 		srv, _ := notificationServer(t, http.StatusUnprocessableEntity, answer)
-		sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), Logger: log.New(io.Discard, "", 0)}
-		err := sky.Notify(context.Background(), "event_updated", "k", Notification{Type: EventUpdatedType, Recipients: []NotificationRecipient{{Sub: uuid.New()}}})
+		sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), Logger: log.New(io.Discard, "", 0), EventChannels: allEventChannels}
+		err := sky.notify(context.Background(), "event_updated", "k", Notification{Type: EventUpdatedType, Recipients: []NotificationRecipient{{Sub: uuid.New()}}})
 		var refused *SendError
 		if !errors.As(err, &refused) || refused.Status != http.StatusUnprocessableEntity || refused.Permanent() != permanent {
 			t.Fatalf("%s: err %v, want permanent=%v", answer, err, permanent)
@@ -255,7 +255,7 @@ func TestTicketCreatedCarriesThePDF(t *testing.T) {
 	for name, holder := range map[string]TicketHolder{"member": {Sub: uuid.New()}, "guest": {Email: "can@example.com", FullName: "Can Er"}} {
 		t.Run(name, func(t *testing.T) {
 			srv, got := notificationServer(t, http.StatusCreated, `{}`)
-			sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok")}
+			sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), EventChannels: allEventChannels}
 			if err := sky.TicketCreated(context.Background(), "core:event.ticket-created:x:v1", holder, map[string]any{"EventName": "Gece"}, NotificationSource{Kind: "ticket", Ref: "x"}, nil, att); err != nil {
 				t.Fatal(err)
 			}
@@ -281,7 +281,7 @@ func TestTicketCreatedCarriesThePDF(t *testing.T) {
 func TestTicketCreatedWithoutAFileSendsNoAttachmentsField(t *testing.T) {
 	for name, holder := range map[string]TicketHolder{"member": {Sub: uuid.New()}, "guest": {Email: "can@example.com"}} {
 		srv, got := notificationServer(t, http.StatusCreated, `{}`)
-		sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok")}
+		sky := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken("tok"), EventChannels: allEventChannels}
 		if err := sky.TicketCreated(context.Background(), "k", holder, nil, NotificationSource{Kind: "ticket", Ref: "x"}, nil, nil); err != nil {
 			t.Fatal(err)
 		}
