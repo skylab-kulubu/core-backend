@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -97,11 +96,21 @@ type Patch struct {
 	NotifyTicketHolders optional.Field[bool] `json:"notifyTicketHolders"`
 }
 
+// InvalidError identifies a refused Event edit (docs/problem-codes.md).
+// Fields carry only the JSON field name or a limit, never the submitted value.
+type InvalidError struct {
+	Code   string
+	Fields map[string]any
+}
+
+func (e *InvalidError) Error() string { return "event: invalid: " + e.Code }
+func (e *InvalidError) Unwrap() error { return ErrInvalid }
+
 // required is the value of a field that may not be emptied: sent, it must
 // hold a non-blank value.
-func required(f optional.Field[string], kept string) (string, error) {
+func required(name string, f optional.Field[string], kept string) (string, error) {
 	if f.Set && strings.TrimSpace(f.Value) == "" {
-		return "", ErrInvalid
+		return "", &InvalidError{Code: "field_required", Fields: map[string]any{"field": name}}
 	}
 	return f.Or(kept), nil
 }
@@ -110,13 +119,13 @@ func required(f optional.Field[string], kept string) (string, error) {
 func (p Patch) apply(existing Event) (Event, error) {
 	e := existing
 	var err error
-	if e.Name, err = required(p.Name, existing.Name); err != nil {
+	if e.Name, err = required("name", p.Name, existing.Name); err != nil {
 		return Event{}, err
 	}
-	if e.Location, err = required(p.Location, existing.Location); err != nil {
+	if e.Location, err = required("location", p.Location, existing.Location); err != nil {
 		return Event{}, err
 	}
-	if e.OwnerTeam, err = required(p.OwnerTeam, existing.OwnerTeam); err != nil {
+	if e.OwnerTeam, err = required("ownerTeam", p.OwnerTeam, existing.OwnerTeam); err != nil {
 		return Event{}, err
 	}
 	if p.LocationLat.Set != p.LocationLng.Set {
@@ -125,12 +134,27 @@ func (p Patch) apply(existing Event) (Event, error) {
 	e.LocationLat = p.LocationLat.Or(existing.LocationLat)
 	e.LocationLng = p.LocationLng.Or(existing.LocationLng)
 	e.LocationAddress = p.LocationAddress.Or(existing.LocationAddress)
-	if p.Ranked.Null || p.RegistrationClosed.Null || p.FeedbackMode.Null || p.FeedbackAutoSend.Null || p.AttendanceAutoFinalize.Null || p.WaitlistEnabled.Null ||
-		p.AttendanceWelcomeMail.Null || p.AttendanceRecordedMail.Null || p.NotifyTicketHolders.Null || p.FormResponsesAutoTicket.Null {
-		return Event{}, ErrInvalid
+	for _, field := range [...]struct {
+		name string
+		null bool
+	}{
+		{"ranked", p.Ranked.Null},
+		{"registrationClosed", p.RegistrationClosed.Null},
+		{"feedbackMode", p.FeedbackMode.Null},
+		{"feedbackAutoSend", p.FeedbackAutoSend.Null},
+		{"attendanceAutoFinalize", p.AttendanceAutoFinalize.Null},
+		{"waitlistEnabled", p.WaitlistEnabled.Null},
+		{"attendanceWelcomeMail", p.AttendanceWelcomeMail.Null},
+		{"attendanceRecordedMail", p.AttendanceRecordedMail.Null},
+		{"notifyTicketHolders", p.NotifyTicketHolders.Null},
+		{"formResponsesAutoTicket", p.FormResponsesAutoTicket.Null},
+	} {
+		if field.null {
+			return Event{}, &InvalidError{Code: "field_not_nullable", Fields: map[string]any{"field": field.name}}
+		}
 	}
 	if e.FeedbackMode = p.FeedbackMode.Or(existing.FeedbackMode); !e.FeedbackMode.Valid() {
-		return Event{}, ErrInvalid
+		return Event{}, &InvalidError{Code: "feedback_mode_invalid"}
 	}
 	e.FeedbackFormURL = strings.TrimSpace(p.FeedbackFormURL.Or(existing.FeedbackFormURL))
 	e.FeedbackFormAlias = strings.TrimSpace(p.FeedbackFormAlias.Or(existing.FeedbackFormAlias))
@@ -144,7 +168,7 @@ func (p Patch) apply(existing Event) (Event, error) {
 	}
 	e.Capacity = p.Capacity.Or(existing.Capacity)
 	if e.EntryMode = p.EntryMode.Or(existing.EntryMode); !validEntryMode(e.EntryMode) {
-		return Event{}, ErrInvalid
+		return Event{}, &InvalidError{Code: "entry_mode_invalid"}
 	}
 	if p.WaitlistEnabled.Set {
 		on := p.WaitlistEnabled.Value
@@ -194,9 +218,9 @@ func (p Patch) apply(existing Event) (Event, error) {
 	e.RegistrationClosed = p.RegistrationClosed.Or(existing.RegistrationClosed)
 	e.RegistrationClosesAt = p.RegistrationClosesAt.Or(existing.RegistrationClosesAt)
 	if p.CancelReason.Set {
-		reason := strings.TrimSpace(p.CancelReason.Value)
-		if utf8.RuneCountInString(reason) > CancelReasonMax {
-			return Event{}, ErrInvalid
+		reason, err := normalizeCancelReason(p.CancelReason.Value)
+		if err != nil {
+			return Event{}, err
 		}
 		e.CancelReason, e.cancelReasonSent = reason, true
 	}

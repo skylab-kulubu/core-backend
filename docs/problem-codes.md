@@ -28,7 +28,30 @@ Any route, before a service reads the request.
 | 400 | `invalid_body` | | the body is not the route's JSON |
 | 400 | `invalid_query` | `param`: the query parameter (`status`, `include`, `use`, `notify`, `kind`, …) | a query parameter has a value the route does not take |
 
-Used by the Tickets and door routes so far; the other routes follow.
+The Tickets and door routes use these codes. Event edits (`PUT` and `PATCH`
+on `/v1/events/{id}`), cancellation and its reversal (`POST` on the same
+path with `/cancel` or `/uncancel`) use `invalid_id` with `param: "id"`
+and `invalid_body`. Both POST routes still accept an omitted body.
+
+## Event edits and cancellation
+
+The service checks visibility and edit rights before validating the fields
+of a parsed request. An omitted field keeps its previous value. An invalid
+edit leaves the Event unchanged. The response names the field or limit
+without repeating the submitted value.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `field_required` | `field` | `name`, `location` or `ownerTeam` was null, empty or only whitespace |
+| 400 | `field_not_nullable` | `field` | a field listed below was explicitly set to null |
+| 400 | `feedback_mode_invalid` | | `feedbackMode` must be `event`, `per_session` or `event_with_sessions` |
+| 400 | `entry_mode_invalid` | | `entryMode` must be `per_session`, `venue` or null (automatic) |
+| 400 | `cancel_reason_too_long` | `max`: 500 | `reason` on cancellation or `cancelReason` on edit exceeds 500 Unicode code points after trimming surrounding whitespace |
+
+The fields that reject null with `field_not_nullable` are `ranked`,
+`registrationClosed`, `feedbackMode`, `feedbackAutoSend`,
+`attendanceAutoFinalize`, `waitlistEnabled`, `attendanceWelcomeMail`,
+`attendanceRecordedMail`, `notifyTicketHolders` and `formResponsesAutoTicket`.
 
 ## Tickets and door
 

@@ -160,6 +160,7 @@ func eventError(c fiber.Ctx, err error) error {
 	var incomplete *event.IncompleteError
 	var inUse *event.FormInUseError
 	var owner *event.OwnerTeamError
+	var invalid *event.InvalidError
 	switch {
 	case errors.Is(err, ownerteam.ErrUnavailable):
 		return directoryUnavailable(c)
@@ -201,6 +202,8 @@ func eventError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "event_theme_unknown")
 	case errors.Is(err, event.ErrTicketAccentColorInvalid):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "event_ticket_accent_color_invalid")
+	case errors.As(err, &invalid):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", invalid.Code, fiber.Map(invalid.Fields))
 	case errors.Is(err, event.ErrInvalid):
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	default:
@@ -663,12 +666,12 @@ func (h *EventHandler) Cancel(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var body cancelBody
 	if len(bytes.TrimSpace(requestBody(c))) > 0 {
 		if err := c.Bind().Body(&body); err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badBody(c)
 		}
 	}
 	cancelled, err := h.svc.Cancel(c.Context(), p, id, body.Reason, body.NotifyTicketHolders)
@@ -712,12 +715,12 @@ func (h *EventHandler) Uncancel(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var body uncancelBody
 	if len(bytes.TrimSpace(requestBody(c))) > 0 {
 		if err := c.Bind().Body(&body); err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badBody(c)
 		}
 	}
 	uncancelled, err := h.svc.Uncancel(c.Context(), p, id, body.NotifyTicketHolders)
@@ -892,12 +895,12 @@ func (h *EventHandler) Update(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	// PUT and PATCH alike write only the fields the body sends (ticket 13).
 	var body event.Patch
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.svc.Patch(c.Context(), p, id, body)
 	if err != nil {
