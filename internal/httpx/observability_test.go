@@ -154,7 +154,7 @@ func TestMetricsPublishTheHTTPAndRuntimeFamilies(t *testing.T) {
 	if _, err := app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/users/me", nil)); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
+	resp, err := testFromInside(app, httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

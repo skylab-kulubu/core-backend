@@ -33,7 +33,9 @@ func postgresFixture(t *testing.T) (fixture, *pgxpool.Pool) {
 		}
 	}
 	f := newFixtureWith(t, event.NewPostgresStore(pool), ticket.NewPostgresStore(pool), users,
-		func(ticket.Store, userStore) competition.Store { return competition.NewPostgresStore(pool) })
+		func(event.Store, ticket.Store, userStore) competition.Store {
+			return competition.NewPostgresStore(pool)
+		})
 	return f, pool
 }
 

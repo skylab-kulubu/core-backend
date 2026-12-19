@@ -87,6 +87,13 @@ type Store interface {
 	// Candidates are the Tickets of the Event, oldest first, as Candidate
 	// says, the Competition's Entrants marked.
 	Candidates(ctx context.Context, competitionID, eventID uuid.UUID) ([]Candidate, error)
+
+	// ListByTicketOwner are the Competitions an active Ticket of owner is an
+	// active Entrant of, as the person may see them: no draft or archived
+	// Competition or Event, nor a Competition that was still a draft when
+	// its Event was cancelled. The Event that starts last comes first, one
+	// without a date last.
+	ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([]MyCompetition, error)
 }
 
 // checkLive is SetManualScore's rule, the same in every store: whether the

@@ -459,7 +459,7 @@ func New(deps Deps) *fiber.App {
 		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
 		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.OutboxMetrics != nil || deps.News != nil && deps.News.Enabled() {
 		// Internal only: the edge answers it 404, and so does core to a request
-		// that came through it (middlewares.InternalOnly).
+		// that came through it or from another host (middlewares.InternalOnly).
 		app.Get("/v1/metrics", middlewares.InternalOnly(), func(c fiber.Ctx) error {
 			c.Set(fiber.HeaderCacheControl, "no-store")
 			c.Set(fiber.HeaderContentType, "text/plain; version=0.0.4; charset=utf-8")
@@ -1200,6 +1200,8 @@ func New(deps Deps) *fiber.App {
 		comps := handlers.NewCompetitionHandler(deps.Competitions)
 		app.Get("/v1/events/:eventId/competitions", comps.ListByEvent)
 		app.Post("/v1/events/:eventId/competitions", body256K, comps.Create)
+		// Ahead of /:id, which would read "me" as an id.
+		app.Get("/v1/competitions/me", comps.Mine)
 		app.Get("/v1/competitions/:id", comps.Get)
 		app.Patch("/v1/competitions/:id", body256K, comps.Update)
 		app.Post("/v1/competitions/:id/open", body16K, comps.OpenCompetition)

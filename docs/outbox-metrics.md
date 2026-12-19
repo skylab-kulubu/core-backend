@@ -14,7 +14,7 @@ they are; these families are added beside them.
 ## Families
 
 `/v1/metrics` is internal (the edge answers it 404, and so does core to a
-request that came through the ingress). Labels are table names and reason
+request that came through the ingress or from outside its container). Labels are table names and reason
 words only: never a person, an address, an id or a Group path.
 
 | Family | Type | What |

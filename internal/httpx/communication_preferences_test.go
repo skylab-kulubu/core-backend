@@ -383,3 +383,43 @@ func TestCommunicationPreferencesFollowIsMembersOnly(t *testing.T) {
 		t.Fatalf("member %d %v", got.status, got.body)
 	}
 }
+
+// The Event notifications over HTTP: turned off, shown, forgotten; a
+// category on a channel it does not have is 400.
+func TestEventNotificationPreferences(t *testing.T) {
+	e := newPrefEnv(t, true)
+	const path = "/v1/users/me/communication-preferences"
+	cell := func(body map[string]any, keys ...string) map[string]any {
+		t.Helper()
+		for _, key := range keys {
+			body, _ = body[key].(map[string]any)
+		}
+		return body
+	}
+	put := sendJSON(t, e.app, e.token(t), fiber.MethodPut, path,
+		`{"items":[{"category":"event:messages","channel":"push","enabled":false},{"category":"event:updates","channel":"push","enabled":false}]}`)
+	if put.status != fiber.StatusOK {
+		t.Fatalf("put %d %v", put.status, put.body)
+	}
+	if cell(put.body, "events", "messages", "push")["effective"] != false || cell(put.body, "events", "messages", "email")["effective"] != true ||
+		cell(put.body, "events", "updates", "push")["explicit"] != false || cell(put.body, "events", "reminders", "push")["effective"] != true ||
+		cell(put.body, "master", "push")["effective"] != true || cell(put.body, "master", "email")["effective"] != true {
+		t.Fatalf("screen %v", put.body)
+	}
+	put = sendJSON(t, e.app, e.token(t), fiber.MethodPut, path, `{"items":[{"category":"event:updates","channel":"push","enabled":null},{"category":"all","channel":"push","enabled":false}]}`)
+	if put.status != fiber.StatusOK || cell(put.body, "events", "updates", "push")["enabled"] != true || cell(put.body, "events", "updates", "push")["effective"] != false {
+		t.Fatalf("push off %d %v", put.status, put.body)
+	}
+	for _, item := range []string{
+		`{"category":"event:updates","channel":"email","enabled":false}`,
+		`{"category":"event:reminders","channel":"email","enabled":false}`,
+		`{"category":"event:messages","channel":"inbox","enabled":false}`,
+		`{"category":"event:haber","channel":"push","enabled":false}`,
+		`{"category":"team:g-weblab:haber","channel":"push","enabled":false}`,
+	} {
+		got := sendJSON(t, e.app, e.token(t), fiber.MethodPut, path, `{"items":[`+item+`]}`)
+		if got.status != fiber.StatusBadRequest || got.body["code"] != "communication_preference_invalid" {
+			t.Errorf("%s: %d %v", item, got.status, got.body)
+		}
+	}
+}

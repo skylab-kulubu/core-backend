@@ -17,7 +17,7 @@ func (g fixedGauges) Prometheus() string { return string(g) }
 
 func scrapeMetrics(t *testing.T, deps httpx.Deps) (int, string) {
 	t.Helper()
-	response, err := httpx.New(deps).Test(httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
+	response, err := testFromInside(httpx.New(deps), httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,14 +91,14 @@ func TestMetricsPublishTheDecodeBudgetAndMemoryLimit(t *testing.T) {
 }
 
 // Core answers /v1/metrics 404 to a request that came through the ingress,
-// as the edge does: the second layer.
+// as the edge does (the second layer), and to one from another host.
 func TestMetricsAreHiddenFromTheIngress(t *testing.T) {
 	t.Parallel()
 	app := httpx.New(httpx.Deps{AccountAccessMetrics: accessgate.NewMetrics()})
 	for _, header := range []string{"X-Forwarded-For", "X-Real-Ip", "Forwarded"} {
 		req := httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil)
 		req.Header.Set(header, "203.0.113.7")
-		response, err := app.Test(req)
+		response, err := testFromInside(app, req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -107,7 +107,16 @@ func TestMetricsAreHiddenFromTheIngress(t *testing.T) {
 			t.Fatalf("%s: %d %s", header, response.StatusCode, body)
 		}
 	}
+	// No header, but not from 127.0.0.1 either (app.Test has no loopback peer),
+	// as a caller elsewhere on the Docker network.
 	response, err := app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != fiber.StatusNotFound {
+		t.Fatalf("from the network: %d", response.StatusCode)
+	}
+	response, err = testFromInside(app, httptest.NewRequest(fiber.MethodGet, "/v1/metrics", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
