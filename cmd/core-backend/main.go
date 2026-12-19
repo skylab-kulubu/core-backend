@@ -934,6 +934,18 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	// The broker's settings, the consumer's and the publisher's
+	// (docs/integration-events.md, docs/core-events.md). A setting core
+	// cannot read stops startup, naming the variable and never its value.
+	eventsConfig := brokerConfig(os.Getenv)
+	// The services' replies to the erasure event (docs/account-erasure-command.md
+	// §13), read while ACCOUNT_ERASURE_TRANSPORTS is set: also after every
+	// service went back to HTTP, so a late reply is not left in the queue.
+	// Checked before the erasure worker starts.
+	erasureReplies, err := erasureRepliesFor(workerEnabled, erasureConfig, eventsConfig)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	if err := validateAccountErasureGate(workerEnabled, gateConfig.Mode); err != nil {
 		obslog.Fatal(err)
 	}
@@ -1323,10 +1335,6 @@ func main() {
 	// core.keycloak's events (docs/integration-events.md): they wake the
 	// user sync, and with Keycloak they remove a person deleted outside the
 	// erasure saga and wake the deleted teams cleanup.
-	// The broker's settings, the consumer's and the publisher's
-	// (docs/integration-events.md, docs/core-events.md). A setting core
-	// cannot read stops startup, naming the variable and never its value.
-	eventsConfig := brokerConfig(os.Getenv)
 	// SkyMail's club membership question (docs/club-members.md), which
 	// core's member events read too.
 	clubMembers := clubMembersFor(keycloakConfigured, dir, users, privilegedRoots)
@@ -1335,13 +1343,6 @@ func main() {
 	// core's one publishing connection (nil when the broker is off): the
 	// consumer's delayed retries and core's own events, a channel each.
 	publishing := publishingFor(eventsConfig)
-	// The services' replies to the erasure event (docs/account-erasure-command.md
-	// §13), read while ACCOUNT_ERASURE_TRANSPORTS is set: also after every
-	// service went back to HTTP, so a late reply is not left in the queue.
-	erasureReplies, err := erasureRepliesFor(workerEnabled, erasureConfig, eventsConfig)
-	if err != nil {
-		obslog.Fatal(err)
-	}
 	coreEvents := newCoreEvents(eventsConfig, publishing, pool, clubMembers, log.Printf)
 	keycloakEventHandling := &keycloakHandling{realm: keycloakRoutingRealm(realm), logf: log.Printf}
 	if coreEvents != nil {

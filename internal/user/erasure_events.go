@@ -214,15 +214,17 @@ type ErasureReplyOutcome struct {
 }
 
 // ErrErasureReplyUnasked is a reply to an erasure event core did not publish
-// for that request and service. It confirms nothing.
+// for that request and service, whose step is not checkpointed. It confirms
+// nothing.
 var ErrErasureReplyUnasked = errors.New("erasure reply without its event")
 
 // ConfirmErasureReply takes a service's reply in tx. It checkpoints the step
 // with the reply's counts unless it is checkpointed already, records when the
 // reply came, and wakes the request. A request in manual intervention goes
-// back to pending when what it stopped on was this service: its missing
-// reply, or the refusal of its HTTP command (TransportBoth). ErrNotFound when
-// core holds no such request.
+// back to pending when what it stopped on was this service, whatever the code
+// says of it (no reply in time, its HTTP command refused or failed too often
+// under TransportBoth): the step it stopped on is done. ErrNotFound when core
+// holds no such request.
 func ConfirmErasureReply(ctx context.Context, tx pgx.Tx, reply ErasureReply) (ErasureReplyOutcome, error) {
 	var status DeletionRequestStatus
 	var code string
@@ -240,6 +242,18 @@ func ConfirmErasureReply(ctx context.Context, tx pgx.Tx, reply ErasureReply) (Er
 		return ErasureReplyOutcome{}, err
 	}
 	if !published || !dispatch.Covers(reply.Step) {
+		// Every service hears the one event, one asked over HTTP too: its
+		// reply after its own confirmation is no one's alarm. Nothing of it
+		// is kept.
+		var done bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM account_deletion_steps WHERE request_id = $1 AND step = $2)
+		`, reply.RequestID, reply.Step).Scan(&done); err != nil {
+			return ErasureReplyOutcome{}, err
+		}
+		if done {
+			return ErasureReplyOutcome{}, nil
+		}
 		return ErasureReplyOutcome{}, ErrErasureReplyUnasked
 	}
 	counts := reply.Counts
@@ -270,9 +284,7 @@ func ConfirmErasureReply(ctx context.Context, tx pgx.Tx, reply ErasureReply) (Er
 		`, reply.RequestID, reply.Step, reply.ReceivedAt, string(raw)).Scan(&outcome.Mismatch)
 		return outcome, err
 	}
-	step := string(reply.Step)
-	stopped := status == DeletionRequestManualIntervention &&
-		(code == step+replyTimeoutSuffix || strings.HasPrefix(code, step+"_rejected_"))
+	stopped := status == DeletionRequestManualIntervention && strings.HasPrefix(code, string(reply.Step)+"_")
 	switch {
 	case stopped:
 		_, err = tx.Exec(ctx, `
@@ -293,9 +305,11 @@ func ConfirmErasureReply(ctx context.Context, tx pgx.Tx, reply ErasureReply) (Er
 }
 
 // RequestErasureRedispatch asks for the request's erasure event once more and
-// puts it back to pending (the operator's erasure-redispatch). Only a request
-// in manual intervention for a reply that did not come takes it;
-// ErrOperatorStepRefused otherwise, with nothing changed.
+// brings it back at once (the operator's erasure-redispatch). Only a request
+// that waits for a reply takes it, or one in manual intervention because the
+// reply did not come; ErrOperatorStepRefused otherwise, with nothing changed. A
+// request the worker holds at this moment is refused too: it is free again
+// seconds later.
 func (s *PostgresStore) RequestErasureRedispatch(ctx context.Context, requestID uuid.UUID, at time.Time) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var status DeletionRequestStatus
@@ -309,7 +323,9 @@ func (s *PostgresStore) RequestErasureRedispatch(ctx context.Context, requestID 
 		if err != nil {
 			return err
 		}
-		if status != DeletionRequestManualIntervention || !strings.HasSuffix(code, replyTimeoutSuffix) {
+		timedOut := status == DeletionRequestManualIntervention && strings.HasSuffix(code, replyTimeoutSuffix)
+		waits := status == DeletionRequestPending && strings.HasSuffix(code, awaitingReplySuffix)
+		if !timedOut && !waits {
 			return ErrOperatorStepRefused
 		}
 		if marked, err := markRedispatch(ctx, tx, requestID, at); err != nil {

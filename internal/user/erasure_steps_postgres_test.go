@@ -221,6 +221,8 @@ func TestPostgresRecordOperatorErasureStep(t *testing.T) {
 		{"erase_cms_not_configured", user.DeletionStepEraseCMS},
 		{"erase_cms_rejected_404x", user.DeletionStepEraseCMS},
 		{"erase_skynotify_rejected_409", user.DeletionStepEraseSkyNotify},
+		// SkyMail's endpoint is there: its 404 is a wrong URL.
+		{"erase_skymail_rejected_404", user.DeletionStepEraseSkyMail},
 	} {
 		if _, err := pool.Exec(ctx, `UPDATE account_deletion_requests SET last_error_code = $2 WHERE id = $1`, request.ID, waiting.code); err != nil {
 			t.Fatal(err)

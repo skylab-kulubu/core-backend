@@ -98,6 +98,17 @@ func (s *eventSaga) transports(raw string) {
 	s.config.Services = services
 }
 
+// passAsShipped is pass with the worker production builds: the CMS waits out
+// its six minutes.
+func (s *eventSaga) passAsShipped() user.DeletionRequest {
+	s.t.Helper()
+	worked, err := account.NewWorker(s.store, s.identity, s.config, noAccountMedia{}).RunOnce(context.Background())
+	if !worked {
+		s.t.Fatalf("no request was due at %s (err=%v)", s.now, err)
+	}
+	return s.state()
+}
+
 // pass runs the worker once and returns the request after it. A new worker
 // every time: nothing of a pass may live in the process.
 func (s *eventSaga) pass() user.DeletionRequest {
@@ -348,10 +359,10 @@ func TestAMissingReplyGoesToAnOperatorAndComesBack(t *testing.T) {
 	s := newEventSaga(t)
 	ctx := context.Background()
 	s.transports("skynotify=event,skymail=event,forms=http,cms=http")
-	s.expect(s.pass(), user.DeletionRequestPending, "erase_skynotify_awaiting_reply")
 	if err := s.store.RequestErasureRedispatch(ctx, s.request.ID, s.now); !errors.Is(err, user.ErrOperatorStepRefused) {
-		t.Fatalf("redispatch of a request that still waits: %v", err)
+		t.Fatalf("redispatch of a request that waits for no reply: %v", err)
 	}
+	s.expect(s.pass(), user.DeletionRequestPending, "erase_skynotify_awaiting_reply")
 	// Past the deferral horizon and every attempt: the wait spends none.
 	for range 47 {
 		s.now = s.now.Add(time.Hour)
@@ -445,8 +456,12 @@ func TestAReplyWithoutItsEventConfirmsNothing(t *testing.T) {
 	foreign.Body = []byte(strings.Replace(string(foreign.Body), "https://mail.", "https://notify.", 1))
 	schema := s.message("skymail", event, s.request.ID, `{}`)
 	schema.Body = []byte(strings.Replace(string(schema.Body), "erasure_completed:1", "erasure_completed:2", 1))
+	// Moved back by hand from core.erasure.dlq it comes with the queue's name
+	// for a key: refused, so the operator publishes the event again instead.
+	movedBack := s.message("skymail", event, s.request.ID, `{}`)
+	movedBack.RoutingKey = account.ErasureReplyQueue
 	for name, m := range map[string]events.Message{
-		"another service's key": forged, "another source": foreign, "another schema": schema,
+		"moved back by hand": movedBack, "another service's key": forged, "another source": foreign, "another schema": schema,
 		"a negative count":        s.message("skymail", event, s.request.ID, `{"rows":-1}`),
 		"counts that are no map":  s.message("skymail", event, s.request.ID, `[]`),
 		"an address as a count":   s.message("skymail", event, s.request.ID, `{"erase-me@example.test":1}`),
@@ -490,28 +505,117 @@ func TestATransportChangeReachesAnOpenRequest(t *testing.T) {
 }
 
 // The addresses that cannot be read hold the event back: a service would ask
-// for them as soon as it had it.
+// for them as soon as it had it. Core's own steps are done here, so it is the
+// service group that reads them.
 func TestNoEventGoesOutWhileTheAddressesCannotBeRead(t *testing.T) {
 	s := newEventSaga(t)
-	s.transports("skynotify=event,skymail=event,forms=event,cms=manual")
-	// contact consents read them first in the saga; the group is what is
-	// tested here, so the first read succeeds.
-	source := &failingAfter{ok: 0}
-	s.config.Services.Addresses = source
+	s.transports("skynotify=event,skymail=event,forms=event,cms=http")
+	for _, step := range []user.DeletionStep{
+		user.DeletionStepDisableIdentity, user.DeletionStepLogoutSessions, user.DeletionStepEraseContactConsents,
+		user.DeletionStepEraseSkyPassWallet, user.DeletionStepEraseCommunicationPreferences, user.DeletionStepEraseAppPreferences,
+	} {
+		if _, err := s.pool.Exec(context.Background(), `INSERT INTO account_deletion_steps (request_id, step, completed_at) VALUES ($1, $2, $3)`,
+			s.request.ID, string(step), s.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readable := s.config.Services.Addresses
+	s.config.Services.Addresses = &fixedAddresses{err: errors.New("Keycloak down")}
 	s.expect(s.pass(), user.DeletionRequestPending, "erasure_addresses_failed")
-	if len(s.published()) != 0 {
-		t.Fatal("an event went out")
+	if len(s.published()) != 0 || s.sent[user.DeletionStepEraseCMS] != 0 {
+		t.Fatalf("events %v, commands %v", s.published(), s.sent)
+	}
+	s.config.Services.Addresses = readable
+	s.now = s.now.Add(time.Minute)
+	s.expect(s.pass(), user.DeletionRequestPending, "erase_skynotify_awaiting_reply")
+	if len(s.published()) != 1 {
+		t.Fatalf("events %v once the addresses could be read", s.published())
 	}
 }
 
-type failingAfter struct{ ok int }
-
-func (f *failingAfter) ErasureAddresses(context.Context, uuid.UUID) ([]string, error) {
-	if f.ok > 0 {
-		f.ok--
-		return []string{"erase-me@example.test"}, nil
+// An operator does not wait for the timeout: a reply lost on the way (core's
+// dead-letter queue holds it, or no one does) is asked for again at once, and
+// a reply to either event confirms.
+func TestAnOperatorPublishesAgainWhileTheRequestWaits(t *testing.T) {
+	s := newEventSaga(t)
+	s.transports("skynotify=event,skymail=event,forms=http,cms=http")
+	s.expect(s.pass(), user.DeletionRequestPending, "erase_skynotify_awaiting_reply")
+	s.idle()
+	if err := s.store.RequestErasureRedispatch(context.Background(), s.request.ID, s.now); err != nil {
+		t.Fatal(err)
 	}
-	return nil, errors.New("Keycloak down")
+	s.expect(s.pass(), user.DeletionRequestPending, "erase_skynotify_awaiting_reply")
+	published := s.published()
+	if len(published) != 2 {
+		t.Fatalf("events %v", published)
+	}
+	s.reply("skynotify", published[0], `{}`)
+	s.reply("skymail", published[1], `{}`)
+	s.expect(s.pass(), user.DeletionRequestCompleted, "")
+}
+
+// both: an HTTP command that failed until its attempts ran out leaves the
+// request with an operator; the service's reply is what it waited for.
+func TestAReplyResumesARequestWhoseCommandKeptFailing(t *testing.T) {
+	s := newEventSaga(t)
+	s.transports("skynotify=http,skymail=both,forms=http,cms=http")
+	s.answers[user.DeletionStepEraseSkyMail] = func(erasure.Command) (erasure.Result, error) {
+		return erasure.Result{}, &erasure.Error{Step: user.DeletionStepEraseSkyMail, Reason: "token rejected (401)"}
+	}
+	for s.state().Status != user.DeletionRequestManualIntervention {
+		if s.sent[user.DeletionStepEraseSkyMail] > s.config.MaxAttempts {
+			t.Fatalf("still %+v after %d commands", s.state(), s.sent[user.DeletionStepEraseSkyMail])
+		}
+		s.pass()
+		s.now = s.now.Add(time.Minute)
+	}
+	s.expect(s.state(), user.DeletionRequestManualIntervention, "erase_skymail_failed")
+	s.reply("skymail", s.published()[0], `{}`)
+	s.expect(s.state(), user.DeletionRequestPending, "")
+	s.expect(s.pass(), user.DeletionRequestCompleted, "")
+}
+
+// The services hear the same event whatever their transport: one asked over
+// HTTP replies too. Its step is confirmed already, so the reply is taken
+// without an alarm and changes nothing.
+func TestAServiceAskedOverHTTPMayReplyToo(t *testing.T) {
+	s := newEventSaga(t)
+	s.transports("skynotify=http,skymail=event,forms=http,cms=http")
+	s.expect(s.pass(), user.DeletionRequestPending, "erase_skymail_awaiting_reply")
+	s.reply("skynotify", s.published()[0], `{"rows":7}`)
+	if got, _ := s.step(user.DeletionStepEraseSkyNotify); got.transport != "http" || got.replied || got.counts["rows"] != 1 {
+		t.Fatalf("erase_skynotify = %+v", got)
+	}
+	metrics := s.replies.Prometheus()
+	for _, want := range []string{
+		`skylab_account_erasure_replies_total{service="skynotify",result="repeated"} 1`,
+		`skylab_account_erasure_replies_total{service="skynotify",result="unasked"} 0`,
+		`skylab_account_erasure_reply_mismatch_total{service="skynotify"} 0`,
+	} {
+		if !strings.Contains(metrics, want+"\n") {
+			t.Fatalf("no %q in\n%s", want, metrics)
+		}
+	}
+	s.idle()
+}
+
+// With the CMS left to an operator the request waits out the CMS's six
+// minutes first: the services' replies come into it meanwhile, and the request
+// goes to the operator with nothing else open.
+func TestRepliesComeBeforeTheOperatorsStep(t *testing.T) {
+	s := newEventSaga(t)
+	s.transports("skynotify=event,skymail=event,forms=http,cms=manual")
+	s.expect(s.passAsShipped(), user.DeletionRequestPending, "erase_cms_waiting")
+	event := s.published()[0]
+	s.now = s.now.Add(5 * time.Second)
+	s.reply("skynotify", event, `{}`)
+	s.reply("skymail", event, `{}`)
+	s.expect(s.passAsShipped(), user.DeletionRequestPending, "erase_cms_waiting")
+	s.now = s.now.Add(6 * time.Minute)
+	s.expect(s.passAsShipped(), user.DeletionRequestManualIntervention, "erase_cms_manual")
+	if len(s.published()) != 1 {
+		t.Fatalf("published %d events", len(s.published()))
+	}
 }
 
 // Without ACCOUNT_ERASURE_TRANSPORTS nothing of the event path is touched.

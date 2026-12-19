@@ -1400,7 +1400,7 @@
         "name": "CoreAccountErasureStarted",
         "title": "com.yildizskylab.core.account.erasure_started",
         "contentType": "application/cloudevents+json",
-        "summary": "core kişinin hesap silmesini başlattı (ADR-0051); kişinin son olayıdır.",
+        "summary": "core kişinin hesap silmesini başlattı. Kişi için bundan sonra üyelik ve YK olayı yayımlanmaz; yalnız `core.account.erasure_requested` gelebilir (servis kişinin verisini o zaman siler).",
         "payload": {
           "$ref": "#/components/schemas/CoreAccountErasureStartedEvent"
         },

@@ -165,6 +165,7 @@ services:
       ACCOUNT_ERASURE_SKYNOTIFY_URL: ${HARNESS_SKYNOTIFY_URL:-http://skynotify:3000}
       ACCOUNT_ERASURE_CMS_URL: ${HARNESS_CMS_URL:-http://cms:5000}
       ACCOUNT_ERASURE_FORMS_URL: ${HARNESS_FORMS_URL:-http://forms:8080}
+      ACCOUNT_ERASURE_SKYMAIL_URL: http://skymail:3000
       ACCOUNT_ERASURE_CLIENT_ID: core-erasure
       ACCOUNT_ERASURE_CLIENT_SECRET: ${ACCOUNT_ERASURE_CLIENT_SECRET}
       ACCOUNT_ERASURE_ALERT_AFTER: 480h
@@ -290,6 +291,19 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
     mem_limit: 64m
+    logging: *logging
+
+  # SkyMail stand-in: the stub in stubs/ answers the Erasure command, so the saga's SkyMail step
+  # runs. It holds no data of anyone. It is not the real SkyMail image.
+  skymail:
+    image: ${HARNESS_IMAGE_STUBS}
+    command: ["-mode", "skymail"]
+    environment:
+      SSL_CERT_FILE: /harness/ca.crt
+      SKYMAIL_ISSUER: https://e.yildizskylab.com/realms/e-skylab
+    volumes:
+      - *harness-ca
+    mem_limit: 32m
     logging: *logging
 
   # Transparent proxies in front of the three services and core. Core points at the service
