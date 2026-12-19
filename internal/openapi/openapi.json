@@ -34,6 +34,31 @@
                 },
                 "type": "object"
             },
+            "AccountErasureClaim": {
+                "properties": {
+                    "emails": {
+                        "example": [
+                            "ad.soyad@std.example.test"
+                        ],
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "request_id": {
+                        "example": "0193f1a2-7c4e-7d10-8000-000000000001",
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "subject_id": {
+                        "example": "5f7c2a8e-0000-4000-8000-000000000001",
+                        "format": "uuid",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "AppPreferenceItem": {
                 "properties": {
                     "schemaVersion": {
@@ -13652,6 +13677,7 @@
                 "flows": {
                     "clientCredentials": {
                         "scopes": {
+                            "account-erasures:read": "Silme olayındaki kişi ve adresleri (SkyNotify, Forms)",
                             "audience:read": "Seçilen alıcıların çözümü, kişinin ekipleri",
                             "communication-preferences:read": "Takip uygunluğu",
                             "consent:audience:read": "İzinli alıcı listesi ve yenileme isteği (SkyNotify)",
@@ -13923,6 +13949,112 @@
                 "summary": "Hesap silmeyi yeniden dene",
                 "tags": [
                     "Hesap silme"
+                ]
+            }
+        },
+        "/account-erasures/{requestId}": {
+            "get": {
+                "description": "Hesap silme olayı (core.account.erasure_requested) adres taşımaz; kişinin e-posta adreslerine bağlı veri tutan servis, olayı alınca kişiyi ve adreslerini buradan okur. Adresler her çağrıda Keycloak'tan ve core'un kaydından yeniden okunur; servis onları hiçbir yere yazmaz, günlüğe geçirmez. İstek canlıysa 200 döner: core bu istek için silme olayını yayımlamış, istek bitmemiş ve çağıran servisin adımı onaylanmamıştır. Değilse 410 erasure_not_live döner; servisin yapacak işi yoktur. Yetki: account-erasures:read taşıyan servis hesabı; yalnız SkyNotify'ın (skynotify-backend) ve Forms'un (forms) servis hesapları. Başka bir istemci ya da rolsüz servis hesabı 403 erasure_forbidden alır. İstemci (azp) başına dakikada 60 istek; aşılınca 429 erasure_rate_limited. Hata gövdeleri istekten değer yansıtmaz. Kişinin token'ı rolü taşısa da 403 alır.",
+                "operationId": "readAccountErasure",
+                "parameters": [
+                    {
+                        "description": "Silme isteğinin kimliği (olaydaki request_id)",
+                        "in": "path",
+                        "name": "requestId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccountErasureClaim"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı değil, account-erasures:read yok ya da istemci SkyNotify'ın ya da Forms'un değil (erasure_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bu kimlikte silme isteği yok (erasure_not_found)"
+                    },
+                    "410": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstek canlı değil: olay yayımlanmamış, istek bitmiş ya da servisin adımı onaylanmış (erasure_not_live)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci başına bütçe aşıldı (erasure_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Adresler şu an okunamıyor; Retry-After: 30 (erasure_addresses_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloakApp": [
+                            "account-erasures:read"
+                        ]
+                    }
+                ],
+                "summary": "Silme olayındaki kişiyi ve adreslerini oku",
+                "tags": [
+                    "Hesap silme"
+                ],
+                "x-badges": [
+                    {
+                        "name": "Uygulama izni (yalnız servis hesabı)"
+                    }
                 ]
             }
         },

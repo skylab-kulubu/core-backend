@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -99,6 +100,18 @@ func registryServicesWith(configured ServiceErasure, registryWaits bool) Service
 		services.Steps = append(services.Steps, step)
 	}
 	return services
+}
+
+// takesAddresses reports whether the registry entry of the step keeps data
+// under the person's addresses. The registry decides, however the step was
+// built; a step outside the registry gets them, as every service did before.
+func takesAddresses(step user.DeletionStep) bool {
+	for _, entry := range erasure.Registry() {
+		if entry.Step == step {
+			return !entry.NoAddresses
+		}
+	}
+	return true
 }
 
 // unconfiguredService stands for a registry entry the worker has no sender
@@ -212,15 +225,26 @@ func (w *Worker) runServiceErasure(ctx context.Context, request user.DeletionReq
 		code, permanent, cause := classifyServiceFailures(waiting)
 		return w.retry(ctx, request, now, code, cause, permanent)
 	}
-	emails, err := w.passAddresses(ctx, request, pass, services.Addresses)
-	if err != nil {
-		return w.retry(ctx, request, now, "erasure_addresses_failed", err, false)
+	// The addresses are read only when a service due now keeps data under
+	// them; a service that keeps none (erasure.Service.NoAddresses) gets an
+	// empty list.
+	var emails []string
+	if slices.ContainsFunc(due, func(step ServiceStep) bool { return takesAddresses(step.Step) }) {
+		read, err := w.passAddresses(ctx, request, pass, services.Addresses)
+		if err != nil {
+			return w.retry(ctx, request, now, "erasure_addresses_failed", err, false)
+		}
+		emails = read
 	}
 
 	var failures []serviceFailure
 	for _, step := range due {
+		command := erasure.Command{RequestID: request.ID, SubjectID: request.SubjectID}
+		if takesAddresses(step.Step) {
+			command.Emails = emails
+		}
 		stepCtx, cancel := context.WithTimeout(ctx, w.config.StepTimeout)
-		result, err := step.Sender.Erase(stepCtx, erasure.Command{RequestID: request.ID, SubjectID: request.SubjectID, Emails: emails})
+		result, err := step.Sender.Erase(stepCtx, command)
 		cancel()
 		if err != nil {
 			failures = append(failures, serviceFailure{step: step.Step, err: err})

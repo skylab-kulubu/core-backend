@@ -14,18 +14,21 @@ func TestRegistryListsTheFourServicesInSagaOrder(t *testing.T) {
 
 	got := erasure.Registry()
 	want := []erasure.Service{
+		// SkyNotify and Forms read the addresses back from the claim check
+		// with their own service accounts.
 		{Name: "skynotify", Step: user.DeletionStepEraseSkyNotify, URLVar: "ACCOUNT_ERASURE_SKYNOTIFY_URL", Scope: "account-erase-skynotify",
-			CommandPath: "/v1/account-erasures/"},
+			CommandPath: "/v1/account-erasures/", ClientID: "skynotify-backend"},
 		// inscribed has no access gate: its step waits until a token issued
 		// before the identity was closed has expired (300 s + 30 s skew).
 		{Name: "cms", Step: user.DeletionStepEraseCMS, URLVar: "ACCOUNT_ERASURE_CMS_URL", Scope: "account-erase-cms",
 			CommandPath: "/internal/v1/account-erasures/", WaitAfterIdentityClosed: 6 * time.Minute},
 		{Name: "forms", Step: user.DeletionStepEraseForms, URLVar: "ACCOUNT_ERASURE_FORMS_URL", Scope: "account-erase-forms",
-			CommandPath: "/internal/v1/account-erasures/"},
+			CommandPath: "/internal/v1/account-erasures/", ClientID: "forms"},
 		// SkyMail exposes a public /v1 route. Its own account
-		// access gate refuses an older token, so no wait.
+		// access gate refuses an older token, so no wait. It keeps nothing
+		// under the person's addresses, so it gets none.
 		{Name: "skymail", Step: user.DeletionStepEraseSkyMail, URLVar: "ACCOUNT_ERASURE_SKYMAIL_URL", Scope: "account-erase-skymail",
-			CommandPath: "/v1/account-erasures/"},
+			CommandPath: "/v1/account-erasures/", NoAddresses: true},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("registry = %+v", got)
@@ -200,6 +203,25 @@ func TestServiceNamedFindsARegistryEntry(t *testing.T) {
 	}
 	if _, ok := erasure.ServiceNamed("SkyNotify"); ok {
 		t.Fatal("a name that is not in the registry was found")
+	}
+}
+
+// The claim check knows its caller by the client of its service account:
+// SkyNotify's and Forms'; SkyMail and the CMS need no addresses back and no
+// client, nor does an unknown or empty one.
+func TestServiceForClientFindsTheServiceOfAServiceAccount(t *testing.T) {
+	t.Parallel()
+
+	for client, want := range map[string]string{"skynotify-backend": "skynotify", "forms": "forms"} {
+		got, ok := erasure.ServiceForClient(client)
+		if !ok || got.Name != want {
+			t.Fatalf("ServiceForClient(%q) = %+v, %v", client, got, ok)
+		}
+	}
+	for _, client := range []string{"", "skymail", "skycms", "core-erasure", "skynotify", "Forms"} {
+		if got, ok := erasure.ServiceForClient(client); ok {
+			t.Fatalf("ServiceForClient(%q) = %+v", client, got)
+		}
 	}
 }
 

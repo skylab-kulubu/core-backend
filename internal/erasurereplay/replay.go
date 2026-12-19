@@ -9,6 +9,10 @@
 // normal Erasure command. The addresses live in memory for one request's call
 // and nowhere else; no output, record or error of this package carries an
 // address, a name or a subject id, only request ids.
+//
+// A service that keeps nothing under the person's addresses
+// (erasure.Service.NoAddresses) needs no snapshot: its command carries the
+// request and subject ids of the live database and an empty emails list.
 package erasurereplay
 
 import (
@@ -68,7 +72,8 @@ type KeycloakSnapshot interface {
 type Outcome string
 
 const (
-	// OutcomeResolved: dry run; the addresses were read and nothing was sent.
+	// OutcomeResolved: dry run; the addresses were read, where the service
+	// takes any, and nothing was sent.
 	OutcomeResolved Outcome = "resolved"
 	// OutcomeDone: the service answered 200.
 	OutcomeDone Outcome = "done"
@@ -157,6 +162,8 @@ type Replay struct {
 	// start), not when it was restored.
 	DumpedAt time.Time
 	Requests Requests
+	// Core and Keycloak are the snapshots the addresses come from; neither
+	// is read for a service with NoAddresses.
 	Core     CoreSnapshot
 	Keycloak KeycloakSnapshot
 	// Apply sends the Erasure command; without it nothing is sent.
@@ -175,17 +182,19 @@ type Replay struct {
 // be read at all. Every request after that gets a record and a count; none
 // is skipped.
 func (r Replay) Run(ctx context.Context) (Report, error) {
-	if r.Requests == nil || r.Core == nil || r.Keycloak == nil {
+	if r.Requests == nil || (!r.Service.NoAddresses && (r.Core == nil || r.Keycloak == nil)) {
 		return Report{}, errors.New("erasure replay: requests or snapshots not configured")
 	}
 	if r.Apply && r.Sender == nil {
 		return Report{}, errors.New("erasure replay: no Erasure command client to apply with")
 	}
-	if err := r.Core.Check(ctx); err != nil {
-		return Report{}, err
-	}
-	if err := r.Keycloak.Check(ctx); err != nil {
-		return Report{}, err
+	if !r.Service.NoAddresses {
+		if err := r.Core.Check(ctx); err != nil {
+			return Report{}, err
+		}
+		if err := r.Keycloak.Check(ctx); err != nil {
+			return Report{}, err
+		}
 	}
 	requests, err := r.Requests.CompletedSince(ctx, r.DumpedAt)
 	if err != nil {
@@ -208,7 +217,12 @@ func (r Replay) Run(ctx context.Context) (Report, error) {
 
 func (r Replay) replay(ctx context.Context, request Request, report *Report) Record {
 	record := Record{RequestID: request.ID}
-	emails, found, err := r.addresses(ctx, request.SubjectID)
+	var emails []string
+	var err error
+	found := true
+	if !r.Service.NoAddresses {
+		emails, found, err = r.addresses(ctx, request.SubjectID)
+	}
 	switch {
 	case err != nil:
 		report.Unreadable++

@@ -166,6 +166,44 @@ func TestDryRunCountsTheResolvableAddressesAndSendsNothing(t *testing.T) {
 	}
 }
 
+// A service that keeps nothing under an address is replayed for every
+// request from the live ids alone, the person no snapshot holds included.
+func TestAServiceWithoutAddressesIsReplayedWithoutSnapshots(t *testing.T) {
+	t.Parallel()
+
+	skymail, ok := erasure.ServiceNamed("skymail")
+	if !ok {
+		t.Fatal("skymail is not in the registry")
+	}
+	p := newPeople()
+	sender := &fakeSender{}
+	var records []erasurereplay.Record
+	replay := p.replay(true, sender, &records)
+	replay.Service, replay.Core, replay.Keycloak = skymail, nil, nil
+	report, err := replay.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (erasurereplay.Report{Requests: 4, ByAddresses: [4]int{4, 0, 0, 0}, Done: 4}); report != want {
+		t.Fatalf("report = %+v, want %+v", report, want)
+	}
+	if len(sender.commands) != len(p.requests.completed) {
+		t.Fatalf("sent %d commands, want %d", len(sender.commands), len(p.requests.completed))
+	}
+	for i, command := range sender.commands {
+		request := p.requests.completed[i]
+		if command.RequestID != request.ID || command.SubjectID != request.SubjectID || len(command.Emails) != 0 {
+			t.Fatalf("command %d = %+v, want request %+v without addresses", i, command, request)
+		}
+	}
+
+	// A service that takes addresses is never replayed without them.
+	replay.Service = skynotify
+	if _, err := replay.Run(context.Background()); err == nil {
+		t.Fatal("SkyNotify was replayed without the snapshots its addresses come from")
+	}
+}
+
 func TestApplySendsTheLiveSagasUnionOfBothSnapshots(t *testing.T) {
 	t.Parallel()
 

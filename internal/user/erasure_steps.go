@@ -239,3 +239,54 @@ func (s *MemoryStore) OpenDeletionRequests(context.Context) ([]DeletionRequest, 
 	})
 	return open, nil
 }
+
+// ErasureClaimState is what a service's claim check of one deletion request
+// rests on (docs/account-erasure-command.md §12): whose request it is,
+// whether it is finished, whether core has published the erasure event for
+// it and whether the service's own step is checkpointed. It holds no
+// address.
+type ErasureClaimState struct {
+	SubjectID     uuid.UUID
+	Finished      bool
+	Dispatched    bool
+	StepCompleted bool
+}
+
+// ErasureClaimState reads the request's claim check state for the step. A
+// request core does not hold is ErrNotFound. Core does not publish the
+// erasure event yet, so no request is dispatched and every claim check is
+// answered as not live.
+func (s *PostgresStore) ErasureClaimState(ctx context.Context, requestID uuid.UUID, step DeletionStep) (ErasureClaimState, error) {
+	var state ErasureClaimState
+	err := s.pool.QueryRow(ctx, `
+		SELECT request.subject_id, request.status = 'completed',
+			EXISTS (SELECT 1 FROM account_deletion_steps done WHERE done.request_id = request.id AND done.step = $2)
+		FROM account_deletion_requests request
+		WHERE request.id = $1
+	`, requestID, string(step)).Scan(&state.SubjectID, &state.Finished, &state.StepCompleted)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErasureClaimState{}, ErrNotFound
+	}
+	if err != nil {
+		return ErasureClaimState{}, err
+	}
+	return state, nil
+}
+
+// ErasureClaimState is PostgresStore.ErasureClaimState over the memory store.
+func (s *MemoryStore) ErasureClaimState(_ context.Context, requestID uuid.UUID, step DeletionStep) (ErasureClaimState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, request := range s.deletionRequests {
+		if request.ID != requestID {
+			continue
+		}
+		_, done := s.deletionSteps[requestID][step]
+		return ErasureClaimState{
+			SubjectID:     request.SubjectID,
+			Finished:      request.Status == DeletionRequestCompleted,
+			StepCompleted: done,
+		}, nil
+	}
+	return ErasureClaimState{}, ErrNotFound
+}

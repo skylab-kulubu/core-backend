@@ -268,6 +268,13 @@ func TestServiceErasureCheckpointsEveryServiceWithItsCounts(t *testing.T) {
 		if s.callCount() != 1 {
 			t.Fatalf("%s called %d times", service.Step, s.callCount())
 		}
+		if service.NoAddresses {
+			// SkyMail keeps nothing under the addresses: it gets none.
+			if !strings.Contains(s.bodies[0], `"emails":[]`) {
+				t.Fatalf("%s body = %s, want an empty emails list", service.Step, s.bodies[0])
+			}
+			continue
+		}
 		for _, email := range erasureTestAddresses {
 			if !strings.Contains(s.bodies[0], email) {
 				t.Fatalf("%s body lacks the addresses", service.Step)
@@ -322,6 +329,51 @@ func TestServiceErasureTriesEveryServiceWhileOneIsUnavailable(t *testing.T) {
 	}
 	if cms := f.records()[user.DeletionStepEraseCMS]; cms.Counts["collection_items_updated"] != 2 {
 		t.Fatalf("cms proof = %+v", cms)
+	}
+	f.assertNoPersonalData()
+}
+
+// SkyMail keeps nothing under the person's addresses: a pass in which only
+// SkyMail is left sends it an empty list without reading the addresses, so
+// an unreachable Keycloak does not hold it back.
+func TestServiceErasureSendsSkyMailNoAddressesAndReadsNoneForItAlone(t *testing.T) {
+	t.Parallel()
+
+	f := newErasureFixture(t)
+	f.services[user.DeletionStepEraseSkyMail].set(answerStatus(http.StatusServiceUnavailable, "60"))
+	worker := f.worker()
+	if worked, err := f.run(worker); !worked || err == nil {
+		t.Fatalf("worked=%v err=%v", worked, err)
+	}
+	if f.addresses.calls != 1 {
+		t.Fatalf("addresses read %d times in the first pass", f.addresses.calls)
+	}
+
+	f.now = f.now.Add(time.Minute)
+	f.addresses.err = errors.New("identity directory unavailable")
+	f.services[user.DeletionStepEraseSkyMail].set(answerCompleted(map[string]int64{"addresses_released": 1}))
+	if worked, err := f.run(worker); !worked || err != nil {
+		t.Fatalf("second pass worked=%v err=%v", worked, err)
+	}
+	if f.addresses.calls != 1 {
+		t.Fatalf("addresses read %d times for SkyMail alone", f.addresses.calls)
+	}
+	if state := f.state(); state.Status != user.DeletionRequestCompleted {
+		t.Fatalf("request = %+v", state)
+	}
+	skymail := f.services[user.DeletionStepEraseSkyMail]
+	if skymail.callCount() != 2 {
+		t.Fatalf("skymail calls = %d", skymail.callCount())
+	}
+	for _, body := range skymail.bodies {
+		if !strings.Contains(body, `"emails":[]`) {
+			t.Fatalf("skymail body = %s, want an empty emails list", body)
+		}
+		for _, email := range erasureTestAddresses {
+			if strings.Contains(body, email) {
+				t.Fatal("skymail got an address")
+			}
+		}
 	}
 	f.assertNoPersonalData()
 }

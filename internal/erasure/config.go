@@ -55,6 +55,16 @@ type Service struct {
 	// blocked, disabled and logged out before it sends the command. Zero for a
 	// service that refuses a blocked person's token itself (the access gate).
 	WaitAfterIdentityClosed time.Duration
+	// NoAddresses is true for a service that keeps nothing under the person's
+	// addresses: its command carries an empty emails list, and the addresses
+	// are not read for it.
+	NoAddresses bool
+	// ClientID is the Keycloak client of the service's own service account,
+	// the `azp` of its token, for a service that reads a person's addresses
+	// back from core's claim check (GET /v1/account-erasures/{request_id},
+	// docs/account-erasure-command.md §12). Empty for a service that needs no
+	// addresses or has no event consumer: the claim check refuses it.
+	ClientID string
 }
 
 // internalCommandPath is the command path of a service that keeps it on its
@@ -63,13 +73,13 @@ const internalCommandPath = "/internal/v1/account-erasures/"
 
 var registry = []Service{
 	{Name: "skynotify", Step: user.DeletionStepEraseSkyNotify, URLVar: "ACCOUNT_ERASURE_SKYNOTIFY_URL", Scope: "account-erase-skynotify",
-		CommandPath: "/v1/account-erasures/"},
+		CommandPath: "/v1/account-erasures/", ClientID: "skynotify-backend"},
 	// The CMS is inscribed (ADR-0056), which keeps no accounts and has no
 	// access gate; it holds the person's sub in its editor columns only.
 	{Name: "cms", Step: user.DeletionStepEraseCMS, URLVar: "ACCOUNT_ERASURE_CMS_URL", Scope: "account-erase-cms",
 		CommandPath: internalCommandPath, WaitAfterIdentityClosed: UngatedServiceWait},
 	{Name: "forms", Step: user.DeletionStepEraseForms, URLVar: "ACCOUNT_ERASURE_FORMS_URL", Scope: "account-erase-forms",
-		CommandPath: internalCommandPath},
+		CommandPath: internalCommandPath, ClientID: "forms"},
 	// SkyMail, the club's shared mailbox, requires the application's erase
 	// permission on its public /v1 route.
 	// No wait: SkyMail has an account access gate of its own
@@ -77,9 +87,10 @@ var registry = []Service{
 	// core.account.erasure_started and by this command before it erases
 	// anything, so a token issued before the person was disabled gets no
 	// further on its /v1. It asks core's members resolve whether the person
-	// is being erased before it erases anything.
+	// is being erased before it erases anything. It keeps nothing under the
+	// person's addresses (it works from the sub), so it gets none.
 	{Name: "skymail", Step: user.DeletionStepEraseSkyMail, URLVar: "ACCOUNT_ERASURE_SKYMAIL_URL", Scope: "account-erase-skymail",
-		CommandPath: "/v1/account-erasures/"},
+		CommandPath: "/v1/account-erasures/", NoAddresses: true},
 }
 
 // Registry returns every service that holds personal data outside core, in
@@ -94,6 +105,20 @@ func Registry() []Service {
 func ServiceNamed(name string) (Service, bool) {
 	for _, service := range registry {
 		if service.Name == name {
+			return service, true
+		}
+	}
+	return Service{}, false
+}
+
+// ServiceForClient returns the registry entry whose service account is that
+// Keycloak client (ClientID). An empty client matches none.
+func ServiceForClient(clientID string) (Service, bool) {
+	if clientID == "" {
+		return Service{}, false
+	}
+	for _, service := range registry {
+		if service.ClientID == clientID {
 			return service, true
 		}
 	}
