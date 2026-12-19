@@ -53,6 +53,25 @@ The fields that reject null with `field_not_nullable` are `ranked`,
 `attendanceAutoFinalize`, `waitlistEnabled`, `attendanceWelcomeMail`,
 `attendanceRecordedMail`, `notifyTicketHolders` and `formResponsesAutoTicket`.
 
+## Event mail list
+
+`POST /v1/events/{eventId}/mail-list` with no body synchronizes the full
+Event list. A request with a body creates a separate list for the selected
+Tickets. The existing titles and HTTP statuses stay the same.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `invalid_id` | `param` is `eventId`. The path value is not a UUID. |
+| 400 | `invalid_body` | The body must contain a `ticketIds` array with 1 to 1000 UUIDs. |
+| 422 | `no_mail_recipients` | None of the selected Tickets yields a recipient. |
+| 502 | `mail_upstream_refused` | SkyNotify returned an unexpected HTTP status. |
+| 503 | `mail_unavailable` | SkyNotify or storage for selected lists is unavailable. |
+
+The 502 detail gives only SkyNotify's HTTP status. The list client has no
+verified application code to supply as `upstreamCode`. The response omits
+that field, the remote path and the remote body. A permission refusal by
+SkyNotify still returns 403.
+
 ## Tickets and door
 
 Apply, Guest apply, the Ticket lists, Session check-ins (desk, scan, the
