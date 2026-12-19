@@ -279,6 +279,12 @@ func Build(swag []byte) ([]byte, error) {
 		if problem, ok := schemas["Problem"].(map[string]any); ok {
 			problem["additionalProperties"] = true
 		}
+		// Beyond the required updatedAt, at least one known change
+		// (answer or status) must be present.
+		if patch, ok := schemas["ProblemReportPatch"].(map[string]any); ok {
+			patch["minProperties"] = 2
+			patch["additionalProperties"] = false
+		}
 		nullable(schemas)
 	}
 	schemes, _ := components["securitySchemes"].(map[string]any)

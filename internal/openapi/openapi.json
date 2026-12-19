@@ -2442,6 +2442,31 @@
                 },
                 "type": "object"
             },
+            "ProblemReportPatch": {
+                "additionalProperties": false,
+                "minProperties": 2,
+                "properties": {
+                    "answer": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "example": "2026-12-19T20:50:00.123456Z",
+                        "format": "date-time",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "updatedAt"
+                ],
+                "type": "object"
+            },
             "ProblemReportReceipt": {
                 "properties": {
                     "answer": {
@@ -40079,6 +40104,134 @@
                     }
                 ],
                 "summary": "Sorun bildiriminin ayrıntılarını getir",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            },
+            "patch": {
+                "description": "İlgili kayıtta güncel problemReport.manage yetkisi gerekir. DK salt okurdur. Son okunan updatedAt ile birlikte status veya answer alanlarından en az birini gönderin. Ek alanlar, yinelenen adlar ve null değerler reddedilir.\nYalnız durum değişirse yanıt korunur. Kapalı bir kaydın yanıtını değiştirmek için status alanında open gönderin. Yanıtın başındaki ve sonundaki boşluklar karşılaştırmada dikkate alınmaz. Boş yanıt kabul edilmez. Değişiklik yoksa updatedAt korunur. Eski sürümde önce güncel kaydı okuyun.",
+                "operationId": "patchProblemReport",
+                "parameters": [
+                    {
+                        "description": "Bildirim kimliği (UUID)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ProblemReportPatch",
+                                "description": "Son okunan sürüm ve değişiklikler"
+                            }
+                        }
+                    },
+                    "description": "Son okunan sürüm ve değişiklikler",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/problemreport.TeamDetail"
+                                }
+                            }
+                        },
+                        "description": "Güncel bildirim ayrıntıları"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz kimlik, alan veya durum geçişi (problem_report_invalid, fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kaydı yönetme yetkisi yok (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirim bulunamadı (problem_report_not_found) veya PROBLEM_REPORTS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kayıt değişmiş (problem_report_changed)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB sınırını aşıyor (body_too_large, max)"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi veya değişiklik kaydedilemedi"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sorun bildirimini yanıtla, kapat veya yeniden aç",
                 "tags": [
                     "Sorun bildirimleri"
                 ]

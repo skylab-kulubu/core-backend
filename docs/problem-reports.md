@@ -111,3 +111,32 @@ For another person's report only authorized readers receive the detail,
 including `reporter` with just `id` and `displayName`. Reporters can still
 open their own report after a team change. Their response omits `reporter`
 even if they can also read the team list.
+
+## Answer, close or reopen a report
+
+`PATCH /v1/problem-reports/{id}` checks `problemReport.manage` for this
+record on every request. DK and people with only personal access get
+`403`. Send `application/json` up to 1 MiB. Include the exact `updatedAt`
+from the last detail, preserving fractional seconds, and at least one of
+`status` or `answer`. Field names are case-sensitive and unique. Unknown
+fields, `null` and blank answers return `400`.
+
+```json
+{
+  "updatedAt": "2026-12-19T20:50:00.123456Z",
+  "status": "open",
+  "answer": "Sorunu yeniden inceliyoruz."
+}
+```
+
+The example reopens a closed report and changes its answer in one request.
+To change a closed report's answer, reopen it first or include
+`"status":"open"` in that request. An open report can be answered and
+closed together. Sending only `status` (`open` or `closed`) preserves the
+answer. Surrounding whitespace is ignored when comparing answers.
+
+A successful request returns `200` with the complete current detail.
+An unchanged answer and status preserve `updatedAt`. An outdated revision
+returns `409 problem_report_changed` even on a retry. Read the detail
+again and review the current answer before resubmitting. Only a first
+answer or a different answer queues a notice for the reporter.

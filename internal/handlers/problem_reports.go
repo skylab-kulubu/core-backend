@@ -15,14 +15,15 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 )
 
-// ProblemReportTeams decides each read using the current directory.
+// ProblemReportTeams decides each request using the current directory.
 type ProblemReportTeams interface {
 	List(context.Context, authz.Principal, problemreport.TeamQuery) (problemreport.TeamPage, error)
 	Detail(context.Context, authz.Principal, uuid.UUID) (problemreport.TeamDetail, error)
+	Patch(context.Context, authz.Principal, uuid.UUID, problemreport.Patch) (problemreport.TeamDetail, error)
 	CapabilitiesFor(context.Context, authz.Principal) (problemreport.Capabilities, error)
 }
 
-// ProblemReportHandler serves personal and team reads (docs/problem-reports.md).
+// ProblemReportHandler serves personal and team reports (docs/problem-reports.md).
 type ProblemReportHandler struct {
 	reports *problemreport.Service
 	teams   ProblemReportTeams
@@ -42,6 +43,12 @@ func problemReportCaller(c fiber.Ctx) (authz.Principal, error) {
 		return authz.Principal{}, problemreport.ErrForbidden
 	}
 	return p, nil
+}
+
+// Both input types reject unknown, repeated and null fields.
+func readProblemReportJSON(c fiber.Ctx, in any) bool {
+	mediaType, _, err := mime.ParseMediaType(c.Get(fiber.HeaderContentType))
+	return err == nil && mediaType == fiber.MIMEApplicationJSON && json.Unmarshal(requestBody(c), in) == nil
 }
 
 // A submission returns only a receipt. A retry can already have an answer.
@@ -70,6 +77,8 @@ func problemReportError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "problem_report_app_unknown")
 	case errors.Is(err, problemreport.ErrIdempotencyConflict):
 		return problemCode(c, fiber.StatusConflict, "Conflict", "idempotency_conflict")
+	case errors.Is(err, problemreport.ErrChanged):
+		return problemCode(c, fiber.StatusConflict, "Conflict", "problem_report_changed")
 	case errors.As(err, &limited):
 		seconds := max(1, int(math.Ceil(limited.RetryAfter.Seconds())))
 		c.Set(fiber.HeaderRetryAfter, strconv.Itoa(seconds))
@@ -113,8 +122,7 @@ func (h *ProblemReportHandler) Create(c fiber.Ctx) error {
 		return problemReportError(c, err)
 	}
 	var in problemreport.Input
-	mediaType, _, err := mime.ParseMediaType(c.Get(fiber.HeaderContentType))
-	if err != nil || mediaType != fiber.MIMEApplicationJSON || json.Unmarshal(requestBody(c), &in) != nil {
+	if !readProblemReportJSON(c, &in) {
 		return problemReportError(c, &problemreport.InvalidError{Fields: []string{"body"}})
 	}
 	r, err := h.reports.Create(c.Context(), p, in, c.Get("Idempotency-Key"))
@@ -230,6 +238,56 @@ func (h *ProblemReportHandler) Detail(c fiber.Ctx) error {
 		return problemReportError(c, &problemreport.InvalidError{Fields: []string{"id"}})
 	}
 	detail, err := h.teams.Detail(c.Context(), p, id)
+	if err != nil {
+		return problemReportError(c, err)
+	}
+	return c.JSON(detail)
+}
+
+// problemReportPatch describes the wire format. problemreport.Patch
+// validates field presence and the service checks the stored revision.
+type problemReportPatch struct {
+	UpdatedAt time.Time `json:"updatedAt" validate:"required" format:"date-time" example:"2026-12-19T20:50:00.123456Z"`
+	Status    *string   `json:"status,omitempty" enums:"open,closed"`
+	Answer    *string   `json:"answer,omitempty"`
+} // @name ProblemReportPatch
+
+// Patch is PATCH /v1/problem-reports/:id.
+//
+//	@Summary		Sorun bildirimini yanıtla, kapat veya yeniden aç
+//	@Description	İlgili kayıtta güncel problemReport.manage yetkisi gerekir. DK salt okurdur. Son okunan updatedAt ile birlikte status veya answer alanlarından en az birini gönderin. Ek alanlar, yinelenen adlar ve null değerler reddedilir.
+//	@Description	Yalnız durum değişirse yanıt korunur. Kapalı bir kaydın yanıtını değiştirmek için status alanında open gönderin. Yanıtın başındaki ve sonundaki boşluklar karşılaştırmada dikkate alınmaz. Boş yanıt kabul edilmez. Değişiklik yoksa updatedAt korunur. Eski sürümde önce güncel kaydı okuyun.
+//	@ID				patchProblemReport
+//	@Tags			Sorun bildirimleri
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id	path	string	true	"Bildirim kimliği (UUID)"
+//	@Param			body	body	problemReportPatch	true	"Son okunan sürüm ve değişiklikler"
+//	@Success		200	{object}	problemreport.TeamDetail	"Güncel bildirim ayrıntıları"
+//	@Failure		400	{object}	openapi.Problem	"Geçersiz kimlik, alan veya durum geçişi (problem_report_invalid, fields)"
+//	@Failure		401	{object}	openapi.Problem	"Oturum yok veya geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Kaydı yönetme yetkisi yok (problem_report_forbidden)"
+//	@Failure		404	{object}	openapi.Problem	"Bildirim bulunamadı (problem_report_not_found) veya PROBLEM_REPORTS kapalı"
+//	@Failure		409	{object}	openapi.Problem	"Kayıt değişmiş (problem_report_changed)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 1 MiB sınırını aşıyor (body_too_large, max)"
+//	@Failure		500	{object}	openapi.Problem	"Beklenmeyen hata"
+//	@Failure		503	{object}	openapi.Problem	"Erişim denetlenemedi veya değişiklik kaydedilemedi"
+//	@Router			/problem-reports/{id} [patch]
+func (h *ProblemReportHandler) Patch(c fiber.Ctx) error {
+	p, err := problemReportCaller(c)
+	if err != nil {
+		return problemReportError(c, err)
+	}
+	id, ok := pathID(c, "id")
+	if !ok || id == uuid.Nil {
+		return problemReportError(c, &problemreport.InvalidError{Fields: []string{"id"}})
+	}
+	var in problemreport.Patch
+	if !readProblemReportJSON(c, &in) {
+		return problemReportError(c, &problemreport.InvalidError{Fields: []string{"body"}})
+	}
+	detail, err := h.teams.Patch(c.Context(), p, id, in)
 	if err != nil {
 		return problemReportError(c, err)
 	}

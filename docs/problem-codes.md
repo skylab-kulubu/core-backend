@@ -241,7 +241,8 @@ A missing or invalid token gets `401`.
 | 403 | `problem_report_forbidden` | | The caller cannot act as a person on this account or lacks access to the selected reports. |
 | 404 | `problem_report_not_found` | | No visible report with this ID exists. With the feature off the route itself returns a plain 404 problem. |
 | 409 | `idempotency_conflict` | | The person already used this key for different content. |
-| 413 | `body_too_large` | `max` | The POST body exceeds 256 KiB. |
+| 409 | `problem_report_changed` | | The PATCH revision is stale. Read the current detail before editing again. |
+| 413 | `body_too_large` | `max` | The POST body exceeds 256 KiB or the PATCH body exceeds 1 MiB. |
 | 429 | `problem_report_rate_limited` | `retryAfterSeconds` | Five submissions in the last 24 hours. The `Retry-After` header gives the same wait in seconds. |
 | 503 | `problem_report_unavailable` | | Core could not verify access, resolve the configured owner or reach the report store. |
 

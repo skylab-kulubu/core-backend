@@ -54,6 +54,7 @@ var largerBodies = map[string]int{
 	"POST " + handlers.RecipientsResolvePath:          handlers.LargeBody,
 	"POST /v1/consents/lookup":                        handlers.LargeBody,
 	"POST /v1/media/lookup":                           handlers.LargeBody,
+	"PATCH /v1/problem-reports/:id":                   handlers.LargeBody,
 	"POST /v1/events":                                 handlers.LargeBody,
 	"PUT /v1/events/:id":                              handlers.LargeBody,
 	"PATCH /v1/events/:id":                            handlers.LargeBody,

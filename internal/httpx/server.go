@@ -739,6 +739,7 @@ func New(deps Deps) *fiber.App {
 		if deps.ProblemReportTeams != nil {
 			app.Get("/v1/problem-reports", noStore, reports.List)
 			app.Get("/v1/problem-reports/:id", noStore, reports.Detail)
+			app.Patch("/v1/problem-reports/:id", noStore, body1M, reports.Patch)
 		}
 	}
 
