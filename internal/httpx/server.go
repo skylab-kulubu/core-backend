@@ -34,6 +34,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/middlewares"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/openapi"
+	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/shell"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
@@ -254,6 +255,9 @@ type Deps struct {
 	// SubjectRequests is the register of KVKK md. 11 data subject requests
 	// (docs/subject-requests.md). Nil leaves /v1/subject-requests unserved.
 	SubjectRequests subjectrequest.Service
+
+	// ProblemReports serves a person's own reports when PROBLEM_REPORTS is on.
+	ProblemReports *problemreport.Service
 
 	// Consents keeps contact consents (docs/contact-consents.md). Nil or
 	// off (CONTACT_CONSENT_KEY unset) answers its routes 503 and records
@@ -717,6 +721,17 @@ func New(deps Deps) *fiber.App {
 
 	if deps.GithubActivity != nil {
 		app.Get("/v1/dashboard/github-activity", handlers.NewGithubActivityHandler(deps.GithubActivity).Get)
+	}
+
+	if deps.ProblemReports != nil {
+		reports := handlers.NewProblemReportHandler(deps.ProblemReports)
+		noStore := func(c fiber.Ctx) error {
+			c.Set(fiber.HeaderCacheControl, "no-store")
+			return c.Next()
+		}
+		// A 2000-character description can exceed 16 KiB in escaped JSON.
+		app.Post("/v1/problem-reports", noStore, body256K, reports.Create)
+		app.Get("/v1/problem-reports/me", noStore, reports.Mine)
 	}
 
 	if deps.SubjectRequests != nil {

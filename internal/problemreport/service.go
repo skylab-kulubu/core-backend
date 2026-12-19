@@ -49,18 +49,49 @@ type Input struct {
 	MediaIDs    []uuid.UUID   `json:"mediaIds"`
 }
 
-// UnmarshalJSON rejects extra fields even inside context. Decoder errors
-// can contain user input, so only return a fixed field name.
+// UnmarshalJSON accepts optional fields by omission, never by null.
+// Decoder errors can contain user input, so only return a fixed field name.
 func (in *Input) UnmarshalJSON(data []byte) error {
-	type payload Input
-	var p *payload
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if !utf8.Valid(data) || dec.Decode(&p) != nil || p == nil {
+	var p Input
+	var device json.RawMessage
+	if !utf8.Valid(data) || !readObject(data, map[string]any{
+		"app": &p.App, "kind": &p.Kind, "description": &p.Description,
+		"context": &device, "mediaIds": &p.MediaIDs,
+	}) {
 		return &InvalidError{Fields: []string{"body"}}
 	}
-	*in = Input(*p)
+	c := &p.Context
+	if device != nil && !readObject(device, map[string]any{
+		"appVersion": &c.AppVersion, "platform": &c.Platform, "osVersion": &c.OSVersion,
+		"device": &c.Device, "locale": &c.Locale, "screen": &c.Screen,
+	}) {
+		return &InvalidError{Fields: []string{"body"}}
+	}
+	*in = p
 	return nil
+}
+
+// Struct decoding accepts case variants and repeated keys. Consume each
+// exact field name once, including when it is written with JSON escapes.
+func readObject(data []byte, fields map[string]any) bool {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
+		return false
+	}
+	for dec.More() {
+		token, err := dec.Token()
+		name, ok := token.(string)
+		if err != nil || !ok || fields[name] == nil {
+			return false
+		}
+		var value json.RawMessage
+		if dec.Decode(&value) != nil || bytes.Equal(value, []byte("null")) || json.Unmarshal(value, fields[name]) != nil {
+			return false
+		}
+		delete(fields, name)
+	}
+	token, err := dec.Token()
+	return err == nil && token == json.Delim('}') && len(bytes.TrimSpace(data[dec.InputOffset():])) == 0
 }
 
 // Report is the reporter's view. It never carries account or team IDs,

@@ -65,6 +65,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
+	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 	"github.com/skylab-kulubu/core-backend/internal/season"
@@ -685,8 +686,11 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	var personalReports *problemreport.Service
 	if !problemReports {
 		reportApps = nil
+	} else {
+		personalReports = problemreport.NewService(problemreport.NewPostgresStore(pool), reportApps)
 	}
 	// The same Groups carry the Teams' own settings (team_competition_manage).
 	az := authz.NewAuthorizer(authzPolicy, authz.WithRoleMetrics(authzRoleMetrics), authz.WithTeamTree(teamTree),
@@ -1648,6 +1652,7 @@ func main() {
 		}),
 		Seasons:                season.NewService(seasons, az),
 		SubjectRequests:        subjectrequest.NewService(subjectrequest.NewPostgresStore(pool), az, nil),
+		ProblemReports:         personalReports,
 		Tickets:                ticketSvc,
 		Competitors:            competitor.NewService(competitors, events, az),
 		Media:                  mediaSvc,

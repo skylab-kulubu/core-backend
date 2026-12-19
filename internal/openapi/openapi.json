@@ -2442,6 +2442,33 @@
                 },
                 "type": "object"
             },
+            "ProblemReportReceipt": {
+                "properties": {
+                    "answer": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "ProfilePictureUpload": {
                 "properties": {
                     "file": {
@@ -10265,6 +10292,92 @@
                         "type": "string"
                     },
                     "path": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.DeviceContext": {
+                "properties": {
+                    "appVersion": {
+                        "type": "string"
+                    },
+                    "device": {
+                        "type": "string"
+                    },
+                    "locale": {
+                        "type": "string"
+                    },
+                    "osVersion": {
+                        "type": "string"
+                    },
+                    "platform": {
+                        "type": "string"
+                    },
+                    "screen": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.Input": {
+                "properties": {
+                    "app": {
+                        "type": "string"
+                    },
+                    "context": {
+                        "$ref": "#/components/schemas/problemreport.DeviceContext"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string"
+                    },
+                    "mediaIds": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.Report": {
+                "properties": {
+                    "answer": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "app": {
+                        "type": "string"
+                    },
+                    "context": {
+                        "$ref": "#/components/schemas/problemreport.DeviceContext"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
                         "type": "string"
                     }
                 },
@@ -39423,6 +39536,233 @@
                 ]
             }
         },
+        "/problem-reports": {
+            "post": {
+                "description": "Bildiren kişi oturumdan belirlenir. app yapılandırılmış uygulama adı, kind bug, suggestion veya other olmalıdır. description baş ve sondaki boşluklar çıkarılınca 10–2000 karakter olmalıdır. context içindeki her alan en fazla 100 karakter olabilir. mediaIds atlanır veya boş dizi gönderilir. Alan adları büyük ve küçük harfe duyarlıdır. Ek alanlar, yinelenen adlar ve null değerler reddedilir.\nKişi tüm uygulamalarda son 24 saatte en fazla beş yeni bildirim oluşturabilir. Aynı anahtar ve içerikle tekrar gönderim yeni kayıt oluşturmadan güncel özeti döndürür. İlk kayıtta answer null olur. Yanıt önbelleğe alınmaz.",
+                "operationId": "createProblemReport",
+                "parameters": [
+                    {
+                        "description": "Kişiye özel tekrar anahtarı, en fazla 128 bayt",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/problemreport.Input",
+                                "description": "Sorun bildirimi"
+                            }
+                        }
+                    },
+                    "description": "Sorun bildirimi",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemReportReceipt"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz alanlar (problem_report_invalid, fields) veya bilinmeyen uygulama (problem_report_app_unknown)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişisel hesap gerekli (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "PROBLEM_REPORTS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Aynı anahtar farklı içerikle kullanılmış (idempotency_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB sınırını aşıyor (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "24 saatlik kota doldu (problem_report_rate_limited, retryAfterSeconds)",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Yeniden denemeden önce beklenecek saniye",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sorun bildir",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            }
+        },
+        "/problem-reports/me": {
+            "get": {
+                "description": "Yalnızca oturumdaki kişinin bildirimleri ve cevapları, en yeniden en eskiye sıralanır. Kayıt yoksa boş dizi döner. Cevap verilmemişse answer null olur. Yanıt önbelleğe alınmaz.",
+                "operationId": "listMyProblemReports",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/problemreport.Report"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişisel hesap gerekli (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "PROBLEM_REPORTS kapalı"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi sorun bildirimlerini getir",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            }
+        },
         "/public/certificates/{serial}": {
             "get": {
                 "description": "Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
@@ -54322,6 +54662,10 @@
         {
             "description": "KVKK md. 11 veri sahibi başvurularının defteri.",
             "name": "Veri sahibi başvuruları"
+        },
+        {
+            "description": "Kişinin uygulamadaki bir sorunu bildirmesi ve kendi bildirimlerini görmesi.",
+            "name": "Sorun bildirimleri"
         },
         {
             "description": "Kişinin kendi hesabını silmesi ve silmenin durumu.",

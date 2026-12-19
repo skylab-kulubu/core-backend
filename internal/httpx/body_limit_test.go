@@ -24,6 +24,7 @@ var largerBodies = map[string]int{
 	// Lists of up to 1000 ids, texts of up to 10 000 characters.
 	"POST " + handlers.TrackingResolvePath:                  handlers.MediumBody,
 	"POST /v1/consents/renewal-requests":                    handlers.MediumBody,
+	"POST /v1/problem-reports":                              handlers.MediumBody,
 	"PUT /v1/users/me/communication-preferences":            handlers.MediumBody,
 	"PATCH /v1/groups/:groupId":                             handlers.MediumBody,
 	"POST /v1/workspaces/:groupId/meetings":                 handlers.MediumBody,

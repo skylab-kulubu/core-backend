@@ -229,6 +229,21 @@ Character limits count characters, not bytes. The existing
 `unknown_entrant` and `unknown_stage` (400) codes keep their meanings and
 status codes.
 
+## Personal problem reports
+
+[Submitting a report and reading one's own reports](problem-reports.md)
+require a personal bearer token. A missing or invalid token gets `401`.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `problem_report_invalid` | `fields` | Names of fields to correct. `body` covers malformed JSON, invalid types, nulls, extra or repeated fields and the wrong content type. |
+| 400 | `problem_report_app_unknown` | | The app is absent from the register. |
+| 403 | `problem_report_forbidden` | | The caller cannot act as a person on this account. |
+| 409 | `idempotency_conflict` | | The person already used this key for different content. |
+| 413 | `body_too_large` | `max` | The POST body exceeds 256 KiB. |
+| 429 | `problem_report_rate_limited` | `retryAfterSeconds` | Five submissions in the last 24 hours. The `Retry-After` header gives the same wait in seconds. |
+| 503 | `problem_report_unavailable` | | Core could not resolve the configured owner or reach the report store. |
+
 ## Tickets and door
 
 Apply, Guest apply, the Ticket lists, Session check-ins (desk, scan, the
