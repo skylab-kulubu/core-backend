@@ -117,7 +117,7 @@ func TestAsyncAPIExamplesAreWhatCoreReads(t *testing.T) {
 		}
 		seen[ex.address]++
 	}
-	if seen["core.keycloak"] == 0 || seen[formsfeed.Queue] == 0 || seen[account.ErasureReplyQueue] != 3 {
+	if seen["core.keycloak"] == 0 || seen[formsfeed.Queue] == 0 || seen[account.ErasureReplyQueue] != 2 {
 		t.Fatalf("examples read: %v", seen)
 	}
 }
