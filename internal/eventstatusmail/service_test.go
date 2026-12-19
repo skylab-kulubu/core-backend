@@ -20,10 +20,14 @@ import (
 )
 
 type sent struct {
-	kind mail.EventStatusKind
-	to   string
-	name string
-	vars map[string]string
+	kind    mail.EventStatusKind
+	key     string
+	sub     uuid.UUID
+	to      string
+	name    string
+	eventID uuid.UUID
+	vars    map[string]string
+	expires *time.Time
 }
 
 // fakeMail records each send; fail answers an error for an address.
@@ -38,13 +42,13 @@ type fakeMail struct {
 
 func (m *fakeMail) EventStatusConfigured(kind mail.EventStatusKind) bool { return !m.off[kind] }
 
-func (m *fakeMail) EventStatus(_ context.Context, kind mail.EventStatusKind, to, name string, vars map[string]string) error {
+func (m *fakeMail) EventStatus(_ context.Context, kind mail.EventStatusKind, key string, to mail.EventStatusRecipient, eventID uuid.UUID, vars map[string]string, expiresAt *time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.fail[to]; err != nil {
+	if err := m.fail[to.Email]; err != nil {
 		return err
 	}
-	m.sent = append(m.sent, sent{kind, to, name, vars})
+	m.sent = append(m.sent, sent{kind, key, to.Sub, to.Email, to.FullName, eventID, vars, expiresAt})
 	if hook := m.onSend; hook != nil {
 		m.mu.Unlock()
 		hook()
@@ -401,5 +405,96 @@ func TestCancellationMailSkipsCancelledTickets(t *testing.T) {
 	e.pass(t)
 	if got, want := e.mail.to(mail.EventStatusCancelled), []string{"ada@example.com"}; !slices.Equal(got, want) {
 		t.Fatalf("sent to %v, want %v", got, want)
+	}
+}
+
+// A member is named by their subject under a key of the mail and the person,
+// so SkyNotify can tell them in the inbox; a guest Ticket under their address
+// is theirs, whichever came first, and a guest alone has no subject.
+func TestMembersAreNamedByTheirSubject(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ada := e.member(t, "ada@example.com", "Ada")
+	e.guest(t, "IKIZ@example.com", "İkiz")
+	ikiz := e.member(t, "ikiz@example.com", "İkiz")
+	e.guest(t, "grace@example.com", "Grace")
+	if _, err := e.svc.Cancel(t.Context(), e.leader, e.ev.ID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	e.pass(t)
+	if _, err := e.svc.Uncancel(t.Context(), e.leader, e.ev.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	e.pass(t)
+
+	mails := e.events.StatusMails(e.ev.ID)
+	want := map[string]uuid.UUID{"ada@example.com": ada, "ikiz@example.com": ikiz, "grace@example.com": uuid.Nil}
+	if len(mails) != 2 || len(e.mail.sent) != 2*len(want) {
+		t.Fatalf("%d mails queued, sent %+v", len(mails), e.mail.sent)
+	}
+	for _, s := range e.mail.sent {
+		typ, row := "core.event-cancelled", mails[0].ID
+		if s.kind == mail.EventStatusReinstated {
+			typ, row = "core.event-reinstated", mails[1].ID
+		}
+		if s.sub != want[s.to] {
+			t.Errorf("%s: subject %s, want %s", s.to, s.sub, want[s.to])
+		}
+		if key := "core:" + typ + ":" + row.String() + ":" + s.sub.String() + ":v1"; s.key != key {
+			t.Errorf("%s: key %s, want %s", s.to, s.key, key)
+		}
+		if s.eventID != e.ev.ID || s.expires == nil || !s.expires.Equal(*e.ev.EndsAt()) {
+			t.Errorf("%s: event %s, expires %v", s.to, s.eventID, s.expires)
+		}
+	}
+}
+
+// A mail the release before this one, or the switch off, half sent goes on
+// with those it has not reached.
+func TestAHalfSentMailGoesOnWithTheRest(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.member(t, "ada@example.com", "Ada")
+	e.member(t, "grace@example.com", "Grace")
+	if _, err := e.svc.Cancel(t.Context(), e.leader, e.ev.ID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := e.tickets.ListByEvent(t.Context(), e.ev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.events.RecordStatusMailSend(t.Context(), e.events.StatusMails(e.ev.ID)[0].ID, listed[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if report := e.pass(t); report.Sent != 1 || len(e.mail.sent) != 1 || e.mail.sent[0].sub != *listed[1].OwnerID {
+		t.Fatalf("report %+v, sent %+v", report, e.mail.sent)
+	}
+}
+
+// A type SkyNotify does not know yet keeps the mail waiting for the seed; a
+// key it has seen with another body means an earlier try went.
+func TestSkyNotifysAnswersToANotification(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.member(t, "ada@example.com", "Ada")
+	e.mail.fail["ada@example.com"] = &mail.SendError{Status: 422, Code: "notification.type_unknown"}
+	if _, err := e.svc.Cancel(t.Context(), e.leader, e.ev.ID, "", true); err != nil {
+		t.Fatal(err)
+	}
+	if report := e.pass(t); report.Retried != 1 || report.Rejected != 0 {
+		t.Fatalf("unknown type %+v", report)
+	}
+	e.mail.fail["ada@example.com"] = &mail.SendError{Status: 422, Code: "notification.idempotency_key_reused"}
+	e.shift += time.Hour
+	if report := e.pass(t); report.Mails != 1 || report.Sent != 1 || report.Rejected != 0 {
+		t.Fatalf("key reused %+v", report)
+	}
+	// Reached: the reinstated mail goes to them.
+	delete(e.mail.fail, "ada@example.com")
+	if _, err := e.svc.Uncancel(t.Context(), e.leader, e.ev.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if e.pass(t); !slices.Equal(e.mail.to(mail.EventStatusReinstated), []string{"ada@example.com"}) {
+		t.Fatalf("reinstated to %v", e.mail.to(mail.EventStatusReinstated))
 	}
 }
