@@ -1292,14 +1292,14 @@ func main() {
 	worker("certificate auto finalize", certificate.MaintainAutoFinalize(workers, certSvc, time.Minute, func(err error) {
 		log.Printf("certificate auto finalize: %v", err)
 	}))
-	// The mail outbox (docs/mail-outbox.md): the contact consent's confirm
-	// link and the auto-finalized mail are written in the transaction that
-	// makes them owed and sent from here under an Idempotency-Key, retried
-	// while SkyNotify is down. A grant that wrote one kicks the worker.
+	// The mail outbox (docs/mail-outbox.md): confirmations, automatic
+	// finalization and report answers are queued in the transaction that
+	// makes them owed and sent here under an Idempotency-Key.
 	mailDeliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{mailoutbox.KindConsentConfirmation: consents}
 	if d, ok := certSvc.(mailoutbox.Deliverer); ok {
 		mailDeliverers[mailoutbox.KindCertificateAutoFinalized] = d
 	}
+	reportStore := prepareProblemReports(reportApps != nil, pool, sky, mailDeliverers, log.Printf)
 	mailWorker := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(pool), mailDeliverers, log.Printf)
 	consents.SetKick(mailWorker.Kick)
 	worker("mail outbox", mailWorker.Run(workers, mailoutbox.DefaultInterval))
@@ -1586,11 +1586,10 @@ func main() {
 	})
 	var personalReports *problemreport.Service
 	var reportTeams handlers.ProblemReportTeams
-	if reportApps != nil {
-		store := problemreport.NewPostgresStore(pool)
-		personalReports = problemreport.NewService(store, reportApps)
+	if reportStore != nil {
+		personalReports = problemreport.NewService(reportStore, reportApps)
 		access := problemreport.NewAuthorizer(reportApps, identityService, delegation, authzPolicy)
-		reportTeams = problemreport.NewTeamService(store, access)
+		reportTeams = problemreport.NewTeamService(reportStore, access)
 	}
 	terms.UseMemberships(identityService)
 	// Keycloak's console changes in the same record (docs/console-audit.md,
@@ -1907,6 +1906,23 @@ func accountErasureWorkerEnabled(getenv func(string) string) (bool, error) {
 	default:
 		return false, fmt.Errorf("ACCOUNT_ERASURE_WORKER_ENABLED must be true or false")
 	}
+}
+
+// prepareProblemReports shares one store with the HTTP services. Register
+// before NewWorker copies the senders. Without a gateway the routes stay
+// available, but this worker leaves pending answers unclaimed.
+func prepareProblemReports(enabled bool, pool *pgxpool.Pool, sky *mail.SkyNotify,
+	deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) *problemreport.PostgresStore {
+	if !enabled {
+		return nil
+	}
+	store := problemreport.NewPostgresStore(pool)
+	sender := problemreport.NewAnswerMailer(store, sky)
+	if sender != nil {
+		deliverers[mailoutbox.KindProblemAnswered] = sender
+	}
+	logf("problem reports: on (answer delivery %s)", onOffWord(sender != nil))
+	return store
 }
 
 // skyNotifyTimeout bounds each request core makes for a mail: the token request
