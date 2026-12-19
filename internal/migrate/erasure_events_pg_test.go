@@ -15,10 +15,10 @@ import (
 // HTTP, it goes back while nothing was published, and refuses to once an
 // event or a reply is part of the completion proof.
 func TestErasureEventsMigration(t *testing.T) {
-	const version, validation = "20261219020000", "20261219020100"
+	const version, validation = "20261220110000", "20261220110100"
 	pool := postgresPool(t)
 	ctx := context.Background()
-	if err := migrate.ApplyBefore(ctx, pool, 20261219020000); err != nil {
+	if err := migrate.ApplyBefore(ctx, pool, 20261220110000); err != nil {
 		t.Fatal(err)
 	}
 	store := user.NewPostgresStore(pool)
@@ -69,7 +69,7 @@ func TestErasureEventsMigration(t *testing.T) {
 	// With the records lost the shape alone proves the migration ran.
 	exec(`DELETE FROM schema_migrations WHERE version IN (` + version + `,` + validation + `)`)
 	report, err := migrate.ApplyReport(ctx, pool)
-	if err != nil || len(report.Applied) != 0 || !slices.Equal(report.Recorded, []int64{20261219020000, 20261219020100}) {
+	if err != nil || len(report.Applied) != 0 || !slices.Equal(report.Recorded, []int64{20261220110000, 20261220110100}) {
 		t.Fatalf("a start without the records: %+v %v", report, err)
 	}
 }
