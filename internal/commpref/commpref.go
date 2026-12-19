@@ -353,6 +353,25 @@ func (c Config) AccountCenterLink(ch Channel, cat Category) string {
 	if err != nil || !cat.Valid() || !ch.valid() {
 		return c.AccountCenterURL
 	}
+	return focusCategory(link, ch, cat)
+}
+
+// EventMessageLink opens the member's email preference for messages from
+// organizers. This is a signed-in page, separate from News unsubscribe links.
+// Without a configured Account center there is no usable member link.
+func (c Config) EventMessageLink() string {
+	base, err := httpURL(c.AccountCenterURL)
+	if err != nil || base == "" {
+		return ""
+	}
+	link, err := url.Parse(base)
+	if err != nil || link.User != nil || link.Hostname() == "" {
+		return ""
+	}
+	return focusCategory(link, ChannelEmail, Event(KindMessages))
+}
+
+func focusCategory(link *url.URL, ch Channel, cat Category) string {
 	query := link.Query()
 	query.Set("kategori", cat.String())
 	query.Set("kanal", string(ch))
