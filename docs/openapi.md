@@ -38,7 +38,7 @@ names the role or Group a route asks for. Errors are `openapi.Problem` (it
 takes extension members such as `code`). CI's `openapi` job checks all of this
 (`docs/ci.md`).
 
-swag v2 rc5 writes some things wrong, and `openapi.Build` fixes them or
+swag v2 (rc6) writes some things wrong, and `openapi.Build` fixes them or
 refuses them:
 
 - a request body is `@Param body body <Type> true "…"`; a multipart form is a
