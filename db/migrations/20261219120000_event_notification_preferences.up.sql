@@ -14,9 +14,11 @@ SET LOCAL lock_timeout = '5s';
 -- wider checks: they are NOT VALID (no scan under the ALTER's lock), new and
 -- changed rows are checked. The release before reads the new rows and passes
 -- over them, and writes none.
+-- squawk-ignore ban-drop-constraint -- the wider channel check replaces it in the same transaction; every row there is holds it
 ALTER TABLE communication_preferences DROP CONSTRAINT IF EXISTS communication_preferences_channel_check;
 ALTER TABLE communication_preferences ADD CONSTRAINT communication_preferences_channel_check
     CHECK (channel IN ('email', 'push')) NOT VALID;
+-- squawk-ignore ban-drop-constraint -- the wider category check replaces it in the same transaction; every row there is holds it
 ALTER TABLE communication_preferences DROP CONSTRAINT IF EXISTS communication_preferences_category_check;
 ALTER TABLE communication_preferences ADD CONSTRAINT communication_preferences_category_check CHECK (
     (scope = 'all' AND group_id IS NULL AND news_kind IS NULL)
