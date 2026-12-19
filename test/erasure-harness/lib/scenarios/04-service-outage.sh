@@ -48,7 +48,7 @@ scenario_4() {
   ac_bff_status
   check "Account Center's status page shows the completed request ($(jq -r '.status + " updatedAt=" + .updatedAt' <<<"$HTTP_BODY" 2>/dev/null))" \
     eq "$HTTP_STATUS/$(jq -r .status <<<"$HTTP_BODY" 2>/dev/null)" 200/completed
-  check 'all nine steps are checkpointed' eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST'")" 9
+  check 'all fourteen steps are checkpointed' eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST'")" 14
   check 'SkyNotify receipt written' eq "$(pg skynotify "SELECT count(*) FROM account_erasure_receipts WHERE request_id = '$DEL_REQUEST'")" 1
   # Every claim counts one attempt and a deferral refunds it: after two deferred passes and the
   # completing one, only the completing pass is left on the counter.
