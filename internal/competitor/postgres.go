@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
@@ -18,6 +19,17 @@ type PostgresStore struct {
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
+}
+
+// userEventKey is the UNIQUE (user_id, event_id) of competitors: one entry
+// per person and Event, a withdrawn one included.
+const userEventKey = "competitors_user_id_event_id_key"
+
+// isDuplicateEntry reports a write that lost the race for userEventKey to
+// another one after the service's own check.
+func isDuplicateEntry(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == userEventKey
 }
 
 const competitorCols = `id, user_id, event_id, score, is_winner, withdrawn_at, withdrawn_by, created_at, updated_at`
@@ -65,6 +77,9 @@ func (s *PostgresStore) Create(ctx context.Context, c Competitor) (Competitor, e
 	if subjectlock.IsInactiveAccountReference(err) {
 		return Competitor{}, ErrAccountNotActive
 	}
+	if isDuplicateEntry(err) {
+		return Competitor{}, ErrCompetitorExists
+	}
 	return got, err
 }
 
@@ -79,6 +94,9 @@ func (s *PostgresStore) Update(ctx context.Context, c Competitor) (Competitor, e
 	}
 	if subjectlock.IsInactiveAccountReference(err) {
 		return Competitor{}, ErrAccountNotActive
+	}
+	if isDuplicateEntry(err) {
+		return Competitor{}, ErrCompetitorExists
 	}
 	return got, err
 }
