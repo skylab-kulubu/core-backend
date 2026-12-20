@@ -63,7 +63,7 @@ func (s *PostgresStore) Create(ctx context.Context, c Competitor) (Competitor, e
 			VALUES ($1, $2, $3, $4, $5)
 			RETURNING `+competitorCols, c.ID, c.UserID, c.EventID, c.Score, c.IsWinner))
 	if subjectlock.IsInactiveAccountReference(err) {
-		return Competitor{}, ErrConflict
+		return Competitor{}, ErrAccountNotActive
 	}
 	return got, err
 }
@@ -78,7 +78,7 @@ func (s *PostgresStore) Update(ctx context.Context, c Competitor) (Competitor, e
 		return Competitor{}, ErrNotFound
 	}
 	if subjectlock.IsInactiveAccountReference(err) {
-		return Competitor{}, ErrConflict
+		return Competitor{}, ErrAccountNotActive
 	}
 	return got, err
 }
@@ -110,7 +110,7 @@ func (s *PostgresStore) Reinstate(ctx context.Context, id uuid.UUID) error {
 				updated_at = CASE WHEN withdrawn_at IS NOT NULL THEN now() ELSE updated_at END
 			WHERE id = $1 AND user_id IS NOT NULL`, id)
 	if subjectlock.IsInactiveAccountReference(err) {
-		return ErrConflict
+		return ErrAccountNotActive
 	}
 	if err != nil {
 		return err
@@ -121,6 +121,7 @@ func (s *PostgresStore) Reinstate(ctx context.Context, id uuid.UUID) error {
 			return err
 		}
 		if exists {
+			// A missing user link alone says nothing about account state.
 			return ErrConflict
 		}
 		return ErrNotFound

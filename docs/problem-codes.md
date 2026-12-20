@@ -168,6 +168,26 @@ Existing `owner_team_invalid`, `template_event_scoped` and
 `template_event_exists` responses keep their meanings. An unavailable
 source template selected by UUID still returns 404.
 
+## Competitors
+
+The Competitor routes use `invalid_id` with `param` set to `id`, `eventId`,
+`userId` or `seasonId`. An invalid `lifecycle` on `GET /v1/competitors`
+returns `invalid_query` with that parameter name. Creation and update
+return `invalid_body` when the body cannot be decoded. Creation also
+requires nonzero `userId` and `eventId` values. An update keeps either
+ID when omitted.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 409 | `competitor_exists` | The person already has an entry in the target Event, including a withdrawn entry. |
+| 409 | `account_not_active` | Creation, update or reinstatement was refused because the referenced account is inactive. |
+| 409 | `event_archived` | The Event must be restored before reinstating a Competitor. |
+
+Reinstating an entry without a user link still returns 409 without a
+code. The response makes no claim about account state. The existing
+`own_competitor` (403), `event_not_published` and `event_cancelled` codes
+keep their meanings and status codes.
+
 ## Tickets and door
 
 Apply, Guest apply, the Ticket lists, Session check-ins (desk, scan, the

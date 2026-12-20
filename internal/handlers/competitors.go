@@ -38,8 +38,16 @@ func competitorError(c fiber.Ctx, err error) error {
 		return problem(c, fiber.StatusForbidden, "Forbidden")
 	case errors.Is(err, competitor.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
+	case errors.Is(err, competitor.ErrCompetitorExists):
+		return problemCode(c, fiber.StatusConflict, "Conflict", "competitor_exists")
+	case errors.Is(err, competitor.ErrAccountNotActive):
+		return problemCode(c, fiber.StatusConflict, "Conflict", "account_not_active")
+	case errors.Is(err, competitor.ErrEventArchived):
+		return problemCode(c, fiber.StatusConflict, "Conflict", "event_archived")
 	case errors.Is(err, competitor.ErrConflict):
 		return problemCode(c, fiber.StatusConflict, "Conflict", eventStatusCode(err))
+	case errors.Is(err, competitor.ErrCreateFieldsRequired):
+		return badBody(c)
 	case errors.Is(err, competitor.ErrInvalid):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", eventStatusCode(err))
 	default:
@@ -68,7 +76,7 @@ func (h *CompetitorHandler) List(c fiber.Ctx) error {
 	}
 	visibility, err := lifecycleVisibility(c)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "lifecycle")
 	}
 	var comps []competitor.Competitor
 	if visibility == lifecycle.CurrentOnly {
@@ -106,7 +114,7 @@ func (h *CompetitorHandler) Reinstate(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	reinstated, err := h.svc.Reinstate(c.Context(), p, id)
 	if err != nil {
@@ -137,7 +145,7 @@ func (h *CompetitorHandler) Get(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	got, err := h.svc.Get(c.Context(), p, id)
 	if err != nil {
@@ -171,7 +179,7 @@ func (h *CompetitorHandler) Create(c fiber.Ctx) error {
 	}
 	var body competitorBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.svc.Create(c.Context(), p, competitor.CreateInput{
 		UserID: body.UserID, EventID: body.EventID, Score: body.Score, IsWinner: body.IsWinner,
@@ -208,11 +216,11 @@ func (h *CompetitorHandler) Update(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var body competitorBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.svc.Update(c.Context(), p, id, competitor.UpdateInput{
 		UserID: body.UserID, EventID: body.EventID, Score: body.Score, IsWinner: body.IsWinner,
@@ -245,7 +253,7 @@ func (h *CompetitorHandler) Delete(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if err := h.svc.Delete(c.Context(), p, id); err != nil {
 		return competitorError(c, err)
@@ -298,7 +306,7 @@ func (h *CompetitorHandler) ListByEvent(c fiber.Ctx) error {
 	}
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "eventId")
 	}
 	comps, err := h.svc.ListByEvent(c.Context(), p, eventID)
 	if err != nil {
@@ -329,7 +337,7 @@ func (h *CompetitorHandler) Winner(c fiber.Ctx) error {
 	}
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "eventId")
 	}
 	got, err := h.svc.Winner(c.Context(), p, eventID)
 	if err != nil {
@@ -359,7 +367,7 @@ func (h *CompetitorHandler) ListByUser(c fiber.Ctx) error {
 	}
 	userID, err := uuid.Parse(c.Params("userId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "userId")
 	}
 	comps, err := h.svc.ListByUser(c.Context(), p, userID)
 	if err != nil {
@@ -441,7 +449,7 @@ func (h *CompetitorHandler) LeaderboardBySeason(c fiber.Ctx) error {
 	}
 	seasonID, err := uuid.Parse(c.Params("seasonId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "seasonId")
 	}
 	board, err := h.svc.Leaderboard(c.Context(), p, c.Params("ownerTeam"), &seasonID)
 	if err != nil {
