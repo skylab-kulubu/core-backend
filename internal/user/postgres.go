@@ -788,6 +788,8 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		// replies. Other people's reports forget who answered them.
 		`DELETE FROM problem_reports WHERE reporter_id = $1`,
 		`UPDATE problem_reports SET answered_by = NULL WHERE answered_by = $1`,
+		// A team notice still being sent forgets the leader.
+		`UPDATE problem_report_team_notices SET recipients = array_remove(recipients, $1) WHERE recipients @> ARRAY[$1]::uuid[]`,
 	}
 	for _, statement := range statements {
 		if _, err := tx.Exec(ctx, statement, id); err != nil {

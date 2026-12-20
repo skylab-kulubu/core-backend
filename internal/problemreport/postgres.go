@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,7 +14,12 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 )
 
-type PostgresStore struct{ pool *pgxpool.Pool }
+type PostgresStore struct {
+	pool *pgxpool.Pool
+	// notifyTeams queues a team notice with each new report
+	// (PROBLEM_REPORT_TEAM_NOTICES). Off, Create writes the report alone.
+	notifyTeams atomic.Bool
+}
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }
 
@@ -149,6 +155,11 @@ func (s *PostgresStore) Create(ctx context.Context, reporter, team uuid.UUID, in
 			return Report{}, err
 		}
 		r.MediaIDs = slices.Clone(in.MediaIDs)
+	}
+	if s.notifyTeams.Load() {
+		if err := queueTeamNotice(ctx, tx, in.App, team); err != nil {
+			return Report{}, ErrUnavailable
+		}
 	}
 	if tx.Commit(ctx) != nil {
 		return Report{}, ErrUnavailable

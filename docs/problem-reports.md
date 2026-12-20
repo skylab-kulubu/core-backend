@@ -220,3 +220,35 @@ The notice, `app.problem-answered`, goes through the
 An app without one keeps answer delivery off at startup
 (`problem reports: on (answer delivery OFF, …)`), and a test checks both
 lists against each other.
+
+
+## Team notices
+
+`PROBLEM_REPORT_TEAM_NOTICES` defaults to `off` and needs
+`PROBLEM_REPORTS=on`. Off, a new report writes nothing beyond itself and
+nothing is sent. On, each new report counts toward a notice
+(`app.problem-reported`) for the direct leaders (`LIDERLER`) of the team
+that owns the app. Coordinators, the team's other members and the
+`problemReportAccess` setting never add recipients: reading reports and
+being told about them are separate.
+
+- The first report after a quiet hour is due at once. Reports after that
+  join one waiting notice, due an hour after the previous notice was first
+  tried. An app and its team get at most one notice an hour.
+- The first try freezes the count and records the leaders read then. A
+  retry goes only to those of them who still lead the team. A notice with
+  no leader left is settled as skipped.
+- The notice carries `AppName`, `Count` and `PanelUrl` only: no report
+  text, no reporter, no report ID. It goes by e-mail and inbox.
+- A retried report (`Idempotency-Key`), a refused one and a rate-limited
+  one count nothing.
+
+`PanelUrl` is `PANEL_URL` followed by the panel's problem report page
+(`problemreport.TeamNoticePanelPath`). That page is not decided yet: while
+the path is empty, turning the switch on logs
+`problem report team notices: OFF` and changes nothing. SkyNotify's inbox
+link for `app.problem-reported` must name the same path.
+
+Notices go through the [mail outbox](mail-outbox.md#team-notices). Turning
+the switch off stops new notices. A waiting one is sent once a core with
+the switch on runs again, or expires 48 hours after its first report.
