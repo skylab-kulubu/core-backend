@@ -2678,6 +2678,19 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.problem_reports')
 			  AND contype = 'u' AND pg_get_constraintdef(oid) = 'UNIQUE (reporter_id, request_hash)'
 		  )
+		  -- Deleting an account row deletes its reports and forgets it as a
+		  -- responder on everyone else's.
+		  AND 2 = (
+			SELECT count(*) FROM (VALUES
+				('problem_reports_reporter_id_fkey', 'FOREIGN KEY (reporter_id) REFERENCES users(id) ON DELETE CASCADE'),
+				('problem_reports_answered_by_fkey', 'FOREIGN KEY (answered_by) REFERENCES users(id) ON DELETE SET NULL')
+			) expected(constraint_name, definition)
+			JOIN pg_constraint actual
+			  ON actual.conrelid = to_regclass('public.problem_reports')
+			 AND actual.conname = expected.constraint_name
+			WHERE actual.contype = 'f' AND actual.convalidated
+			  AND pg_get_constraintdef(actual.oid) = expected.definition
+		  )
 		  AND 2 = (
 			SELECT count(*) FROM (VALUES
 				('problem_reports_reporter', 'reporter_id'),

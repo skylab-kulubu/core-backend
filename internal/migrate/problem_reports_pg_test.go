@@ -73,4 +73,43 @@ func TestProblemReportsMigration(t *testing.T) {
 		check(1)
 		check(0)
 	}
+
+	// So must a reference to users that no longer deletes or forgets as
+	// account erasure expects, or a missing one.
+	for _, broken := range []string{
+		`ALTER TABLE problem_reports DROP CONSTRAINT problem_reports_reporter_id_fkey,
+		 ADD CONSTRAINT problem_reports_reporter_id_fkey FOREIGN KEY (reporter_id) REFERENCES users (id)`,
+		`ALTER TABLE problem_reports DROP CONSTRAINT problem_reports_answered_by_fkey,
+		 ADD CONSTRAINT problem_reports_answered_by_fkey FOREIGN KEY (answered_by) REFERENCES users (id) ON DELETE CASCADE`,
+		`ALTER TABLE problem_reports DROP CONSTRAINT problem_reports_answered_by_fkey`,
+	} {
+		if _, err := pool.Exec(ctx, broken); err != nil {
+			t.Fatal(err)
+		}
+		check(1)
+		check(0)
+	}
+	responder := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO users(id,email,first_name,last_name) VALUES ($1,'responder@example.test','C','D')`, responder); err != nil {
+		t.Fatal(err)
+	}
+	report := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO problem_reports(id,reporter_id,app,team_group_id,kind,description,answer,answered_by)
+		VALUES ($1,$2,'skyapp',$3,'bug','A valid example','Yanıt',$4)`, report, person, team, responder); err != nil {
+		t.Fatal(err)
+	}
+	var answeredBy *uuid.UUID
+	if _, err := pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, responder); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT answered_by FROM problem_reports WHERE id=$1`, report).Scan(&answeredBy); err != nil || answeredBy != nil {
+		t.Fatalf("responder kept: %v, %v", answeredBy, err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, person); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM problem_reports`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("reporter's reports kept: %d, %v", left, err)
+	}
 }

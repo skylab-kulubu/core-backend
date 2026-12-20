@@ -24,6 +24,15 @@ CREATE TABLE IF NOT EXISTS problem_reports (
     UNIQUE (reporter_id, request_hash)
 );
 
+-- An existing table gets the same deletion behaviour as a new one.
+ALTER TABLE problem_reports
+    DROP CONSTRAINT IF EXISTS problem_reports_reporter_id_fkey,
+    DROP CONSTRAINT IF EXISTS problem_reports_answered_by_fkey,
+    ADD CONSTRAINT problem_reports_reporter_id_fkey
+        FOREIGN KEY (reporter_id) REFERENCES users (id) ON DELETE CASCADE,
+    ADD CONSTRAINT problem_reports_answered_by_fkey
+        FOREIGN KEY (answered_by) REFERENCES users (id) ON DELETE SET NULL;
+
 CREATE INDEX IF NOT EXISTS problem_reports_mine_idx ON problem_reports (reporter_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS problem_reports_age_idx ON problem_reports (created_at);
 CREATE INDEX IF NOT EXISTS problem_reports_responder_idx ON problem_reports (answered_by) WHERE answered_by IS NOT NULL;
