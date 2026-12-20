@@ -172,7 +172,7 @@ func TestWorkerCountsWhatTheCleanUpExpires(t *testing.T) {
 		}
 		var want []string
 		if expired > 0 {
-			want = []string{"WARN mail outbox problem_answered: 3 expired before they went, settled by the clean-up"}
+			want = []string{"WARN mail outbox: 3 expired before they went, settled by the clean-up"}
 		}
 		if !slices.Equal(lines, want) {
 			t.Errorf("%d expired: lines %q", expired, lines)
