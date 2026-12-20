@@ -76,6 +76,14 @@ func TestProblemReportAccess(t *testing.T) {
 			t.Fatal("record for another owner")
 		}
 	}
+	// YK and ADMIN still manage, DK still reads, a report of an earlier owner.
+	for groups, want := range map[string]Access{"/YK": manage, "/ADMIN": manage, "/DK": read} {
+		dir.current.Groups = []string{groups}
+		if got, err := az.RecordAccess(ctx, token, "skyapp", other, uuid.New()); err != nil || got != want {
+			t.Fatalf("%s on an earlier owner's report: %+v, %v", groups, got, err)
+		}
+	}
+	dir.current.Groups = nil
 	for _, bad := range []authz.Principal{{}, {ID: "invalid"}, {ID: uuid.Nil.String()}, {ID: token.ID, Product: "service"}, {ID: token.ID, ServiceAccount: true}} {
 		if got, err := az.RecordAccess(ctx, bad, "skyapp", team, user); got != (Access{}) || !errors.Is(err, ErrForbidden) {
 			t.Fatalf("invalid caller: %+v, %v", got, err)

@@ -16,23 +16,25 @@ const visibleReport = `EXISTS (SELECT 1 FROM users u WHERE u.id=r.reporter_id AN
 func (s *PostgresStore) teamList(ctx context.Context, q teamFilter) ([]TeamSummary, error) {
 	apps := make([]string, len(q.scopes))
 	teams := make([]uuid.UUID, len(q.scopes))
+	every := make([]bool, len(q.scopes))
 	for i, scope := range q.scopes {
-		apps[i], teams[i] = scope.app, scope.team
+		apps[i], teams[i], every[i] = scope.app, scope.team, scope.everyOwner
 	}
 	var open, at, id any
 	if q.after != nil {
 		open, at, id = q.after.status == "open", q.after.at, q.after.id
 	}
-	// Unnest the two arrays together. Independent IN predicates would
-	// include reports reassigned from one of the caller's Teams to another.
+	// Unnest the arrays together. Independent IN predicates would include
+	// reports reassigned from one of the caller's Teams to another.
 	rows, err := s.pool.Query(ctx, `SELECT r.id,r.app,r.kind,left(r.description,160),r.app_version,r.platform,r.status,r.created_at
  FROM problem_reports r
- WHERE (r.app,r.team_group_id) IN (SELECT * FROM unnest($1::text[],$2::uuid[]))
+ WHERE EXISTS (SELECT 1 FROM unnest($1::text[],$2::uuid[],$8::boolean[]) s(app,team,every_owner)
+   WHERE s.app=r.app AND (s.every_owner OR s.team=r.team_group_id))
  AND ($3::text='' OR r.status=$3)
  AND ($4::boolean IS NULL OR (r.status='open',r.created_at,r.id) < ($4,$5::timestamptz,$6::uuid))
  AND `+visibleReport+`
  ORDER BY (r.status='open') DESC,r.created_at DESC,r.id DESC LIMIT $7`,
-		apps, teams, q.status, open, at, id, q.limit)
+		apps, teams, q.status, open, at, id, q.limit, every)
 	if err != nil {
 		return nil, ErrUnavailable
 	}

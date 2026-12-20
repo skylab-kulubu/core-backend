@@ -57,7 +57,7 @@ func TestProblemReportTeamReads(t *testing.T) {
 		member bool
 		want   Capabilities
 	}{
-		{"", true, Capabilities{Read: true, Manage: true}},
+		{"/UYELER/ARGE/MOBILAB/LIDERLER", true, Capabilities{Read: true, Manage: true}},
 		{"/DK", true, Capabilities{Read: true}},
 		{"/YK", false, Capabilities{Read: true, Manage: true}},
 		{"/ADMIN", false, Capabilities{Read: true, Manage: true}},
@@ -93,11 +93,20 @@ func TestProblemReportTeamReads(t *testing.T) {
 	if _, err := s.List(ctx, token, TeamQuery{}); err != ErrForbidden {
 		t.Fatal("own read opened panel")
 	}
-	source.current.Groups = []string{"/ADMIN"}
+	// YK, ADMIN and DK keep reading a report whose app moved to another
+	// Team. The new Team does not inherit it.
 	st.ref.reporter = uuid.New()
+	for _, group := range []string{"/ADMIN", "/YK", "/DK"} {
+		source.current.Groups, source.member = []string{group}, false
+		if d, err := s.Detail(ctx, token, report); err != nil || d.Reporter == nil {
+			t.Fatalf("%s lost a report of an earlier owner: %v", group, err)
+		}
+	}
+	source.current.Groups, source.member = []string{"/UYELER/ARGE/MOBILAB/LIDERLER"}, true
 	if _, err := s.Detail(ctx, token, report); err != ErrForbidden {
 		t.Fatal("new owner inherited old reports")
 	}
+	source.current.Groups, source.member = []string{"/ADMIN"}, false
 	st.ref.app = "retired"
 	if _, err := s.Detail(ctx, token, report); err != ErrForbidden {
 		t.Fatal("unregistered stored app exposed to a non-reporter")
@@ -157,6 +166,14 @@ func TestProblemReportTeamScope(t *testing.T) {
 	}
 	if _, err := s.List(ctx, p, TeamQuery{App: "unknown"}); err != ErrAppUnknown {
 		t.Fatal("unknown app")
+	}
+	// YK, ADMIN and DK list every owner's reports of each app.
+	for _, group := range []string{"/YK", "/ADMIN", "/DK"} {
+		source.current.Groups = []string{group}
+		want := []teamScope{{app: "skyapp", everyOwner: true}, {app: "other", everyOwner: true}}
+		if _, err := s.List(ctx, p, TeamQuery{}); err != nil || !slices.Equal(st.query.scopes, want) {
+			t.Fatalf("%s scope: %+v %v", group, st.query.scopes, err)
+		}
 	}
 }
 

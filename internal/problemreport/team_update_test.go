@@ -288,11 +288,12 @@ func TestProblemReportPatchAccess(t *testing.T) {
 	deny()
 	m.ref.reporter = uuid.MustParse(p.ID)
 	deny()
-	dir.current.Groups = []string{"/YK"}
-	team := m.ref.team
+	// The app's new Team does not inherit an earlier owner's report.
+	dir.member = true
 	m.ref.team = uuid.New()
 	deny()
-	m.ref.team = team
+	// YK still manages it.
+	dir.current.Groups = []string{"/YK"}
 	readOnly := NewTeamService(&m.teamReadStore, s.auth)
 	if _, err := readOnly.Patch(ctx, p, m.current.ID, in); err != ErrUnavailable {
 		t.Fatal("missing update store")

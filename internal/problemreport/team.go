@@ -50,9 +50,12 @@ type Capabilities struct {
 	Manage bool `json:"manage"`
 }
 
+// teamScope is one app's reports a list may show: the owner Team's, or
+// with everyOwner those of every Team that owned the app (YK, ADMIN, DK).
 type teamScope struct {
-	app  string
-	team uuid.UUID
+	app        string
+	team       uuid.UUID
+	everyOwner bool
 }
 
 type reportRef struct {
@@ -82,19 +85,6 @@ func NewTeamService(store TeamStore, auth *Authorizer) *TeamService {
 	return &TeamService{store: store, auth: auth}
 }
 
-// resolvedOwner captures the exact Group checked by AppAccess. A second
-// lookup after checking membership could select a different Team's rows.
-type resolvedOwner struct {
-	Owners
-	id uuid.UUID
-}
-
-func (o *resolvedOwner) ProblemReportOwner(ctx context.Context, app string) (uuid.UUID, error) {
-	id, err := o.Owners.ProblemReportOwner(ctx, app)
-	o.id = id
-	return id, err
-}
-
 func (s *TeamService) scopes(ctx context.Context, p authz.Principal, app string) ([]teamScope, Capabilities, error) {
 	if s.auth == nil || s.auth.owners == nil {
 		return nil, Capabilities{}, ErrUnavailable
@@ -110,19 +100,21 @@ func (s *TeamService) scopes(ctx context.Context, p authz.Principal, app string)
 	var allowed []teamScope
 	var caps Capabilities
 	for _, key := range keys {
-		// Keep this request's observation local, including across concurrent lists.
-		auth := *s.auth
-		owner := &resolvedOwner{Owners: auth.owners}
-		auth.owners = owner
-		access, err := auth.AppAccess(ctx, p, key)
+		// The scope names the exact Group the decision checked. A second
+		// lookup after checking membership could select another Team's rows.
+		access, scope, err := s.auth.access(ctx, p, key, nil, uuid.Nil)
 		if err != nil {
 			return nil, Capabilities{}, err
 		}
-		if access.Read {
-			allowed = append(allowed, teamScope{app: key, team: owner.id})
-			caps.Read = true
-			caps.Manage = caps.Manage || access.Manage
+		if !access.Read {
+			continue
 		}
+		if !scope.everyOwner && scope.team == uuid.Nil {
+			return nil, Capabilities{}, ErrUnavailable
+		}
+		allowed = append(allowed, scope)
+		caps.Read = true
+		caps.Manage = caps.Manage || access.Manage
 	}
 	return allowed, caps, nil
 }

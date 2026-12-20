@@ -23,8 +23,9 @@ func TestPostgresProblemReportTeamReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := NewPostgresStore(pool)
-	reader := authz.Principal{ID: uuid.NewString(), Groups: []string{"/DK"}}
-	dir := &reportDirectory{current: reader}
+	// A Team member sees only the current owner's reports.
+	reader := authz.Principal{ID: uuid.NewString()}
+	dir := &reportDirectory{current: reader, member: true}
 	apps := owners{"skyapp": team, "other": other}
 	s := NewTeamService(st, NewAuthorizer(apps, dir, dir, authz.DefaultPolicy()))
 
@@ -70,10 +71,23 @@ func TestPostgresProblemReportTeamReads(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != ids[2] {
 		t.Fatal("status filter")
 	}
-	rows, err := st.teamList(ctx, teamFilter{scopes: []teamScope{{"skyapp", team}, {"other", other}}, limit: 20})
+	rows, err := st.teamList(ctx, teamFilter{scopes: []teamScope{{app: "skyapp", team: team}, {app: "other", team: other}}, limit: 20})
 	if err != nil || len(rows) != 3 {
 		t.Fatal("app and owner were not paired")
 	}
+	// DK reads every owner's reports of the app, not another app's.
+	dk := authz.Principal{ID: reader.ID, Groups: []string{"/DK"}}
+	dir.current = dk
+	page, err = s.List(ctx, dk, TeamQuery{App: "skyapp", Limit: 20})
+	if err != nil || len(page.Items) != 4 {
+		t.Fatalf("DK list: %+v %v", page, err)
+	}
+	for _, item := range page.Items {
+		if item.App != "skyapp" {
+			t.Fatal("DK list crossed apps")
+		}
+	}
+	dir.current = reader
 	d, err := s.Detail(ctx, reader, ids[0])
 	if err != nil || d.Reporter == nil || d.Reporter.ID != person || d.Reporter.DisplayName != "Ada A" ||
 		d.Description != full || d.Answer == nil || *d.Answer != "private answer" || d.Context.Device != "private device" {
