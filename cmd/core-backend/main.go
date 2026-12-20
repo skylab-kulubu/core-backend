@@ -1641,9 +1641,6 @@ func main() {
 			reportImageReader = teams
 		}
 	}
-	if reportImages {
-		log.Print(problemReportImagesState(mediaSvc, reportImageReader != nil))
-	}
 	terms.UseMemberships(identityService)
 	// Keycloak's console changes in the same record (docs/console-audit.md,
 	// KEYCLOAK_CONSOLE_AUDIT): read back from Keycloak's admin events and
@@ -1688,7 +1685,7 @@ func main() {
 	if shellDir == nil {
 		log.Print("apps launcher: Keycloak is not configured: only the apps everyone opens are answered")
 	}
-	app := httpx.New(httpx.Deps{
+	deps := httpx.Deps{
 		Observability: obs.NewHTTP(obs.HTTPOptions{}),
 		Users:         user.NewService(users, dir),
 		Identity:      identityService,
@@ -1786,7 +1783,12 @@ func main() {
 		MapRegions:                &mapregion.Service{Store: mapRegions, Authz: az, Address: media.ConfiguredAddresses().Object},
 		Workspace:                 workspaceSvc,
 		News:                      newsSvc,
-	})
+	}
+	if reportImages {
+		// Read from the routes' own decision: what is logged is what runs.
+		log.Print(problemReportImagesState(httpx.ProblemReportImageRoutes(deps)))
+	}
+	app := httpx.New(deps)
 
 	addr := os.Getenv("PORT")
 	if addr == "" {

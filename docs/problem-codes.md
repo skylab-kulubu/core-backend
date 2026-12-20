@@ -244,7 +244,7 @@ A missing or invalid token gets `401`.
 | 409 | `problem_report_changed` | | The PATCH revision is stale. Read the current detail before editing again. |
 | 413 | `body_too_large` | `max` | The POST body exceeds 256 KiB or the PATCH body exceeds 1 MiB. |
 | 429 | `problem_report_rate_limited` | `retryAfterSeconds` | Five submissions in the last 24 hours. The `Retry-After` header gives the same wait in seconds. |
-| 429 | `problem_report_image_status_rate_limited` | `retryAfterSeconds` | More than 60 screenshot scan states asked for by one person in a minute. The `Retry-After` header gives the same wait in seconds. |
+| 429 | `problem_report_image_status_rate_limited` | `retryAfterSeconds` | More than 60 screenshot scan states asked for by one person in a minute, counted per server instance. The `Retry-After` header gives the same wait in seconds. |
 | 503 | `problem_report_unavailable` | | Core could not verify access, resolve the configured owner or reach the report store. `PUT /v1/groups/{id}/settings` returns it too, with `Retry-After`, when it cannot read the owner team for `problemReportAccess`. |
 
 The [screenshot](problem-reports.md#screenshots) routes also answer the

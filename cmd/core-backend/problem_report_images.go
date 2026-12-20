@@ -28,18 +28,9 @@ func problemReportImagesFromEnv(getenv func(string) string, reports bool, logf f
 }
 
 // problemReportImagesState is the startup line with PROBLEM_REPORT_IMAGES
-// on: whether screenshots are served and, when not, what is missing.
-func problemReportImagesState(svc any, reader bool) string {
-	ready, ok := svc.(interface{ ProblemReportImagesReadiness() error })
-	var readiness error
-	switch {
-	case !ok:
-		readiness = errors.New("the media service cannot take them")
-	case !reader:
-		readiness = errors.New("PROBLEM_REPORTS is off")
-	default:
-		readiness = ready.ProblemReportImagesReadiness()
-	}
+// on, from httpx.ProblemReportImageRoutes: whether the screenshot routes are
+// served and, when not, what keeps them off.
+func problemReportImagesState(readiness error) string {
 	switch {
 	case readiness == nil:
 		return "problem report images: on"

@@ -136,7 +136,7 @@ type problemReportImageStatus struct {
 //
 //	@Summary		Ekran görüntüsünün tarama durumunu getir
 //	@Description	PROBLEM_REPORT_IMAGES açıkken vardır. Yalnız görseli yükleyen kişi, görsel bir bildirime eklenmeden önce durumunu görür: scanning (virüs taraması sürüyor), ready (bildirime eklenebilir) ya da failed (tarama reddetti, dosya silindi). Başkasının görseli, bildirime eklenmiş, süresi dolmuş ya da hiç olmayan görsel aynı 404'ü alır. Dosya, adres ya da Medya kaydı dönmez. Yanıt önbelleğe alınmaz.
-//	@Description	Her görsel için en sık üç saniyede bir sorun. Kişi başına dakikada 60 istek aşılınca 429 döner.
+//	@Description	Her görsel için en sık üç saniyede bir sorun. Sınır kişi başına ve sunucu örneği başına dakikada 60 istektir; aşılınca 429 döner.
 //	@ID				getProblemReportImageStatus
 //	@Tags			Sorun bildirimleri
 //	@Security		keycloak
@@ -147,7 +147,7 @@ type problemReportImageStatus struct {
 //	@Failure		401	{object}	openapi.Problem	"Oturum yok veya geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kişisel hesap gerekli (problem_report_forbidden)"
 //	@Failure		404	{object}	openapi.Problem	"Görsel yok ya da bu kişinin bekleyen görseli değil; veya PROBLEM_REPORT_IMAGES kapalı"
-//	@Failure		429	{object}	openapi.Problem	"Kişi başına dakikada 60 istek aşıldı (problem_report_image_status_rate_limited, retryAfterSeconds)"
+//	@Failure		429	{object}	openapi.Problem	"Kişi başına, sunucu örneği başına dakikada 60 istek aşıldı (problem_report_image_status_rate_limited, retryAfterSeconds)"
 //	@Header			429	{string}	Retry-After	"Yeniden denemeden önce beklenecek saniye"
 //	@Failure		500	{object}	openapi.Problem	"Beklenmeyen hata"
 //	@Router			/problem-reports/images/{mediaId}/status [get]

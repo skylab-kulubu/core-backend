@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"context"
+	"errors"
 	"log"
 	"reflect"
 	"time"
@@ -360,24 +361,52 @@ type Deps struct {
 
 // A nil concrete service can still be carried by a non-nil interface.
 // Enable upload, submission and reading together or leave all three off.
-func problemReportUploads(deps Deps) handlers.ProblemReportUploads {
-	uploads, ok := deps.Media.(handlers.ProblemReportUploads)
-	if !ok || deps.ProblemReports == nil || deps.ProblemReportImages == nil {
-		return nil
-	}
-	for _, dep := range []any{uploads, deps.ProblemReportImages} {
+func problemReportUploads(deps Deps) (handlers.ProblemReportUploads, error) {
+	nilDep := func(dep any) bool {
 		value := reflect.ValueOf(dep)
 		switch value.Kind() {
+		case reflect.Invalid:
+			return true
 		case reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer, reflect.Slice:
-			if value.IsNil() {
-				return nil
-			}
+			return value.IsNil()
+		}
+		return false
+	}
+	if deps.ProblemReports == nil {
+		return nil, errors.New("PROBLEM_REPORTS is off")
+	}
+	if !deps.ProblemReports.ImagesEnabled() {
+		return nil, errors.New("the report service takes no screenshots")
+	}
+	if nilDep(deps.ProblemReportImages) || !deps.ProblemReportImages.ImagesEnabled() {
+		return nil, errors.New("the team report reader is not ready: it needs the directory's team reads")
+	}
+	uploads, ok := deps.Media.(handlers.ProblemReportUploads)
+	if !ok || nilDep(uploads) {
+		return nil, errors.New("the media service cannot take them")
+	}
+	if ready, ok := uploads.(interface{ ProblemReportImagesReadiness() error }); ok {
+		switch err := ready.ProblemReportImagesReadiness(); {
+		case errors.Is(err, media.ErrPurposeUnknown):
+			return nil, errors.New("the media service has the switch off")
+		case errors.Is(err, media.ErrPurposeNeedsScanner), errors.Is(err, media.ErrPrivateMediaDisabled):
+			return nil, err
+		case err != nil:
+			return nil, errors.New("the media service cannot check who uploads")
 		}
 	}
-	if !deps.ProblemReports.ImagesEnabled() || !deps.ProblemReportImages.ImagesEnabled() || !uploads.ProblemReportImagesEnabled() {
-		return nil
+	if !uploads.ProblemReportImagesEnabled() {
+		return nil, errors.New("the media service is not ready")
 	}
-	return uploads
+	return uploads, nil
+}
+
+// ProblemReportImageRoutes is nil when New serves the screenshot routes
+// (docs/problem-reports.md "Screenshots"), otherwise why it does not: the
+// same decision, for core's startup log.
+func ProblemReportImageRoutes(deps Deps) error {
+	_, err := problemReportUploads(deps)
+	return err
 }
 
 func New(deps Deps) *fiber.App {
@@ -668,7 +697,7 @@ func New(deps Deps) *fiber.App {
 	// the permission (docs/media-lifecycle.md). The budget follows the
 	// opener's address, like the public certificate routes.
 	app.Get("/v1/media/:id/content", perClientLimit(trustedProxies), mediaH.Content)
-	reportUploads := problemReportUploads(deps)
+	reportUploads, _ := problemReportUploads(deps)
 	if reportUploads != nil {
 		// Remove the query before even a failed bearer or account check.
 		app.Use("/v1/problem-reports/:reportId/images", handlers.ProtectProblemReportImages)

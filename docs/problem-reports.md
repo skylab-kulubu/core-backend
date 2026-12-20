@@ -151,7 +151,7 @@ A report takes up to three screenshots, in the order the person chose.
 2. Poll `GET /v1/problem-reports/images/{mediaId}/status` until it answers
    `{"status":"ready"}`, at most every three seconds for each screenshot.
    Each answer reads the person from Keycloak, so one person may ask 60
-   times a minute; beyond that the answer is
+   times a minute on each server instance; beyond that the answer is
    `429 problem_report_image_status_rate_limited` with `Retry-After` and
    `retryAfterSeconds`. `scanning` means the scan is running and `failed`
    that the scan rejected the file, which is deleted. Only the uploader gets

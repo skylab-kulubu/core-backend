@@ -437,6 +437,14 @@ func TestProblemReportImageUploadApp(t *testing.T) {
 }
 
 func TestProblemReportImagePartialSetup(t *testing.T) {
+	reasons := map[string]string{
+		"text only": "takes no screenshots", "no reader": "reader is not ready", "reader off": "reader is not ready",
+		"nil reader": "reader is not ready", "nil media": "cannot take them", "unconfigured media": "switch off",
+		"disabled media": "not ready", "typed nil media": "cannot take them",
+	}
+	if err := httpx.ProblemReportImageRoutes(func() httpx.Deps { d, _ := reportImageDeps(t); return d }()); err != nil {
+		t.Fatalf("complete setup: %v", err)
+	}
 	for _, name := range []string{"text only", "no reader", "reader off", "nil reader", "nil media", "unconfigured media", "disabled media", "typed nil media"} {
 		t.Run(name, func(t *testing.T) {
 			d, s := reportImageDeps(t)
@@ -459,6 +467,10 @@ func TestProblemReportImagePartialSetup(t *testing.T) {
 				d.Media = (*reportUploadService)(nil)
 			}
 			app := httpx.New(d)
+			// The reason core logs is the same decision.
+			if err := httpx.ProblemReportImageRoutes(d); err == nil || !strings.Contains(err.Error(), reasons[name]) {
+				t.Fatalf("logged reason %v, want %q", err, reasons[name])
+			}
 			id := uuid.NewString()
 			base := "/v1/problem-reports/" + s.row.ID.String() + "/images/"
 			imageRequest(t, app, "GET", "/v1/problem-reports/images/"+id+"/status", "member", "", 404)
@@ -508,6 +520,13 @@ func TestProblemReportImageUnavailableSetup(t *testing.T) {
 			}
 			d.Media = media.NewServiceWithOptions(store, media.NewMemoryBlob(), authz.NewAuthorizer(policy), "", options)
 			app := httpx.New(d)
+			want := media.ErrPrivateMediaDisabled
+			if tc.private {
+				want = media.ErrPurposeNeedsScanner
+			}
+			if err := httpx.ProblemReportImageRoutes(d); !errors.Is(err, want) {
+				t.Fatalf("logged reason %v", err)
+			}
 			imageRequest(t, app, "GET", "/v1/problem-reports/images/"+uuid.NewString()+"/status", "member", "", 404)
 			for _, apps := range [][]string{{"skyapp"}, nil} {
 				got := uploadReportImageBody(t, app, []string{media.PurposeProblemReportImage}, apps, "", 422)

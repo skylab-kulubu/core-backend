@@ -42,24 +42,20 @@ func TestProblemReportImagesFromEnv(t *testing.T) {
 	}
 }
 
-type readiness struct{ err error }
-
-func (r readiness) ProblemReportImagesReadiness() error { return r.err }
-
-// The startup line names what keeps screenshots from being served.
+// The startup line names what keeps the screenshot routes off: the
+// routes' own decision (httpx.ProblemReportImageRoutes), never a guess.
 func TestProblemReportImagesState(t *testing.T) {
+	reader := errors.New("the team report reader is not ready: it needs the directory's team reads")
 	for _, tc := range []struct {
-		svc    any
-		reader bool
+		routes error
 		want   string
 	}{
-		{readiness{}, true, "problem report images: on"},
-		{readiness{media.ErrPrivateMediaDisabled}, true, "problem report images: on, but not served: private media is off (" + media.PrivateEnabledEnv + ")"},
-		{readiness{media.ErrPurposeNeedsScanner}, true, "problem report images: on, but not served: no malware scanner (" + media.ClamAVAddrEnv + ")"},
-		{readiness{}, false, "problem report images: on, but not served: PROBLEM_REPORTS is off"},
-		{struct{}{}, true, "problem report images: on, but not served: the media service cannot take them"},
+		{nil, "problem report images: on"},
+		{media.ErrPrivateMediaDisabled, "problem report images: on, but not served: private media is off (" + media.PrivateEnabledEnv + ")"},
+		{media.ErrPurposeNeedsScanner, "problem report images: on, but not served: no malware scanner (" + media.ClamAVAddrEnv + ")"},
+		{reader, "problem report images: on, but not served: " + reader.Error()},
 	} {
-		if got := problemReportImagesState(tc.svc, tc.reader); got != tc.want {
+		if got := problemReportImagesState(tc.routes); got != tc.want {
 			t.Errorf("got %q, want %q", got, tc.want)
 		}
 	}
