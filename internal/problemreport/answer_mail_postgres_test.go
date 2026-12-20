@@ -76,7 +76,10 @@ func TestPostgresAnswerMailer(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody}, nil
 	})
 	sky := &mail.SkyNotify{BaseURL: "https://notify.invalid", Tokens: mail.StaticToken("test"), HTTP: &http.Client{Transport: trip}}
-	m := NewAnswerMailer(st, sky)
+	m, err := NewAnswerMailer(st, sky, []string{"skyapp"})
+	if err != nil || m == nil {
+		t.Fatalf("mailer: %v", err)
+	}
 	send := func() error {
 		return m.DeliverMail(ctx, row.Ref, mailoutbox.IdempotencyKey(row.Kind, row.ID))
 	}

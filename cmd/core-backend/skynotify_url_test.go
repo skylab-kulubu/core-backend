@@ -31,17 +31,20 @@ func TestPrepareProblemReports(t *testing.T) {
 	missing, incomplete := ready(), ready()
 	missing.URLMissing = true
 	incomplete.HTTP.Transport = nil
+	named := []string{"skyapp"}
 	for _, tc := range []struct {
 		name, flag     string
 		sky            *mail.SkyNotify
+		apps           []string
 		serve, deliver bool
 	}{
-		{"default", "", ready(), false, false},
-		{"off", "off", ready(), false, false},
-		{"no credentials", "on", nil, true, false},
-		{"missing URL", "on", missing, true, false},
-		{"no transport", "on", incomplete, true, false},
-		{"ready", "on", ready(), true, true},
+		{"default", "", ready(), named, false, false},
+		{"off", "off", ready(), named, false, false},
+		{"no credentials", "on", nil, named, true, false},
+		{"missing URL", "on", missing, named, true, false},
+		{"no transport", "on", incomplete, named, true, false},
+		{"unnamed app", "on", ready(), []string{"skyapp", "unnamed"}, true, false},
+		{"ready", "on", ready(), named, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			enabled, err := onOff(func(string) string { return tc.flag }, "PROBLEM_REPORTS")
@@ -55,11 +58,14 @@ func TestPrepareProblemReports(t *testing.T) {
 				mailoutbox.KindCertificateAutoFinalized: certificate,
 			}
 			var logs lines
-			store := prepareProblemReports(enabled, &pgxpool.Pool{}, tc.sky, deliverers, logs.logf)
+			store := prepareProblemReports(enabled, &pgxpool.Pool{}, tc.sky, tc.apps, deliverers, logs.logf)
 			if tc.serve {
 				want := "problem reports: on (answer delivery off)"
 				if tc.deliver {
 					want = "problem reports: on (answer delivery on)"
+				}
+				if tc.name == "unnamed app" {
+					want = `problem reports: on (answer delivery OFF, app "unnamed" has no name for its notices (problemreport.appNames))`
 				}
 				if len(logs.text) != 1 || logs.text[0] != want {
 					t.Fatalf("expected only the delivery state %q", want)

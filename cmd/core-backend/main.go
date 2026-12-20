@@ -1299,7 +1299,7 @@ func main() {
 	if d, ok := certSvc.(mailoutbox.Deliverer); ok {
 		mailDeliverers[mailoutbox.KindCertificateAutoFinalized] = d
 	}
-	reportStore := prepareProblemReports(reportApps != nil, pool, sky, mailDeliverers, log.Printf)
+	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	mailWorker := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(pool), mailDeliverers, log.Printf)
 	consents.SetKick(mailWorker.Kick)
 	worker("mail outbox", mailWorker.Run(workers, mailoutbox.DefaultInterval))
@@ -1909,15 +1909,20 @@ func accountErasureWorkerEnabled(getenv func(string) string) (bool, error) {
 }
 
 // prepareProblemReports shares one store with the HTTP services. Register
-// before NewWorker copies the senders. Without a gateway the routes stay
-// available, but this worker leaves pending answers unclaimed.
-func prepareProblemReports(enabled bool, pool *pgxpool.Pool, sky *mail.SkyNotify,
+// before NewWorker copies the senders. Without a gateway, or with a
+// registered app that has no notice name, the routes stay available, but
+// this worker leaves pending answers unclaimed.
+func prepareProblemReports(enabled bool, pool *pgxpool.Pool, sky *mail.SkyNotify, apps []string,
 	deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) *problemreport.PostgresStore {
 	if !enabled {
 		return nil
 	}
 	store := problemreport.NewPostgresStore(pool)
-	sender := problemreport.NewAnswerMailer(store, sky)
+	sender, err := problemreport.NewAnswerMailer(store, sky, apps)
+	if err != nil {
+		logf("problem reports: on (answer delivery OFF, %v)", err)
+		return store
+	}
 	if sender != nil {
 		deliverers[mailoutbox.KindProblemAnswered] = sender
 	}

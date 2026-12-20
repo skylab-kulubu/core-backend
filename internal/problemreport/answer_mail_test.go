@@ -81,3 +81,25 @@ func TestAnswerMailerDelivery(t *testing.T) {
 		t.Fatal("delivery failed")
 	}
 }
+
+// Every registered app needs a name for the answer notice. A register with
+// an unnamed app refuses the mailer at startup instead of skipping its
+// notices one by one.
+func TestNewAnswerMailerNeedsAppNames(t *testing.T) {
+	for name, apps := range map[string][]string{
+		"no register": nil,
+		"unnamed app": {"skyapp", "unnamed"},
+	} {
+		if m, err := NewAnswerMailer(nil, nil, apps); err == nil || m != nil {
+			t.Errorf("%s: built a mailer", name)
+		}
+	}
+	if m, err := NewAnswerMailer(nil, nil, []string{"skyapp"}); err != nil || m != nil {
+		t.Fatalf("unconfigured: %v", err)
+	}
+	f := &answerFixture{ref: uuid.New(), n: answerNotice{outbox: uuid.New(), claim: uuid.New(), app: "retired"}}
+	m := answerMailer{store: f, sky: &mail.SkyNotify{}}
+	if err := m.DeliverMail(t.Context(), f.ref, mailoutbox.IdempotencyKey(mailoutbox.KindProblemAnswered, f.n.outbox)); !errors.Is(err, ErrAppUnknown) {
+		t.Fatalf("unnamed stored app: %v", err)
+	}
+}

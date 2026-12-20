@@ -149,3 +149,10 @@ An unchanged answer and status preserve `updatedAt`. An outdated revision
 returns `409 problem_report_changed` even on a retry. Read the detail
 again and review the current answer before resubmitting. Only a first
 answer or a different answer queues a notice for the reporter.
+
+The notice, `app.problem-answered`, goes through the
+[mail outbox](mail-outbox.md#private-answers) and names the app the way
+`problemreport.appNames` does. Each app in the register needs that name.
+An app without one keeps answer delivery off at startup
+(`problem reports: on (answer delivery OFF, …)`), and a test checks both
+lists against each other.

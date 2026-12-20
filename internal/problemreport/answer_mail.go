@@ -33,12 +33,16 @@ type answerMailer struct {
 
 // NewAnswerMailer is registered only while problem reports are enabled.
 // An unconfigured process leaves the rows for another worker or the sweep.
-func NewAnswerMailer(store *PostgresStore, sky *mail.SkyNotify) mailoutbox.Deliverer {
+// A register with an app that has no notice name refuses the mailer.
+func NewAnswerMailer(store *PostgresStore, sky *mail.SkyNotify, apps []string) (mailoutbox.Deliverer, error) {
+	if err := checkAppNames(apps); err != nil {
+		return nil, err
+	}
 	if store == nil || store.pool == nil || sky == nil || sky.URLMissing || strings.TrimSpace(sky.BaseURL) == "" ||
 		sky.Tokens == nil || sky.HTTP == nil || sky.HTTP.Transport == nil {
-		return nil
+		return nil, nil
 	}
-	return &answerMailer{store: store, sky: sky}
+	return &answerMailer{store: store, sky: sky}, nil
 }
 
 func (m *answerMailer) DeliverMail(ctx context.Context, ref uuid.UUID, key string) error {
@@ -52,13 +56,14 @@ func (m *answerMailer) DeliverMail(ctx context.Context, ref uuid.UUID, key strin
 	if n.outbox == uuid.Nil || n.claim == uuid.Nil || key != mailoutbox.IdempotencyKey(mailoutbox.KindProblemAnswered, n.outbox) {
 		return mailoutbox.ErrLeaseLost
 	}
-	if n.app != "skyapp" {
+	name, ok := appNames[n.app]
+	if !ok {
 		return ErrAppUnknown
 	}
 	months := [...]string{"", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"}
 	year, month, day := n.reported.Date()
 	return m.sky.ProblemAnswered(ctx, key, mail.ProblemAnswer{
-		Reporter: n.reporter, Report: n.report, AppName: "SkyApp", Answer: n.text,
+		Reporter: n.reporter, Report: n.report, AppName: name, Answer: n.text,
 		ReportDate: fmt.Sprintf("%d %s %d", day, months[month], year),
 	}, func() error {
 		return m.store.checkAnswer(ctx, ref, n)
