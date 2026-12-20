@@ -70,12 +70,27 @@ func configuredReportDependency(dep any) bool {
 	return true
 }
 
+// problemReportImagesOn is the PROBLEM_REPORT_IMAGES switch as the
+// authorizer carries it. Off, the screenshot purpose reads as unknown
+// (hiddenPurpose), exactly as before the purpose existed.
+func (s *service) problemReportImagesOn() bool {
+	if s == nil {
+		return false
+	}
+	gate, ok := s.authz.(interface{ ProblemReportImagesOn() bool })
+	return ok && configuredReportDependency(gate) && gate.ProblemReportImagesOn()
+}
+
+// hiddenPurpose is a catalogue purpose this core does not offer now.
+func (s *service) hiddenPurpose(name string) bool {
+	return name == PurposeProblemReportImage && !s.problemReportImagesOn()
+}
+
 func (s *service) reportSourcesEnabled() bool {
 	if s == nil || !configuredReportDependency(s.media) || !configuredReportDependency(s.problemReportPeople) || !configuredReportDependency(s.problemReportApps) {
 		return false
 	}
-	gate, ok := s.authz.(interface{ ProblemReportsEnabled() bool })
-	return ok && configuredReportDependency(gate) && gate.ProblemReportsEnabled()
+	return s.problemReportImagesOn()
 }
 
 // ProblemReportImagesEnabled lets HTTP hide the flow even when only part

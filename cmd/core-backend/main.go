@@ -695,6 +695,12 @@ func main() {
 	if !problemReports {
 		reportApps = nil
 	}
+	reportImages, err := problemReportImagesFromEnv(os.Getenv, problemReports, log.Printf)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// Off, nobody uploads a screenshot and its purpose reads as unknown.
+	authzPolicy.ProblemReportImages = reportImages
 	// The same Groups carry the Teams' own settings (team_competition_manage).
 	az := authz.NewAuthorizer(authzPolicy, authz.WithRoleMetrics(authzRoleMetrics), authz.WithTeamTree(teamTree),
 		authz.WithTeamSettings(teamTree))
@@ -1254,6 +1260,15 @@ func main() {
 	// The News purposes' upload rule is the News service's answer
 	// (docs/news-workflow.md "Media"); the service is made below.
 	newsAuthors := &newsUploaders{}
+	// A screenshot's uploader is checked in the directory on each upload
+	// (docs/problem-reports.md "Screenshots"); the identity service is made
+	// below. Off, the media service has neither source.
+	screenshotPeople := &reportPeople{}
+	var screenshotUploaders media.ProblemReportPeople
+	var screenshotApps media.ProblemReportApps
+	if reportImages {
+		screenshotUploaders, screenshotApps = screenshotPeople, reportApps
+	}
 	mediaSvc := media.NewServiceWithOptions(mediaStore, blobs, az, cdnBase, media.ServiceOptions{
 		UploadStagingGrace: uploadStagingConfig.Grace,
 		Catalogue:          mediaPurposes,
@@ -1266,6 +1281,9 @@ func main() {
 		CoOrganizerSeats:   events,
 		NewsAuthors:        newsAuthors,
 		CMSEditors:         cmsImageUploaders(editableSites),
+		// Both nil while PROBLEM_REPORT_IMAGES is off.
+		ProblemReportPeople: screenshotUploaders,
+		ProblemReportApps:   screenshotApps,
 	})
 	certSvc := certificate.NewServiceWithOptions(certs, tickets, events, users, az, render, sky, certificate.Options{
 		PublicAPIOrigin:  os.Getenv("PUBLIC_API_ORIGIN"),
@@ -1606,10 +1624,29 @@ func main() {
 	})
 	var personalReports *problemreport.Service
 	var reportTeams handlers.ProblemReportTeams
+	var reportImageReader handlers.ProblemReportImages
 	if reportStore != nil {
-		personalReports = problemreport.NewService(reportStore, reportApps)
 		access := problemreport.NewAuthorizer(reportApps, identityService, delegation, authzPolicy)
-		reportTeams = problemreport.NewTeamService(reportStore, access)
+		// The screenshots of a report are read through mediaSvc itself.
+		var images media.ProblemReportImages
+		if reportImages {
+			screenshotPeople.src = identityService
+			images, _ = mediaSvc.(media.ProblemReportImages)
+		}
+		personal, teams := problemReportServices(reportStore, reportApps, access, images)
+		personalReports, reportTeams = personal, teams
+		if images != nil {
+			reportImageReader = teams
+		}
+	}
+	if reportImages {
+		ready, _ := mediaSvc.(interface{ ProblemReportImagesEnabled() bool })
+		if reportImageReader != nil && ready != nil && ready.ProblemReportImagesEnabled() {
+			log.Printf("problem report images: on")
+		} else {
+			log.Printf("problem report images: on, but not served: private media (%s) and a malware scanner (%s) are needed",
+				media.PrivateEnabledEnv, media.ClamAVAddrEnv)
+		}
 	}
 	terms.UseMemberships(identityService)
 	// Keycloak's console changes in the same record (docs/console-audit.md,
@@ -1678,6 +1715,7 @@ func main() {
 		SubjectRequests:        subjectrequest.NewService(subjectrequest.NewPostgresStore(pool), az, nil),
 		ProblemReports:         personalReports,
 		ProblemReportTeams:     reportTeams,
+		ProblemReportImages:    reportImageReader,
 		Tickets:                ticketSvc,
 		Competitors:            competitor.NewService(competitors, events, az),
 		Media:                  mediaSvc,

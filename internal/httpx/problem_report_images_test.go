@@ -245,6 +245,34 @@ func TestProblemReportImagesOff(t *testing.T) {
 	app := httpx.New(d)
 	reportRequest(t, app, "POST", "member", strings.Replace(reportBody, "[]", `["`+uuid.NewString()+`"]`, 1), "application/json", "", 400)
 	reportRequest(t, app, "POST", "member", reportBody, "application/json", "", 201)
+
+	// Off, an upload reads its purpose as before the screenshots existed:
+	// the screenshot purpose is as unknown as any name outside the
+	// catalogue, and a purpose in the query string is ignored.
+	uploads := &reportUploadService{Service: d.Media, delegate: true}
+	d.Media = uploads
+	app = httpx.New(d)
+	unknown := uploadReportImageBody(t, app, []string{"no_such_purpose"}, nil, "", 400)
+	for _, apps := range [][]string{nil, {"skyapp"}} {
+		got := uploadReportImageBody(t, app, []string{media.PurposeProblemReportImage}, apps, "", 400)
+		if problemCodeOf(t, got) != "purpose_unknown" || problemCodeOf(t, unknown) != "purpose_unknown" || uploads.app != "" {
+			t.Fatalf("screenshot purpose while off: %s", got)
+		}
+	}
+	uploads.calls = 0
+	uploadReportImage(t, app, nil, nil, "?purpose=problem_report_image&app=skyapp", 201)
+	if uploads.calls != 1 || uploads.purpose != media.PurposeLegacy {
+		t.Fatal("a query purpose changed an upload while off")
+	}
+}
+
+func problemCodeOf(t *testing.T, body []byte) string {
+	t.Helper()
+	var problem struct{ Code string }
+	if err := json.Unmarshal(body, &problem); err != nil {
+		t.Fatalf("%s: %v", body, err)
+	}
+	return problem.Code
 }
 
 type reportUploadService struct {
@@ -252,6 +280,8 @@ type reportUploadService struct {
 	app, purpose string
 	calls        int
 	disabled     bool
+	// delegate lets the wrapped service decide a purpose upload.
+	delegate bool
 }
 
 func (s *reportUploadService) ProblemReportImagesEnabled() bool { return !s.disabled }
@@ -265,13 +295,21 @@ func (s *reportUploadService) Upload(context.Context, authz.Principal, string, s
 	return media.Media{ID: uuid.New()}, nil
 }
 
-func (s *reportUploadService) UploadForPurpose(_ context.Context, _ authz.Principal, purpose string, file media.UploadedFile) (media.Media, error) {
+func (s *reportUploadService) UploadForPurpose(ctx context.Context, p authz.Principal, purpose string, file media.UploadedFile) (media.Media, error) {
 	s.calls++
 	s.purpose, s.app = purpose, file.ProblemReportApp
+	if s.delegate {
+		return s.Service.UploadForPurpose(ctx, p, purpose, file)
+	}
 	return media.Media{ID: uuid.New()}, nil
 }
 
 func uploadReportImage(t *testing.T, app *fiber.App, purposes, apps []string, query string, status int, extraFiles ...string) {
+	t.Helper()
+	uploadReportImageBody(t, app, purposes, apps, query, status, extraFiles...)
+}
+
+func uploadReportImageBody(t *testing.T, app *fiber.App, purposes, apps []string, query string, status int, extraFiles ...string) []byte {
 	t.Helper()
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
@@ -308,9 +346,11 @@ func uploadReportImage(t *testing.T, app *fiber.App, purposes, apps []string, qu
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != status {
-		t.Fatalf("got %d want %d", resp.StatusCode, status)
+	data, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != status {
+		t.Fatalf("got %d want %d: %s", resp.StatusCode, status, data)
 	}
+	return data
 }
 
 func TestProblemReportImageUploadApp(t *testing.T) {
@@ -323,19 +363,34 @@ func TestProblemReportImageUploadApp(t *testing.T) {
 		t.Helper()
 		uploadReportImage(t, app, purposes, apps, "?app=ignored", status)
 	}
-	for _, router := range []*fiber.App{off, on} {
-		for _, query := range []string{"?purpose=problem_report_image&app=skyapp", "?purpose=event_cover&purpose=problem_report_image", "?PURPOSE=problem_report_image"} {
-			uploadReportImage(t, router, nil, nil, query, 400)
-		}
-		for _, field := range []string{"purpose", "Purpose", "app", "APP"} {
-			uploadReportImage(t, router, nil, nil, "", 400, field)
-		}
-		upload(router, []string{"", " PROBLEM_REPORT_IMAGE "}, nil, 400)
-		upload(router, []string{"event_cover", "Problem_Report_Image"}, nil, 400)
+	// A screenshot never falls back to a legacy upload or another purpose:
+	// not through the query string, a second or differently written
+	// purpose field, nor a file part named like a field.
+	for _, query := range []string{"?purpose=problem_report_image&app=skyapp", "?purpose=event_cover&purpose=problem_report_image", "?PURPOSE=problem_report_image",
+		"?purpose=%20Problem_Report_Image%20"} {
+		uploadReportImage(t, on, nil, nil, query, 400)
+	}
+	for _, field := range []string{"purpose", "Purpose", "app", "APP"} {
+		uploadReportImage(t, on, nil, nil, "", 400, field)
+	}
+	upload(on, []string{"", " PROBLEM_REPORT_IMAGE "}, nil, 400)
+	upload(on, []string{"event_cover", "Problem_Report_Image"}, nil, 400)
+	if uploads.calls != 0 {
+		t.Fatal("an ambiguous upload reached the service")
+	}
+	// Off, the handler reads the purpose as before: the first purpose
+	// field, never the query string, and no app.
+	uploadReportImage(t, off, nil, nil, "?purpose=problem_report_image", 201)
+	if uploads.calls != 1 || uploads.purpose != media.PurposeLegacy {
+		t.Fatal("off: the query string chose a purpose")
 	}
 	purpose := []string{media.PurposeProblemReportImage}
 	app := []string{"skyapp"}
-	upload(off, purpose, app, 422)
+	upload(off, purpose, app, 201)
+	if uploads.calls != 2 || uploads.purpose != purpose[0] || uploads.app != "" {
+		t.Fatal("off: the handler treated the upload as a screenshot")
+	}
+	uploads.calls = 0
 	for _, apps := range [][]string{nil, {""}, {" "}, {"skyapp", "skyapp"}} {
 		upload(on, purpose, apps, 400)
 	}
@@ -384,7 +439,14 @@ func TestProblemReportImagePartialSetup(t *testing.T) {
 			imageRequest(t, app, "GET", "/v1/problem-reports/images/"+id+"/status", "member", "", 404)
 			imageRequest(t, app, "POST", base+"links", "member", "", 404)
 			imageRequest(t, app, "GET", base+id+"/content?token=x", "member", "", 404)
-			uploadReportImage(t, app, []string{media.PurposeProblemReportImage}, []string{"skyapp"}, "", 422)
+			// Without the whole flow the handler passes the purpose on as
+			// before; the media service refuses it (its own tests).
+			if uploads, ok := d.Media.(*reportUploadService); ok && uploads != nil {
+				uploadReportImage(t, app, []string{media.PurposeProblemReportImage}, []string{"skyapp"}, "", 201)
+				if uploads.app != "" {
+					t.Fatal("partial setup handled a screenshot upload")
+				}
+			}
 			reportRequest(t, app, "POST", "member", strings.Replace(reportBody, "[]", `["`+id+`"]`, 1), "application/json", "", 400)
 			if s.reporter != uuid.Nil {
 				t.Fatal("attached image without complete dependencies")
@@ -405,7 +467,7 @@ func TestProblemReportImageStatus(t *testing.T) {
 	d, s := reportImageDeps(t)
 	store := media.NewMemoryStore()
 	policy := authz.DefaultPolicy()
-	policy.ProblemReports = true
+	policy.ProblemReportImages = true
 	dir := reportImageDirectory{reportAppOwner{team: s.team}}
 	d.Media = media.NewServiceWithOptions(store, media.NewMemoryBlob(), authz.NewAuthorizer(policy), "", media.ServiceOptions{
 		ProblemReportPeople: dir, ProblemReportApps: dir, Scans: struct{ media.ScanQueue }{},

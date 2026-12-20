@@ -14,7 +14,7 @@ func TestProblemReportImageUpload(t *testing.T) {
 	if NewAuthorizer(policy).Allow(person, image, Upload) {
 		t.Fatal("feature off")
 	}
-	policy.ProblemReports = true
+	policy.ProblemReportImages = true
 	az := NewAuthorizer(policy)
 	if !az.Allow(person, image, Upload) {
 		t.Fatal("verified reporter refused")

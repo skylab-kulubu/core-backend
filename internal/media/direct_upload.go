@@ -867,7 +867,7 @@ func (s *service) directUploadView(ctx context.Context, storage MultipartStore, 
 // check theirs.
 func (s *service) directPurpose(ctx context.Context, p authz.Principal, name string) (Purpose, error) {
 	purpose, ok := s.addresses.Catalogue.Lookup(name)
-	if !ok || name == PurposeLegacy {
+	if !ok || name == PurposeLegacy || s.hiddenPurpose(name) {
 		return Purpose{}, &PurposeRefusal{Err: ErrPurposeUnknown, Purpose: name}
 	}
 	if err := s.purposeRefusal(ctx, p, purpose, TransportDirect, ""); err != nil {

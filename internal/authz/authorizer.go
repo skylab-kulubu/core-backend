@@ -81,10 +81,10 @@ func NewAuthorizer(policy Policy, options ...Option) Authorizer {
 	return a
 }
 
-// ProblemReportsEnabled reports the feature gate only. Every caller still
-// needs an authorization decision for the current person.
-func (a *authorizer) ProblemReportsEnabled() bool {
-	return a != nil && a.policy.ProblemReports
+// ProblemReportImagesOn reports the PROBLEM_REPORT_IMAGES switch only.
+// Every caller still needs an authorization decision for the current person.
+func (a *authorizer) ProblemReportImagesOn() bool {
+	return a != nil && a.policy.ProblemReportImages
 }
 
 func (a *authorizer) Allow(p Principal, r Resource, action Action) bool {
@@ -435,7 +435,7 @@ var mediaUploaders = map[MediaUploader]func(a *authorizer, p Principal, r Resour
 		return isServiceProduct(p.Product) && p.Product == r.MediaOwner && hasRole(p, "media:attach")
 	},
 	MediaUploaderProblemReporter: func(a *authorizer, p Principal, r Resource) bool {
-		return a.policy.ProblemReports && !p.ServiceAccount && p.Product == "" && r.MediaOwner == ProductCore &&
+		return a.policy.ProblemReportImages && !p.ServiceAccount && p.Product == "" && r.MediaOwner == ProductCore &&
 			r.ProblemReporterID != uuid.Nil && r.ProblemReporterID.String() == p.ID
 	},
 	// A person (no service account) while a team workspace is open.

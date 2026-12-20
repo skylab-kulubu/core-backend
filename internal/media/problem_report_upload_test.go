@@ -60,7 +60,7 @@ func newScreenshotEnv() *screenshotEnv {
 	store := media.NewMemoryStore()
 	public, private := media.NewMemoryBlob(), media.NewMemoryBlob()
 	policy := authz.DefaultPolicy()
-	policy.ProblemReports = true
+	policy.ProblemReportImages = true
 	return &screenshotEnv{dir: dir, person: person, store: store, public: public, private: private, policy: policy,
 		options: media.ServiceOptions{ProblemReportPeople: dir, ProblemReportApps: dir, Scans: &wakes{},
 			Private: &media.PrivateMedia{Storage: media.NewPrivateStorage(private, &imageTestKey{}), LinkKey: bytes.Repeat([]byte{5}, 32), LinkOrigin: "https://example.test", AccessLog: store}}}
@@ -72,7 +72,7 @@ func (e *screenshotEnv) service() media.Service {
 
 func TestProblemReportUploadGates(t *testing.T) {
 	for label, deny := range map[string]func(*screenshotEnv){
-		"switch off":         func(e *screenshotEnv) { e.policy.ProblemReports = false },
+		"switch off":         func(e *screenshotEnv) { e.policy.ProblemReportImages = false },
 		"nil scanner":        func(e *screenshotEnv) { e.options.Scans = (*wakes)(nil) },
 		"nil people":         func(e *screenshotEnv) { e.options.ProblemReportPeople = (*reportSources)(nil) },
 		"nil registry":       func(e *screenshotEnv) { e.options.ProblemReportApps = (*reportSources)(nil) },
@@ -105,6 +105,9 @@ func TestProblemReportUploadGates(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s allowed", label)
 		}
+		if label == "switch off" && !errors.Is(err, media.ErrPurposeUnknown) {
+			t.Fatalf("switch off: %v", err)
+		}
 		if label == "no private storage" && !errors.Is(err, media.ErrPrivateMediaDisabled) {
 			t.Fatalf("private off: %v", err)
 		}
@@ -129,6 +132,33 @@ func TestProblemReportUploadGates(t *testing.T) {
 	file.Data = pdfFile()
 	if _, err := e.service().UploadForPurpose(t.Context(), e.person, media.PurposeProblemReportImage, file); !errors.Is(err, media.ErrTypeNotAllowed) {
 		t.Fatalf("disguised non-image: %v", err)
+	}
+}
+
+// Off, the screenshot purpose is as unknown as before it existed, by either
+// transport, and nothing else about the person or the setup is asked.
+func TestProblemReportImagePurposeHiddenWhileOff(t *testing.T) {
+	e := newScreenshotEnv()
+	e.policy.ProblemReportImages = false
+	e.dir.failure = errors.New("the directory must not be read")
+	svc := e.service()
+	file := media.UploadedFile{Name: "capture.png", Data: twoTonePNG(t)}
+	for _, name := range []string{media.PurposeProblemReportImage, "no_such_purpose"} {
+		var refusal *media.PurposeRefusal
+		if _, err := svc.UploadForPurpose(t.Context(), e.person, name, file); !errors.As(err, &refusal) ||
+			!errors.Is(err, media.ErrPurposeUnknown) || refusal.Purpose != name {
+			t.Fatalf("single step %s: %v", name, err)
+		}
+		_, err := svc.StartDirectUpload(t.Context(), e.person, media.DirectUploadRequest{Purpose: name, Name: "capture.png", Size: 1024})
+		if !errors.As(err, &refusal) || !errors.Is(err, media.ErrPurposeUnknown) || refusal.Purpose != name {
+			t.Fatalf("direct %s: %v", name, err)
+		}
+	}
+	if got, _ := e.store.List(t.Context()); len(got) != 0 {
+		t.Fatal("stored a screenshot while off")
+	}
+	if svc.(interface{ ProblemReportImagesEnabled() bool }).ProblemReportImagesEnabled() {
+		t.Fatal("routes visible while off")
 	}
 }
 

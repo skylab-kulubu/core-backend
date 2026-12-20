@@ -193,8 +193,11 @@ type Policy struct {
 	AppAssignments bool
 	// EventMessages is true only while the message routes and worker are on.
 	EventMessages bool
-	// ProblemReports gates screenshot uploads independently of Team workspaces.
-	ProblemReports bool
+	// ProblemReportImages is whether problem reports take private screenshots
+	// (PROBLEM_REPORT_IMAGES, on only with PROBLEM_REPORTS;
+	// docs/problem-reports.md). Off, nobody uploads one
+	// (MediaUploaderProblemReporter) and the purpose reads as unknown.
+	ProblemReportImages bool
 	// TeamWorkspace is whether a team workspace is open (TEAM_WORKSPACE
 	// pilot or on, docs/team-workspace.md). Off, nobody uploads for it
 	// (MediaUploaderTeamWorkspace).

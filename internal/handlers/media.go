@@ -181,17 +181,19 @@ func (h *MediaHandler) Upload(c fiber.Ctx) error {
 	if err != nil || header == nil {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	}
-	purpose, app, valid := uploadPurpose(c)
-	if !valid {
-		return badBody(c)
-	}
-	if purpose == media.PurposeProblemReportImage {
-		c.Set(fiber.HeaderCacheControl, "no-store")
-		if !h.problemReportImages {
-			return mediaError(c, media.ErrPrivateMediaDisabled)
+	// With report screenshots off, the purpose is read as it always was:
+	// the media service does not know the screenshot purpose.
+	purpose, app := formPurpose(c), ""
+	if h.problemReportImages {
+		var valid bool
+		if purpose, app, valid = uploadPurpose(c); !valid {
+			return badBody(c)
 		}
-		if p.ServiceAccount || p.Product != "" {
-			return mediaError(c, media.ErrForbidden)
+		if purpose == media.PurposeProblemReportImage {
+			c.Set(fiber.HeaderCacheControl, "no-store")
+			if p.ServiceAccount || p.Product != "" {
+				return mediaError(c, media.ErrForbidden)
+			}
 		}
 	}
 	f, err := header.Open()
@@ -220,8 +222,19 @@ func (h *MediaHandler) Upload(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(created)
 }
 
-// Both purpose and app come from the multipart body. A screenshot must
-// never fall back to a public purpose through a second purpose field.
+// formPurpose is the upload's purpose field. It is read from the multipart
+// body only: a purpose in the query string is ignored.
+func formPurpose(c fiber.Ctx) string {
+	form, err := c.MultipartForm()
+	if err != nil || form == nil || len(form.Value["purpose"]) == 0 {
+		return ""
+	}
+	return form.Value["purpose"][0]
+}
+
+// uploadPurpose reads the purpose and app while report screenshots are on.
+// Both come from the multipart body. A screenshot must never fall back to
+// a public purpose through a second purpose field or the query string.
 func uploadPurpose(c fiber.Ctx) (string, string, bool) {
 	// A query cannot select a purpose. If a caller put the private purpose
 	// there by mistake, refuse it instead of storing a public legacy file.

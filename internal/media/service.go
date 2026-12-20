@@ -287,7 +287,7 @@ func imageFile(img reencodedImage) storedFile {
 
 func (s *service) UploadForPurpose(ctx context.Context, p authz.Principal, purposeName string, file UploadedFile) (Media, error) {
 	purpose, ok := s.addresses.Catalogue.Lookup(purposeName)
-	if !ok || purposeName == PurposeLegacy {
+	if !ok || purposeName == PurposeLegacy || s.hiddenPurpose(purposeName) {
 		// legacy is internal: only Upload, for Media uploaded without a
 		// purpose, stores it.
 		return Media{}, &PurposeRefusal{Err: ErrPurposeUnknown, Purpose: purposeName}
