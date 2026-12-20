@@ -102,3 +102,43 @@ func TestProblemReportAccessOf(t *testing.T) {
 		t.Error("explicit selection lost")
 	}
 }
+
+// Only a Group at an app's configured path can own it. There, a failed or
+// inconsistent read is an outage, never a refusal.
+func TestProblemReportAppsOwns(t *testing.T) {
+	ctx := t.Context()
+	g := Group{ID: uuid.NewString(), Name: "MOBILAB", Path: "/UYELER/ARGE/MOBILAB"}
+	apps, err := LoadProblemReportApps(answeringGroups{g: g})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner, err := apps.owns(ctx, g); !owner || err != nil {
+		t.Fatalf("owner: %v, %v", owner, err)
+	}
+	for _, other := range []Group{
+		{ID: g.ID, Name: "WEBLAB", Path: "/UYELER/ARGE/WEBLAB"},
+		{ID: g.ID, Name: "MOBILAB", Path: "/UYELER/ORGANIZASYON/MOBILAB"},
+		{ID: g.ID, Name: "LIDERLER", Path: "/UYELER/ARGE/MOBILAB/LIDERLER"},
+	} {
+		if owner, err := apps.owns(ctx, other); owner || err != nil {
+			t.Fatalf("%s owns an app: %v", other.Path, err)
+		}
+	}
+	for name, dir := range map[string]answeringGroups{
+		"read failed":   {err: errors.New("keycloak down")},
+		"missing":       {err: ErrNotFound},
+		"another Group": {g: Group{ID: uuid.NewString(), Name: g.Name, Path: g.Path}},
+	} {
+		apps, err := LoadProblemReportApps(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if owner, err := apps.owns(ctx, g); owner || !errors.Is(err, ErrProblemReportOwnerUnverified) {
+			t.Fatalf("%s: %v, %v", name, owner, err)
+		}
+	}
+	var off *ProblemReportApps
+	if owner, err := off.owns(ctx, g); owner || err != nil {
+		t.Fatal("disabled register owns an app")
+	}
+}

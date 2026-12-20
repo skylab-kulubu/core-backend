@@ -106,7 +106,15 @@ func (a *ProblemReportApps) ProblemReportOwner(ctx context.Context, app string) 
 	return id, nil
 }
 
+// ErrProblemReportOwnerUnverified: a Group at an app's configured owner
+// path could not be confirmed as that owner by a fresh read (503). A
+// directory outage is not a refusal of the setting.
+var ErrProblemReportOwnerUnverified = errors.New("identity: the problem report owner Team cannot be verified")
+
 // owns is checked under the Team code lock against the Group being changed.
+// A Group outside every configured owner path owns no app. For a Group at
+// such a path, a failed read or another Group answering there is
+// ErrProblemReportOwnerUnverified.
 func (a *ProblemReportApps) owns(ctx context.Context, g Group) (bool, error) {
 	if a == nil || g.Path != problemReportOwnerPath(g.Name) {
 		return false, nil
@@ -116,10 +124,10 @@ func (a *ProblemReportApps) owns(ctx context.Context, g Group) (bool, error) {
 			continue
 		}
 		id, err := a.ProblemReportOwner(ctx, app)
-		if errors.Is(err, ErrIncompleteGroups) {
-			return false, nil
+		if err != nil || id.String() != g.ID {
+			return false, ErrProblemReportOwnerUnverified
 		}
-		return err == nil && id.String() == g.ID, err
+		return true, nil
 	}
 	return false, nil
 }

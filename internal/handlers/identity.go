@@ -238,6 +238,11 @@ func identityError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusConflict, "Conflict", ytuManagedCode)
 	case errors.Is(err, user.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
+	case errors.Is(err, identity.ErrProblemReportOwnerUnverified):
+		// Nothing was written. The owner may be readable on the next try.
+		c.Set(fiber.HeaderCacheControl, "no-store")
+		c.Set(fiber.HeaderRetryAfter, "1")
+		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "problem_report_unavailable")
 	case errors.Is(err, teamaudit.ErrUnavailable), errors.Is(err, teamcode.ErrUnavailable):
 		// The change was not made: without its audit row there is none.
 		c.Set(fiber.HeaderCacheControl, "no-store")
@@ -785,7 +790,7 @@ func (h *IdentityHandler) ManagedGroups(c fiber.Ctx) error {
 // the retired membersManageCompetitors (2026-11-23).
 //
 //	@Summary		Ekibin ayarlarını yaz
-//	@Description	Ekibin kendi ayarlarını grubun özniteliklerine yazar. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. problemReportAccess yalnız PROBLEM_REPORTS açıkken uygulamanın sahibi ekipte alınır. İstekte verilmezse kayıtlı seçim korunur ve bu alan yanıtta yer almaz. leaders (varsayılan) lider ve koordinatörlere, members tüm ekibe sorun bildirimlerini okuma, yanıtlama ve kapatma yetkisi verir. Başka bir ekip veya kapalı özellik için bu alanı içeren istek 400 döner. meetingLateMinutes (0–240) ve absenceNoticeExcused ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Ekibin kendi ayarlarını grubun özniteliklerine yazar. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. problemReportAccess yalnız PROBLEM_REPORTS açıkken uygulamanın sahibi ekipte alınır. İstekte verilmezse kayıtlı seçim korunur ve bu alan yanıtta yer almaz. leaders (varsayılan) lider ve koordinatörlere, members tüm ekibe sorun bildirimlerini okuma, yanıtlama ve kapatma yetkisi verir. Başka bir ekip veya kapalı özellik için bu alanı içeren istek 400 döner. Sahip ekip o an okunamazsa hiçbir şey yazılmaz ve 503 problem_report_unavailable döner. meetingLateMinutes (0–240) ve absenceNoticeExcused ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
 //	@ID				setTeamSettings
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -801,7 +806,7 @@ func (h *IdentityHandler) ManagedGroups(c fiber.Ctx) error {
 //	@Failure		409	{object}	openapi.Problem	"Ağaç uyuşmuyor (group_tree_mismatch)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable), koruma doğrulanamadı (protection_unverified) ya da sorun bildirimi sahibi ekip okunamadı (problem_report_unavailable)"
 //	@Router			/groups/{groupId}/settings [put]
 func (h *IdentityHandler) SetTeamSettings(c fiber.Ctx) error {
 	p, err := caller(c)

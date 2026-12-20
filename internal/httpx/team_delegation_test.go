@@ -76,6 +76,19 @@ type delegationEnv struct {
 	people map[string]uuid.UUID // name → subject
 	tree   *countingTree        // with delegationSetup.teamTree
 	codes  *teamcode.MemoryLedger
+	// ownerReadsDown fails the problem report register's owner reads.
+	ownerReadsDown bool
+}
+
+// ownerReads is the problem report register's directory, which a test can
+// take down without the rest of the directory.
+type ownerReads struct{ e *delegationEnv }
+
+func (r ownerReads) GetGroup(ctx context.Context, ref string) (identity.Group, error) {
+	if r.e.ownerReadsDown {
+		return identity.Group{}, errors.New("keycloak unavailable")
+	}
+	return r.e.dir.GetGroup(ctx, ref)
 }
 
 // countingTree is identity.TeamTree counting its ForgetAll calls.
@@ -161,7 +174,7 @@ func newDelegationEnv(t *testing.T, setup delegationSetup) *delegationEnv {
 	options := identity.Options{TeamCodes: e.codes, TeamAudit: e.audit, Membership: e.heard}
 	options.NewsWorkflow = setup.newsWorkflow
 	if setup.problemReports {
-		apps, err := identity.LoadProblemReportApps(e.dir)
+		apps, err := identity.LoadProblemReportApps(ownerReads{e})
 		if err != nil {
 			t.Fatal(err)
 		}

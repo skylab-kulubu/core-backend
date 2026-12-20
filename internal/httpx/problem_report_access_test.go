@@ -131,6 +131,22 @@ func TestProblemReportAccessOwnerOnly(t *testing.T) {
 	wantStatus(t, "configured owner", e.setting("yk", mobileLab, allMembers), fiber.StatusOK, "")
 }
 
+// An owner Core cannot read is an outage (503), never a refusal (400).
+func TestProblemReportAccessOwnerUnreadable(t *testing.T) {
+	e := newDelegationEnv(t, delegationSetup{on: true, problemReports: true})
+	e.ownerReadsDown = true
+	for _, as := range []string{"yk", "mobLeader"} {
+		wantStatus(t, as, e.setting(as, mobileLab, allMembers), fiber.StatusServiceUnavailable, "problem_report_unavailable")
+	}
+	if e.attribute(mobileLab, accessAttr) != "" {
+		t.Fatal("wrote the setting without a verified owner")
+	}
+	wantStatus(t, "not an owner", e.setting("yk", "/UYELER/ARGE/WEBLAB", allMembers), fiber.StatusBadRequest, "")
+	wantStatus(t, "other setting", e.setting("yk", mobileLab, `{"competitionManagers":"members"}`), fiber.StatusOK, "")
+	e.ownerReadsDown = false
+	wantStatus(t, "owner readable again", e.setting("yk", mobileLab, allMembers), fiber.StatusOK, "")
+}
+
 func TestProblemReportAccessDelegation(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		e := newDelegationEnv(t, delegationSetup{on: on, problemReports: true})

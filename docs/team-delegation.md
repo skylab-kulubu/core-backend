@@ -227,7 +227,9 @@ attributes (`GET /v1/groups/{id}`).
   whole Team. This choice does not change who receives notifications.
   The setting follows the manager and protected Group rules above.
   `PROBLEM_REPORTS` defaults to `off`. Setting this field requires `on`
-  and a unique owner Team. Otherwise the whole change is rejected (400).
+  and the app's owner Team. Otherwise the whole change is rejected (400).
+  When Core cannot read the owner Team at that moment, nothing is written
+  and the request returns `503 problem_report_unavailable`.
   Omitting it keeps the choice, skips the owner lookup and leaves this
   field out of the response.
   [The app register](../config/problem-report-apps.json) maps `skyapp` to
