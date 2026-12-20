@@ -37,14 +37,14 @@ type eventMailListRequest struct {
 //	@Param			eventId	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Param			body	body		eventMailListRequest	false	"İsteğe bağlı: seçili biletler (1–1000)"
 //	@Success		200	{object}	eventmail.Result
-//	@Failure		400	{object}	openapi.Problem	"eventId ya da gövde geçersiz; ticketIds boş ya da 1000'den çok"
+//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz (invalid_id); gövde geçersiz, ticketIds boş ya da 1000'den çok (invalid_body)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Yetki yok; ya da SkyNotify core'un listeye yazmasına izin vermiyor (skynotify:lists:write)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
-//	@Failure		422	{object}	openapi.Problem	"Seçili biletlerin alıcısı yok"
-//	@Failure		502	{object}	openapi.Problem	"SkyNotify hata döndü"
-//	@Failure		503	{object}	openapi.Problem	"SkyNotify ya da seçili liste kaydı ayarlı değil"
+//	@Failure		422	{object}	openapi.Problem	"Seçili biletlerin alıcısı yok (no_mail_recipients)"
+//	@Failure		502	{object}	openapi.Problem	"SkyNotify beklenmeyen bir HTTP durumu döndü (mail_upstream_refused)"
+//	@Failure		503	{object}	openapi.Problem	"SkyNotify ya da seçili liste kaydı ayarlı değil (mail_unavailable)"
 //	@Router			/events/{eventId}/mail-list [post]
 func (h *EventMailHandler) Sync(c fiber.Ctx) error {
 	p, err := caller(c)

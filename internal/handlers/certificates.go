@@ -244,7 +244,7 @@ type issueBody struct {
 //	@Param			eventId	path		string					true	"Etkinlik kimliği"	format(uuid)
 //	@Param			body	body		CertificateIssueRequest	true	"Bilet ve gerekirse gerekçe"
 //	@Success		202	{object}	certificate.Batch
-//	@Failure		400	{object}	openapi.Problem	"eventId, gövde ya da ticketId geçersiz, bilet başka etkinliğin, gerekçe eksik (justification_required) ya da uzun (justification_too_long)"
+//	@Failure		400	{object}	openapi.Problem	"eventId (invalid_id) ya da gövde (invalid_body; bozuk ticketId dahil) geçersiz, ticketId yok (ticket_id_required), bilet bu istekte kullanılamaz, ör. başka etkinliğin (ticket_invalid), gerekçe eksik (justification_required) ya da uzun (justification_too_long)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik ya da etkin bilet yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
@@ -285,7 +285,7 @@ func (h *CertificateHandler) Issue(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			eventId	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Success		202	{object}	certificate.Batch
-//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz ya da etkinliğin sertifika kuralı none"
+//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz (invalid_id) ya da etkinliğin sertifika kuralı none (attendance_rule_required)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"

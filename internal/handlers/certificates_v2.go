@@ -436,7 +436,7 @@ func (h *CertificateHandler) EventTemplate(c fiber.Ctx) error {
 //	@Param			eventId	path	string	true	"Etkinlik"	format(uuid)
 //	@Param			body	body	certificate.EventTemplateInput	true	"Başlangıç: current, blank ya da şablon id'si"
 //	@Success		201	{object}	certificate.Template
-//	@Failure		400	{object}	openapi.Problem	"eventId uuid değil, gövde ya da from geçersiz; başlangıç düzeninde görsel yerinde yazı tipi dosyası (asset_type_unsupported)"
+//	@Failure		400	{object}	openapi.Problem	"eventId uuid değil (invalid_id), gövde (invalid_body) ya da from (template_from_invalid) geçersiz; başlangıç düzeninde görsel yerinde yazı tipi dosyası (asset_type_unsupported)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinlik şablonu oluşturma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi göremiyor; from'daki şablon yok, yayımlanmamış ya da etkinliğe bağlanamaz"
@@ -637,7 +637,7 @@ func (h *CertificateHandler) PreviewTemplate(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			body	body	certificate.Binding	true	"scope, scopeKey ve templateId"
 //	@Success		200	{object}	certificate.Binding
-//	@Failure		400	{object}	openapi.Problem	"Gövde, scope, scopeKey ya da templateId geçersiz; şablon başka bir ekibin; Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+//	@Failure		400	{object}	openapi.Problem	"Gövde (invalid_body), scope (binding_scope_invalid), scopeKey (binding_scope_key_invalid) ya da templateId (template_id_required) geçersiz; şablon burada bağlanamaz, ör. başka bir ekibin (template_binding_invalid); Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Bu kapsama bağlama yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Şablon yok ya da yayımlanmış sürümü yok; etkinlik yok ya da kişi göremiyor"
@@ -695,7 +695,7 @@ func (h *CertificateHandler) ListBindings(c fiber.Ctx) error {
 //	@Param			scope	path	string	true	"Kapsam"	Enums(ownerTeam,event)
 //	@Param			scopeKey	path	string	true	"Ekip kodu ya da etkinlik id'si"
 //	@Success		204	"Bağlama kaldırıldı"
-//	@Failure		400	{object}	openapi.Problem	"scope geçersiz ya da club; scopeKey geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"scope geçersiz ya da club (binding_scope_invalid); scopeKey geçersiz (binding_scope_key_invalid)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Bu kapsamın bağlamasını kaldırma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Kapsamın bağlaması yok; etkinlik yok ya da kişi göremiyor"
@@ -786,7 +786,7 @@ type resendMailsBody struct {
 //	@Param			eventId	path		string							true	"Etkinlik kimliği"	format(uuid)
 //	@Param			body	body		CertificateMailResendRequest	true	"Hangi postalar"
 //	@Success		202	{object}	certificate.MailResend
-//	@Failure		400	{object}	openapi.Problem	"eventId, gövde ya da scope geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"eventId (invalid_id), gövde (invalid_body) ya da scope (resend_scope_invalid) geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi göremiyor (taslak)"

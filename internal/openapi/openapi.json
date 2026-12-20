@@ -15848,7 +15848,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde, scope, scopeKey ya da templateId geçersiz; şablon başka bir ekibin; Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Gövde (invalid_body), scope (binding_scope_invalid), scopeKey (binding_scope_key_invalid) ya da templateId (template_id_required) geçersiz; şablon burada bağlanamaz, ör. başka bir ekibin (template_binding_invalid); Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -15952,7 +15952,7 @@
                                 }
                             }
                         },
-                        "description": "scope geçersiz ya da club; scopeKey geçersiz"
+                        "description": "scope geçersiz ya da club (binding_scope_invalid); scopeKey geçersiz (binding_scope_key_invalid)"
                     },
                     "401": {
                         "content": {
@@ -21958,7 +21958,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde geçersiz; ad ya da yer eksik, status, sertifika kuralı, feedbackMode ya da entryMode geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Gövde geçersiz (invalid_body); ad ya da yer eksik (field_required; field), status (event_status_invalid), sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid) ya da entryMode (entry_mode_invalid) geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -23068,7 +23068,7 @@
                                 }
                             }
                         },
-                        "description": "eventId uuid değil, gövde ya da from geçersiz; başlangıç düzeninde görsel yerinde yazı tipi dosyası (asset_type_unsupported)"
+                        "description": "eventId uuid değil (invalid_id), gövde (invalid_body) ya da from (template_from_invalid) geçersiz; başlangıç düzeninde görsel yerinde yazı tipi dosyası (asset_type_unsupported)"
                     },
                     "401": {
                         "content": {
@@ -23469,7 +23469,7 @@
                                 }
                             }
                         },
-                        "description": "eventId, gövde ya da ticketId geçersiz, bilet başka etkinliğin, gerekçe eksik (justification_required) ya da uzun (justification_too_long)"
+                        "description": "eventId (invalid_id) ya da gövde (invalid_body; bozuk ticketId dahil) geçersiz, ticketId yok (ticket_id_required), bilet bu istekte kullanılamaz, ör. başka etkinliğin (ticket_invalid), gerekçe eksik (justification_required) ya da uzun (justification_too_long)"
                     },
                     "401": {
                         "content": {
@@ -23580,7 +23580,7 @@
                                 }
                             }
                         },
-                        "description": "eventId, gövde ya da scope geçersiz"
+                        "description": "eventId (invalid_id), gövde (invalid_body) ya da scope (resend_scope_invalid) geçersiz"
                     },
                     "401": {
                         "content": {
@@ -23789,7 +23789,7 @@
                                 }
                             }
                         },
-                        "description": "eventId geçersiz ya da etkinliğin sertifika kuralı none"
+                        "description": "eventId geçersiz (invalid_id) ya da etkinliğin sertifika kuralı none (attendance_rule_required)"
                     },
                     "401": {
                         "content": {
@@ -25688,7 +25688,7 @@
                                 }
                             }
                         },
-                        "description": "eventId ya da gövde geçersiz; ticketIds boş ya da 1000'den çok"
+                        "description": "eventId geçersiz (invalid_id); gövde geçersiz, ticketIds boş ya da 1000'den çok (invalid_body)"
                     },
                     "401": {
                         "content": {
@@ -25738,7 +25738,7 @@
                                 }
                             }
                         },
-                        "description": "Seçili biletlerin alıcısı yok"
+                        "description": "Seçili biletlerin alıcısı yok (no_mail_recipients)"
                     },
                     "502": {
                         "content": {
@@ -25748,7 +25748,7 @@
                                 }
                             }
                         },
-                        "description": "SkyNotify hata döndü"
+                        "description": "SkyNotify beklenmeyen bir HTTP durumu döndü (mail_upstream_refused)"
                     },
                     "503": {
                         "content": {
@@ -25758,7 +25758,7 @@
                                 }
                             }
                         },
-                        "description": "SkyNotify ya da seçili liste kaydı ayarlı değil"
+                        "description": "SkyNotify ya da seçili liste kaydı ayarlı değil (mail_unavailable)"
                     }
                 },
                 "security": [
@@ -26173,7 +26173,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; boşaltılamaz alan boş (field_required; field) ya da null olamaz alan null (field_not_nullable; field); sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid), entryMode (entry_mode_invalid) ya da iptal gerekçesi (cancel_reason_too_long; max) geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -26302,7 +26302,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; boşaltılamaz alan boş (field_required; field) ya da null olamaz alan null (field_not_nullable; field); sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid), entryMode (entry_mode_invalid) ya da iptal gerekçesi (cancel_reason_too_long; max) geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -26432,7 +26432,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz; gerekçe 500 karakterden uzun"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; gerekçe 500 karakterden uzun (cancel_reason_too_long; max)"
                     },
                     "401": {
                         "content": {
@@ -26531,7 +26531,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik geçersiz"
+                        "description": "Kimlik geçersiz (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -26620,7 +26620,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz; kural, eşik ya da oturum işaretleri geçersiz"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; kural ya da eşik (certificate_rule_invalid; reason), oturum işaretleri (certificate_flags_invalid; reason) ya da oturum listesi (session_list_invalid; reason) geçersiz"
                     },
                     "401": {
                         "content": {
@@ -26731,7 +26731,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz; id, name ya da startDate eksik; başka ekibe kopyada ownerTeam ekip değil (event_owner_team_invalid: reason)"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; id, name ya da startDate eksik (copy_fields_required); başka ekibe kopyada ownerTeam ekip değil (event_owner_team_invalid: reason)"
                     },
                     "401": {
                         "content": {
@@ -29945,7 +29945,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz"
                     },
                     "401": {
                         "content": {
