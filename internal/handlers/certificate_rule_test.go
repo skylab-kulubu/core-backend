@@ -159,3 +159,25 @@ func TestCertificateRuleHTTP(t *testing.T) {
 		t.Fatalf("another team reads %d %v", status, out)
 	}
 }
+
+// A ratio rule kept from before the rule became read-only must still be a
+// share of the Sessions: an edit of such an Event names the broken ratio.
+func TestRetainedRatioOutOfRangeHTTP(t *testing.T) {
+	t.Parallel()
+	events := event.NewMemoryStore()
+	app := scheduleApp(t, weblabLeader(), events, season.NewMemoryStore())
+	for _, value := range []float64{0, 1.5} {
+		broken, err := events.Create(t.Context(), event.Event{Name: "Eski", Location: "YTÜ", OwnerTeam: "WEBLAB", AttendanceRule: "ratio", AttendanceRatio: &value})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := callCoded(t, app, fiber.MethodPatch, "/v1/events/"+broken.ID.String(), `{"name":"Eski etkinlik"}`)
+		wantCode(t, fmt.Sprint(value), got, fiber.StatusBadRequest, "certificate_rule_invalid")
+		if got.body["reason"] != "ratio_out_of_range" || got.body["detail"] != "Bad Request" {
+			t.Fatalf("%v: %s", value, got.raw)
+		}
+		if after, err := events.Get(t.Context(), broken.ID); err != nil || after.Name != "Eski" {
+			t.Fatalf("refused edit wrote %+v %v", after, err)
+		}
+	}
+}
