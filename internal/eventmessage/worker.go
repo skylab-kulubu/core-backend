@@ -103,6 +103,8 @@ type Report struct {
 	Expired                     int64
 	Accepted, Rejected, Skipped int
 	Retried, Failed             bool
+	// Claimed says that the pass took a message, so another may be due.
+	Claimed bool
 }
 
 const deliveryLease = time.Minute
@@ -145,6 +147,7 @@ func (w Worker) Pass(ctx context.Context) (Report, error) {
 	if !ok {
 		return report, nil
 	}
+	report.Claimed = true
 	err = w.deliver(ctx, job, &report)
 	if ctx.Err() != nil {
 		return report, ctx.Err()
@@ -156,6 +159,21 @@ func (w Worker) Pass(ctx context.Context) (Report, error) {
 		return report, ErrWorker
 	}
 	return report, nil
+}
+
+// Drain repeats Pass while the previous one claimed a message, at most
+// limit times, so that messages due together do not each wait for another
+// tick. Every pass claims, leases and fences exactly as a single one. The
+// first error or a pass without a claim ends the round. A claim moves the
+// row's next attempt past the lease, so no message repeats within a round.
+func (w Worker) Drain(ctx context.Context, limit int, record func(Report, error)) {
+	for range limit {
+		report, err := w.Pass(ctx)
+		record(report, err)
+		if err != nil || !report.Claimed || ctx.Err() != nil {
+			return
+		}
+	}
 }
 
 func (w Worker) deliver(ctx context.Context, job Job, report *Report) error {

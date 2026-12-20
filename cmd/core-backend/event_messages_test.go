@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
@@ -53,6 +56,27 @@ type unusedMessageSource struct {
 
 // sourceWithoutAudience cannot tell the routes who a message reaches.
 type sourceWithoutAudience struct{ eventmessage.DeliverySource }
+
+// busyMessageStore has several messages due at once. Each fails at once
+// because it is not in the sending state.
+type busyMessageStore struct {
+	eventMessageStore
+	left   atomic.Int32
+	claims chan struct{}
+}
+
+func (s *busyMessageStore) Expire(context.Context) (int64, error) { return 0, nil }
+func (s *busyMessageStore) Claim(context.Context, time.Duration) (eventmessage.Job, bool, error) {
+	if s.left.Add(-1) < 0 {
+		return eventmessage.Job{}, false, nil
+	}
+	s.claims <- struct{}{}
+	return eventmessage.Job{Message: eventmessage.Message{ID: uuid.New(), Schedule: eventmessage.Schedule{Status: eventmessage.Queued}}}, true, nil
+}
+func (s *busyMessageStore) Finish(context.Context, eventmessage.Job, eventmessage.Status) error {
+	return nil
+}
+
 type unusedMessageAudit struct{ ticket.EventAuditor }
 type unusedMessageTransport struct{}
 
@@ -164,6 +188,30 @@ func TestEventMessageWorkerFailsClosed(t *testing.T) {
 	if api, done, err := startEventMessages(t.Context(), true, &idleMessageStore{}, az, unusedMessageAudit{}, partial, t.Logf); api != nil || done != nil || err == nil {
 		t.Fatal("a source without the delivery rule exposed the API")
 	}
+}
+
+// Messages due together do not each wait for another tick.
+func TestEventMessageWorkerDrainsDueMessages(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	q := &busyMessageStore{claims: make(chan struct{}, 8)}
+	q.left.Store(3)
+	az := authz.NewAuthorizer(authz.DefaultPolicy())
+	_, done, err := startEventMessages(ctx, true, q, az, unusedMessageAudit{}, func() (eventmessage.Worker, error) {
+		return eventMessageDelivery(unusedMessageSource{}, messagePrefs(), ticket.PageConfig{URL: "https://example.test/t/{key}"}, messageClient())
+	}, func(string, ...any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		select {
+		case <-q.claims:
+		case <-time.After(2 * time.Second):
+			t.Fatal("a due message waited for the next tick")
+		}
+	}
+	cancel()
+	<-done
 }
 
 func TestEventMessageOutboxCounts(t *testing.T) {

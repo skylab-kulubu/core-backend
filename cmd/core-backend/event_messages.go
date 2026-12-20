@@ -15,6 +15,10 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
+// eventMessagePassesPerTick bounds one round of the worker. A round ends
+// earlier when nothing more is due.
+const eventMessagePassesPerTick = 20
+
 type eventMessageStore interface {
 	eventmessage.Store
 	eventmessage.Queue
@@ -80,11 +84,12 @@ func startEventMessages(ctx context.Context, on bool, store eventMessageStore, a
 		ticker := time.NewTicker(15 * time.Second)
 		defer ticker.Stop()
 		for ctx.Err() == nil {
-			report, err := w.Pass(ctx)
-			recordEventMessages(report, logf)
-			if err != nil && ctx.Err() == nil {
-				logf("event messages: worker pass failed")
-			}
+			w.Drain(ctx, eventMessagePassesPerTick, func(report eventmessage.Report, err error) {
+				recordEventMessages(report, logf)
+				if err != nil && ctx.Err() == nil {
+					logf("event messages: worker pass failed")
+				}
+			})
 			select {
 			case <-ctx.Done():
 				return
@@ -98,6 +103,7 @@ func startEventMessages(ctx context.Context, on bool, store eventMessageStore, a
 // Count expired messages and permanent refusals per recipient. Other
 // failed rows include withdrawn Events, which are no delivery failure.
 func recordEventMessages(r eventmessage.Report, logf func(string, ...any)) {
+	r.Claimed = false
 	if r == (eventmessage.Report{}) {
 		return
 	}

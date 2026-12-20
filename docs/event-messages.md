@@ -116,5 +116,7 @@ current Tickets, ownership and preferences. Members get the inbox message
 and only the optional channels their preferences allow. Guests get mail
 with their own Ticket link. A transient failure is retried from 30 seconds
 with exponential backoff until the two-hour deadline. The worker stops with
-the other background tasks. Logs contain aggregate counts only. See
+the other background tasks. Every 15 seconds the worker takes due
+messages one after another, up to 20, so messages due together do not
+wait for another round. Logs contain aggregate counts only. See
 [outbox metrics](outbox-metrics.md).

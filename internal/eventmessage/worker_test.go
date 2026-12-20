@@ -541,3 +541,64 @@ func TestWorkerOwnershipChangeAfterVerify(t *testing.T) {
 		})
 	}
 }
+
+// drainQueue hands out the fixture's message a limited number of times.
+type drainQueue struct {
+	*workerFixture
+	left, claims int
+	err          error
+}
+
+func (q *drainQueue) Claim(context.Context, time.Duration) (Job, bool, error) {
+	if q.err != nil {
+		return Job{}, false, q.err
+	}
+	if q.left == 0 {
+		return Job{}, false, nil
+	}
+	q.left--
+	q.claims++
+	return q.job, true, nil
+}
+
+func TestWorkerDrain(t *testing.T) {
+	f, w := newWorkerFixture(t)
+	q := &drainQueue{workerFixture: f, left: 3}
+	w.Queue = q
+	var reports []Report
+	record := func(r Report, err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		reports = append(reports, r)
+	}
+	// Messages due together go out in one round, which ends at the first
+	// pass without a claim.
+	w.Drain(t.Context(), 10, record)
+	if q.claims != 3 || len(reports) != 4 || reports[3].Claimed || !reports[0].Claimed || reports[0].Accepted != 2 || f.result != Sent {
+		t.Fatalf("round: %d claims, %+v", q.claims, reports)
+	}
+	q.left, q.claims, reports = 5, 0, nil
+	w.Drain(t.Context(), 2, record)
+	if q.claims != 2 || len(reports) != 2 {
+		t.Fatal("limit did not bound the round")
+	}
+	q.err = errors.New("private")
+	calls := 0
+	w.Drain(t.Context(), 10, func(r Report, err error) {
+		calls++
+		if !errors.Is(err, ErrWorker) || r.Claimed {
+			t.Fatal("unexpected failed pass")
+		}
+	})
+	if calls != 1 {
+		t.Fatal("a failed pass did not end the round")
+	}
+	q.err, q.left = nil, 5
+	f.on = false
+	calls = 0
+	w.Drain(t.Context(), 10, func(r Report, _ error) { calls++ })
+	if calls != 1 || q.left != 5 {
+		t.Fatal("disabled delivery claimed")
+	}
+}
