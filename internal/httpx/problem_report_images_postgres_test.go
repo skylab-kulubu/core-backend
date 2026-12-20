@@ -498,3 +498,35 @@ func TestPostgresProblemReportImageUploadNeverGoesPublic(t *testing.T) {
 	e.want("someone else asks", e.status("other", rejected), 404, "")
 	e.want("a report with a rejected screenshot", e.report("reporter", rejected), 400, "problem_report_invalid")
 }
+
+// Deleting a report, as its retention or the reporter's account erasure
+// does, ends every link to its screenshots even before they expire, and
+// sends the screenshots to the expiry sweep at once.
+func TestPostgresProblemReportImageLinksEndWithTheReport(t *testing.T) {
+	e := newReportImageEnv(t)
+	mine := e.screenshot("reporter")
+	e.scan()
+	created := e.want("the report", e.report("reporter", mine), 201, "")
+	var receipt struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(created.body, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	links := map[string]string{}
+	for _, reader := range []string{"reporter", "leader", "admin"} {
+		links[reader] = e.link(reader, receipt.ID)
+	}
+	if _, err := e.pool.Exec(context.Background(), `DELETE FROM problem_reports WHERE id=$1`, receipt.ID); err != nil {
+		t.Fatal(err)
+	}
+	for reader, link := range links {
+		e.want(reader+"'s unexpired link after the deletion", e.open(reader, link), 404, "problem_report_not_found")
+		e.want(reader+" asks for links again", e.links(reader, receipt.ID), 404, "problem_report_not_found")
+	}
+	var swept bool
+	if err := e.pool.QueryRow(context.Background(), `SELECT status='detached' AND expires_at<=now()
+ AND NOT EXISTS (SELECT 1 FROM media_attachments WHERE media_id=$1) FROM media WHERE id=$1`, mine).Scan(&swept); err != nil || !swept {
+		t.Fatalf("the screenshot outlived its report: %v", err)
+	}
+}
