@@ -54,9 +54,9 @@ func readProblemReportJSON(c fiber.Ctx, in any) bool {
 // A submission returns only a receipt. A retry can already have an answer.
 type problemReportReceipt struct {
 	ID        uuid.UUID `json:"id"`
-	Kind      string    `json:"kind"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"createdAt"`
+	Kind      string    `json:"kind" enums:"bug,suggestion,other"`
+	Status    string    `json:"status" enums:"open,closed"`
+	CreatedAt time.Time `json:"createdAt" format:"date-time"`
 	Answer    *string   `json:"answer"`
 } // @name ProblemReportReceipt
 

@@ -27,12 +27,12 @@ type TeamPage struct {
 type TeamSummary struct {
 	ID         uuid.UUID `json:"id"`
 	App        string    `json:"app"`
-	Kind       string    `json:"kind"`
+	Kind       string    `json:"kind" enums:"bug,suggestion,other"`
 	Preview    string    `json:"preview"`
 	AppVersion string    `json:"appVersion"`
 	Platform   string    `json:"platform"`
-	Status     string    `json:"status"`
-	CreatedAt  time.Time `json:"createdAt"`
+	Status     string    `json:"status" enums:"open,closed"`
+	CreatedAt  time.Time `json:"createdAt" format:"date-time"`
 }
 
 type Reporter struct {

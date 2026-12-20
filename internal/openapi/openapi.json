@@ -2480,15 +2480,25 @@
                         ]
                     },
                     "createdAt": {
+                        "format": "date-time",
                         "type": "string"
                     },
                     "id": {
                         "type": "string"
                     },
                     "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
                         "type": "string"
                     },
                     "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
                         "type": "string"
                     }
                 },
@@ -10325,21 +10335,33 @@
             "problemreport.DeviceContext": {
                 "properties": {
                     "appVersion": {
+                        "example": "0.2.0+14",
+                        "maxLength": 100,
                         "type": "string"
                     },
                     "device": {
+                        "example": "iPhone15,3",
+                        "maxLength": 100,
                         "type": "string"
                     },
                     "locale": {
+                        "example": "tr-TR",
+                        "maxLength": 100,
                         "type": "string"
                     },
                     "osVersion": {
+                        "example": "18.6",
+                        "maxLength": 100,
                         "type": "string"
                     },
                     "platform": {
+                        "example": "ios",
+                        "maxLength": 100,
                         "type": "string"
                     },
                     "screen": {
+                        "example": "/calendar",
+                        "maxLength": 100,
                         "type": "string"
                     }
                 },
@@ -10348,15 +10370,23 @@
             "problemreport.Input": {
                 "properties": {
                     "app": {
+                        "example": "skyapp",
                         "type": "string"
                     },
                     "context": {
                         "$ref": "#/components/schemas/problemreport.DeviceContext"
                     },
                     "description": {
+                        "maxLength": 2000,
+                        "minLength": 10,
                         "type": "string"
                     },
                     "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
                         "type": "string"
                     },
                     "mediaIds": {
@@ -10367,6 +10397,11 @@
                         "uniqueItems": false
                     }
                 },
+                "required": [
+                    "app",
+                    "description",
+                    "kind"
+                ],
                 "type": "object"
             },
             "problemreport.Report": {
@@ -10388,6 +10423,7 @@
                         "$ref": "#/components/schemas/problemreport.DeviceContext"
                     },
                     "createdAt": {
+                        "format": "date-time",
                         "type": "string"
                     },
                     "description": {
@@ -10397,12 +10433,22 @@
                         "type": "string"
                     },
                     "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
                         "type": "string"
                     },
                     "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
                         "type": "string"
                     },
                     "updatedAt": {
+                        "format": "date-time",
                         "type": "string"
                     }
                 },
@@ -10438,6 +10484,7 @@
                         "$ref": "#/components/schemas/problemreport.DeviceContext"
                     },
                     "createdAt": {
+                        "format": "date-time",
                         "type": "string"
                     },
                     "description": {
@@ -10447,15 +10494,25 @@
                         "type": "string"
                     },
                     "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
                         "type": "string"
                     },
                     "reporter": {
                         "$ref": "#/components/schemas/problemreport.Reporter"
                     },
                     "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
                         "type": "string"
                     },
                     "updatedAt": {
+                        "format": "date-time",
                         "type": "string"
                     }
                 },
@@ -10485,12 +10542,18 @@
                         "type": "string"
                     },
                     "createdAt": {
+                        "format": "date-time",
                         "type": "string"
                     },
                     "id": {
                         "type": "string"
                     },
                     "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
                         "type": "string"
                     },
                     "platform": {
@@ -10500,6 +10563,10 @@
                         "type": "string"
                     },
                     "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
                         "type": "string"
                     }
                 },

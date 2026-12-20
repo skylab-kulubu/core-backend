@@ -33,18 +33,20 @@ func (*RateLimitError) Error() string { return "problem_report_rate_limited" }
 
 // DeviceContext is the complete set of client details shown before submission.
 type DeviceContext struct {
-	AppVersion string `json:"appVersion"`
-	Platform   string `json:"platform"`
-	OSVersion  string `json:"osVersion"`
-	Device     string `json:"device"`
-	Locale     string `json:"locale"`
-	Screen     string `json:"screen"`
+	AppVersion string `json:"appVersion" maxLength:"100" example:"0.2.0+14"`
+	Platform   string `json:"platform" maxLength:"100" example:"ios"`
+	OSVersion  string `json:"osVersion" maxLength:"100" example:"18.6"`
+	Device     string `json:"device" maxLength:"100" example:"iPhone15,3"`
+	Locale     string `json:"locale" maxLength:"100" example:"tr-TR"`
+	Screen     string `json:"screen" maxLength:"100" example:"/calendar"`
 }
 
+// Input is the submission body. The description is measured after its
+// surrounding whitespace is trimmed.
 type Input struct {
-	App         string        `json:"app"`
-	Kind        string        `json:"kind"`
-	Description string        `json:"description"`
+	App         string        `json:"app" validate:"required" example:"skyapp"`
+	Kind        string        `json:"kind" validate:"required" enums:"bug,suggestion,other"`
+	Description string        `json:"description" validate:"required" minLength:"10" maxLength:"2000"`
 	Context     DeviceContext `json:"context"`
 	MediaIDs    []uuid.UUID   `json:"mediaIds"`
 }
@@ -99,13 +101,13 @@ func readObject(data []byte, fields map[string]any) bool {
 type Report struct {
 	ID          uuid.UUID     `json:"id"`
 	App         string        `json:"app"`
-	Kind        string        `json:"kind"`
+	Kind        string        `json:"kind" enums:"bug,suggestion,other"`
 	Description string        `json:"description"`
 	Context     DeviceContext `json:"context"`
-	Status      string        `json:"status"`
+	Status      string        `json:"status" enums:"open,closed"`
 	Answer      *string       `json:"answer"`
-	CreatedAt   time.Time     `json:"createdAt"`
-	UpdatedAt   time.Time     `json:"updatedAt"`
+	CreatedAt   time.Time     `json:"createdAt" format:"date-time"`
+	UpdatedAt   time.Time     `json:"updatedAt" format:"date-time"`
 }
 
 // Owners resolves the application's configured team to its stable Group ID.
