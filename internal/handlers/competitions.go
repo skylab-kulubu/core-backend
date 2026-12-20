@@ -110,7 +110,7 @@ type competitionCreateBody struct {
 //	@Param			eventId	path		string					true	"Etkinlik"	format(uuid)
 //	@Param			body	body		CompetitionCreateRequest	true	"Ad, açıklama, katılımcı türü"
 //	@Success		201		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"eventId, gövde, ad, açıklama ya da entrantMode geçersiz (detail nedeni söyler)"
+//	@Failure		400		{object}	openapi.Problem	"eventId (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama ya da entrantMode geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, team_mode_unavailable, entrant_mode_invalid)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğin yarışmalarını yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
@@ -260,7 +260,7 @@ type competitionUpdateBody struct {
 //	@Param			id		path		string	true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionUpdateRequest	true	"Değişecek alanlar"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id, gövde, ad ya da açıklama geçersiz"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz; ad ya da açıklama geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
@@ -408,7 +408,7 @@ func (h *CompetitionHandler) ReopenCompetition(c fiber.Ctx) error { return h.Tra
 //	@Param			id		path		string	true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionReasonRequest	true	"İptal nedeni"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun"
+//	@Failure		400		{object}	openapi.Problem	"id ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
@@ -478,7 +478,7 @@ type entrantsBody struct {
 //	@Param			id		path		string	true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionEntrantsRequest	true	"Eklenecek biletler"
 //	@Success		201		{array}		competition.Entrant
-//	@Failure		400		{object}	openapi.Problem	"id ya da gövde geçersiz, bilet sayısı 1–500 dışında, bilet tekrarlı ya da etkinliğin etkin bileti değil"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz; bilet listesi geçersiz (competition_invalid; reason: ticket_list_empty, too_many_tickets, ticket_id_required, duplicate_ticket, ticket_invalid)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
@@ -532,7 +532,7 @@ func (h *CompetitionHandler) Entrants(c fiber.Ctx) error {
 //	@Param			q			query		string	false	"Adın bir parçası, en çok 100 karakter"
 //	@Param			checkedIn	query		string	false	"Yalnız yoklaması olan (true) ya da olmayan (false) biletler"	Enums(true,false)
 //	@Success		200			{array}		competition.Candidate
-//	@Failure		400			{object}	openapi.Problem	"id, q ya da checkedIn geçersiz"
+//	@Failure		400			{object}	openapi.Problem	"id (invalid_id) ya da checkedIn (invalid_query) geçersiz; q 100 karakterden uzun (competition_invalid; reason: candidate_query_too_long)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404			{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
@@ -574,11 +574,11 @@ type scoreBody struct {
 //	@Param			id		path		string	true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionScoreRequest	true	"Katılımcı, puan, düzeltilen satır ve neden"
 //	@Success		201		{object}	CompetitionEntry
-//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde puan değil (invalid_body), entrantId ya da points yok (missing_field), puan geçersiz (invalid_points), katılımcı etkin değil (unknown_entrant), aşama yarışmanın değil (unknown_stage), neden yok (reason_required), aşama el ile puan almıyor ya da neden çok uzun"
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde puan değil (invalid_body), entrantId ya da points yok (missing_field), puan geçersiz (invalid_points), katılımcı etkin değil (unknown_entrant), aşama yarışmanın değil (unknown_stage), neden yok (reason_required), aşama el ile puan almıyor ya da neden çok uzun (competition_invalid; reason: stage_not_manual, reason_too_long)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi katılımcının üyesi (own_entrant)"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Canlı puan değişmiş (score_changed; current: canlı puan), yarışma iptal edilmiş (competition_status) ya da aynı anda yazılan başka puan"
+//	@Failure		409		{object}	openapi.Problem	"Canlı puan değişmiş (score_changed; current: canlı puan), yarışma iptal edilmiş (competition_status) ya da aynı anda yazılan başka puan (competition_conflict)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/scores [post]
 func (h *CompetitionHandler) SetScore(c fiber.Ctx) error {
@@ -613,11 +613,11 @@ func (h *CompetitionHandler) SetScore(c fiber.Ctx) error {
 //	@Param			entryId	path		string						true	"Defter satırı"	format(uuid)
 //	@Param			body	body		CompetitionReasonRequest	true	"Geri çekme nedeni"
 //	@Success		200		{object}	CompetitionEntry
-//	@Failure		400		{object}	openapi.Problem	"id, entryId ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun"
+//	@Failure		400		{object}	openapi.Problem	"id, entryId ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi katılımcının üyesi (own_entrant)"
 //	@Failure		404		{object}	openapi.Problem	"Yarışma, etkinliği ya da satır yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Satır zaten geri çekilmiş ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		409		{object}	openapi.Problem	"Satır zaten geri çekilmiş (competition_conflict) ya da yarışma iptal edilmiş (competition_status)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/entries/{entryId}/revoke [post]
 func (h *CompetitionHandler) RevokeEntry(c fiber.Ctx) error {

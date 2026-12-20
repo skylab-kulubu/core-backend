@@ -17664,7 +17664,7 @@
                                 }
                             }
                         },
-                        "description": "id, gövde, ad ya da açıklama geçersiz"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz; ad ya da açıklama geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long)"
                     },
                     "401": {
                         "content": {
@@ -17857,7 +17857,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun"
+                        "description": "id ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
                     },
                     "401": {
                         "content": {
@@ -18078,7 +18078,7 @@
                                 }
                             }
                         },
-                        "description": "id, q ya da checkedIn geçersiz"
+                        "description": "id (invalid_id) ya da checkedIn (invalid_query) geçersiz; q 100 karakterden uzun (competition_invalid; reason: candidate_query_too_long)"
                     },
                     "401": {
                         "content": {
@@ -18252,7 +18252,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da gövde geçersiz, bilet sayısı 1–500 dışında, bilet tekrarlı ya da etkinliğin etkin bileti değil"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz; bilet listesi geçersiz (competition_invalid; reason: ticket_list_empty, too_many_tickets, ticket_id_required, duplicate_ticket, ticket_invalid)"
                     },
                     "401": {
                         "content": {
@@ -18455,7 +18455,7 @@
                                 }
                             }
                         },
-                        "description": "id, entryId ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun"
+                        "description": "id, entryId ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
                     },
                     "401": {
                         "content": {
@@ -18495,7 +18495,7 @@
                                 }
                             }
                         },
-                        "description": "Satır zaten geri çekilmiş ya da yarışma iptal edilmiş (competition_status)"
+                        "description": "Satır zaten geri çekilmiş (competition_conflict) ya da yarışma iptal edilmiş (competition_status)"
                     },
                     "413": {
                         "content": {
@@ -18932,7 +18932,7 @@
                                 }
                             }
                         },
-                        "description": "id geçersiz, gövde puan değil (invalid_body), entrantId ya da points yok (missing_field), puan geçersiz (invalid_points), katılımcı etkin değil (unknown_entrant), aşama yarışmanın değil (unknown_stage), neden yok (reason_required), aşama el ile puan almıyor ya da neden çok uzun"
+                        "description": "id geçersiz, gövde puan değil (invalid_body), entrantId ya da points yok (missing_field), puan geçersiz (invalid_points), katılımcı etkin değil (unknown_entrant), aşama yarışmanın değil (unknown_stage), neden yok (reason_required), aşama el ile puan almıyor ya da neden çok uzun (competition_invalid; reason: stage_not_manual, reason_too_long)"
                     },
                     "401": {
                         "content": {
@@ -18972,7 +18972,7 @@
                                 }
                             }
                         },
-                        "description": "Canlı puan değişmiş (score_changed; current: canlı puan), yarışma iptal edilmiş (competition_status) ya da aynı anda yazılan başka puan"
+                        "description": "Canlı puan değişmiş (score_changed; current: canlı puan), yarışma iptal edilmiş (competition_status) ya da aynı anda yazılan başka puan (competition_conflict)"
                     },
                     "413": {
                         "content": {
@@ -24281,7 +24281,7 @@
                                 }
                             }
                         },
-                        "description": "eventId, gövde, ad, açıklama ya da entrantMode geçersiz (detail nedeni söyler)"
+                        "description": "eventId (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama ya da entrantMode geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, team_mode_unavailable, entrant_mode_invalid)"
                     },
                     "401": {
                         "content": {

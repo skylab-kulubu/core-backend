@@ -188,6 +188,43 @@ code. The response makes no claim about account state. The existing
 `own_competitor` (403), `event_not_published` and `event_cancelled` codes
 keep their meanings and status codes.
 
+## Competitions
+
+The Competition routes use `invalid_id` with `param` set to `eventId`,
+`id` or `entryId`. An invalid `lifecycle` on
+`GET /v1/events/{eventId}/competitions` and an invalid `checkedIn` on
+`GET /v1/competitions/{id}/entrant-candidates` return `invalid_query` with
+that parameter name. The routes that read a body return `invalid_body`
+when it cannot be decoded.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `competition_invalid` | `reason`: one of the values below | An input the organizer can correct. `detail` is a fixed Turkish sentence for `reason`; it never repeats the input. |
+| 409 | `competition_conflict` | | Another write got there first: the score row is already revoked, or the database refused a write that collided with a parallel one. Reload the Competition and check the latest change. |
+
+| `reason` | Routes | Meaning |
+|---|---|---|
+| `name_required` | create, `PATCH` | The name is empty after trimming. |
+| `name_too_long` | create, `PATCH` | The name is longer than 200 characters. |
+| `description_too_long` | create, `PATCH` | The description is longer than 5000 characters. |
+| `team_mode_unavailable` | create | `entrantMode` is `team` or `both`; only `individual` is available. |
+| `entrant_mode_invalid` | create | `entrantMode` is not a known mode. |
+| `reason_too_long` | cancel, score write, revoke | The reason is longer than 1000 characters. |
+| `ticket_list_empty` | add Entrants | `ticketIds` is empty. |
+| `too_many_tickets` | add Entrants | `ticketIds` has more than 500 Tickets. |
+| `ticket_id_required` | add Entrants | A Ticket id is the zero UUID. |
+| `duplicate_ticket` | add Entrants | The same Ticket is listed twice. |
+| `ticket_invalid` | add Entrants | A Ticket is not an active Ticket of the Competition's Event. |
+| `stage_not_manual` | score write | The stage does not take manual scores. |
+| `candidate_query_too_long` | entrant candidates | `q` is longer than 100 characters. |
+| `invalid_input` | any | Fallback for an input error without its own reason. |
+
+Character limits count characters, not bytes. The existing
+`competition_status`, `ticket_taken`, `score_changed` (409), `own_entrant`
+(403), `reason_required`, `invalid_points`, `missing_field`,
+`unknown_entrant` and `unknown_stage` (400) codes keep their meanings and
+status codes.
+
 ## Tickets and door
 
 Apply, Guest apply, the Ticket lists, Session check-ins (desk, scan, the
