@@ -95,7 +95,7 @@ func newTeamNoticeRig(t *testing.T, on bool) *teamNoticeRig {
 	r := &teamNoticeRig{t: t, pool: pool, store: NewPostgresStore(pool), team: uuid.New(), leaders: &mutableLeaders{}, sky: &noticeSky{status: http.StatusCreated}}
 	r.svc = NewService(r.store, owners{"skyapp": r.team})
 	sky := &mail.SkyNotify{BaseURL: "https://notify.invalid", Tokens: mail.StaticToken("test"), HTTP: &http.Client{Transport: r.sky}}
-	d, err := NewTeamNoticeMailer(r.store, r.leaders, sky, "https://admin.example.test/reports")
+	d, err := NewTeamNoticeMailer(r.store, r.leaders, sky, "https://admin.example.test/reports", []string{"skyapp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestPostgresTeamNoticesConcurrent(t *testing.T) {
 
 func (r *teamNoticeRig) workerDeliverer() mailoutbox.Deliverer {
 	sky := &mail.SkyNotify{BaseURL: "https://notify.invalid", Tokens: mail.StaticToken("test"), HTTP: &http.Client{Transport: r.sky}}
-	d, err := NewTeamNoticeMailer(r.store, r.leaders, sky, "https://admin.example.test/reports")
+	d, err := NewTeamNoticeMailer(r.store, r.leaders, sky, "https://admin.example.test/reports", []string{"skyapp"})
 	if err != nil {
 		r.t.Fatal(err)
 	}

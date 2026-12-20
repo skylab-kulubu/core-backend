@@ -1655,7 +1655,7 @@ func main() {
 	if reportStore != nil && delegation != nil {
 		reportLeaders = identity.ProblemReportLeaderSource{Apps: reportApps, Teams: delegation, People: identityService}
 	}
-	prepareProblemReportTeamNotices(teamNotices, reportStore, reportLeaders, sky, os.Getenv("PANEL_URL"), mailDeliverers, log.Printf)
+	prepareProblemReportTeamNotices(teamNotices, reportStore, reportApps.ProblemReportAppKeys(), reportLeaders, sky, os.Getenv("PANEL_URL"), mailDeliverers, log.Printf)
 	mailWorker := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(pool), mailDeliverers, log.Printf)
 	consents.SetKick(mailWorker.Kick)
 	worker("mail outbox", mailWorker.Run(workers, mailoutbox.DefaultInterval))
@@ -2013,7 +2013,7 @@ func prepareProblemReports(enabled bool, pool *pgxpool.Pool, sky *mail.SkyNotify
 // report queues nothing and nothing is sent: the reports work as without it.
 // The panel link waits for the panel's problem report page
 // (problemreport.TeamNoticePanelPath).
-func prepareProblemReportTeamNotices(on bool, store *problemreport.PostgresStore, leaders problemreport.TeamLeaders, sky *mail.SkyNotify,
+func prepareProblemReportTeamNotices(on bool, store *problemreport.PostgresStore, apps []string, leaders problemreport.TeamLeaders, sky *mail.SkyNotify,
 	panelOrigin string, deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) {
 	if store != nil {
 		store.NotifyTeams(false)
@@ -2030,7 +2030,7 @@ func prepareProblemReportTeamNotices(on bool, store *problemreport.PostgresStore
 		logf("problem report team notices: OFF, %v", err)
 		return
 	}
-	sender, err := problemreport.NewTeamNoticeMailer(store, leaders, sky, panel)
+	sender, err := problemreport.NewTeamNoticeMailer(store, leaders, sky, panel, apps)
 	if err != nil {
 		logf("problem report team notices: OFF, %v", err)
 		return

@@ -33,8 +33,23 @@ type TeamLeaders interface {
 	ProblemReportLeaderIDs(ctx context.Context, app string, owner uuid.UUID) ([]uuid.UUID, error)
 }
 
-// appNames are the names the notices show.
+// appNames are the names the notices show, one for every app of
+// config/problem-report-apps.json. NewTeamNoticeMailer refuses a register
+// with an app missing here: its every notice would be skipped.
 var appNames = map[string]string{"skyapp": "SkyApp"}
+
+// checkAppNames names the first app of the register without a name.
+func checkAppNames(apps []string) error {
+	if len(apps) == 0 {
+		return errors.New("no app register")
+	}
+	for _, app := range apps {
+		if appNames[app] == "" {
+			return fmt.Errorf("app %q has no name for its notices (problemreport.appNames)", app)
+		}
+	}
+	return nil
+}
 
 // NotifyTeams turns the team notice of new reports on or off.
 func (s *PostgresStore) NotifyTeams(on bool) { s.notifyTeams.Store(on) }
@@ -134,8 +149,12 @@ type teamNoticeMailer struct {
 }
 
 // NewTeamNoticeMailer sends the team notices of new reports. panelURL is
-// the page the notice opens (TeamNoticePanelURL).
-func NewTeamNoticeMailer(store *PostgresStore, leaders TeamLeaders, sky *mail.SkyNotify, panelURL string) (mailoutbox.Deliverer, error) {
+// the page the notice opens (TeamNoticePanelURL); apps are the register's
+// app keys (identity.ProblemReportApps.ProblemReportAppKeys).
+func NewTeamNoticeMailer(store *PostgresStore, leaders TeamLeaders, sky *mail.SkyNotify, panelURL string, apps []string) (mailoutbox.Deliverer, error) {
+	if err := checkAppNames(apps); err != nil {
+		return nil, err
+	}
 	switch {
 	case store == nil || store.pool == nil:
 		return nil, errors.New("no database")

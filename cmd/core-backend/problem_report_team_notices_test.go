@@ -49,7 +49,7 @@ func TestPrepareProblemReportTeamNotices(t *testing.T) {
 			answer := &existing{}
 			deliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{mailoutbox.KindProblemAnswered: answer}
 			var logs lines
-			prepareProblemReportTeamNotices(on, store, tc.leaders, sky, tc.panel, deliverers, logs.logf)
+			prepareProblemReportTeamNotices(on, store, []string{"skyapp"}, tc.leaders, sky, tc.panel, deliverers, logs.logf)
 			_, registered := deliverers[mailoutbox.KindProblemReported]
 			if registered != tc.on || deliverers[mailoutbox.KindProblemAnswered] != answer || len(deliverers) != 1+map[bool]int{true: 1}[tc.on] {
 				t.Fatalf("team notice sender registered %v", registered)
