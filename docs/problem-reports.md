@@ -93,7 +93,9 @@ team. Core rechecks the person's active account and current memberships
 on each team request. Changing the setting or removing a member takes
 effect even with an old token or cursor. Team access applies only to the
 configured app and its stored owner together. A new owner cannot inherit
-an earlier team's reports.
+an earlier team's reports. ADMIN and YK keep managing, and DK keeps
+reading, every report of a configured app, whichever team owned it at
+submission. Their list covers all of those reports.
 
 ## List and open reports
 
