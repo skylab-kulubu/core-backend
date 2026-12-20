@@ -263,6 +263,7 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 413 | `body_too_large` | `max` is 16384 bytes on either POST |
 | 429 | `event_message_rate_limited` | Five messages in 24 hours for this Event. Retry-After gives whole seconds, rounded up |
 | 503 | `audit_unavailable` | The Team audit record could not be opened |
+| 503 | `event_message_directory_unavailable` | The verified address directory could not be read to decide who a message reaches. Retry-After gives 30 seconds |
 
 ## Tickets and door
 

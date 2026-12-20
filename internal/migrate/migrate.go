@@ -2727,6 +2727,11 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		  AND to_regclass('public.event_messages_age_idx') IS NOT NULL
 		  AND to_regclass('public.event_message_sends_ticket_idx') IS NOT NULL
 		  AND EXISTS (
+			SELECT 1 FROM pg_attribute
+			WHERE attrelid = to_regclass('public.event_message_sends') AND attname = 'delivered'
+			  AND NOT attisdropped AND attnotnull
+		  )
+		  AND EXISTS (
 			SELECT 1 FROM pg_constraint
 			WHERE conrelid = to_regclass('public.event_messages')
 			  AND conname = 'event_messages_request_author_check' AND convalidated AND contype = 'c'

@@ -340,6 +340,13 @@ func (snapshot Snapshot) audience(job Job) ([]Recipient, map[uuid.UUID]TicketVer
 	return recipients, versions, err
 }
 
+// reach applies the delivery rule to audience on a snapshot from Current.
+// Send and the holder's list use it, so they cannot disagree with delivery
+// about a shared, disabled or otherwise known address.
+func (snapshot Snapshot) reach(eventID uuid.UUID, audience []Group) ([]Recipient, error) {
+	return SelectRecipients(eventID, audience, snapshot.Tickets, snapshot.Owners, snapshot.Verified)
+}
+
 // attempt caps the transport deadline by the remaining lease and message
 // lifetime. The boolean says whether the transport was actually invoked.
 func (w Worker) attempt(ctx context.Context, d Delivery, leaseEnd time.Time) (bool, error) {

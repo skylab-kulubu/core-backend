@@ -16,6 +16,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
+var _ Audience = (*deliverySource)(nil)
+
 type deliverySource struct {
 	event          func(context.Context, uuid.UUID) (event.Event, error)
 	tickets        func(context.Context, uuid.UUID, []ticket.Status) ([]ticket.Ticket, error)
@@ -69,17 +71,50 @@ func (s *deliverySource) Snapshot(ctx context.Context, j Job) (Snapshot, error) 
 	if e.ID != j.EventID || e.ID == uuid.Nil {
 		return Snapshot{}, ErrNotFound
 	}
+	// A zero cutoff would admit every Ticket. Only Current reads without one.
+	if j.StartedAt.IsZero() {
+		return Snapshot{}, ErrWorker
+	}
 	out := Snapshot{Event: messageEvent(e), Template: TemplateData{EventID: e.ID, EventName: e.Name, OrganizerName: organizer.Name(e.OwnerTeam), PreferencesURL: s.preferencesURL}}
 	if out.Event.Check(s.now()) != nil {
 		return out, nil
 	}
-	all, err := s.tickets(ctx, j.EventID, nil)
+	if err := s.read(ctx, j.EventID, j.Audience, j.StartedAt, &out); err != nil {
+		return Snapshot{}, err
+	}
+	return out, nil
+}
+
+// Current reads the Event's Tickets as they are now, for any Event state
+// and without a claim's cutoff, so that a Ticket registered after a send
+// counts as well.
+func (s *deliverySource) Current(ctx context.Context, eventID uuid.UUID, audience []Group) (Snapshot, error) {
+	if eventID == uuid.Nil || !validAudience(audience) {
+		return Snapshot{}, ErrNotFound
+	}
+	var out Snapshot
+	if err := s.read(ctx, eventID, audience, time.Time{}, &out); err != nil {
+		return Snapshot{}, err
+	}
+	return out, nil
+}
+
+// unlinkedGuest is a guest Ticket of the audience whose recipient only the
+// address directory can decide. A zero cutoff admits every Ticket.
+func unlinkedGuest(t ticket.Ticket, audience []Group, cutoff time.Time) bool {
+	return t.TicketType == ticket.Guest && t.OwnerID == nil && (cutoff.IsZero() || !t.CreatedAt.After(cutoff)) &&
+		slices.Contains(audience, Group(t.StatusOf()))
+}
+
+// read fills the Tickets, owners and address proofs SelectRecipients needs.
+func (s *deliverySource) read(ctx context.Context, eventID uuid.UUID, audience []Group, cutoff time.Time, out *Snapshot) error {
+	all, err := s.tickets(ctx, eventID, nil)
 	if err != nil {
-		return Snapshot{}, ErrWorker
+		return ErrWorker
 	}
 	ids := make(map[uuid.UUID]bool)
 	for _, t := range all {
-		if t.EventID != j.EventID || t.ID == uuid.Nil {
+		if t.EventID != eventID || t.ID == uuid.Nil {
 			continue
 		}
 		row := ticket.Ticket{
@@ -91,14 +126,14 @@ func (s *deliverySource) Snapshot(ctx context.Context, j Job) (Snapshot, error) 
 		}
 		if t.TicketType == ticket.Guest {
 			row.GuestEmail = t.GuestEmail
-			if t.OwnerID == nil && !t.CreatedAt.After(j.StartedAt) && slices.Contains(j.Audience, Group(t.StatusOf())) {
+			if unlinkedGuest(t, audience, cutoff) {
 				row.AccessKey = t.AccessKey
 			}
 		}
 		out.Tickets = append(out.Tickets, row)
 	}
-	if err := s.proofs(ctx, j, &out); err != nil {
-		return Snapshot{}, err
+	if err := s.proofs(ctx, audience, cutoff, out); err != nil {
+		return err
 	}
 	for i := range out.Tickets {
 		t := &out.Tickets[i]
@@ -122,7 +157,7 @@ func (s *deliverySource) Snapshot(ctx context.Context, j Job) (Snapshot, error) 
 	for batch := range slices.Chunk(subs, commpref.MaxEventRecipients) {
 		accounts, err := s.accounts(ctx, batch)
 		if err != nil {
-			return Snapshot{}, ErrWorker
+			return ErrWorker
 		}
 		for _, id := range batch {
 			a := accounts[id]
@@ -130,7 +165,7 @@ func (s *deliverySource) Snapshot(ctx context.Context, j Job) (Snapshot, error) 
 				continue
 			}
 			if a.User.ID != id {
-				return Snapshot{}, ErrWorker
+				return ErrWorker
 			}
 			u := user.User{ID: id, Email: a.User.Email, AccountState: a.User.AccountState}
 			// Keep the address to prevent disabled owners falling back to guest mail.
@@ -140,15 +175,15 @@ func (s *deliverySource) Snapshot(ctx context.Context, j Job) (Snapshot, error) 
 			out.Owners[id] = u
 		}
 	}
-	return out, nil
+	return nil
 }
 
 // VerifiedAddressOf shares a bulk directory. A negative answer is explicit.
 // Never turn an unavailable directory into an unowned address.
-func (s *deliverySource) proofs(ctx context.Context, j Job, out *Snapshot) error {
+func (s *deliverySource) proofs(ctx context.Context, audience []Group, cutoff time.Time, out *Snapshot) error {
 	out.Verified = make(map[string]commpref.VerifiedAddress)
 	for _, t := range out.Tickets {
-		if t.TicketType != ticket.Guest || t.OwnerID != nil || t.CreatedAt.After(j.StartedAt) || !slices.Contains(j.Audience, Group(t.StatusOf())) {
+		if !unlinkedGuest(t, audience, cutoff) {
 			continue
 		}
 		email := recipientEmail(t.GuestEmail)
@@ -167,7 +202,7 @@ func (s *deliverySource) proofs(ctx context.Context, j Job, out *Snapshot) error
 // Verify reselects only the original Tickets. It cannot substitute a new
 // account, another guest link or a different group under the old permission.
 func (s *deliverySource) Verify(ctx context.Context, j Job, r Recipient, versions map[uuid.UUID]TicketVersion) (Event, bool, error) {
-	if len(r.TicketIDs) == 0 || j.EventID == uuid.Nil {
+	if len(r.TicketIDs) == 0 || j.EventID == uuid.Nil || j.StartedAt.IsZero() {
 		return Event{}, false, ErrNotFound
 	}
 	check, err := s.current(ctx, j.EventID, r)
@@ -202,7 +237,7 @@ func (s *deliverySource) Verify(ctx context.Context, j Job, r Recipient, version
 		// The narrow query has already checked the account and deletion marker.
 		current.Owners = map[uuid.UUID]user.User{r.Sub: {ID: r.Sub, AccountState: user.AccountActive}}
 	}
-	if err := s.proofs(ctx, j, &current); err != nil {
+	if err := s.proofs(ctx, j.Audience, j.StartedAt, &current); err != nil {
 		return e, false, err
 	}
 	selected, _, err := current.audience(j)

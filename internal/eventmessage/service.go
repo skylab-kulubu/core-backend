@@ -54,19 +54,27 @@ type Store interface {
 }
 
 // Tx reads the full Event (including its Co-organizers) and the database
-// time after each lock. List returns newest first. HolderGroups is based on
-// current Ticket ownership, never on an email or a guest access key.
+// time after each lock. List returns newest first. Delivered names, per
+// message of this Event, which of the given Tickets an accepted delivery
+// reached.
 type Tx interface {
 	Event() event.Event
 	Now() time.Time
 	Replay(ctx context.Context, actor uuid.UUID, hash string) (Message, bool, error)
 	History(ctx context.Context) ([]Schedule, error)
-	HasRecipients(ctx context.Context, audience []Group) (bool, error)
 	Insert(ctx context.Context, actor uuid.UUID, hash string, d Draft) (Message, error)
 	LockMessage(ctx context.Context, id uuid.UUID) (Message, error)
 	Cancel(ctx context.Context, id uuid.UUID) error
 	List(ctx context.Context) ([]Message, error)
-	HolderGroups(ctx context.Context, sub uuid.UUID) ([]Group, error)
+	Delivered(ctx context.Context, tickets []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error)
+}
+
+// Audience reads what the delivery rule needs about the Event's current
+// Tickets: owners and address proofs included (see SelectRecipients). It
+// may wait for the address directory and uses its own connections, so
+// never call it inside a Store transaction.
+type Audience interface {
+	Current(ctx context.Context, eventID uuid.UUID, audience []Group) (Snapshot, error)
 }
 
 type Message struct {
@@ -108,11 +116,16 @@ type Creator struct {
 
 // Service handles the organizer's and Ticket holder's requests. Its Store
 // has no connection to SkyNotify. The worker takes a queued row separately.
+// Audience answers who a message would reach, by the worker's own rule.
 type Service struct {
-	Store Store
-	Authz authz.Authorizer
-	Audit ticket.EventAuditor
+	Store    Store
+	Authz    authz.Authorizer
+	Audit    ticket.EventAuditor
+	Audience Audience
 }
+
+// holderGroups are the Ticket statuses a holder can read messages for.
+var holderGroups = []Group{Active, Waitlisted}
 
 func (s *Service) viewer(p authz.Principal, eventID uuid.UUID, tx Tx) (Viewer, error) {
 	ev := tx.Event()
@@ -128,9 +141,9 @@ func (s *Service) viewer(p authz.Principal, eventID uuid.UUID, tx Tx) (Viewer, e
 
 // change first checks access and looks for a replay without taking a write
 // lock. Opening an audit row can contact the team directory, so it must run
-// outside either transaction. The locked pass repeats the checks. Only the
-// locked pass can make a change.
-func (s *Service) change(ctx context.Context, p authz.Principal, eventID uuid.UUID, action teamaudit.Action, apply func(Tx, uuid.UUID, bool) error) error {
+// outside either transaction, as must unlocked. The locked pass repeats the
+// checks except unlocked. Only the locked pass can make a change.
+func (s *Service) change(ctx context.Context, p authz.Principal, eventID uuid.UUID, action teamaudit.Action, apply func(Tx, uuid.UUID, bool) error, unlocked func() error) error {
 	actor, ok := person(p)
 	if !ok {
 		return ErrForbidden
@@ -159,6 +172,11 @@ func (s *Service) change(ctx context.Context, p authz.Principal, eventID uuid.UU
 	}
 	if err != nil {
 		return err
+	}
+	if unlocked != nil {
+		if err := unlocked(); err != nil {
+			return err
+		}
 	}
 	who, ok := teamaudit.ActorFrom(ctx)
 	if !ok || who.ID != actor || s.Audit == nil {
@@ -219,13 +237,6 @@ func (s *Service) Send(ctx context.Context, p authz.Principal, eventID uuid.UUID
 		if wait := RetryAfter(tx.Now(), history); wait > 0 {
 			return &RateLimitError{RetryAfter: wait}
 		}
-		anyRecipients, err := tx.HasRecipients(ctx, d.Audience)
-		if err != nil {
-			return err
-		}
-		if !anyRecipients {
-			return ErrNoRecipients
-		}
 		if !write {
 			return nil
 		}
@@ -235,11 +246,33 @@ func (s *Service) Send(ctx context.Context, p authz.Principal, eventID uuid.UUID
 		}
 		out = created.item(true)
 		return nil
-	})
+	}, func() error { return s.reachable(ctx, eventID, d.Audience) })
 	if err != nil {
 		return Item{}, err
 	}
 	return out, nil
+}
+
+// reachable refuses a message the worker would deliver to nobody, before
+// it takes one of the Event's daily slots. It runs after the read pass and
+// is not repeated under the Event lock: a Ticket cancelled in between can
+// still leave the message without recipients, and the worker fails it.
+func (s *Service) reachable(ctx context.Context, eventID uuid.UUID, audience []Group) error {
+	if s.Audience == nil {
+		return ErrWorker
+	}
+	snapshot, err := s.Audience.Current(ctx, eventID, audience)
+	if err != nil {
+		return err
+	}
+	recipients, err := snapshot.reach(eventID, audience)
+	if err != nil {
+		return err
+	}
+	if len(recipients) == 0 {
+		return ErrNoRecipients
+	}
+	return nil
 }
 
 func (s *Service) Cancel(ctx context.Context, p authz.Principal, eventID, id uuid.UUID) error {
@@ -261,47 +294,107 @@ func (s *Service) Cancel(ctx context.Context, p authz.Principal, eventID, id uui
 			return err
 		}
 		return tx.Cancel(ctx, id)
-	})
+	}, nil)
 }
 
+// List answers a Ticket holder by the delivery rule, read outside any
+// transaction. The holder must be selected for the message's audience now,
+// so an address shared by two accounts, a disabled account or a cancelled
+// Ticket shows nothing, and a guest address or link alone grants no access.
 func (s *Service) List(ctx context.Context, p authz.Principal, eventID uuid.UUID) ([]Item, error) {
 	sub, ok := person(p)
 	if !ok {
 		return nil, ErrForbidden
 	}
-	out := []Item{}
-	err := s.Store.WithEvent(ctx, eventID, false, func(tx Tx) error {
-		v, err := s.viewer(p, eventID, tx)
-		if err != nil {
-			return err
-		}
-		all := CanReadAll(v)
-		var groups []Group
-		if !all {
-			groups, err = tx.HolderGroups(ctx, sub)
+	var all bool
+	var rows []Message
+	var delivered map[uuid.UUID][]uuid.UUID
+	read := func(holder *Recipient) error {
+		return s.Store.WithEvent(ctx, eventID, false, func(tx Tx) error {
+			v, err := s.viewer(p, eventID, tx)
 			if err != nil {
 				return err
 			}
-			if !slices.Contains(groups, Active) && !slices.Contains(groups, Waitlisted) {
-				return ErrForbidden
+			all = CanReadAll(v)
+			if !all && holder == nil {
+				return nil
 			}
-		}
-		rows, err := tx.List(ctx)
-		if err != nil {
+			if rows, err = tx.List(ctx); err != nil {
+				return err
+			}
+			if !all {
+				delivered, err = tx.Delivered(ctx, holder.TicketIDs)
+			}
 			return err
-		}
-		for _, m := range rows {
-			if m.EventID != eventID {
-				return ErrNotFound
-			}
-			if all || slices.ContainsFunc(groups, func(g Group) bool { return m.VisibleToHolder(m.Status, g) }) {
-				out = append(out, m.item(all))
-			}
-		}
-		return nil
-	})
-	if err != nil {
+		})
+	}
+	if err := read(nil); err != nil {
 		return nil, err
+	}
+	var reached func([]Group) (Recipient, bool, error)
+	if !all {
+		if s.Audience == nil {
+			return nil, ErrWorker
+		}
+		snapshot, err := s.Audience.Current(ctx, eventID, holderGroups)
+		if err != nil {
+			return nil, err
+		}
+		reach := make(map[string]Recipient)
+		reached = func(audience []Group) (Recipient, bool, error) {
+			key := ""
+			for _, g := range holderGroups {
+				if slices.Contains(audience, g) {
+					key += string(g) + ","
+				}
+			}
+			r, found := reach[key]
+			if found {
+				return r, r.Sub == sub, nil
+			}
+			recipients, err := snapshot.reach(eventID, audience)
+			if err != nil {
+				return Recipient{}, false, err
+			}
+			for _, candidate := range recipients {
+				if candidate.Sub == sub {
+					r = candidate
+				}
+			}
+			reach[key] = r
+			return r, r.Sub == sub, nil
+		}
+		holder, ok, err := reached(holderGroups)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, ErrForbidden
+		}
+		if err := read(&holder); err != nil {
+			return nil, err
+		}
+	}
+	out := []Item{}
+	for _, m := range rows {
+		if m.EventID != eventID {
+			return nil, ErrNotFound
+		}
+		if all {
+			out = append(out, m.item(true))
+			continue
+		}
+		if !VisibleToHolder(m.Status, true) {
+			continue
+		}
+		r, ok, err := reached(m.Audience)
+		if err != nil {
+			return nil, err
+		}
+		got := slices.ContainsFunc(delivered[m.ID], func(id uuid.UUID) bool { return slices.Contains(r.TicketIDs, id) })
+		if ok && VisibleToHolder(m.Status, got) {
+			out = append(out, m.item(false))
+		}
 	}
 	return out, nil
 }

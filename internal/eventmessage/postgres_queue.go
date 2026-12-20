@@ -335,7 +335,8 @@ func (s *PostgresStore) Release(ctx context.Context, j Job, r Recipient) error {
 }
 
 // RecordSend closes all Tickets together after acceptance or permanent
-// refusal. Only acceptance increments the person count, once per group.
+// refusal. Only acceptance increments the person count, once per group,
+// and marks the Tickets delivered for the holder's list.
 func (s *PostgresStore) RecordSend(ctx context.Context, j Job, r Recipient, accepted, emailOff, reused bool) error {
 	hash, err := deliveryHash(j, r)
 	if err != nil {
@@ -348,8 +349,8 @@ func (s *PostgresStore) RecordSend(ctx context.Context, j Job, r Recipient, acce
 				return err
 			}
 		}
-		tag, err := tx.Exec(ctx, `UPDATE event_message_sends SET pending_hash=NULL,pending_email_off=NULL,pending_attempt=NULL
-            WHERE message_id=$1 AND ticket_id=ANY($2::uuid[]) AND pending_hash=$3`, j.ID, r.TicketIDs, hash)
+		tag, err := tx.Exec(ctx, `UPDATE event_message_sends SET pending_hash=NULL,pending_email_off=NULL,pending_attempt=NULL,
+            delivered=$4 WHERE message_id=$1 AND ticket_id=ANY($2::uuid[]) AND pending_hash=$3`, j.ID, r.TicketIDs, hash, accepted)
 		if err != nil {
 			return err
 		}

@@ -3,6 +3,7 @@ package eventmessage
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -30,6 +31,8 @@ type pgMessages struct {
 	ev     uuid.UUID
 	editor authz.Principal
 	holder ticket.Ticket
+	// proofs is the verified address directory. Absent addresses are nobody's.
+	proofs map[string]commpref.VerifiedAddress
 }
 
 func postgresMessages(t *testing.T) *pgMessages {
@@ -50,7 +53,17 @@ func postgresMessages(t *testing.T) *pgMessages {
 	az := authz.NewAuthorizer(authz.DefaultPolicy())
 	audit := ticket.NewService(ticket.NewPostgresStore(pool), events, az, dir, teamaudit.NewPostgres(pool)).(ticket.EventAuditor)
 	store := NewPostgresStore(pool)
-	f := &pgMessages{pool: pool, store: store, svc: &Service{Store: store, Authz: az, Audit: audit}, ctx: ctx, ev: ev.ID}
+	f := &pgMessages{pool: pool, store: store, ctx: ctx, ev: ev.ID, proofs: map[string]commpref.VerifiedAddress{}}
+	tickets := ticket.NewPostgresStore(pool)
+	source := &deliverySource{
+		event: events.GetIncludingArchived, tickets: tickets.ListByEventStatus, accounts: user.NewPostgresStore(pool).Accounts,
+		address: func(_ context.Context, email string) (commpref.VerifiedAddress, bool, error) {
+			v := f.proofs[email]
+			return v, len(v.Holders) > 0, nil
+		},
+		current: store.deliveryCheck, page: ticket.PageConfig{URL: "https://example.org/bilet/{key}"}, preferencesURL: "https://example.org/preferences", now: time.Now,
+	}
+	f.svc = &Service{Store: store, Authz: az, Audit: audit, Audience: source}
 	f.editor = authz.Principal{ID: f.person(t).String(), Groups: []string{team.Path + "/LIDERLER"}}
 	f.ctx = teamaudit.WithActor(ctx, teamaudit.Actor{ID: uuid.MustParse(f.editor.ID), Client: "core-frontend"})
 	f.holder = f.member(t)
@@ -659,5 +672,140 @@ func TestPostgresEventMessageExpireWaitsForReservation(t *testing.T) {
         AND NOT EXISTS(SELECT 1 FROM event_message_sends WHERE message_id=$1)
         FROM event_messages WHERE id=$1`, j.ID).Scan(&clean); err != nil || !clean {
 		t.Fatalf("late reservation survived expiration: %v", err)
+	}
+}
+
+// The holder's list follows the delivery rule. A member reaches a guest
+// Ticket through a second verified address. An unfinished or failed message
+// shows where an accepted delivery reached the holder, never a pending or
+// refused one. An address shared by two accounts or held by a disabled
+// account gives nobody access.
+func TestPostgresEventMessageHolderList(t *testing.T) {
+	f := postgresMessages(t)
+	ctx := f.ctx
+	second, third := f.person(t), f.person(t)
+	guest := f.guest(t)
+	address := recipientEmail(guest.GuestEmail)
+	f.proofs[address] = commpref.VerifiedAddress{Holders: []uuid.UUID{second}, Enabled: true}
+	viaSecond := Recipient{Sub: second, TicketIDs: []uuid.UUID{guest.ID}}
+	own := Recipient{Sub: *f.holder.OwnerID, TicketIDs: []uuid.UUID{f.holder.ID}}
+	versions := map[uuid.UUID]TicketVersion{guest.ID: ticketVersion(guest), f.holder.ID: ticketVersion(f.holder)}
+	reserve := func(j Job, r Recipient) {
+		t.Helper()
+		if ok, _, err := f.store.Reserve(ctx, j, r, versions, time.Minute, false); err != nil || !ok {
+			t.Fatalf("reserve: %v", err)
+		}
+	}
+	record := func(j Job, r Recipient, accepted bool) {
+		t.Helper()
+		if err := f.store.RecordSend(ctx, j, r, accepted, false, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Delivery reached the second address and was refused for the member,
+	// then the message ran out of time.
+	failed := f.send(t)
+	f.due(t, failed.ID)
+	j := f.claim(t, failed.ID)
+	reserve(j, viaSecond)
+	record(j, viaSecond, true)
+	reserve(j, own)
+	record(j, own, false)
+	if err := f.store.Finish(ctx, j, Failed); err != nil {
+		t.Fatal(err)
+	}
+	sent := f.send(t)
+	f.due(t, sent.ID)
+	if err := f.store.Finish(ctx, f.claim(t, sent.ID), Sent); err != nil {
+		t.Fatal(err)
+	}
+	// Still sending: pending for the second address, accepted for the member.
+	sending := f.send(t)
+	f.due(t, sending.ID)
+	j = f.claim(t, sending.ID)
+	reserve(j, viaSecond)
+	reserve(j, own)
+	record(j, own, true)
+	list := func(who uuid.UUID) ([]uuid.UUID, error) {
+		t.Helper()
+		items, err := f.svc.List(ctx, authz.Principal{ID: who.String()}, f.ev)
+		var ids []uuid.UUID
+		for _, i := range items {
+			if i.Details != nil {
+				t.Fatal("holder saw organizer fields")
+			}
+			if (i.SentAt != nil) != (i.ID == sent.ID) {
+				t.Fatal("sentAt on an unsent message")
+			}
+			ids = append(ids, i.ID)
+		}
+		return ids, err
+	}
+	expect := func(who uuid.UUID, want ...uuid.UUID) {
+		t.Helper()
+		got, err := list(who)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("list %v, want %v: %v", got, want, err)
+		}
+	}
+	expect(second, sent.ID, failed.ID)
+	expect(*f.holder.OwnerID, sending.ID, sent.ID)
+	record(j, viaSecond, true)
+	expect(second, sending.ID, sent.ID, failed.ID)
+	forbidden := func(who uuid.UUID) {
+		t.Helper()
+		if _, err := list(who); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("access without delivery: %v", err)
+		}
+	}
+	forbidden(third)
+	f.proofs[address] = commpref.VerifiedAddress{Holders: []uuid.UUID{second, third}, Enabled: true}
+	forbidden(second)
+	forbidden(third)
+	f.proofs[address] = commpref.VerifiedAddress{Holders: []uuid.UUID{second}}
+	forbidden(second)
+	f.proofs[address] = commpref.VerifiedAddress{Holders: []uuid.UUID{second}, Enabled: true}
+	expect(second, sending.ID, sent.ID, failed.ID)
+	f.exec(t, `UPDATE tickets SET status='cancelled',cancelled_at=now(),cancelled_by='holder' WHERE id=$1`, guest.ID)
+	forbidden(second)
+}
+
+// The empty-audience check uses the delivery rule. Tickets the worker would
+// skip neither make an audience nor take one of the day's slots.
+func TestPostgresEventMessageAudienceCheck(t *testing.T) {
+	f := postgresMessages(t)
+	f.exec(t, `UPDATE tickets SET status='cancelled',cancelled_at=now(),cancelled_by='holder' WHERE id=$1`, f.holder.ID)
+	d := validDraft()
+	d.Audience = []Group{Active}
+	empty := func(why string) {
+		t.Helper()
+		if _, err := f.svc.Send(f.ctx, f.editor, f.ev, d, ""); !errors.Is(err, ErrNoRecipients) {
+			t.Fatalf("%s: %v", why, err)
+		}
+	}
+	empty("cancelled Ticket")
+	guest := f.guest(t)
+	address := recipientEmail(guest.GuestEmail)
+	f.proofs[address] = commpref.VerifiedAddress{Holders: []uuid.UUID{f.person(t), f.person(t)}, Enabled: true}
+	empty("shared address")
+	f.proofs[address] = commpref.VerifiedAddress{Holders: []uuid.UUID{f.person(t)}}
+	empty("disabled account")
+	// Unverified, but the address of a waiting-list member is known.
+	delete(f.proofs, address)
+	waiting := f.member(t)
+	f.exec(t, `UPDATE tickets SET status='waitlisted' WHERE id=$1`, waiting.ID)
+	f.exec(t, `UPDATE tickets SET guest_email=$1 WHERE id=$2`, waiting.OwnerID.String()+"@example.org", guest.ID)
+	empty("known address")
+	var n int
+	if err := f.pool.QueryRow(f.ctx, `SELECT count(*) FROM event_messages`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("refused sends stored %d: %v", n, err)
+	}
+	f.exec(t, `UPDATE tickets SET guest_email=$1 WHERE id=$2`, uuid.NewString()+"@example.org", guest.ID)
+	if _, err := f.svc.Send(f.ctx, f.editor, f.ev, d, ""); err != nil {
+		t.Fatalf("guest audience: %v", err)
+	}
+	d.Audience = []Group{Waitlisted}
+	if _, err := f.svc.Send(f.ctx, f.editor, f.ev, d, ""); err != nil {
+		t.Fatalf("waiting list: %v", err)
 	}
 }

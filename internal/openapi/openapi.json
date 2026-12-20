@@ -26267,7 +26267,7 @@
         },
         "/events/{eventId}/messages": {
             "get": {
-                "description": "Yeniden eskiye. Düzenleyici ve DK tüm mesajları durum, yazar ve sayılarla görür. Bilet sahibi yalnız kendi güncel bilet durumuna gönderilmiş mesajların id, title, body ve sentAt alanlarını görür. İptal edilmiş bilet erişim sağlamaz. Servis hesapları okuyamaz. Yanıt saklanmaz (no-store).",
+                "description": "Yeniden eskiye. Düzenleyici ve DK tüm mesajları durum, yazar ve sayılarla görür. Bilet sahibi, gönderimin alıcı kuralı onu bugün mesajın kitlesine seçiyorsa gönderilmiş mesajın id, title, body ve sentAt alanlarını görür. Bitmemiş ya da başarısız mesajı yalnız gönderim kendisine ulaştıysa görür (sentAt yok). İptal edilmiş bilet, iki hesabın paylaştığı adres ya da devre dışı hesap erişim sağlamaz. Servis hesapları okuyamaz. Yanıt saklanmaz (no-store).",
                 "operationId": "listEventMessages",
                 "parameters": [
                     {
@@ -26331,6 +26331,16 @@
                             }
                         },
                         "description": "Etkinlik yok, arşivde ya da görülemeyen taslak"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Doğrulanmış adres dizini okunamadı (event_message_directory_unavailable, Retry-After)"
                     }
                 },
                 "security": [
@@ -26475,7 +26485,7 @@
                                 }
                             }
                         },
-                        "description": "Denetim kaydı açılamadı (audit_unavailable)"
+                        "description": "Denetim kaydı açılamadı (audit_unavailable) ya da doğrulanmış adres dizini okunamadı (event_message_directory_unavailable, Retry-After)"
                     }
                 },
                 "security": [

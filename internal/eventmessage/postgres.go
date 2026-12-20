@@ -149,17 +149,6 @@ func (t *eventTx) History(ctx context.Context) ([]Schedule, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Schedule])
 }
 
-func (t *eventTx) HasRecipients(ctx context.Context, audience []Group) (bool, error) {
-	var anyRecipients bool
-	err := t.tx.QueryRow(ctx, `SELECT EXISTS (
-        SELECT 1 FROM tickets t LEFT JOIN users u ON u.id=t.owner_id
-        WHERE t.event_id=$1 AND t.status=ANY($2::text[])
-          AND ((u.account_state='active' AND u.id<>$3 AND t.ticket_type IN ('REGISTERED','GUEST'))
-            OR (t.owner_id IS NULL AND t.ticket_type='GUEST' AND btrim(t.guest_email)<>'' AND t.access_key ~ '^[A-Z2-7]{26}$')))`,
-		t.ev.ID, audience, user.DeletedSubject).Scan(&anyRecipients)
-	return anyRecipients, err
-}
-
 func (t *eventTx) Insert(ctx context.Context, actor uuid.UUID, hash string, d Draft) (Message, error) {
 	if actor == uuid.Nil || actor != t.actor {
 		return Message{}, ErrForbidden
@@ -206,13 +195,26 @@ func (t *eventTx) List(ctx context.Context) ([]Message, error) {
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Message, error) { return scanMessage(row) })
 }
 
-// Eligibility follows today's Ticket, including a registration after the send.
-func (t *eventTx) HolderGroups(ctx context.Context, sub uuid.UUID) ([]Group, error) {
-	rows, err := t.tx.Query(ctx, `SELECT DISTINCT t.status FROM tickets t JOIN users u ON u.id=t.owner_id
-        WHERE event_id=$1 AND owner_id=$2 AND u.account_state='active'
-          AND t.status IN ('active','waitlisted')`, t.ev.ID, sub)
+// Delivered reads only the ledger rows of the caller's own Tickets. A
+// pending or refused attempt is not a delivery.
+func (t *eventTx) Delivered(ctx context.Context, tickets []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	out := make(map[uuid.UUID][]uuid.UUID)
+	if len(tickets) == 0 {
+		return out, nil
+	}
+	rows, err := t.tx.Query(ctx, `SELECT s.message_id,s.ticket_id FROM event_message_sends s
+        JOIN event_messages m ON m.id=s.message_id
+        WHERE m.event_id=$1 AND s.ticket_id=ANY($2::uuid[]) AND s.delivered`, t.ev.ID, tickets)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[Group])
+	defer rows.Close()
+	for rows.Next() {
+		var message, ticket uuid.UUID
+		if err := rows.Scan(&message, &ticket); err != nil {
+			return nil, err
+		}
+		out[message] = append(out[message], ticket)
+	}
+	return out, rows.Err()
 }

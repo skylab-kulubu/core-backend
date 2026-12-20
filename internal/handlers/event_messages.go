@@ -13,6 +13,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/eventmessage"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
@@ -69,6 +70,10 @@ func eventMessageError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusTooManyRequests, "Too Many Requests", limited.Error())
 	case errors.Is(err, teamaudit.ErrUnavailable):
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", auditUnavailableCode)
+	case errors.Is(err, commpref.ErrAddressDirectoryUnavailable):
+		// Who a message reaches depends on the verified address directory.
+		c.Set(fiber.HeaderRetryAfter, "30")
+		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "event_message_directory_unavailable")
 	}
 	for _, reason := range []error{
 		eventmessage.ErrNotPublished, eventmessage.ErrCancelled, eventmessage.ErrEnded,
@@ -164,7 +169,7 @@ type eventMessageList struct {
 //	@Failure		413 {object} openapi.Problem "Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429 {object} openapi.Problem "Son 24 saatin mesaj sınırı doldu (event_message_rate_limited, Retry-After)"
 //	@Header			429 {integer} Retry-After "Yeniden denemeden önce beklenecek saniye"
-//	@Failure		503 {object} openapi.Problem "Denetim kaydı açılamadı (audit_unavailable)"
+//	@Failure		503 {object} openapi.Problem "Denetim kaydı açılamadı (audit_unavailable) ya da doğrulanmış adres dizini okunamadı (event_message_directory_unavailable, Retry-After)"
 //	@Router			/events/{eventId}/messages [post]
 func (h *EventMessageHandler) Send(c fiber.Ctx) error {
 	p, id, ok, err := eventMessageCaller(c)
@@ -226,7 +231,7 @@ func (h *EventMessageHandler) Cancel(c fiber.Ctx) error {
 // List is GET /v1/events/{eventId}/messages.
 //
 //	@Summary		Etkinlik mesajlarını listele
-//	@Description	Yeniden eskiye. Düzenleyici ve DK tüm mesajları durum, yazar ve sayılarla görür. Bilet sahibi yalnız kendi güncel bilet durumuna gönderilmiş mesajların id, title, body ve sentAt alanlarını görür. İptal edilmiş bilet erişim sağlamaz. Servis hesapları okuyamaz. Yanıt saklanmaz (no-store).
+//	@Description	Yeniden eskiye. Düzenleyici ve DK tüm mesajları durum, yazar ve sayılarla görür. Bilet sahibi, gönderimin alıcı kuralı onu bugün mesajın kitlesine seçiyorsa gönderilmiş mesajın id, title, body ve sentAt alanlarını görür. Bitmemiş ya da başarısız mesajı yalnız gönderim kendisine ulaştıysa görür (sentAt yok). İptal edilmiş bilet, iki hesabın paylaştığı adres ya da devre dışı hesap erişim sağlamaz. Servis hesapları okuyamaz. Yanıt saklanmaz (no-store).
 //	@ID				listEventMessages
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -237,6 +242,7 @@ func (h *EventMessageHandler) Cancel(c fiber.Ctx) error {
 //	@Failure		401 {object} openapi.Problem "Token yok ya da geçersiz"
 //	@Failure		403 {object} openapi.Problem "Mesajları okuma yetkisi yok"
 //	@Failure		404 {object} openapi.Problem "Etkinlik yok, arşivde ya da görülemeyen taslak"
+//	@Failure		503 {object} openapi.Problem "Doğrulanmış adres dizini okunamadı (event_message_directory_unavailable, Retry-After)"
 //	@Router			/events/{eventId}/messages [get]
 func (h *EventMessageHandler) List(c fiber.Ctx) error {
 	p, id, ok, err := eventMessageCaller(c)

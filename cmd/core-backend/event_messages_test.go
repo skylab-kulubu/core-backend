@@ -46,7 +46,13 @@ func (s *idleMessageStore) Claim(ctx context.Context, _ time.Duration) (eventmes
 	return eventmessage.Job{}, false, errors.New("private delivery data")
 }
 
-type unusedMessageSource struct{ eventmessage.DeliverySource }
+type unusedMessageSource struct {
+	eventmessage.DeliverySource
+	eventmessage.Audience
+}
+
+// sourceWithoutAudience cannot tell the routes who a message reaches.
+type sourceWithoutAudience struct{ eventmessage.DeliverySource }
 type unusedMessageAudit struct{ ticket.EventAuditor }
 type unusedMessageTransport struct{}
 
@@ -151,6 +157,12 @@ func TestEventMessageWorkerFailsClosed(t *testing.T) {
 	}
 	if api, done, err := startEventMessages(t.Context(), true, &idleMessageStore{}, az, nil, nil, t.Logf); api != nil || done != nil || err == nil {
 		t.Fatal("missing audit exposed the API")
+	}
+	partial := func() (eventmessage.Worker, error) {
+		return eventMessageDelivery(sourceWithoutAudience{}, messagePrefs(), ticket.PageConfig{URL: "https://example.test/t/{key}"}, messageClient())
+	}
+	if api, done, err := startEventMessages(t.Context(), true, &idleMessageStore{}, az, unusedMessageAudit{}, partial, t.Logf); api != nil || done != nil || err == nil {
+		t.Fatal("a source without the delivery rule exposed the API")
 	}
 }
 

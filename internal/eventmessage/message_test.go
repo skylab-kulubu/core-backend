@@ -130,18 +130,13 @@ func TestVisibility(t *testing.T) {
 			t.Fatal("unexpected editor or reader access")
 		}
 	}
-	d := validDraft()
 	for _, status := range []Status{Queued, Sending, Sent, Cancelled, Failed} {
-		for _, ticket := range []Group{Active, Waitlisted, "cancelled", ""} {
-			want := status == Sent && (ticket == Active || ticket == Waitlisted)
-			if d.VisibleToHolder(status, ticket) != want {
-				t.Errorf("visibility %s %s", status, ticket)
+		for _, delivered := range []bool{false, true} {
+			want := status == Sent || (delivered && (status == Sending || status == Failed))
+			if VisibleToHolder(status, delivered) != want {
+				t.Errorf("visibility %s delivered=%t", status, delivered)
 			}
 		}
-	}
-	d.Audience = []Group{Waitlisted}
-	if d.VisibleToHolder(Sent, Active) || !d.VisibleToHolder(Sent, Waitlisted) {
-		t.Fatal("waiting list only")
 	}
 }
 

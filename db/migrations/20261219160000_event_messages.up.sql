@@ -94,8 +94,12 @@ CREATE TABLE IF NOT EXISTS event_message_sends (
     pending_email_off BOOLEAN,
     -- Only the reserving attempt may release a known unsent request.
     pending_attempt INT CHECK (pending_attempt > 0),
+    -- SkyNotify accepted the delivery. The holder's list shows an unfinished
+    -- or failed message only where this is true for one of their Tickets.
+    delivered BOOLEAN NOT NULL DEFAULT false,
     CHECK ((pending_hash IS NULL) = (pending_email_off IS NULL)
-        AND (pending_hash IS NULL) = (pending_attempt IS NULL)),
+        AND (pending_hash IS NULL) = (pending_attempt IS NULL)
+        AND (pending_hash IS NULL OR NOT delivered)),
     PRIMARY KEY (message_id, ticket_id)
 );
 CREATE INDEX IF NOT EXISTS event_message_sends_ticket_idx ON event_message_sends (ticket_id);

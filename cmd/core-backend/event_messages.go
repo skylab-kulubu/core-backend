@@ -64,7 +64,12 @@ func startEventMessages(ctx context.Context, on bool, store eventMessageStore, a
 		if w.Source == nil || w.Preferences == nil || w.Send == nil || w.Page.URL == "" {
 			return nil, nil, eventmessage.ErrWorker
 		}
-		api = &eventmessage.Service{Store: store, Authz: az, Audit: audit}
+		// The routes decide who a message reaches with the worker's own source.
+		audience, ok := w.Source.(eventmessage.Audience)
+		if !ok {
+			return nil, nil, eventmessage.ErrWorker
+		}
+		api = &eventmessage.Service{Store: store, Authz: az, Audit: audit, Audience: audience}
 	}
 	w.Queue = store
 	w.Enabled = func() bool { return on }

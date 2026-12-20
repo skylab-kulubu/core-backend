@@ -62,6 +62,14 @@ Event and author after losing the response returns the same message with
 its current status and no new write. Core checks permission before replay
 and replays before checking content, Event status, quota and audience size.
 
+The audience is empty when the worker would deliver to nobody right now.
+The check applies the worker's own recipient rule, so Tickets the worker
+skips do not count: a guest address held by two accounts or by a disabled
+account, or a guest address already known from another Ticket of the
+Event. It runs before the Event lock is taken and is not repeated under
+it. When the verified address directory cannot be read, the request gets
+503 with `Retry-After`.
+
 An Event can have five submissions in a rolling 24 hours, excluding undone
 messages. The submission window closes seven days after the Event ends.
 `POST /v1/events/{eventId}/messages/{messageId}/cancel` takes no body and
@@ -80,10 +88,18 @@ first. No matching messages gives `{"items":[]}`.
   item has `createdBy` (id and name), `counts` (people, guests, emailOff)
   and, once sent, `sentAt`. An erased author has a null id and the name
   “Silinmiş kullanıcı”.
-- A Ticket holder sees only `id`, `title`, `body` and `sentAt` of sent
-  messages matching a current Ticket status. This includes earlier
-  messages for that audience. Cancelled Tickets do not count. An email
-  address or a guest Ticket link alone grants no access.
+- A Ticket holder sees only `id`, `title`, `body` and `sentAt`. Core
+  applies the worker's recipient rule to the current Tickets: the caller
+  must be a recipient for the message's audience today. That includes a
+  guest Ticket at another verified address of the caller's account, but
+  not one at an address shared with another account, nor anything for a
+  disabled account. A holder sees every sent message for that audience,
+  including earlier ones. A message still sending, or failed after
+  partial delivery, shows only if delivery reached one of the caller's
+  Tickets, and then without `sentAt`. Cancelled Tickets do not count. An
+  email address or a guest Ticket link alone grants no access. When the
+  verified address directory cannot be read, the holder gets 503 with
+  `Retry-After`.
 
 ## Delivery and switch
 

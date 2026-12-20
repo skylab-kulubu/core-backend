@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
@@ -68,8 +70,11 @@ type testStore struct {
 	now       time.Time
 	rows      []Message
 	groups    map[uuid.UUID][]Group
+	delivered map[uuid.UUID][]uuid.UUID
 	requests  map[string]Message
 	available bool
+	directory error
+	audiences int
 	actions   []teamaudit.Action
 	onAudit   func()
 	onLock    func()
@@ -89,7 +94,7 @@ func newFixture() (*Service, *testStore, authz.Principal) {
 		now: time.Date(2026, 12, 19, 20, 0, 0, 0, time.UTC), available: true,
 		groups: make(map[uuid.UUID][]Group), requests: make(map[string]Message),
 	}
-	return &Service{Store: f, Authz: authz.NewAuthorizer(authz.DefaultPolicy()), Audit: f}, f, testPrincipal("/UYELER/ARGE/WEBLAB/LIDERLER")
+	return &Service{Store: f, Authz: authz.NewAuthorizer(authz.DefaultPolicy()), Audit: f, Audience: f}, f, testPrincipal("/UYELER/ARGE/WEBLAB/LIDERLER")
 }
 func (f *testStore) WithEvent(_ context.Context, id uuid.UUID, _ bool, fn func(Tx) error) error {
 	if id != f.ev.ID {
@@ -112,7 +117,6 @@ func (f *testStore) History(context.Context) ([]Schedule, error) {
 	}
 	return rows, nil
 }
-func (f *testStore) HasRecipients(context.Context, []Group) (bool, error) { return f.available, nil }
 func (f *testStore) Insert(_ context.Context, actor uuid.UUID, hash string, d Draft) (Message, error) {
 	m := Message{ID: uuid.New(), EventID: f.ev.ID, CreatedBy: actor, Draft: d, Schedule: Schedule{CreatedAt: f.now, Status: Queued}}
 	if hash != "" {
@@ -141,8 +145,49 @@ func (f *testStore) Cancel(_ context.Context, id uuid.UUID) error {
 	return ErrNotFound
 }
 func (f *testStore) List(context.Context) ([]Message, error) { return f.rows, nil }
-func (f *testStore) HolderGroups(_ context.Context, sub uuid.UUID) ([]Group, error) {
-	return f.groups[sub], nil
+
+// holderTicket is the stable Ticket of a holder in one status.
+func holderTicket(sub uuid.UUID, g Group) uuid.UUID { return uuid.NewSHA1(sub, []byte(g)) }
+
+// Current gives each holder a registered Ticket per group. available adds
+// someone in both groups. The real rule then selects the recipients.
+func (f *testStore) Current(_ context.Context, id uuid.UUID, audience []Group) (Snapshot, error) {
+	if f.inTx {
+		return Snapshot{}, errors.New("audience read inside a transaction")
+	}
+	if id != f.ev.ID || !validAudience(audience) {
+		return Snapshot{}, ErrNotFound
+	}
+	if f.directory != nil {
+		return Snapshot{}, f.directory
+	}
+	f.audiences++
+	s := Snapshot{Owners: map[uuid.UUID]user.User{}, Verified: map[string]commpref.VerifiedAddress{}}
+	hold := func(sub uuid.UUID, g Group) {
+		s.Owners[sub] = user.User{ID: sub, AccountState: user.AccountActive}
+		s.Tickets = append(s.Tickets, ticket.Ticket{ID: holderTicket(sub, g), EventID: id, TicketType: ticket.Registered, OwnerID: &sub, Status: ticket.Status(g)})
+	}
+	for sub, groups := range f.groups {
+		for _, g := range groups {
+			hold(sub, g)
+		}
+	}
+	if f.available {
+		hold(uuid.UUID{9}, Active)
+		hold(uuid.UUID{9}, Waitlisted)
+	}
+	return s, nil
+}
+func (f *testStore) Delivered(_ context.Context, tickets []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	out := make(map[uuid.UUID][]uuid.UUID)
+	for message, ids := range f.delivered {
+		for _, id := range ids {
+			if slices.Contains(tickets, id) {
+				out[message] = append(out[message], id)
+			}
+		}
+	}
+	return out, nil
 }
 func (f *testStore) BeginEventAudit(_ context.Context, _ authz.Principal, _ event.Event, action teamaudit.Action) (*ticket.EventAudit, error) {
 	if f.inTx || f.failAudit {
@@ -198,6 +243,46 @@ func TestSendReplayAndLimit(t *testing.T) {
 	}
 }
 
+// The audience check applies the worker's rule outside the transactions
+// and before the audit row, so an empty audience takes no daily slot.
+func TestSendAudienceRule(t *testing.T) {
+	s, f, p := newFixture()
+	ctx := asActor(t.Context(), p)
+	f.available = false
+	holder := uuid.New()
+	f.groups[holder] = []Group{Waitlisted, "cancelled"}
+	d := validDraft()
+	d.Audience = []Group{Active}
+	if _, err := s.Send(ctx, p, f.ev.ID, d, ""); !errors.Is(err, ErrNoRecipients) || len(f.actions) != 0 || len(f.rows) != 0 {
+		t.Fatalf("empty audience: %v", err)
+	}
+	d.Audience = []Group{Waitlisted}
+	if _, err := s.Send(ctx, p, f.ev.ID, d, ""); err != nil || len(f.rows) != 1 || f.audiences != 2 {
+		t.Fatalf("waiting list: %v", err)
+	}
+	f.directory = commpref.ErrAddressDirectoryUnavailable
+	if _, err := s.Send(ctx, p, f.ev.ID, d, ""); !errors.Is(err, commpref.ErrAddressDirectoryUnavailable) || len(f.rows) != 1 {
+		t.Fatal("unavailable directory")
+	}
+	if _, err := s.List(t.Context(), authz.Principal{ID: holder.String()}, f.ev.ID); !errors.Is(err, commpref.ErrAddressDirectoryUnavailable) {
+		t.Fatal("holder list without directory")
+	}
+	// A replay needs no audience read.
+	f.directory = nil
+	first, err := s.Send(ctx, p, f.ev.ID, d, "key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := f.audiences
+	if again, err := s.Send(ctx, p, f.ev.ID, d, "key"); err != nil || again.ID != first.ID || f.audiences != reads {
+		t.Fatal("replay read the audience")
+	}
+	s.Audience = nil
+	if _, err := s.Send(ctx, p, f.ev.ID, d, ""); !errors.Is(err, ErrWorker) {
+		t.Fatal("send without the delivery rule")
+	}
+}
+
 func TestListForTicketHolder(t *testing.T) {
 	s, f, p := newFixture()
 	other := testPrincipal("/UYELER/OTHER/LIDERLER")
@@ -224,6 +309,32 @@ func TestListForTicketHolder(t *testing.T) {
 	var fields map[string]any
 	if err := json.Unmarshal(b, &fields); err != nil || len(fields) != 4 || fields["id"] == nil || fields["title"] == nil || fields["body"] == nil || fields["sentAt"] == nil {
 		t.Fatal("unexpected holder fields")
+	}
+	// An unfinished or failed message shows only where an accepted delivery
+	// reached one of the holder's Tickets in that audience. Order: Sent,
+	// Queued, Failed, Cancelled, Sending, each for Active then Waitlisted.
+	waiting := holderTicket(uuid.MustParse(other.ID), Waitlisted)
+	f.delivered = map[uuid.UUID][]uuid.UUID{
+		f.rows[3].ID: {waiting}, f.rows[4].ID: {waiting}, f.rows[5].ID: {waiting},
+		f.rows[7].ID: {waiting}, f.rows[9].ID: {uuid.New()},
+	}
+	ids := func(items []Item) []uuid.UUID {
+		var out []uuid.UUID
+		for _, i := range items {
+			out = append(out, i.ID)
+		}
+		return out
+	}
+	if rows, err = list(other); err != nil || !slices.Equal(ids(rows), []uuid.UUID{f.rows[1].ID, f.rows[5].ID}) || rows[1].SentAt != nil || rows[1].Details != nil {
+		t.Fatalf("delivered visibility: %v", err)
+	}
+	f.delivered[f.rows[9].ID] = []uuid.UUID{waiting}
+	if rows, err = list(other); err != nil || !slices.Equal(ids(rows), []uuid.UUID{f.rows[1].ID, f.rows[5].ID, f.rows[9].ID}) {
+		t.Fatal("delivered unfinished message hidden")
+	}
+	f.groups[uuid.MustParse(other.ID)] = []Group{Active}
+	if rows, err = list(other); err != nil || !slices.Equal(ids(rows), []uuid.UUID{f.rows[0].ID}) {
+		t.Fatal("delivery to a former waiting-list Ticket still shown")
 	}
 	f.groups[uuid.MustParse(other.ID)] = []Group{"cancelled"}
 	if _, err := list(other); !errors.Is(err, ErrForbidden) {

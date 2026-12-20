@@ -14,12 +14,14 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/accessgate"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/eventmessage"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 // Only storage, audit persistence and token parsing are in memory. The
@@ -32,6 +34,7 @@ type messageStore struct {
 	actions        []teamaudit.Action
 	groups         map[uuid.UUID][]eventmessage.Group
 	limited, empty bool
+	directory      bool
 	reads          int
 }
 
@@ -56,9 +59,6 @@ func (s *messageStore) History(context.Context) ([]eventmessage.Schedule, error)
 	}
 	return history, nil
 }
-func (s *messageStore) HasRecipients(context.Context, []eventmessage.Group) (bool, error) {
-	return !s.empty, nil
-}
 func (s *messageStore) Insert(_ context.Context, actor uuid.UUID, hash string, d eventmessage.Draft) (eventmessage.Message, error) {
 	s.key = hash
 	s.message = eventmessage.Message{ID: uuid.New(), EventID: s.ev.ID, CreatedBy: actor, CreatorName: "Private Author", Draft: d, Schedule: eventmessage.Schedule{CreatedAt: s.now, Status: eventmessage.Queued}}
@@ -79,8 +79,28 @@ func (s *messageStore) List(context.Context) ([]eventmessage.Message, error) {
 	}
 	return []eventmessage.Message{s.message}, nil
 }
-func (s *messageStore) HolderGroups(_ context.Context, sub uuid.UUID) ([]eventmessage.Group, error) {
-	return s.groups[sub], nil
+func (s *messageStore) Delivered(context.Context, []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	return nil, nil
+}
+
+// Current gives each holder one registered Ticket per group. The real
+// recipient rule decides what the routes see.
+func (s *messageStore) Current(_ context.Context, id uuid.UUID, _ []eventmessage.Group) (eventmessage.Snapshot, error) {
+	if s.directory {
+		return eventmessage.Snapshot{}, commpref.ErrAddressDirectoryUnavailable
+	}
+	snap := eventmessage.Snapshot{Owners: map[uuid.UUID]user.User{}}
+	if s.empty {
+		return snap, nil
+	}
+	for sub, groups := range s.groups {
+		snap.Owners[sub] = user.User{ID: sub, AccountState: user.AccountActive}
+		for _, g := range groups {
+			owner := sub
+			snap.Tickets = append(snap.Tickets, ticket.Ticket{ID: uuid.New(), EventID: id, TicketType: ticket.Registered, OwnerID: &owner, Status: ticket.Status(g)})
+		}
+	}
+	return snap, nil
 }
 func (s *messageStore) BeginEventAudit(ctx context.Context, p authz.Principal, ev event.Event, action teamaudit.Action) (*ticket.EventAudit, error) {
 	actor, ok := teamaudit.ActorFrom(ctx)
@@ -127,7 +147,7 @@ func newMessageAPI(on bool) *messageAPI {
 		now:    time.Date(2026, 12, 19, 14, 0, 0, 0, time.UTC),
 		groups: map[uuid.UUID][]eventmessage.Group{people["holder"].ID: {eventmessage.Active}, people["waiting"].ID: {eventmessage.Waitlisted}},
 	}
-	svc := &eventmessage.Service{Store: store, Audit: store, Authz: az}
+	svc := &eventmessage.Service{Store: store, Audit: store, Authz: az, Audience: store}
 	if on {
 		deps.EventMessages = svc
 	}
@@ -326,6 +346,10 @@ func TestEventMessageGuardsAndProblems(t *testing.T) {
 	a.empty = true
 	send(messageJSON, "", 409, "event_message_no_recipients")
 	a.empty = false
+	a.directory = true
+	send(messageJSON, "", 503, "event_message_directory_unavailable")
+	a.request(t, "holder", http.MethodGet, a.path, "", "", 503, "event_message_directory_unavailable")
+	a.directory = false
 	a.svc.Audit = nil
 	send(messageJSON, "", 503, "audit_unavailable")
 	if len(a.actions) != 0 || a.message.ID != uuid.Nil {
