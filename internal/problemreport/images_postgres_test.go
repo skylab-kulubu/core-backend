@@ -2,10 +2,12 @@ package problemreport
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
@@ -284,6 +286,36 @@ func TestPostgresProblemReportImageRace(t *testing.T) {
 	}
 	if mine, err := s.Mine(ctx, person); err != nil || len(mine) != 2 {
 		t.Fatalf("unexpected report count after races: %v", err)
+	}
+}
+
+// Naming another person's upload is refused at once: Create neither waits
+// for that row's lock nor takes it.
+func TestPostgresProblemReportImageLocksOnlyOwnUploads(t *testing.T) {
+	ctx := t.Context()
+	s, person, other := reportImageStore(t)
+	team := uuid.New()
+	mine, theirs := pendingScreenshot(t, s, person, "image/png"), pendingScreenshot(t, s, other, "image/png")
+	holder, err := s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Rollback(ctx)
+	if _, err := holder.Exec(ctx, `SELECT 1 FROM media WHERE id=$1 FOR UPDATE`, theirs); err != nil {
+		t.Fatal(err)
+	}
+	for _, ids := range [][]uuid.UUID{{theirs}, {mine, theirs}} {
+		bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
+		started := time.Now()
+		_, err := s.Create(bounded, person, team, Input{App: "skyapp", Kind: "bug", Description: "Ekran boş kaldı.", MediaIDs: ids}, nil)
+		cancel()
+		requireInvalidImages(t, err)
+		if time.Since(started) > 3*time.Second {
+			t.Fatal("waited on another person's upload")
+		}
+	}
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
 	}
 }
 

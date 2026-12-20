@@ -57,7 +57,10 @@ func lockPendingImages(ctx context.Context, tx pgx.Tx, reporter uuid.UUID, ids [
 	if _, err := tx.Exec(ctx, `LOCK TABLE problem_report_images, media_attachments IN ROW EXCLUSIVE MODE`); err != nil {
 		return ErrUnavailable
 	}
-	tag, err := tx.Exec(ctx, `SELECT m.id FROM media m WHERE m.id=ANY($1::uuid[]) ORDER BY m.id FOR UPDATE OF m`, ids)
+	// Lock only the reporter's own rows: another person's upload is refused
+	// below without waiting on, or holding up, whoever is using it.
+	tag, err := tx.Exec(ctx, `SELECT m.id FROM media m WHERE m.id=ANY($1::uuid[]) AND m.uploaded_by=$2
+ ORDER BY m.id FOR UPDATE OF m`, ids, reporter)
 	if err != nil {
 		return ErrUnavailable
 	}
