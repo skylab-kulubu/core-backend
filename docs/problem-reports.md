@@ -42,8 +42,8 @@ instead of sending `null`.
 `kind` is `bug`, `suggestion` or `other`. The description must have
 10–2,000 characters after trimming surrounding whitespace. Each optional
 context field allows up to 100 characters. Show these details to the person
-before sending. Omit `mediaIds` or send an empty array. Attachments are
-unavailable. Core does not copy the person's e-mail address, Sky number,
+before sending. Omit `mediaIds` or send an empty array unless
+[screenshots](#screenshots) are on. Core does not copy the person's e-mail address, Sky number,
 IP address or User-Agent from the session or headers into the report.
 
 A new report returns `201` with a receipt.
@@ -120,6 +120,60 @@ For another person's report only authorized readers receive the detail,
 including `reporter` with just `id` and `displayName`. Reporters can still
 open their own report after a team change. Their response omits `reporter`
 even if they can also read the team list.
+
+## Screenshots
+
+`PROBLEM_REPORT_IMAGES` defaults to `off` and takes effect only with
+`PROBLEM_REPORTS` on. With it off, every route and answer is the same as
+without screenshots: the routes below are absent, `mediaIds` must be empty
+and the `problem_report_image` upload purpose reads as unknown
+(`400 purpose_unknown`). With it on, core serves the routes below only while
+[private Media](media-lifecycle.md#private-media) and the
+[malware scanner](media-lifecycle.md#malware-scan) are both configured.
+Otherwise uploads are refused with `422 private_media_disabled` or
+`422 purpose_not_available`, and reports without screenshots keep working.
+
+A report takes up to three screenshots, in the order the person chose.
+
+1. Upload each one with `POST /v1/media` as `multipart/form-data`: the
+   `file`, `purpose` set to `problem_report_image` and `app` set to the
+   report's app (`skyapp`). Send each field once, in the body only. A
+   purpose in the query string, a second `purpose` field or one in other
+   letter case is refused with `400 invalid_body` and nothing is stored, so
+   a screenshot never becomes a public upload by mistake. PNG and JPEG up
+   to 10 MiB are accepted. Core re-encodes the image, which drops location
+   and device metadata, scales it to at most 2560 pixels on the longer side
+   and replaces the file name. It keeps it encrypted and private, and scans
+   it for malware. The `201` answer carries the Media `id`.
+2. Poll `GET /v1/problem-reports/images/{mediaId}/status` until it answers
+   `{"status":"ready"}`. `scanning` means the scan is running and `failed`
+   that the scan rejected the file, which is deleted. Only the uploader gets
+   an answer, and only before the screenshot is added to a report. Anyone
+   else, and any screenshot that is added, expired or unknown, gets `404`.
+3. Send the ready IDs in `mediaIds` with the report. Each must be the
+   person's own, clean, not yet in a report and uploaded less than 24 hours
+   ago. Otherwise the whole request gets `400 problem_report_invalid` with
+   `fields: ["mediaIds"]` and no report is written. A retry with the same
+   `Idempotency-Key` must repeat the same IDs in the same order.
+
+A screenshot left out of a report expires 24 hours after its upload.
+
+To show a report's screenshots, anyone who can read the report (the reporter,
+the selected team scope, YK, ADMIN and DK) calls
+`POST /v1/problem-reports/{reportId}/images/links` without a body. The
+`201` answer lists `{"url","expiresAt"}` in the report's order and `[]` for a
+report without screenshots. Each link is issued for the caller only and
+expires after five minutes. Open it with `GET` and the same person's bearer
+token. Core checks access to the report again on each open: once the team
+setting returns from `members` to `leaders`, or the person leaves the team,
+an unexpired link stops working too. The image is always a download
+(`Content-Disposition: attachment`) and each open is written to the private
+Media access log. Responses carry `Cache-Control: private, no-store` and
+`Referrer-Policy: no-referrer`, and the link's token is removed from the
+request before it is logged. General Media routes never show a screenshot.
+
+Deleting a report detaches its screenshots and expires them at once. See
+[data lifecycle](data-lifecycle.md) for retention and account erasure.
 
 ## Answer, close or reopen a report
 

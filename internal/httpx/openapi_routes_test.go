@@ -44,6 +44,7 @@ var hiddenFromOpenAPI = map[string]bool{
 }
 
 // These services are never called. The app is only read for its routes.
+type unusedReportStore struct{ problemreport.Store }
 type unusedRaffles struct{ handlers.Raffles }
 type unusedEventMessages struct{ handlers.EventMessages }
 
@@ -86,8 +87,11 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	deps.Raffles = unusedRaffles{}
 	deps.EventMessages = unusedEventMessages{}
 	deps.TicketImages = &ticketimage.Service{}
-	deps.ProblemReports = &problemreport.Service{}
+	deps.ProblemReports = problemreport.NewServiceWithImages(unusedReportStore{}, reportAppOwner{})
 	deps.ProblemReportTeams = &problemreport.TeamService{}
+	// The screenshot routes: PROBLEM_REPORT_IMAGES on.
+	deps.ProblemReportImages = &reportImageReader{}
+	deps.Media = &reportUploadService{Service: deps.Media}
 	deps.MapRegions = &mapregion.Service{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
 	deps.SelfDeletion = unusedSelfDeletion{}

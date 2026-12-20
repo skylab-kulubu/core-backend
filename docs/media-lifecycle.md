@@ -327,6 +327,7 @@ The initial entries:
 | `certificate_asset` | certificate_template_editor | PNG, JPEG, PDF | 20 MiB | private | single-step | core |
 | `certificate_font` | certificate_font_editor | TTF, OTF, WOFF2 (by the first bytes, kept as they came; [certificate-fonts.md](certificate-fonts.md)) | 10 MiB | private | single-step | core (a certificate font's file; a layout that uses it) |
 | `team_submission` | team_workspace (a person, no service account, while `TEAM_WORKSPACE` is pilot or on) | PDF, JPEG, PNG, DOCX, ZIP (a ZIP that is no DOCX; a notebook goes inside one), scanned | 50 MiB | private | single-step | core (a team task submission's files; [team-workspace.md](team-workspace.md#tasks)) |
+| `problem_report_image` | problem_reporter (a person, no service account, while `PROBLEM_REPORT_IMAGES` is on) | PNG, JPEG, re-encoded, scanned | 10 MiB | private | single-step | core (a problem report's screenshots; [problem-reports.md](problem-reports.md#screenshots)) |
 | `news_image` | news_author (a person who writes News now, while `NEWS_WORKFLOW` is on) | JPEG, PNG, WebP, GIF | 10 MiB | public | single-step | core (a News version's cover, gallery, body images and share image; [news-workflow.md](news-workflow.md#media)) |
 | `news_file` | news_author | PDF | 50 MiB | public, scanned | direct | core (a News version's attachments) |
 | `cms_image` | cms_editor (a person who edits some site in the CMS) | JPEG, PNG, WebP, GIF, SVG | 10 MiB | public | single-step | cms (no service client yet: kept, see above) |
@@ -377,6 +378,13 @@ rule needs a signed-in caller.
 
 An upload names no Owner team yet, so the candidate teams are the names in
 the person's group paths (leader subgroups aside).
+- `problem_reporter`: the person (no service account) uploading a screenshot
+  for a problem report of the app named in the form's `app` field, checked
+  in Keycloak on each upload. Only `problem_report_image` may use this rule.
+  While `PROBLEM_REPORT_IMAGES` is off the purpose reads as unknown
+  (`400 purpose_unknown`), as before it existed. Which report the screenshot
+  ends up on, and who may open it, is decided by the report
+  ([problem-reports.md](problem-reports.md#screenshots)).
 - `service_only`: no person, whatever roles they hold. Only the service
   account of the purpose's owning product (its `service`), holding the
   `media:attach` role on the core client, may start such an upload:
@@ -1389,6 +1397,7 @@ anonymization and maintenance SQL:
 | Published certificate template version (`layout` and `asset_manifest`) | `certificate_template_version` | `certificate_asset` |
 | A certificate font's checked file (`certificate_fonts.media_id`, migration `20261127183000`) | `certificate_font` | `certificate_font` |
 | A team task submission's files (`team_task_submission_files.media_id`, migration `20261202120000`) | `team_task_submission` | `team_submission` |
+| A problem report's screenshots (`problem_report_images`, migration `20261219170000`) | `problem_report` | `problem_report_image` |
 | A News version's Media (`news_version_media`, written from the version's own fields; migration `20261203183000`) | `news_version` | `news_cover`, `news_gallery`, `news_body`, `news_og` (`news_image`), `news_attachment` (`news_file`) |
 
 `owner_service` is `core` for all of them. Only a changed link is written: a
@@ -2229,6 +2238,13 @@ in, gets `404`. The admin list (`GET /v1/media`) shows private Media without
 an address.
 
 ### Read links
+
+A problem report's screenshot is never opened through the routes below:
+`GET /v1/media/{id}`, the lists and `POST /v1/media/{id}/links` answer
+`404` for it, and a link issued for it does not open
+`/v1/media/{id}/content` (`404`). Its links come from the report, for the
+person who asks and only while they can read the report
+([problem-reports.md](problem-reports.md#screenshots)).
 
 A private Media is opened through a five-minute link core issues:
 
