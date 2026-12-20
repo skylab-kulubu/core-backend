@@ -3,9 +3,13 @@ package handlers
 import (
 	"context"
 	"errors"
+	"strconv"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/limiter"
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/media"
@@ -88,6 +92,39 @@ func reportImageError(c fiber.Ctx, err error) error {
 	return problemReportError(c, err)
 }
 
+// ProblemReportImageStatusPerMinute is how many scan states one person may
+// ask for per minute: each answer reads the person from Keycloak. Polling
+// each of three screenshots every ProblemReportImageStatusPollSeconds fits.
+const (
+	ProblemReportImageStatusPerMinute   = 60
+	ProblemReportImageStatusPollSeconds = 3
+)
+
+// ProblemReportImageStatusLimit budgets the status route by the caller's
+// token subject, like the SkyPass Wallet links. Requests without an
+// identity pass through to the handler, which answers 401.
+func ProblemReportImageStatusLimit() fiber.Handler {
+	return limiter.New(limiter.Config{
+		Max:        ProblemReportImageStatusPerMinute,
+		Expiration: time.Minute,
+		Next: func(c fiber.Ctx) bool {
+			_, ok := c.Locals(authn.LocalsIdentity).(authn.Identity)
+			return !ok
+		},
+		KeyGenerator: func(c fiber.Ctx) string {
+			ident, _ := c.Locals(authn.LocalsIdentity).(authn.Identity)
+			return ident.ID.String()
+		},
+		LimitReached: func(c fiber.Ctx) error {
+			// The limiter has set Retry-After already.
+			seconds, _ := strconv.Atoi(string(c.Response().Header.Peek(fiber.HeaderRetryAfter)))
+			return problemWithFields(c, fiber.StatusTooManyRequests, "Too Many Requests",
+				"Too many scan state requests; retry after the given seconds.", "problem_report_image_status_rate_limited",
+				fiber.Map{"retryAfterSeconds": seconds})
+		},
+	})
+}
+
 // problemReportImageStatus is a screenshot's scan state before it is linked.
 type problemReportImageStatus struct {
 	Status string `json:"status" enums:"scanning,ready,failed" example:"ready"`
@@ -99,6 +136,7 @@ type problemReportImageStatus struct {
 //
 //	@Summary		Ekran görüntüsünün tarama durumunu getir
 //	@Description	PROBLEM_REPORT_IMAGES açıkken vardır. Yalnız görseli yükleyen kişi, görsel bir bildirime eklenmeden önce durumunu görür: scanning (virüs taraması sürüyor), ready (bildirime eklenebilir) ya da failed (tarama reddetti, dosya silindi). Başkasının görseli, bildirime eklenmiş, süresi dolmuş ya da hiç olmayan görsel aynı 404'ü alır. Dosya, adres ya da Medya kaydı dönmez. Yanıt önbelleğe alınmaz.
+//	@Description	Her görsel için en sık üç saniyede bir sorun. Kişi başına dakikada 60 istek aşılınca 429 döner.
 //	@ID				getProblemReportImageStatus
 //	@Tags			Sorun bildirimleri
 //	@Security		keycloak
@@ -109,6 +147,8 @@ type problemReportImageStatus struct {
 //	@Failure		401	{object}	openapi.Problem	"Oturum yok veya geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kişisel hesap gerekli (problem_report_forbidden)"
 //	@Failure		404	{object}	openapi.Problem	"Görsel yok ya da bu kişinin bekleyen görseli değil; veya PROBLEM_REPORT_IMAGES kapalı"
+//	@Failure		429	{object}	openapi.Problem	"Kişi başına dakikada 60 istek aşıldı (problem_report_image_status_rate_limited, retryAfterSeconds)"
+//	@Header			429	{string}	Retry-After	"Yeniden denemeden önce beklenecek saniye"
 //	@Failure		500	{object}	openapi.Problem	"Beklenmeyen hata"
 //	@Router			/problem-reports/images/{mediaId}/status [get]
 func (h *ProblemReportImageHandler) Status(c fiber.Ctx) error {

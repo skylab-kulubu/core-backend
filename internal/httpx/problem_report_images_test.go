@@ -499,6 +499,23 @@ func TestProblemReportImageUnavailableSetup(t *testing.T) {
 	}
 }
 
+// Each scan state reads the person from Keycloak: a budget per person,
+// which another person's polling does not use up.
+func TestProblemReportImageStatusLimit(t *testing.T) {
+	d, _ := reportImageDeps(t)
+	app := httpx.New(d)
+	path := "/v1/problem-reports/images/" + uuid.NewString() + "/status"
+	for range handlers.ProblemReportImageStatusPerMinute {
+		imageRequest(t, app, "GET", path, "member", "", 404)
+	}
+	body, headers := imageRequest(t, app, "GET", path, "member", "", 429)
+	if problemCodeOf(t, []byte(body)) != "problem_report_image_status_rate_limited" || headers.Get("Retry-After") == "" ||
+		!strings.Contains(body, `"retryAfterSeconds"`) {
+		t.Fatalf("limit answer %s %v", body, headers)
+	}
+	imageRequest(t, app, "GET", path, "admin", "", 404)
+}
+
 type reportImageDirectory struct{ reportAppOwner }
 
 func (reportImageDirectory) PrincipalFor(_ context.Context, id uuid.UUID) (authz.Principal, error) {

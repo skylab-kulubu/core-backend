@@ -149,7 +149,11 @@ A report takes up to three screenshots, in the order the person chose.
    and replaces the file name. It keeps it encrypted and private, and scans
    it for malware. The `201` answer carries the Media `id`.
 2. Poll `GET /v1/problem-reports/images/{mediaId}/status` until it answers
-   `{"status":"ready"}`. `scanning` means the scan is running and `failed`
+   `{"status":"ready"}`, at most every three seconds for each screenshot.
+   Each answer reads the person from Keycloak, so one person may ask 60
+   times a minute; beyond that the answer is
+   `429 problem_report_image_status_rate_limited` with `Retry-After` and
+   `retryAfterSeconds`. `scanning` means the scan is running and `failed`
    that the scan rejected the file, which is deleted. Only the uploader gets
    an answer, and only before the screenshot is added to a report. Anyone
    else, and any screenshot that is added, expired or unknown, gets `404`.

@@ -775,7 +775,8 @@ func New(deps Deps) *fiber.App {
 		if reportUploads != nil {
 			reports.EnableImages()
 			images := handlers.NewProblemReportImageHandler(deps.ProblemReportImages, reportUploads, trustedProxies)
-			app.Get("/v1/problem-reports/images/:mediaId/status", images.Status)
+			// Each answer reads the person from Keycloak: a budget per person.
+			app.Get("/v1/problem-reports/images/:mediaId/status", handlers.ProblemReportImageStatusLimit(), images.Status)
 			app.Post("/v1/problem-reports/:reportId/images/links", body16K, images.Links)
 			app.Get("/v1/problem-reports/:reportId/images/:mediaId/content", images.Content)
 		}

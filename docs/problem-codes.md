@@ -244,7 +244,13 @@ A missing or invalid token gets `401`.
 | 409 | `problem_report_changed` | | The PATCH revision is stale. Read the current detail before editing again. |
 | 413 | `body_too_large` | `max` | The POST body exceeds 256 KiB or the PATCH body exceeds 1 MiB. |
 | 429 | `problem_report_rate_limited` | `retryAfterSeconds` | Five submissions in the last 24 hours. The `Retry-After` header gives the same wait in seconds. |
+| 429 | `problem_report_image_status_rate_limited` | `retryAfterSeconds` | More than 60 screenshot scan states asked for by one person in a minute. The `Retry-After` header gives the same wait in seconds. |
 | 503 | `problem_report_unavailable` | | Core could not verify access, resolve the configured owner or reach the report store. `PUT /v1/groups/{id}/settings` returns it too, with `Retry-After`, when it cannot read the owner team for `problemReportAccess`. |
+
+The [screenshot](problem-reports.md#screenshots) routes also answer the
+private Media codes `media_link_invalid`, `media_link_expired`,
+`private_media_disabled` and `private_media_unavailable`
+([media-lifecycle.md](media-lifecycle.md#refusals-1)).
 
 ## Event messages
 
@@ -264,11 +270,6 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 429 | `event_message_rate_limited` | Five messages in 24 hours for this Event. Retry-After gives whole seconds, rounded up |
 | 503 | `audit_unavailable` | The Team audit record could not be opened |
 | 503 | `event_message_directory_unavailable` | The verified address directory could not be read to decide who a message reaches. Retry-After gives 30 seconds |
-
-The [screenshot](problem-reports.md#screenshots) routes also answer the
-private Media codes `media_link_invalid`, `media_link_expired`,
-`private_media_disabled` and `private_media_unavailable`
-([media-lifecycle.md](media-lifecycle.md#refusals-1)).
 
 ## Tickets and door
 
