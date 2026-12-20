@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http/httptest"
@@ -91,6 +92,76 @@ func competitionCall(t *testing.T, app *fiber.App, method, path, body string) co
 	return a
 }
 
+func TestCompetitionInvalidReasons(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		err          error
+		reason, hint string
+	}{
+		{competition.ErrNameRequired, "name_required", "adını girin"},
+		{competition.ErrNameTooLong, "name_too_long", "200 karakter"},
+		{competition.ErrDescriptionTooLong, "description_too_long", "5000 karakter"},
+		{competition.ErrReasonTooLong, "reason_too_long", "1000 karakter"},
+		{competition.ErrTeamModeUnavailable, "team_mode_unavailable", "Bireysel katılımı"},
+		{competition.ErrEntrantModeInvalid, "entrant_mode_invalid", "Bireysel katılımı"},
+		{competition.ErrTicketListEmpty, "ticket_list_empty", "en az bir bilet"},
+		{competition.ErrTooManyTickets, "too_many_tickets", "500 bilet"},
+		{competition.ErrTicketIDRequired, "ticket_id_required", "Kimliği eksik"},
+		{competition.ErrDuplicateTicket, "duplicate_ticket", "Tekrarlanan biletleri"},
+		{competition.ErrTicketInvalid, "ticket_invalid", "Bilet listesini yenileyip"},
+		{competition.ErrStageNotManual, "stage_not_manual", "elle puan"},
+		{competition.ErrCandidateQueryTooLong, "candidate_query_too_long", "100 karakter"},
+		{competition.ErrInvalid, "invalid_input", "Yarışma bilgilerini"},
+		{competition.InvalidReason("private-value"), "invalid_input", "Yarışma bilgilerini"},
+	} {
+		app := fiber.New()
+		app.Get("/", func(c fiber.Ctx) error {
+			return competitionError(c, fmt.Errorf("private-value: %w", tc.err))
+		})
+		got := competitionCall(t, app, fiber.MethodGet, "/", "")
+		detail, _ := got.body["detail"].(string)
+		if got.status != fiber.StatusBadRequest || got.body["title"] != "Bad Request" || got.body["code"] != "competition_invalid" ||
+			got.body["reason"] != tc.reason || !strings.Contains(detail, tc.hint) || strings.Contains(got.raw, "private-value") {
+			t.Fatalf("%s: %d %s", tc.reason, got.status, got.raw)
+		}
+	}
+}
+
+func TestCompetitionRequestProblems(t *testing.T) {
+	t.Parallel()
+	env := newCompetitionEnv()
+	leader := weblabLeader()
+	app := env.app(&leader)
+	create := "/v1/events/" + uuid.NewString() + "/competitions"
+	const base = "/v1/competitions/bad"
+	for _, tc := range []struct{ method, path, body, code, param string }{
+		{"GET", "/v1/events/bad/competitions", "", "invalid_id", "eventId"},
+		{"POST", "/v1/events/bad/competitions", "{", "invalid_id", "eventId"},
+		{"GET", base, "", "invalid_id", "id"},
+		{"POST", base + "/entries/bad/revoke", "{}", "invalid_id", "entryId"},
+		{"GET", create + "?lifecycle=private-value", "", "invalid_query", "lifecycle"},
+		{"GET", base + "/entrant-candidates?checkedIn=private-value", "", "invalid_query", "checkedIn"},
+		{"POST", create, "{", "invalid_body", ""},
+		{"PATCH", base, "{", "invalid_body", ""},
+		{"POST", base + "/cancel", "{", "invalid_body", ""},
+		{"POST", base + "/entrants", "{", "invalid_body", ""},
+		{"POST", base + "/entries/bad/revoke", "{", "invalid_body", ""},
+	} {
+		got := competitionCall(t, app, tc.method, tc.path, tc.body)
+		param, _ := got.body["param"].(string)
+		if got.status != fiber.StatusBadRequest || got.body["code"] != tc.code || param != tc.param || strings.Contains(got.raw, "private-value") {
+			t.Fatalf("%s %s: %d %s", tc.method, tc.path, got.status, got.raw)
+		}
+	}
+	// Create checks its caller first. Update decodes before withCompetition.
+	if got := competitionCall(t, env.app(nil), fiber.MethodPost, create, "{"); got.status != fiber.StatusUnauthorized {
+		t.Fatalf("anonymous create: %d %s", got.status, got.raw)
+	}
+	if got := competitionCall(t, env.app(nil), fiber.MethodPatch, base, "{"); got.status != fiber.StatusBadRequest || got.body["code"] != "invalid_body" {
+		t.Fatalf("malformed update: %d %s", got.status, got.raw)
+	}
+}
+
 func TestCompetitionHTTPFlow(t *testing.T) {
 	t.Parallel()
 	env := newCompetitionEnv()
@@ -115,7 +186,7 @@ func TestCompetitionHTTPFlow(t *testing.T) {
 	if got := competitionCall(t, app, fiber.MethodPost, "/v1/events/"+uuid.NewString()+"/competitions", `{"name":"x"}`); got.status != fiber.StatusNotFound {
 		t.Fatalf("create without an event %d", got.status)
 	}
-	if got := competitionCall(t, app, fiber.MethodPost, "/v1/events/"+ev.ID.String()+"/competitions", `{"name":" "}`); got.status != fiber.StatusBadRequest {
+	if got := competitionCall(t, app, fiber.MethodPost, "/v1/events/"+ev.ID.String()+"/competitions", `{"name":" "}`); got.status != fiber.StatusBadRequest || got.body["code"] != "competition_invalid" || got.body["reason"] != "name_required" {
 		t.Fatalf("empty name %d", got.status)
 	}
 	created := competitionCall(t, app, fiber.MethodPost, "/v1/events/"+ev.ID.String()+"/competitions", `{"name":"AGC Hafta 3"}`)
@@ -195,6 +266,9 @@ func TestCompetitionHTTPFlow(t *testing.T) {
 	}
 	if got := competitionCall(t, app, fiber.MethodPost, base+"/entries/"+live+"/revoke", `{"reason":"Katılmadı"}`); got.status != fiber.StatusOK || got.body["revokeReason"] != "Katılmadı" {
 		t.Fatalf("revoke %d %s", got.status, got.raw)
+	}
+	if got := competitionCall(t, app, fiber.MethodPost, base+"/entries/"+live+"/revoke", `{"reason":"tekrar"}`); got.status != fiber.StatusConflict || got.body["code"] != "competition_conflict" || got.body["title"] != "Conflict" {
+		t.Fatalf("revoke twice %d %s", got.status, got.raw)
 	}
 	if got := competitionCall(t, env.app(member), fiber.MethodGet, base+"/leaderboard", ""); got.status != fiber.StatusForbidden {
 		t.Fatalf("member leaderboard %d", got.status)

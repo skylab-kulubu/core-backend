@@ -31,6 +31,163 @@ func (r *recCertMail) Certificate(context.Context, string, string, map[string]st
 	r.n++
 }
 
+func TestCertificateIssueProblemCodes(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	events, tickets, store := event.NewMemoryStore(), ticket.NewMemoryStore(), certificate.NewMemoryStore()
+	ev, err := events.Create(ctx, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk, err := tickets.Create(ctx, ticket.Ticket{EventID: ev.ID, TicketType: ticket.Guest, GuestEmail: "guest@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(ctx, certificate.Certificate{EventID: ev.ID, TicketID: tk.ID, Serial: "ACTIVE"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	svc := certificate.NewServiceWithOptions(store, tickets, events, user.NewMemoryStore(),
+		authz.NewAuthorizer(authz.DefaultPolicy()), nil, nil, certificate.Options{Templates: store, Jobs: store})
+	h := NewCertificateHandler(svc)
+	appAs := func(ident authn.Identity) *fiber.App {
+		app := fiber.New()
+		app.Use(func(c fiber.Ctx) error {
+			if ident.ID != uuid.Nil {
+				c.Locals(authn.LocalsIdentity, ident)
+			}
+			return c.Next()
+		})
+		app.Get("/v1/events/:eventId/certificates", h.ListByEvent)
+		app.Post("/v1/events/:eventId/certificates/issue", h.Issue)
+		app.Post("/v1/events/:eventId/certificates/finalize", h.Finalize)
+		app.Post("/v1/events/:eventId/certificates/recompute", h.Recompute)
+		return app
+	}
+	app := appAs(weblabLeader())
+	badPath := "/v1/events/bad/certificates/issue"
+	path := "/v1/events/" + ev.ID.String() + "/certificates/issue"
+	wantCode(t, "anonymous", callCoded(t, appAs(authn.Identity{}), fiber.MethodPost, badPath, "{"), fiber.StatusUnauthorized, "")
+	got := callCoded(t, app, fiber.MethodPost, badPath, "{")
+	wantCode(t, "event id", got, fiber.StatusBadRequest, "invalid_id")
+	if got.body["param"] != "eventId" {
+		t.Fatalf("param: %s", got.raw)
+	}
+	for _, body := range []string{"", "{", "[]", `{"ticketId":"wrong"}`, `{"ticketId":3}`, `{"justification":3}`} {
+		wantCode(t, body, callCoded(t, app, fiber.MethodPost, path, body), fiber.StatusBadRequest, "invalid_body")
+	}
+	for _, body := range []string{"null", `{}`, `{"ticketId":null}`, `{"ticketId":"` + uuid.Nil.String() + `"}`} {
+		wantCode(t, body, callCoded(t, app, fiber.MethodPost, path, body), fiber.StatusBadRequest, "ticket_id_required")
+	}
+	for _, got := range []codedAnswer{
+		callCoded(t, app, fiber.MethodGet, "/v1/events/bad/certificates", ""),
+		callCoded(t, app, fiber.MethodPost, "/v1/events/bad/certificates/recompute", ""),
+	} {
+		wantCode(t, "event id", got, fiber.StatusBadRequest, "invalid_id")
+		if got.body["param"] != "eventId" {
+			t.Fatalf("param: %s", got.raw)
+		}
+	}
+	for _, action := range []string{"finalize", "recompute"} {
+		endpoint := "/v1/events/" + ev.ID.String() + "/certificates/" + action
+		wantCode(t, action+" member", callCoded(t, appAs(partialMember()), fiber.MethodPost, endpoint, ""), fiber.StatusForbidden, "")
+		wantCode(t, action, callCoded(t, app, fiber.MethodPost, endpoint, ""), fiber.StatusBadRequest, "attendance_rule_required")
+	}
+	other, err := events.Create(ctx, event.Event{Name: "Private", Location: "YTÜ", OwnerTeam: "ARTLAB", Status: event.StatusDraft})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := tickets.Create(ctx, ticket.Ticket{EventID: other.ID, TicketType: ticket.Guest, GuestEmail: "private@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignBody := `{"ticketId":"` + foreign.ID.String() + `"}`
+	wantCode(t, "member", callCoded(t, appAs(partialMember()), fiber.MethodPost, path, foreignBody), fiber.StatusForbidden, "")
+	wantCode(t, "unknown Ticket", callCoded(t, app, fiber.MethodPost, path, `{"ticketId":"`+uuid.NewString()+`"}`), fiber.StatusNotFound, "")
+	got = callCoded(t, app, fiber.MethodPost, path, foreignBody)
+	wantCode(t, "unusable Ticket", got, fiber.StatusBadRequest, "ticket_invalid")
+	if got.body["title"] != "Bad Request" || got.body["detail"] != "Bad Request" || len(got.body) != 6 ||
+		strings.Contains(got.raw, foreign.ID.String()) || strings.Contains(got.raw, other.ID.String()) || strings.Contains(got.raw, foreign.GuestEmail) {
+		t.Fatalf("unexpected Ticket details: %s", got.raw)
+	}
+	// Only an issuer learns that a valid Ticket already has a certificate.
+	body := `{"ticketId":"` + tk.ID.String() + `"}`
+	wantCode(t, "member", callCoded(t, appAs(partialMember()), fiber.MethodPost, path, body), fiber.StatusForbidden, "")
+	got = callCoded(t, app, fiber.MethodPost, path, body)
+	wantCode(t, "active certificate", got, fiber.StatusConflict, "")
+	if _, present := got.body["code"]; present {
+		t.Fatalf("expected a codeless conflict: %s", got.raw)
+	}
+}
+
+func TestCertificateV2RequestProblems(t *testing.T) {
+	t.Parallel()
+	store := certificate.NewMemoryStore()
+	svc := certificate.NewServiceWithOptions(store, ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(),
+		authz.NewAuthorizer(authz.DefaultPolicy()), nil, nil, certificate.Options{Templates: store, Jobs: store})
+	h := NewCertificateHandler(svc)
+	routes := []struct {
+		method, path string
+		handler      fiber.Handler
+	}{
+		{"GET", "/v1/events/:eventId/certificates/summary", h.Summary},
+		{"GET", "/v1/events/:eventId/certificates/attendance", h.Attendance},
+		{"POST", "/v1/events/:eventId/certificates/finalize", h.Finalize},
+		{"POST", "/v1/events/:eventId/certificates/rescan", h.Rescan},
+		{"GET", "/v1/events/:eventId/certificates/template", h.Resolve},
+		{"POST", "/v1/events/:eventId/certificates/preview", h.PreviewEvent},
+		{"GET", "/v1/events/:eventId/certificate-batches", h.ListBatches},
+		{"GET", "/v1/events/:eventId/certificate-template", h.EventTemplate},
+		{"POST", "/v1/events/:eventId/certificate-template", h.CreateEventTemplate},
+		{"POST", "/v1/events/:eventId/certificates/mail/resend", h.ResendEventMails},
+		{"GET", "/v1/certificate-batches/:id", h.GetBatch},
+		{"POST", "/v1/certificate-batches/:id/retry", h.RetryBatch},
+		{"GET", "/v1/certificate-templates/:id", h.GetTemplate},
+		{"PUT", "/v1/certificate-templates/:id", h.UpdateTemplate},
+		{"POST", "/v1/certificate-templates/:id/publish", h.PublishTemplate},
+		{"POST", "/v1/certificate-templates/:id/preview", h.PreviewTemplate},
+		{"GET", "/v1/certificate-assets/:id/info", h.AssetInfo},
+		{"GET", "/v1/certificate-assets/:id/preview", h.AssetPreview},
+		{"GET", "/v1/certificate-assets/:id/text", h.AssetText},
+		{"POST", "/v1/certificate-assets/:id/text-conversion", h.ConvertAssetText},
+		{"GET", "/v1/certificate-fonts/:id/file", h.FontFile},
+		{"DELETE", "/v1/certificate-fonts/:id", h.ArchiveFont},
+	}
+	app, anonymous := fiber.New(), fiber.New()
+	app.Use(func(c fiber.Ctx) error {
+		c.Locals(authn.LocalsIdentity, weblabLeader())
+		return c.Next()
+	})
+	for _, r := range routes {
+		app.Add([]string{r.method}, r.path, r.handler)
+		anonymous.Add([]string{r.method}, r.path, r.handler)
+	}
+	app.Post("/v1/certificate-templates", h.CreateTemplate)
+	for _, r := range routes {
+		param := "id"
+		if strings.Contains(r.path, ":eventId") {
+			param = "eventId"
+		}
+		path := strings.Replace(r.path, ":"+param, "bad", 1)
+		wantCode(t, path, callCoded(t, anonymous, r.method, path, "{"), fiber.StatusUnauthorized, "")
+		got := callCoded(t, app, r.method, path, "{")
+		wantCode(t, path, got, fiber.StatusBadRequest, "invalid_id")
+		if got.body["param"] != param || got.body["title"] != "Bad Request" || got.body["detail"] != "Bad Request" {
+			t.Fatalf("%s %s: %s", r.method, path, got.raw)
+		}
+	}
+	template := "/v1/certificate-templates/" + uuid.NewString()
+	for _, tc := range []struct{ method, path string }{
+		{"POST", "/v1/certificate-templates"},
+		{"PUT", template},
+		{"POST", template + "/preview"},
+		{"POST", "/v1/events/" + uuid.NewString() + "/certificates/mail/resend"},
+	} {
+		wantCode(t, tc.path, callCoded(t, app, tc.method, tc.path, "{"), fiber.StatusBadRequest, "invalid_body")
+	}
+	// A preview with no sample still reaches the template lookup.
+	wantCode(t, "empty preview", callCoded(t, app, fiber.MethodPost, template+"/preview", ""), fiber.StatusNotFound, "")
+}
+
 func TestCertificateHTTP_VerifyPDFAndCheckInIssue(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

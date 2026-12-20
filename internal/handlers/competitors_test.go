@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -41,6 +43,101 @@ func competitorApp(t *testing.T, ident authn.Identity, events event.Store, comps
 	app.Get("/v1/events/:eventId/competitors", h.ListByEvent)
 	app.Get("/v1/events/:eventId/competitors/winner", h.Winner)
 	return app
+}
+
+func TestCompetitorRequestProblems(t *testing.T) {
+	t.Parallel()
+	events := event.NewMemoryStore()
+	comps := competitor.NewMemoryStore(events)
+	app := competitorApp(t, weblabLeader(), events, comps)
+	anon := competitorApp(t, authn.Identity{}, events, comps)
+	for _, tc := range []struct{ method, path, param string }{
+		{"GET", "/v1/competitors/bad", "id"},
+		{"PUT", "/v1/competitors/bad", "id"},
+		{"DELETE", "/v1/competitors/bad", "id"},
+		{"POST", "/v1/competitors/bad/reinstate", "id"},
+		{"GET", "/v1/events/bad/competitors", "eventId"},
+		{"GET", "/v1/events/bad/competitors/winner", "eventId"},
+		{"GET", "/v1/competitors/user/bad", "userId"},
+		{"GET", "/v1/competitors/leaderboard/season/bad/team/WEBLAB", "seasonId"},
+	} {
+		wantCode(t, tc.path, callCoded(t, anon, tc.method, tc.path, "{"), fiber.StatusUnauthorized, "")
+		got := callCoded(t, app, tc.method, tc.path, "{")
+		wantCode(t, tc.path, got, fiber.StatusBadRequest, "invalid_id")
+		if got.body["param"] != tc.param || got.body["detail"] != "Bad Request" {
+			t.Fatalf("%s: %s", tc.path, got.raw)
+		}
+	}
+	const base = "/v1/competitors"
+	got := callCoded(t, app, fiber.MethodGet, base+"?lifecycle=private-value", "")
+	wantCode(t, "lifecycle", got, fiber.StatusBadRequest, "invalid_query")
+	if got.body["param"] != "lifecycle" || strings.Contains(got.raw, "private-value") {
+		t.Fatalf("lifecycle: %s", got.raw)
+	}
+	for _, body := range []string{"{", `{}`, `{"userId":"bad"}`, `{"userId":"` + uuid.NewString() + `"}`, `{"eventId":"` + uuid.NewString() + `"}`} {
+		wantCode(t, body, callCoded(t, app, fiber.MethodPost, base, body), fiber.StatusBadRequest, "invalid_body")
+	}
+	wantCode(t, "update", callCoded(t, app, fiber.MethodPut, base+"/"+uuid.NewString(), "{"), fiber.StatusBadRequest, "invalid_body")
+}
+
+// A store can refuse reinstatement without identifying an account state.
+type refusedReinstatement struct {
+	competitor.Store
+	err error
+}
+
+func (s refusedReinstatement) Reinstate(context.Context, uuid.UUID) error { return s.err }
+
+func TestCompetitorConflictProblems(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	events := event.NewMemoryStore()
+	comps := competitor.NewMemoryStore(events)
+	ev, err := events.Create(ctx, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leader := weblabLeader()
+	app := competitorApp(t, leader, events, comps)
+	member := competitorApp(t, partialMember(), events, comps)
+	register := func(userID uuid.UUID) competitor.Competitor {
+		t.Helper()
+		c, err := comps.Create(ctx, competitor.Competitor{UserID: userID, EventID: ev.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	first, other, own := register(uuid.New()), register(uuid.New()), register(leader.ID)
+	const base = "/v1/competitors"
+	body := `{"userId":"` + other.UserID.String() + `","eventId":"` + ev.ID.String() + `"}`
+	wantCode(t, "member", callCoded(t, member, fiber.MethodPost, base, body), fiber.StatusForbidden, "")
+	wantCode(t, "create", callCoded(t, app, fiber.MethodPost, base, body), fiber.StatusConflict, "competitor_exists")
+	wantCode(t, "update", callCoded(t, app, fiber.MethodPut, base+"/"+first.ID.String(), body), fiber.StatusConflict, "competitor_exists")
+	wantCode(t, "own score", callCoded(t, app, fiber.MethodPut, base+"/"+own.ID.String(), `{"userId":"`+other.UserID.String()+`","score":1}`), fiber.StatusForbidden, "own_competitor")
+	if err := comps.Withdraw(ctx, other.ID, &leader.ID); err != nil {
+		t.Fatal(err)
+	}
+	path := base + "/" + other.ID.String() + "/reinstate"
+	for _, tc := range []struct {
+		err  error
+		code string
+	}{
+		{competitor.ErrAccountNotActive, "account_not_active"},
+		{competitor.ErrConflict, ""},
+	} {
+		refused := competitorApp(t, leader, events, refusedReinstatement{comps, fmt.Errorf("private-value: %w", tc.err)})
+		got := callCoded(t, refused, fiber.MethodPost, path, "")
+		wantCode(t, "reinstate", got, fiber.StatusConflict, tc.code)
+		if got.body["title"] != "Conflict" || got.body["detail"] != "Conflict" || strings.Contains(got.raw, "private-value") {
+			t.Fatalf("conflict: %s", got.raw)
+		}
+	}
+	if err := events.Archive(ctx, ev.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "archive hidden from member", callCoded(t, member, fiber.MethodPost, path, ""), fiber.StatusForbidden, "")
+	wantCode(t, "archived", callCoded(t, app, fiber.MethodPost, path, ""), fiber.StatusConflict, "event_archived")
 }
 
 func TestCompetitorSelfRegisterAndPublicReadHTTP(t *testing.T) {

@@ -357,11 +357,29 @@ func TestManualIssueAndAuthz(t *testing.T) {
 	if _, err := certs.Issue(ctx, leader, empty.ID, otherTk.ID); !errors.Is(err, certificate.ErrForbidden) {
 		t.Fatalf("leader empty owner %v", err)
 	}
+	if _, err := certs.Issue(ctx, leader, ev.ID, otherTk.ID); !errors.Is(err, certificate.ErrInvalid) || problemCode(err) != "ticket_invalid" {
+		t.Fatalf("invalid Ticket on immediate issue: %v", err)
+	}
+	if _, err := certs.QueueManual(ctx, leader, ev.ID, otherTk.ID, ""); !errors.Is(err, certificate.ErrInvalid) || problemCode(err) != "ticket_invalid" {
+		t.Fatalf("invalid Ticket on queued issue: %v", err)
+	}
 	yk := authz.Principal{ID: "yk", Groups: []string{"/UYELER/YK"}}
 	if _, err := certs.Issue(ctx, yk, empty.ID, otherTk.ID); err != nil {
 		t.Fatalf("yk empty owner %v", err)
 	}
 	_ = tickets
+}
+
+func TestFinalizeRequiresAttendanceRule(t *testing.T) {
+	t.Parallel()
+	f := newAttendanceFixture(t, certificate.RuleNone)
+	_, err := f.svc.Finalize(t.Context(), f.leader, f.ev.ID)
+	if !errors.Is(err, certificate.ErrInvalid) || problemCode(err) != "attendance_rule_required" {
+		t.Fatalf("rule none: %v", err)
+	}
+	if batches, err := f.svc.ListBatches(t.Context(), f.leader, f.ev.ID); err != nil || len(batches) != 0 {
+		t.Fatalf("batches after refusal: %+v %v", batches, err)
+	}
 }
 
 func TestRecomputeEventIssuesEligible(t *testing.T) {

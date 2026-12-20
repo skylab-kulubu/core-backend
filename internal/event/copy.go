@@ -251,7 +251,7 @@ func earliest(a, b *time.Time) *time.Time {
 func (s *service) Copy(ctx context.Context, p authz.Principal, sourceID uuid.UUID, in CopyInput) (Copied, bool, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if in.ID == uuid.Nil || in.Name == "" || in.StartDate == nil {
-		return Copied{}, false, ErrInvalid
+		return Copied{}, false, &InvalidError{Code: "copy_fields_required"}
 	}
 	source, err := s.visible(ctx, &p, sourceID)
 	if err != nil {

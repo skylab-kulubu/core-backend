@@ -20,12 +20,18 @@ func NewCertificateHandler(svc certificate.Service) *CertificateHandler {
 	return &CertificateHandler{svc: svc}
 }
 
+// Only the caller helpers report these path errors. A service refusal
+// keeps its own code, even on a route with the same parameter.
+var (
+	errCertBadEventID = errors.New("certificate: malformed eventId")
+	errCertBadID      = errors.New("certificate: malformed id")
+)
+
 func certError(c fiber.Ctx, err error) error {
 	if handled, problemErr := linkProblem(c, err); handled {
 		return problemErr
 	}
-	// A template's layout, asset or rendering refused, with what to change
-	// (docs/certificate-template-errors.md).
+	// Caller-correctable issuance and template problems.
 	var refused *certificate.InvalidError
 	var unavailable *certificate.UnavailableError
 	var eventTemplateExists *certificate.EventTemplateExistsError
@@ -45,6 +51,10 @@ func certError(c fiber.Ctx, err error) error {
 			fiber.Map{"templateId": eventTemplateExists.TemplateID})
 	case errors.Is(err, fiber.ErrUnauthorized):
 		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
+	case errors.Is(err, errCertBadEventID):
+		return badID(c, "eventId")
+	case errors.Is(err, errCertBadID):
+		return badID(c, "id")
 	case errors.Is(err, certificate.ErrForbidden):
 		return problem(c, fiber.StatusForbidden, "Forbidden")
 	case errors.Is(err, certificate.ErrNotFound):
@@ -205,7 +215,7 @@ func (h *CertificateHandler) ListByEvent(c fiber.Ctx) error {
 	}
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "eventId")
 	}
 	listed, err := h.svc.ListByEvent(c.Context(), p, eventID)
 	if err != nil {
@@ -234,7 +244,7 @@ type issueBody struct {
 //	@Param			eventId	path		string					true	"Etkinlik kimliği"	format(uuid)
 //	@Param			body	body		CertificateIssueRequest	true	"Bilet ve gerekirse gerekçe"
 //	@Success		202	{object}	certificate.Batch
-//	@Failure		400	{object}	openapi.Problem	"eventId, gövde ya da ticketId geçersiz, bilet başka etkinliğin, gerekçe eksik (justification_required) ya da uzun (justification_too_long)"
+//	@Failure		400	{object}	openapi.Problem	"eventId (invalid_id) ya da gövde (invalid_body; bozuk ticketId dahil) geçersiz, ticketId yok (ticket_id_required), bilet bu istekte kullanılamaz, ör. başka etkinliğin (ticket_invalid), gerekçe eksik (justification_required) ya da uzun (justification_too_long)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik ya da etkin bilet yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
@@ -248,11 +258,14 @@ func (h *CertificateHandler) Issue(c fiber.Ctx) error {
 	}
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "eventId")
 	}
 	var body issueBody
-	if err := c.Bind().Body(&body); err != nil || body.TicketID == uuid.Nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	if body.TicketID == uuid.Nil {
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "ticket_id_required")
 	}
 	created, err := h.svc.QueueManual(c.Context(), p, eventID, body.TicketID, body.Justification)
 	if err != nil {
@@ -272,7 +285,7 @@ func (h *CertificateHandler) Issue(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			eventId	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Success		202	{object}	certificate.Batch
-//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz ya da etkinliğin sertifika kuralı none"
+//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz (invalid_id) ya da etkinliğin sertifika kuralı none (attendance_rule_required)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
@@ -287,7 +300,7 @@ func (h *CertificateHandler) Recompute(c fiber.Ctx) error {
 	}
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "eventId")
 	}
 	issued, err := h.svc.Finalize(c.Context(), p, eventID)
 	if err != nil {

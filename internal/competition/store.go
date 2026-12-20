@@ -34,6 +34,29 @@ var (
 	ErrUnknownStage   = fmt.Errorf("%w: not a stage of this competition", ErrInvalid)
 )
 
+// InvalidReason identifies a correctable input error without carrying
+// submitted data. The API only exposes reasons it has a message for.
+type InvalidReason string
+
+func (r InvalidReason) Error() string { return "competition: invalid: " + string(r) }
+func (r InvalidReason) Unwrap() error { return ErrInvalid }
+
+const (
+	ErrNameRequired          InvalidReason = "name_required"
+	ErrNameTooLong           InvalidReason = "name_too_long"
+	ErrDescriptionTooLong    InvalidReason = "description_too_long"
+	ErrReasonTooLong         InvalidReason = "reason_too_long"
+	ErrTeamModeUnavailable   InvalidReason = "team_mode_unavailable"
+	ErrEntrantModeInvalid    InvalidReason = "entrant_mode_invalid"
+	ErrTicketListEmpty       InvalidReason = "ticket_list_empty"
+	ErrTooManyTickets        InvalidReason = "too_many_tickets"
+	ErrTicketIDRequired      InvalidReason = "ticket_id_required"
+	ErrDuplicateTicket       InvalidReason = "duplicate_ticket"
+	ErrTicketInvalid         InvalidReason = "ticket_invalid"
+	ErrStageNotManual        InvalidReason = "stage_not_manual"
+	ErrCandidateQueryTooLong InvalidReason = "candidate_query_too_long"
+)
+
 // ScoreChangedError is ErrScoreChanged with the live score the write did
 // not expect (nil when there is none).
 type ScoreChangedError struct {

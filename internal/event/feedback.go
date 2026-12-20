@@ -335,7 +335,7 @@ type SessionFeedback struct {
 
 func (f SessionFeedback) apply(sess, existing Session) (Session, error) {
 	if f.AutoSend.Null {
-		return Session{}, ErrInvalid
+		return Session{}, &InvalidError{Code: "field_not_nullable", Fields: map[string]any{"field": "feedbackAutoSend"}}
 	}
 	sess.FeedbackFormURL = strings.TrimSpace(f.FormURL.Or(existing.FeedbackFormURL))
 	sess.FeedbackFormAlias = strings.TrimSpace(f.FormAlias.Or(existing.FeedbackFormAlias))

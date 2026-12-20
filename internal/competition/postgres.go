@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -83,7 +82,7 @@ func writeErr(err error) error {
 		case pg.ConstraintName == "competition_entrant_members_ticket_key":
 			return ErrTicketTaken
 		case pg.ConstraintName == "competition_entrant_member_same_event":
-			return fmt.Errorf("%w: every ticket must be a ticket of the competition's event", ErrInvalid)
+			return ErrTicketInvalid
 		case pg.Code == "23505":
 			// Another write of the same live score got in first.
 			return ErrConflict
