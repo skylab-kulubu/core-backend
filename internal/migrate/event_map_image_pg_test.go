@@ -99,6 +99,7 @@ func TestEventMapImageMigration(t *testing.T) {
 // run; applying again brings it back.
 func undoEventMapImage(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
+	undoProblemReportImages(t, pool)
 	undoNewsMedia(t, pool)
 	undoTeamTasks(t, pool)
 	undoEventTicketImages(t, pool)
