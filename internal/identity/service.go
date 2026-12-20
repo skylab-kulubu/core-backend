@@ -350,6 +350,8 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 	if s.codes == nil {
 		s.codes = teamcode.NewMemoryLedger()
 	}
+	// The problem report app register names owner codes, too.
+	s.codes = registerLedger{s.codes}
 	if s.privilegedRoots == nil {
 		s.privilegedRoots = authz.DefaultPrivilegedRoots()
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 )
 
 func TestProblemReportOwner(t *testing.T) {
@@ -140,5 +141,29 @@ func TestProblemReportAppsOwns(t *testing.T) {
 	var off *ProblemReportApps
 	if owner, err := off.owns(ctx, g); owner || err != nil {
 		t.Fatal("disabled register owns an app")
+	}
+}
+
+// The register's owner codes are named as in use under the Team code lock,
+// compared without case and blanks, beside core's own records.
+func TestProblemReportCodesInUse(t *testing.T) {
+	ledger := teamcode.NewMemoryLedger()
+	ledger.HoldAs(teamcode.RecordCertificate, "mobilab")
+	err := registerLedger{ledger}.Locked(t.Context(), func(ctx context.Context, records teamcode.Records) error {
+		for code, want := range map[string][]string{
+			"MOBILAB":   {teamcode.RecordCertificate, RecordProblemReportApp},
+			" mobilab ": {teamcode.RecordCertificate, RecordProblemReportApp},
+			"WEBLAB":    nil,
+			"MOBILAB2":  nil,
+		} {
+			got, err := records.References(ctx, code)
+			if err != nil || !slices.Equal(got, want) {
+				t.Errorf("%q: %v, %v", code, got, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

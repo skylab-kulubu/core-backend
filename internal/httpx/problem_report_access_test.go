@@ -31,11 +31,20 @@ func TestProblemReportAccessGeneralGroupWrites(t *testing.T) {
 		t.Fatal("an ordinary update set the report access or dropped another attribute")
 	}
 	e.setAttribute(mobileLab, accessAttr, "members")
-	for _, body := range []string{`{"attributes":{}}`, `{"attributes":{"team_problem_report_access":"leaders"}}`, `{"name":"MOBILE","attributes":{}}`} {
+	for _, body := range []string{`{"attributes":{}}`, `{"attributes":{"team_problem_report_access":"leaders"}}`} {
 		patch(body)
 		if e.attribute(mobileLab, accessAttr) != "members" {
 			t.Fatalf("lost the setting on %s", body)
 		}
+	}
+	// The register names the owner's code, so its rename is refused. A
+	// rename that carries attributes keeps a stored choice elsewhere too.
+	wantStatus(t, "owner rename", e.send(e.token("yk"), fiber.MethodPatch, e.group(mobileLab), `{"name":"MOBILE","attributes":{}}`), fiber.StatusConflict, "code_in_use")
+	front := "/UYELER/ARGE/WEBLAB/FRONT"
+	e.setAttribute(front, accessAttr, "members")
+	wantStatus(t, "rename", e.send(e.token("yk"), fiber.MethodPatch, e.group(front), `{"name":"FRONTX","attributes":{}}`), fiber.StatusOK, "")
+	if e.attribute(mobileLab, accessAttr) != "members" || e.attribute(front, accessAttr) != "members" {
+		t.Fatal("lost the setting on a rename")
 	}
 	created := e.send(e.token("yk"), fiber.MethodPost, "/v1/groups", `{"parentId":"`+e.ids["/UYELER/ARGE"]+`","name":"MOBILE2","attributes":{"team_problem_report_access":"members"}}`)
 	wantStatus(t, "ordinary create", created, fiber.StatusCreated, "")

@@ -5,7 +5,10 @@ no report routes. Core validates the embedded
 [app register](../config/problem-report-apps.json) at startup in both modes.
 It resolves the configured team in the current directory on submission.
 For `skyapp` this is `/UYELER/ARGE/MOBILAB`. Core reads that one Group by
-its path, never the realm's whole Group tree.
+its path, never the realm's whole Group tree. While the register names a
+team, renaming or deleting it is refused with `409 code_in_use` and
+`records` `problem_report_app`. Moving the team out of that path is not
+refused: new reports then return `503` until the register changes.
 
 All routes use the signed-in person's bearer token. A service account
 gets `403`. The reporter on submission and the owner of the `/me` list
