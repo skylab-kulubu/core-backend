@@ -19204,7 +19204,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde geçersiz, userId ya da eventId yok, etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                        "description": "Gövde geçersiz ya da userId veya eventId yok (invalid_body), etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
                     },
                     "401": {
                         "content": {
@@ -19244,7 +19244,7 @@
                                 }
                             }
                         },
-                        "description": "Kişi bu etkinlikte zaten yarışmacı"
+                        "description": "Kişi bu etkinlikte zaten yarışmacı, geri çekilmiş kaydı dahil (competitor_exists) ya da kişinin etkin hesabı yok (account_not_active)"
                     },
                     "413": {
                         "content": {
@@ -19787,7 +19787,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da gövde geçersiz"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz"
                     },
                     "401": {
                         "content": {
@@ -19827,7 +19827,7 @@
                                 }
                             }
                         },
-                        "description": "Kişi hedef etkinlikte zaten yarışmacı, hedef etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                        "description": "Kişi hedef etkinlikte zaten yarışmacı (competitor_exists), kaydın kişisinin etkin hesabı yok; silinmekte olan kişinin kaydına puan yazmak dahil (account_not_active), hedef etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
                     },
                     "413": {
                         "content": {
@@ -19926,7 +19926,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik arşivde, yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled); kaydın kişisi yok"
+                        "description": "Etkinlik arşivde (event_archived), yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled); kişinin etkin hesabı yok (account_not_active); kaydın kişisi yok (kodsuz)"
                     },
                     "413": {
                         "content": {

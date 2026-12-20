@@ -180,7 +180,7 @@ ID when omitted.
 | Status | `code` | Meaning |
 |---|---|---|
 | 409 | `competitor_exists` | The person already has an entry in the target Event, including a withdrawn entry. |
-| 409 | `account_not_active` | Creation, update or reinstatement was refused because the referenced account is inactive. |
+| 409 | `account_not_active` | Creation, update or reinstatement was refused because no active account has the entry's `userId`: it never existed, its deletion is pending, or it was deleted. An update of a pending deletion's entry is refused even when only the score changes. |
 | 409 | `event_archived` | The Event must be restored before reinstating a Competitor. |
 
 Reinstating an entry without a user link still returns 409 without a

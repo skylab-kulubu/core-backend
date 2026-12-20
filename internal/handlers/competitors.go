@@ -104,7 +104,7 @@ func (h *CompetitorHandler) List(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Geri alma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Kayıt ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409	{object}	openapi.Problem	"Etkinlik arşivde, yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled); kaydın kişisi yok"
+//	@Failure		409	{object}	openapi.Problem	"Etkinlik arşivde (event_archived), yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled); kişinin etkin hesabı yok (account_not_active); kaydın kişisi yok (kodsuz)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitors/{id}/reinstate [post]
 func (h *CompetitorHandler) Reinstate(c fiber.Ctx) error {
@@ -165,11 +165,11 @@ func (h *CompetitorHandler) Get(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			body	body		CompetitorRequest	true	"Kişi, etkinlik, puan ve kazanma"
 //	@Success		201		{object}	competitor.Competitor
-//	@Failure		400		{object}	openapi.Problem	"Gövde geçersiz, userId ya da eventId yok, etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Failure		400		{object}	openapi.Problem	"Gövde geçersiz ya da userId veya eventId yok (invalid_body), etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Başkasını ekleme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Kişi bu etkinlikte zaten yarışmacı"
+//	@Failure		409		{object}	openapi.Problem	"Kişi bu etkinlikte zaten yarışmacı, geri çekilmiş kaydı dahil (competitor_exists) ya da kişinin etkin hesabı yok (account_not_active)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitors [post]
 func (h *CompetitorHandler) Create(c fiber.Ctx) error {
@@ -202,11 +202,11 @@ func (h *CompetitorHandler) Create(c fiber.Ctx) error {
 //	@Param			id		path		string				true	"Yarışmacı kaydı"	format(uuid)
 //	@Param			body	body		CompetitorRequest	true	"Kişi, etkinlik, puan ve kazanma"
 //	@Success		200		{object}	competitor.Competitor
-//	@Failure		400		{object}	openapi.Problem	"id ya da gövde geçersiz"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Düzenleme yetkisi yok ya da kişinin kendi sonucu (own_competitor)"
 //	@Failure		404		{object}	openapi.Problem	"Kayıt ya da etkinlik yok, ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Kişi hedef etkinlikte zaten yarışmacı, hedef etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
+//	@Failure		409		{object}	openapi.Problem	"Kişi hedef etkinlikte zaten yarışmacı (competitor_exists), kaydın kişisinin etkin hesabı yok; silinmekte olan kişinin kaydına puan yazmak dahil (account_not_active), hedef etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitors/{id} [put]
 func (h *CompetitorHandler) Update(c fiber.Ctx) error {
