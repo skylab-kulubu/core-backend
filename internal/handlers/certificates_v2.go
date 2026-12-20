@@ -63,7 +63,7 @@ func (h *CertificateHandler) ShortPublicPage(c fiber.Ctx) error { return h.Publi
 //	@Produce		json
 //	@Param			eventId	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Success		200	{object}	certificate.EventSummary
-//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifika çalışma alanını okuyamaz"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
@@ -91,7 +91,7 @@ func (h *CertificateHandler) Summary(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			eventId	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Success		200	{object}	certificate.AttendanceList
-//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifika çalışma alanını okuyamaz"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi göremiyor (taslak)"
@@ -119,7 +119,7 @@ func (h *CertificateHandler) Attendance(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			eventId	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Success		202	{object}	certificate.Batch
-//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz ya da etkinliğin sertifika kuralı none"
+//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz (invalid_id) ya da etkinliğin sertifika kuralı none (attendance_rule_required)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
@@ -152,7 +152,7 @@ func (h *CertificateHandler) Finalize(c fiber.Ctx) error {
 //	@Param			eventId	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Success		200	{object}	certificate.RescanResult	"Kuyruğa yazılacak kimse yok (queued 0)"
 //	@Success		202	{object}	certificate.RescanResult	"Toplu iş açıldı"
-//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
@@ -186,7 +186,7 @@ func (h *CertificateHandler) Rescan(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			eventId	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Success		200	{object}	certificate.ResolvedTemplate
-//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin şablonlarını okuyamaz"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok, kişi taslağı göremiyor ya da bağlı yayımlanmış şablon yok"
@@ -244,7 +244,7 @@ func (h *CertificateHandler) PreviewEvent(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			eventId	path	string	true	"Etkinlik"	format(uuid)
 //	@Success		200	{array}	certificate.Batch
-//	@Failure		400	{object}	openapi.Problem	"eventId uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"eventId uuid değil (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikalarını okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi göremiyor (taslak)"
@@ -272,7 +272,7 @@ func (h *CertificateHandler) ListBatches(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			id	path	string	true	"Parti"	format(uuid)
 //	@Success		200	{object}	certificate.Batch
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikalarını okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Parti yok ya da etkinliğini kişi göremiyor"
@@ -304,7 +304,7 @@ func (h *CertificateHandler) GetBatch(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			id	path	string	true	"Parti"	format(uuid)
 //	@Success		202	{object}	certificate.Batch
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Partiyi okuma ya da etkinlikte sertifika verme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Parti yok ya da etkinliğini kişi göremiyor"
@@ -365,7 +365,7 @@ func (h *CertificateHandler) Reissue(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			eventId	query	string	false	"Yalnız bu etkinliğin Etkinlik şablonu"	format(uuid)
 //	@Success		200	{array}	certificate.Template
-//	@Failure		400	{object}	openapi.Problem	"eventId uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"eventId uuid değil (invalid_query; param)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"eventId'deki etkinliğin şablonlarını okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"eventId'deki etkinlik yok ya da kişi göremiyor"
@@ -405,7 +405,7 @@ func (h *CertificateHandler) ListTemplates(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			eventId	path	string	true	"Etkinlik"	format(uuid)
 //	@Success		200	{object}	certificate.EventTemplateState
-//	@Failure		400	{object}	openapi.Problem	"eventId uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"eventId uuid değil (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifika şablonlarını okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da kişi göremiyor (taslak)"
@@ -471,7 +471,7 @@ func (h *CertificateHandler) CreateEventTemplate(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			id	path	string	true	"Şablon"	format(uuid)
 //	@Success		200	{object}	certificate.Template
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Şablonu okuma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"

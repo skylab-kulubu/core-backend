@@ -134,7 +134,7 @@ func (h *CertificateHandler) FontFile(c fiber.Ctx) error {
 //	@Security		keycloak
 //	@Param			id	path	string	true	"Yazı tipi"	format(uuid)
 //	@Success		204	"Yazı tipi arşivlendi"
-//	@Failure		400	{object}	openapi.Problem	"id uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Yazı tipini kullanabiliyor ama yönetemiyor"
 //	@Failure		404	{object}	openapi.Problem	"Yazı tipi yok ya da kişi kullanamıyor"

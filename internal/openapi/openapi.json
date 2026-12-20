@@ -15224,7 +15224,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "id uuid değil (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -15313,7 +15313,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "id uuid değil (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -15611,7 +15611,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "id uuid değil (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -16053,7 +16053,7 @@
                                 }
                             }
                         },
-                        "description": "eventId uuid değil"
+                        "description": "eventId uuid değil (invalid_query; param)"
                     },
                     "401": {
                         "content": {
@@ -16239,7 +16239,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "id uuid değil (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -22880,7 +22880,7 @@
                                 }
                             }
                         },
-                        "description": "eventId uuid değil"
+                        "description": "eventId uuid değil (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -22969,7 +22969,7 @@
                                 }
                             }
                         },
-                        "description": "eventId uuid değil"
+                        "description": "eventId uuid değil (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -23269,7 +23269,7 @@
                                 }
                             }
                         },
-                        "description": "eventId geçersiz"
+                        "description": "eventId geçersiz (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -23348,7 +23348,7 @@
                                 }
                             }
                         },
-                        "description": "eventId geçersiz ya da etkinliğin sertifika kuralı none"
+                        "description": "eventId geçersiz (invalid_id) ya da etkinliğin sertifika kuralı none (attendance_rule_required)"
                     },
                     "401": {
                         "content": {
@@ -23908,7 +23908,7 @@
                                 }
                             }
                         },
-                        "description": "eventId geçersiz"
+                        "description": "eventId geçersiz (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -24017,7 +24017,7 @@
                                 }
                             }
                         },
-                        "description": "eventId geçersiz"
+                        "description": "eventId geçersiz (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -24096,7 +24096,7 @@
                                 }
                             }
                         },
-                        "description": "eventId geçersiz"
+                        "description": "eventId geçersiz (invalid_id)"
                     },
                     "401": {
                         "content": {
