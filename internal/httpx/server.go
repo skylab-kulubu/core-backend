@@ -3,6 +3,7 @@ package httpx
 import (
 	"context"
 	"log"
+	"reflect"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -264,6 +265,9 @@ type Deps struct {
 	// ProblemReportTeams shares the same switch. It also supplies the
 	// panel's two problemReport keys in the capabilities answer.
 	ProblemReportTeams handlers.ProblemReportTeams
+	// ProblemReportImages is provided only when reports can accept private
+	// screenshots and the record-scoped reader is ready.
+	ProblemReportImages handlers.ProblemReportImages
 
 	// Consents keeps contact consents (docs/contact-consents.md). Nil or
 	// off (CONTACT_CONSENT_KEY unset) answers its routes 503 and records
@@ -352,6 +356,28 @@ type Deps struct {
 	// /v1/openapi.json names it in the OAuth addresses. Empty leaves the
 	// production realm the document was built with.
 	OpenAPIIssuer string
+}
+
+// A nil concrete service can still be carried by a non-nil interface.
+// Enable upload, submission and reading together or leave all three off.
+func problemReportUploads(deps Deps) handlers.ProblemReportUploads {
+	uploads, ok := deps.Media.(handlers.ProblemReportUploads)
+	if !ok || deps.ProblemReports == nil || deps.ProblemReportImages == nil {
+		return nil
+	}
+	for _, dep := range []any{uploads, deps.ProblemReportImages} {
+		value := reflect.ValueOf(dep)
+		switch value.Kind() {
+		case reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer, reflect.Slice:
+			if value.IsNil() {
+				return nil
+			}
+		}
+	}
+	if !deps.ProblemReports.ImagesEnabled() || !deps.ProblemReportImages.ImagesEnabled() || !uploads.ProblemReportImagesEnabled() {
+		return nil
+	}
+	return uploads
 }
 
 func New(deps Deps) *fiber.App {
@@ -642,6 +668,13 @@ func New(deps Deps) *fiber.App {
 	// the permission (docs/media-lifecycle.md). The budget follows the
 	// opener's address, like the public certificate routes.
 	app.Get("/v1/media/:id/content", perClientLimit(trustedProxies), mediaH.Content)
+	reportUploads := problemReportUploads(deps)
+	if reportUploads != nil {
+		// Remove the query before even a failed bearer or account check.
+		app.Use("/v1/problem-reports/:reportId/images", handlers.ProtectProblemReportImages)
+		app.Use("/v1/problem-reports/images/:mediaId/status", handlers.ProtectProblemReportImages)
+		mediaH.EnableProblemReportImages()
+	}
 	app.Use(middlewares.Bearer(parseToken))
 	app.Use(middlewares.AccountAccessGate(deps.AccountAccessGate, deps.AccountAccessMetrics))
 	// The routes another service calls with an application permission: a
@@ -739,6 +772,13 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/problem-reports", noStore, body256K, reports.Create)
 		// Keep the personal list ahead of /:id.
 		app.Get("/v1/problem-reports/me", noStore, reports.Mine)
+		if reportUploads != nil {
+			reports.EnableImages()
+			images := handlers.NewProblemReportImageHandler(deps.ProblemReportImages, reportUploads, trustedProxies)
+			app.Get("/v1/problem-reports/images/:mediaId/status", images.Status)
+			app.Post("/v1/problem-reports/:reportId/images/links", body16K, images.Links)
+			app.Get("/v1/problem-reports/:reportId/images/:mediaId/content", images.Content)
+		}
 		if deps.ProblemReportTeams != nil {
 			app.Get("/v1/problem-reports", noStore, reports.List)
 			app.Get("/v1/problem-reports/:id", noStore, reports.Detail)

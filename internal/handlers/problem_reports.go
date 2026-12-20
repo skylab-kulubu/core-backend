@@ -27,6 +27,7 @@ type ProblemReportTeams interface {
 type ProblemReportHandler struct {
 	reports *problemreport.Service
 	teams   ProblemReportTeams
+	images  bool
 }
 
 func NewProblemReportHandler(reports *problemreport.Service, teams ProblemReportTeams) *ProblemReportHandler {
@@ -50,6 +51,9 @@ func readProblemReportJSON(c fiber.Ctx, in any) bool {
 	mediaType, _, err := mime.ParseMediaType(c.Get(fiber.HeaderContentType))
 	return err == nil && mediaType == fiber.MIMEApplicationJSON && json.Unmarshal(requestBody(c), in) == nil
 }
+
+// EnableImages is called only when the image reader is also mounted.
+func (h *ProblemReportHandler) EnableImages() { h.images = true }
 
 // A submission returns only a receipt. A retry can already have an answer.
 type problemReportReceipt struct {
@@ -124,6 +128,9 @@ func (h *ProblemReportHandler) Create(c fiber.Ctx) error {
 	var in problemreport.Input
 	if !readProblemReportJSON(c, &in) {
 		return problemReportError(c, &problemreport.InvalidError{Fields: []string{"body"}})
+	}
+	if len(in.MediaIDs) != 0 && !h.images {
+		return problemReportError(c, &problemreport.InvalidError{Fields: []string{"mediaIds"}})
 	}
 	r, err := h.reports.Create(c.Context(), p, in, c.Get("Idempotency-Key"))
 	if err != nil {

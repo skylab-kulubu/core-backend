@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -15,8 +16,9 @@ import (
 )
 
 type MediaHandler struct {
-	svc            media.Service
-	trustedProxies clientip.Ranges
+	svc                 media.Service
+	trustedProxies      clientip.Ranges
+	problemReportImages bool
 	// logf is nil: the default logger with the request's ids
 	// (privateLogf); a test reads what would be logged.
 	logf func(format string, args ...any)
@@ -25,6 +27,8 @@ type MediaHandler struct {
 func NewMediaHandler(svc media.Service) *MediaHandler {
 	return &MediaHandler{svc: svc}
 }
+
+func (h *MediaHandler) EnableProblemReportImages() { h.problemReportImages = true }
 
 // mediaBusyRetrySeconds is the Retry-After of media_busy.
 const mediaBusyRetrySeconds = 5
@@ -177,6 +181,19 @@ func (h *MediaHandler) Upload(c fiber.Ctx) error {
 	if err != nil || header == nil {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	}
+	purpose, app, valid := uploadPurpose(c)
+	if !valid {
+		return badBody(c)
+	}
+	if purpose == media.PurposeProblemReportImage {
+		c.Set(fiber.HeaderCacheControl, "no-store")
+		if !h.problemReportImages {
+			return mediaError(c, media.ErrPrivateMediaDisabled)
+		}
+		if p.ServiceAccount || p.Product != "" {
+			return mediaError(c, media.ErrForbidden)
+		}
+	}
 	f, err := header.Open()
 	if err != nil {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
@@ -187,9 +204,10 @@ func (h *MediaHandler) Upload(c fiber.Ctx) error {
 		return err
 	}
 	var created media.Media
-	if purpose := formPurpose(c); purpose != "" {
+	if purpose != "" {
 		created, err = h.svc.UploadForPurpose(c.Context(), p, purpose, media.UploadedFile{
 			Name: header.Filename, ContentType: header.Header.Get("Content-Type"), Data: data,
+			ProblemReportApp: app,
 		})
 	} else {
 		// Without a purpose the Media is legacy, under the rules Media
@@ -202,14 +220,47 @@ func (h *MediaHandler) Upload(c fiber.Ctx) error {
 	return c.Status(fiber.StatusCreated).JSON(created)
 }
 
-// formPurpose is the upload's purpose field. It is read from the multipart
-// body only: a purpose in the query string is ignored.
-func formPurpose(c fiber.Ctx) string {
-	form, err := c.MultipartForm()
-	if err != nil || form == nil || len(form.Value["purpose"]) == 0 {
-		return ""
+// Both purpose and app come from the multipart body. A screenshot must
+// never fall back to a public purpose through a second purpose field.
+func uploadPurpose(c fiber.Ctx) (string, string, bool) {
+	// A query cannot select a purpose. If a caller put the private purpose
+	// there by mistake, refuse it instead of storing a public legacy file.
+	for key, value := range c.Request().URI().QueryArgs().All() {
+		if strings.EqualFold(strings.TrimSpace(string(key)), "purpose") && strings.EqualFold(strings.TrimSpace(string(value)), media.PurposeProblemReportImage) {
+			return "", "", false
+		}
 	}
-	return form.Value["purpose"][0]
+	form, err := c.MultipartForm()
+	if err != nil || form == nil {
+		return "", "", false
+	}
+	for key := range form.File {
+		if strings.EqualFold(strings.TrimSpace(key), "purpose") || strings.EqualFold(strings.TrimSpace(key), "app") {
+			return "", "", false
+		}
+	}
+	for key := range form.Value {
+		if (strings.EqualFold(strings.TrimSpace(key), "purpose") && key != "purpose") || (strings.EqualFold(strings.TrimSpace(key), "app") && key != "app") {
+			return "", "", false
+		}
+	}
+	purposes, apps := form.Value["purpose"], form.Value["app"]
+	for _, purpose := range purposes {
+		if strings.EqualFold(strings.TrimSpace(purpose), media.PurposeProblemReportImage) {
+			if purpose != media.PurposeProblemReportImage || len(purposes) != 1 || len(apps) != 1 ||
+				apps[0] == "" || strings.TrimSpace(apps[0]) != apps[0] {
+				return "", "", false
+			}
+			return purpose, apps[0], true
+		}
+	}
+	if len(apps) != 0 {
+		return "", "", false
+	}
+	if len(purposes) == 0 {
+		return "", "", true
+	}
+	return purposes[0], "", true
 }
 
 // Get is GET /v1/media/{id}: a Media's metadata.
