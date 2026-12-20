@@ -60,6 +60,10 @@ func TestCertificateAssetTextHTTP(t *testing.T) {
 		return resp.StatusCode, out
 	}
 	base := "/v1/certificate-assets/" + pdf.ID.String()
+	if status, problem := call(fiber.MethodGet, base+"/text?template=private-value", ""); status != fiber.StatusBadRequest ||
+		problem["code"] != "invalid_query" || problem["param"] != "template" || problem["detail"] != "Bad Request" {
+		t.Fatalf("malformed template: %d %v", status, problem)
+	}
 	if status, problem := call(fiber.MethodGet, base+"/text", ""); status != fiber.StatusServiceUnavailable || problem["code"] != certificate.CodePDFToolsUnavailable {
 		t.Fatalf("text without pdf-tools: %d %v", status, problem)
 	}

@@ -104,7 +104,7 @@ func (h *CertificateHandler) AssetPreview(c fiber.Ctx) error {
 //	@Param			id	path	string	true	"PDF varlığın Media id'si"	format(uuid)
 //	@Param			template	query	string	false	"Düzenlenen şablon: yazı tipleri önce onun ekibinden"	format(uuid)
 //	@Success		200	{object}	certificate.AssetText
-//	@Failure		400	{object}	openapi.Problem	"id ya da template uuid değil; varlık PDF değil (asset_type_unsupported), boş (asset_empty), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); pdf-tools başka bir nedenle reddetti (render_failed)"
+//	@Failure		400	{object}	openapi.Problem	"id uuid değil (invalid_id) ya da template uuid değil (invalid_query; param); varlık PDF değil (asset_type_unsupported), boş (asset_empty), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); pdf-tools başka bir nedenle reddetti (render_failed)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"template'deki şablonu yazma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Varlık yok, sertifika varlığı değil ya da kişi düzenleyemiyor; template'deki şablon yok"
@@ -119,7 +119,7 @@ func (h *CertificateHandler) AssetText(c fiber.Ctx) error {
 	if raw := strings.TrimSpace(c.Query("template")); raw != "" {
 		parsed, err := uuid.Parse(raw)
 		if err != nil {
-			return certError(c, certificate.ErrInvalid)
+			return badQuery(c, "template")
 		}
 		templateID = &parsed
 	}

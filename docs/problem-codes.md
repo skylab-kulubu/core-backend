@@ -69,6 +69,9 @@ The fields that reject null with `field_not_nullable` are `ranked`,
 
 Creating or updating a Session with `feedbackAutoSend` set to null also
 returns `field_not_nullable` with `field` set to `feedbackAutoSend`.
+`POST /v1/sessions` returns `invalid_body` when the body cannot be decoded.
+`PUT /v1/sessions/{id}` does the same and uses `invalid_id` with `param`
+set to `id` for a malformed path.
 When creating an Event, a null or omitted `feedbackAutoSend` defaults to true.
 
 ## Event certificate rules and Session marks
@@ -142,6 +145,7 @@ path ID takes precedence over a malformed body.
 | 400 | `invalid_id` | `param` is `eventId` on the Event's certificate routes, including `/finalize`, `/recompute`, `/certificate-batches` and `/certificate-template`. |
 | 400 | `invalid_id` | `param` is `id` on routes for an individual batch, template, asset or font. |
 | 400 | `invalid_query` | On `GET /v1/certificate-templates`, a nonempty `eventId` must be a UUID. The response includes `param` set to `eventId`. |
+| 400 | `invalid_query` | On `GET /v1/certificate-fonts` and `GET /v1/certificate-assets/{id}/text`, a nonempty `template` must be a UUID. The response includes `param` set to `template`. |
 | 400 | `invalid_body` | The JSON for template creation, editing, preview or an Event mail retry cannot be decoded. A preview still accepts an omitted sample. |
 | 400 | `resend_scope_invalid` | On `POST /v1/events/{eventId}/certificates/mail/resend`, `scope` must be `failed` or `all`. |
 

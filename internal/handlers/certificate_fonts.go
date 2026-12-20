@@ -28,7 +28,7 @@ const fontCacheControl = "private, max-age=86400"
 //	@Param			team	query	string	false	"Ekip kodu"
 //	@Param			template	query	string	false	"Düzenlenen şablon"	format(uuid)
 //	@Success		200	{array}	certificate.Font
-//	@Failure		400	{object}	openapi.Problem	"template uuid değil"
+//	@Failure		400	{object}	openapi.Problem	"template uuid değil (invalid_query; param)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Ekibin ya da hiçbir yazı tipini kullanma yetkisi yok; template'deki şablonu yazma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"template'deki şablon yok ya da Etkinlik şablonunun etkinliğini kişi göremiyor"
@@ -43,7 +43,7 @@ func (h *CertificateHandler) ListFonts(c fiber.Ctx) error {
 	if raw := strings.TrimSpace(c.Query("template")); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
-			return certError(c, certificate.ErrInvalid)
+			return badQuery(c, "template")
 		}
 		templateID = &id
 	}

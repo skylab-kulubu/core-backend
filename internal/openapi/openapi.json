@@ -15024,7 +15024,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da template uuid değil; varlık PDF değil (asset_type_unsupported), boş (asset_empty), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); pdf-tools başka bir nedenle reddetti (render_failed)"
+                        "description": "id uuid değil (invalid_id) ya da template uuid değil (invalid_query; param); varlık PDF değil (asset_type_unsupported), boş (asset_empty), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); pdf-tools başka bir nedenle reddetti (render_failed)"
                     },
                     "401": {
                         "content": {
@@ -15422,7 +15422,7 @@
                                 }
                             }
                         },
-                        "description": "template uuid değil"
+                        "description": "template uuid değil (invalid_query; param)"
                     },
                     "401": {
                         "content": {
@@ -40781,7 +40781,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde okunamadı ya da alan eksik, geçersiz"
+                        "description": "Gövde okunamadı (invalid_body); alan eksik ya da geçersiz; feedbackAutoSend null (field_not_nullable; field); sertifika işaretleri geçersiz (certificate_flags_invalid; reason)"
                     },
                     "401": {
                         "content": {
@@ -41040,7 +41040,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz, alan eksik"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; alan eksik; feedbackAutoSend null (field_not_nullable; field); sertifika işaretleri geçersiz (certificate_flags_invalid; reason)"
                     },
                     "401": {
                         "content": {
