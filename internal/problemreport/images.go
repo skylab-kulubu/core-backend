@@ -31,6 +31,18 @@ func wired(dep any) bool {
 	return true
 }
 
+// WithoutImages is the same service taking no screenshots, for a core that
+// cannot serve them: a report with mediaIds is refused as with
+// PROBLEM_REPORT_IMAGES off, together with its other invalid fields.
+func (s *Service) WithoutImages() *Service {
+	if s == nil {
+		return nil
+	}
+	text := *s
+	text.images = false
+	return &text
+}
+
 // ImagesEnabled reports local submission readiness. The HTTP layer also
 // checks the reader and the private Media service before enabling images.
 func (s *Service) ImagesEnabled() bool {

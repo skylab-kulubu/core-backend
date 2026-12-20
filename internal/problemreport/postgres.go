@@ -45,7 +45,9 @@ const activeReporter = `EXISTS (SELECT 1 FROM users WHERE id=$1 AND account_stat
  AND NOT EXISTS (SELECT 1 FROM account_deletion_requests WHERE subject_id=$1)`
 
 func (s *PostgresStore) Mine(ctx context.Context, reporter uuid.UUID) ([]Report, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+reportCols+`, `+readableImages+` FROM problem_reports r
+	// The screenshots never leave core in this list: the reporter reads
+	// them per report, through fresh links.
+	rows, err := s.pool.Query(ctx, `SELECT `+reportCols+` FROM problem_reports
  WHERE reporter_id=$1 AND `+activeReporter+` ORDER BY created_at DESC, id DESC`, reporter)
 	if err != nil {
 		return nil, ErrUnavailable
@@ -53,7 +55,7 @@ func (s *PostgresStore) Mine(ctx context.Context, reporter uuid.UUID) ([]Report,
 	defer rows.Close()
 	reports := make([]Report, 0)
 	for rows.Next() {
-		r, err := scanReportWithImages(rows)
+		r, err := scanReport(rows)
 		if err != nil {
 			return nil, ErrUnavailable
 		}

@@ -116,8 +116,9 @@ func TestPostgresProblemReportImages(t *testing.T) {
 	if mine, err := s.Mine(ctx, other); err != nil || len(mine) != 0 {
 		t.Fatal("another person's reports visible")
 	}
-	if mine, err := s.Mine(ctx, person); err != nil || len(mine) != 2 || mine[0].ID != r.ID || !slices.Equal(mine[0].MediaIDs, want) {
-		t.Fatalf("ordered images in mine: %v", err)
+	// The personal list is the same query as without screenshots.
+	if mine, err := s.Mine(ctx, person); err != nil || len(mine) != 2 || mine[0].ID != r.ID || len(mine[0].MediaIDs) != 0 {
+		t.Fatalf("screenshot ids in mine: %v", err)
 	}
 	_, err = s.Create(ctx, person, team, in, nil)
 	requireInvalidImages(t, err)

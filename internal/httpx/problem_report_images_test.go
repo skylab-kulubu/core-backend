@@ -245,6 +245,12 @@ func TestProblemReportImagesOff(t *testing.T) {
 	app := httpx.New(d)
 	reportRequest(t, app, "POST", "member", strings.Replace(reportBody, "[]", `["`+uuid.NewString()+`"]`, 1), "application/json", "", 400)
 	reportRequest(t, app, "POST", "member", reportBody, "application/json", "", 201)
+	// The same service with images but no reader answers the same.
+	partial := d
+	partial.ProblemReports = problemreport.NewServiceWithImages(s, reportAppOwner{team: s.team})
+	for _, router := range []*fiber.App{app, httpx.New(partial)} {
+		requireReportFields(t, router, `["description","mediaIds"]`)
+	}
 
 	// Off, an upload reads its purpose as before the screenshots existed:
 	// the screenshot purpose is as unknown as any name outside the
@@ -263,6 +269,25 @@ func TestProblemReportImagesOff(t *testing.T) {
 	uploadReportImage(t, app, nil, nil, "?purpose=problem_report_image&app=skyapp", 201)
 	if uploads.calls != 1 || uploads.purpose != media.PurposeLegacy {
 		t.Fatal("a query purpose changed an upload while off")
+	}
+}
+
+// requireReportFields sends a short description with a screenshot: both are
+// named together, as before screenshots existed.
+func requireReportFields(t *testing.T, app *fiber.App, want string) {
+	t.Helper()
+	body := `{"app":"skyapp","kind":"bug","description":"kısa","mediaIds":["` + uuid.NewString() + `"]}`
+	resp := reportRequest(t, app, "POST", "member", body, "application/json", "", 400)
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var problem struct {
+		Code   string          `json:"code"`
+		Fields json.RawMessage `json:"fields"`
+	}
+	if err := json.Unmarshal(data, &problem); err != nil || problem.Code != "problem_report_invalid" || string(problem.Fields) != want {
+		t.Fatalf("got %s, want fields %s", data, want)
 	}
 }
 

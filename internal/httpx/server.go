@@ -763,7 +763,13 @@ func New(deps Deps) *fiber.App {
 	}
 
 	if deps.ProblemReports != nil {
-		reports := handlers.NewProblemReportHandler(deps.ProblemReports, deps.ProblemReportTeams)
+		personal := deps.ProblemReports
+		if reportUploads == nil {
+			// Without the whole screenshot flow a report takes no mediaIds,
+			// refused with its other invalid fields as with the switch off.
+			personal = personal.WithoutImages()
+		}
+		reports := handlers.NewProblemReportHandler(personal, deps.ProblemReportTeams)
 		noStore := func(c fiber.Ctx) error {
 			c.Set(fiber.HeaderCacheControl, "no-store")
 			return c.Next()
@@ -773,7 +779,6 @@ func New(deps Deps) *fiber.App {
 		// Keep the personal list ahead of /:id.
 		app.Get("/v1/problem-reports/me", noStore, reports.Mine)
 		if reportUploads != nil {
-			reports.EnableImages()
 			images := handlers.NewProblemReportImageHandler(deps.ProblemReportImages, reportUploads, trustedProxies)
 			// Each answer reads the person from Keycloak: a budget per person.
 			app.Get("/v1/problem-reports/images/:mediaId/status", handlers.ProblemReportImageStatusLimit(), images.Status)
