@@ -25,8 +25,7 @@ type ProblemReportApps interface {
 
 func (s *service) problemReporter(ctx context.Context, p authz.Principal, app string) (uuid.UUID, error) {
 	id, err := uuid.Parse(p.ID)
-	if err != nil || id == uuid.Nil || p.ServiceAccount || p.Product != "" || app != ProblemReportImageApp ||
-		!s.reportSourcesEnabled() {
+	if err != nil || id == uuid.Nil || p.ServiceAccount || p.Product != "" || app != ProblemReportImageApp {
 		return uuid.Nil, ErrPurposeForbidden
 	}
 	current, err := s.problemReportPeople.PrincipalFor(ctx, id)
@@ -70,34 +69,42 @@ func configuredReportDependency(dep any) bool {
 	return true
 }
 
-// problemReportImagesOn is the PROBLEM_REPORT_IMAGES switch as the
-// authorizer carries it. Off, the screenshot purpose reads as unknown
-// (hiddenPurpose), exactly as before the purpose existed.
-func (s *service) problemReportImagesOn() bool {
-	if s == nil {
-		return false
-	}
-	gate, ok := s.authz.(interface{ ProblemReportImagesOn() bool })
-	return ok && configuredReportDependency(gate) && gate.ProblemReportImagesOn()
-}
-
-// hiddenPurpose is a catalogue purpose this core does not offer now.
+// hiddenPurpose is a catalogue purpose this core does not offer now: the
+// screenshot purpose while PROBLEM_REPORT_IMAGES is off reads as unknown,
+// exactly as before the purpose existed.
 func (s *service) hiddenPurpose(name string) bool {
-	return name == PurposeProblemReportImage && !s.problemReportImagesOn()
+	return name == PurposeProblemReportImage && (s == nil || !s.problemReportImages)
 }
 
-func (s *service) reportSourcesEnabled() bool {
-	if s == nil || !configuredReportDependency(s.media) || !configuredReportDependency(s.problemReportPeople) || !configuredReportDependency(s.problemReportApps) {
-		return false
+// ProblemReportImagesReadiness is nil when this core can take, scan and
+// serve report screenshots. Otherwise it is the refusal an upload gets:
+// ErrPurposeUnknown with the switch off, ErrPurposeNotAvailable without
+// the directory sources, ErrPrivateMediaDisabled without private Media
+// and ErrPurposeNeedsScanner without a malware scanner (the last three 422).
+func (s *service) ProblemReportImagesReadiness() error {
+	switch {
+	case s == nil || !s.problemReportImages:
+		return ErrPurposeUnknown
+	case !configuredReportDependency(s.media) || !configuredReportDependency(s.problemReportPeople) ||
+		!configuredReportDependency(s.problemReportApps):
+		return ErrPurposeNotAvailable
+	case s.private == nil || s.private.Storage == nil || len(s.private.LinkKey) != 32 || s.private.LinkOrigin == "" ||
+		!configuredReportDependency(s.private.Storage.keys) || !configuredReportDependency(s.private.Storage.blobs):
+		return ErrPrivateMediaDisabled
 	}
-	return s.problemReportImagesOn()
+	if log, ok := s.private.AccessLog.(reportLinkLog); !ok || !configuredReportDependency(log) {
+		return ErrPrivateMediaDisabled
+	}
+	if !configuredReportDependency(s.scans) {
+		return ErrPurposeNeedsScanner
+	}
+	return nil
 }
 
 // ProblemReportImagesEnabled lets HTTP hide the flow even when only part
 // of it is configured. Each operation still performs its own checks.
 func (s *service) ProblemReportImagesEnabled() bool {
-	_, err := s.reportLog()
-	return err == nil
+	return s.ProblemReportImagesReadiness() == nil
 }
 
 // ProblemReportImageStatus answers only for the uploader, before binding.

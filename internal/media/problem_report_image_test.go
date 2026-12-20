@@ -20,7 +20,7 @@ func TestCatalogue_ProblemReportImageClosed(t *testing.T) {
 	e := newScreenshotEnv()
 	e.options.ProblemReportPeople, e.options.ProblemReportApps = nil, nil
 	file := media.UploadedFile{Name: "test.png", Data: twoTonePNG(t), ProblemReportApp: "skyapp"}
-	if _, err := e.service().UploadForPurpose(t.Context(), e.person, media.PurposeProblemReportImage, file); !errors.Is(err, media.ErrPurposeForbidden) {
+	if _, err := e.service().UploadForPurpose(t.Context(), e.person, media.PurposeProblemReportImage, file); !errors.Is(err, media.ErrPurposeNotAvailable) {
 		t.Fatalf("unwired screenshot upload: %v", err)
 	}
 }

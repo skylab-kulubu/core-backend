@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -24,6 +25,31 @@ func problemReportImagesFromEnv(getenv func(string) string, reports bool, logf f
 		return false, nil
 	}
 	return on, nil
+}
+
+// problemReportImagesState is the startup line with PROBLEM_REPORT_IMAGES
+// on: whether screenshots are served and, when not, what is missing.
+func problemReportImagesState(svc any, reader bool) string {
+	ready, ok := svc.(interface{ ProblemReportImagesReadiness() error })
+	var readiness error
+	switch {
+	case !ok:
+		readiness = errors.New("the media service cannot take them")
+	case !reader:
+		readiness = errors.New("PROBLEM_REPORTS is off")
+	default:
+		readiness = ready.ProblemReportImagesReadiness()
+	}
+	switch {
+	case readiness == nil:
+		return "problem report images: on"
+	case errors.Is(readiness, media.ErrPrivateMediaDisabled):
+		return "problem report images: on, but not served: private media is off (" + media.PrivateEnabledEnv + ")"
+	case errors.Is(readiness, media.ErrPurposeNeedsScanner):
+		return "problem report images: on, but not served: no malware scanner (" + media.ClamAVAddrEnv + ")"
+	default:
+		return "problem report images: on, but not served: " + readiness.Error()
+	}
 }
 
 // reportPeople asks the directory about a screenshot's uploader

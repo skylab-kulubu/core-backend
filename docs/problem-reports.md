@@ -130,8 +130,11 @@ and the `problem_report_image` upload purpose reads as unknown
 (`400 purpose_unknown`). With it on, core serves the routes below only while
 [private Media](media-lifecycle.md#private-media) and the
 [malware scanner](media-lifecycle.md#malware-scan) are both configured.
-Otherwise uploads are refused with `422 private_media_disabled` or
-`422 purpose_not_available`, and reports without screenshots keep working.
+Otherwise an upload is refused with `422 private_media_disabled` (private
+Media is off) or `422 purpose_not_available` (no scanner) before anything
+about the person is checked, a report with `mediaIds` gets `400`, and
+reports without screenshots keep working. Core logs at startup which of the
+two is missing.
 
 A report takes up to three screenshots, in the order the person chose.
 

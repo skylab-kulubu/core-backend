@@ -456,6 +456,49 @@ func TestProblemReportImagePartialSetup(t *testing.T) {
 	}
 }
 
+// With the switch on but private Media or the scanner missing, the
+// screenshot routes are absent and an upload is told the purpose cannot be
+// used here (422), never that the person may not upload one.
+func TestProblemReportImageUnavailableSetup(t *testing.T) {
+	for _, tc := range []struct {
+		name, code string
+		private    bool
+	}{
+		{"private media off", "private_media_disabled", false},
+		{"no scanner", "purpose_not_available", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d, s := reportImageDeps(t)
+			d.ProblemReportImages = &reportImageReader{owner: s.member, report: s.row.ID}
+			store := media.NewMemoryStore()
+			policy := authz.DefaultPolicy()
+			policy.ProblemReportImages = true
+			dir := reportImageDirectory{reportAppOwner{team: s.team}}
+			options := media.ServiceOptions{ProblemReportImages: true, ProblemReportPeople: dir, ProblemReportApps: dir}
+			if tc.private {
+				options.Private = &media.PrivateMedia{Storage: media.NewPrivateStorage(media.NewMemoryBlob(), struct{ media.KeyWrapper }{}),
+					LinkKey: bytes.Repeat([]byte{4}, 32), LinkOrigin: "https://example.test", AccessLog: store}
+			} else {
+				options.Scans = struct{ media.ScanQueue }{}
+			}
+			d.Media = media.NewServiceWithOptions(store, media.NewMemoryBlob(), authz.NewAuthorizer(policy), "", options)
+			app := httpx.New(d)
+			imageRequest(t, app, "GET", "/v1/problem-reports/images/"+uuid.NewString()+"/status", "member", "", 404)
+			for _, apps := range [][]string{{"skyapp"}, nil} {
+				got := uploadReportImageBody(t, app, []string{media.PurposeProblemReportImage}, apps, "", 422)
+				if problemCodeOf(t, got) != tc.code {
+					t.Fatalf("refused with %s", got)
+				}
+			}
+			if all, _ := store.List(t.Context()); len(all) != 0 {
+				t.Fatal("stored a screenshot")
+			}
+			reportRequest(t, app, "POST", "member", strings.Replace(reportBody, "[]", `["`+uuid.NewString()+`"]`, 1), "application/json", "", 400)
+			reportRequest(t, app, "POST", "member", reportBody, "application/json", "", 201)
+		})
+	}
+}
+
 type reportImageDirectory struct{ reportAppOwner }
 
 func (reportImageDirectory) PrincipalFor(_ context.Context, id uuid.UUID) (authz.Principal, error) {
@@ -470,7 +513,7 @@ func TestProblemReportImageStatus(t *testing.T) {
 	policy.ProblemReportImages = true
 	dir := reportImageDirectory{reportAppOwner{team: s.team}}
 	d.Media = media.NewServiceWithOptions(store, media.NewMemoryBlob(), authz.NewAuthorizer(policy), "", media.ServiceOptions{
-		ProblemReportPeople: dir, ProblemReportApps: dir, Scans: struct{ media.ScanQueue }{},
+		ProblemReportImages: true, ProblemReportPeople: dir, ProblemReportApps: dir, Scans: struct{ media.ScanQueue }{},
 		Private: &media.PrivateMedia{Storage: media.NewPrivateStorage(media.NewMemoryBlob(), struct{ media.KeyWrapper }{}),
 			LinkKey: bytes.Repeat([]byte{4}, 32), LinkOrigin: "https://example.test", AccessLog: store},
 	})

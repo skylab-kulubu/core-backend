@@ -112,6 +112,7 @@ type service struct {
 	cmsEditors          CMSEditors
 	problemReportPeople ProblemReportPeople
 	problemReportApps   ProblemReportApps
+	problemReportImages bool
 }
 
 // CMSEditors tells whether p edits some site in the CMS: holds cms:access on
@@ -147,8 +148,10 @@ func NewService(media Store, blobs BlobStore, az authz.Authorizer, publicBase st
 }
 
 type ServiceOptions struct {
-	// Both sources are required for screenshot uploads. Leave them unset
-	// until the report service can bind and authorize its images.
+	// ProblemReportImages is the PROBLEM_REPORT_IMAGES switch. Off, the
+	// screenshot purpose reads as unknown, as before it existed. On, both
+	// sources below are required for screenshot uploads.
+	ProblemReportImages bool
 	ProblemReportPeople ProblemReportPeople
 	ProblemReportApps   ProblemReportApps
 	UploadStagingGrace  time.Duration
@@ -231,6 +234,7 @@ func NewServiceWithOptions(media Store, blobs BlobStore, az authz.Authorizer, pu
 		direct: options.Direct, scans: options.Scans, coSeats: options.CoOrganizerSeats,
 		newsAuthors: options.NewsAuthors, cmsEditors: options.CMSEditors,
 		problemReportPeople: options.ProblemReportPeople, problemReportApps: options.ProblemReportApps,
+		problemReportImages: options.ProblemReportImages,
 	}
 }
 
@@ -301,6 +305,14 @@ func (s *service) UploadForPurpose(ctx context.Context, p authz.Principal, purpo
 func (s *service) purposeRefusal(ctx context.Context, p authz.Principal, purpose Purpose, transport Transport, reportApp string) error {
 	resource := authz.Resource{Type: authz.TypeMedia, MediaUploader: purpose.Uploader, MediaOwner: purpose.OwningProduct()}
 	if purpose.Name == PurposeProblemReportImage {
+		// A core that cannot take screenshots says so before it asks who
+		// uploads: a person is never told they may not.
+		if err := s.ProblemReportImagesReadiness(); err != nil {
+			return &PurposeRefusal{Err: err, Purpose: purpose.Name}
+		}
+		if transport != TransportSingleStep {
+			return &PurposeRefusal{Err: ErrSingleStepOnly, Purpose: purpose.Name}
+		}
 		id, err := s.problemReporter(ctx, p, reportApp)
 		if err != nil {
 			return &PurposeRefusal{Err: err, Purpose: purpose.Name}
@@ -344,11 +356,6 @@ func (s *service) purposeRefusal(ctx context.Context, p authz.Principal, purpose
 		// Private Media is off (MEDIA_PRIVATE_ENABLED): a private purpose is
 		// refused, never stored publicly instead.
 		return &PurposeRefusal{Err: ErrPrivateMediaDisabled, Purpose: purpose.Name}
-	}
-	if purpose.Name == PurposeProblemReportImage {
-		if _, err := s.reportLog(); err != nil {
-			return &PurposeRefusal{Err: err, Purpose: purpose.Name}
-		}
 	}
 	if purpose.Transport != transport {
 		if transport == TransportSingleStep {

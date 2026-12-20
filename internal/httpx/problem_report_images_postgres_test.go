@@ -136,7 +136,7 @@ func newReportImageEnv(t *testing.T) *reportImageEnv {
 		Scans: e.scans,
 		Private: &media.PrivateMedia{Storage: private, LinkKey: bytes.Repeat([]byte{6}, 32),
 			LinkOrigin: "https://api.example.test", AccessLog: e.mediaStore},
-		ProblemReportPeople: people, ProblemReportApps: apps,
+		ProblemReportImages: true, ProblemReportPeople: people, ProblemReportApps: apps,
 	})
 	// As cmd/core-backend wires it: one store, and the screenshots read
 	// through the same media service that stores them.

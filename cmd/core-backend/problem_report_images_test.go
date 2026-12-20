@@ -42,6 +42,29 @@ func TestProblemReportImagesFromEnv(t *testing.T) {
 	}
 }
 
+type readiness struct{ err error }
+
+func (r readiness) ProblemReportImagesReadiness() error { return r.err }
+
+// The startup line names what keeps screenshots from being served.
+func TestProblemReportImagesState(t *testing.T) {
+	for _, tc := range []struct {
+		svc    any
+		reader bool
+		want   string
+	}{
+		{readiness{}, true, "problem report images: on"},
+		{readiness{media.ErrPrivateMediaDisabled}, true, "problem report images: on, but not served: private media is off (" + media.PrivateEnabledEnv + ")"},
+		{readiness{media.ErrPurposeNeedsScanner}, true, "problem report images: on, but not served: no malware scanner (" + media.ClamAVAddrEnv + ")"},
+		{readiness{}, false, "problem report images: on, but not served: PROBLEM_REPORTS is off"},
+		{struct{}{}, true, "problem report images: on, but not served: the media service cannot take them"},
+	} {
+		if got := problemReportImagesState(tc.svc, tc.reader); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
+
 // The uploader check waits for the identity service and refuses before it.
 func TestReportPeopleBeforeTheDirectory(t *testing.T) {
 	people := &reportPeople{}

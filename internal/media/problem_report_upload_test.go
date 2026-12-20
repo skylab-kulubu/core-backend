@@ -62,7 +62,7 @@ func newScreenshotEnv() *screenshotEnv {
 	policy := authz.DefaultPolicy()
 	policy.ProblemReportImages = true
 	return &screenshotEnv{dir: dir, person: person, store: store, public: public, private: private, policy: policy,
-		options: media.ServiceOptions{ProblemReportPeople: dir, ProblemReportApps: dir, Scans: &wakes{},
+		options: media.ServiceOptions{ProblemReportImages: true, ProblemReportPeople: dir, ProblemReportApps: dir, Scans: &wakes{},
 			Private: &media.PrivateMedia{Storage: media.NewPrivateStorage(private, &imageTestKey{}), LinkKey: bytes.Repeat([]byte{5}, 32), LinkOrigin: "https://example.test", AccessLog: store}}}
 }
 
@@ -72,7 +72,8 @@ func (e *screenshotEnv) service() media.Service {
 
 func TestProblemReportUploadGates(t *testing.T) {
 	for label, deny := range map[string]func(*screenshotEnv){
-		"switch off":         func(e *screenshotEnv) { e.policy.ProblemReportImages = false },
+		"switch off":         func(e *screenshotEnv) { e.options.ProblemReportImages = false },
+		"authorizer off":     func(e *screenshotEnv) { e.policy.ProblemReportImages = false },
 		"nil scanner":        func(e *screenshotEnv) { e.options.Scans = (*wakes)(nil) },
 		"nil people":         func(e *screenshotEnv) { e.options.ProblemReportPeople = (*reportSources)(nil) },
 		"nil registry":       func(e *screenshotEnv) { e.options.ProblemReportApps = (*reportSources)(nil) },
@@ -93,7 +94,7 @@ func TestProblemReportUploadGates(t *testing.T) {
 		e := newScreenshotEnv()
 		deny(e)
 		switch label {
-		case "inactive", "role mismatch", "account", "product", "changed to service", "missing owner":
+		case "inactive", "role mismatch", "account", "product", "changed to service", "missing owner", "authorizer off":
 			// These are per-request decisions, not missing infrastructure.
 		default:
 			if e.service().(interface{ ProblemReportImagesEnabled() bool }).ProblemReportImagesEnabled() {
@@ -107,6 +108,18 @@ func TestProblemReportUploadGates(t *testing.T) {
 		}
 		if label == "switch off" && !errors.Is(err, media.ErrPurposeUnknown) {
 			t.Fatalf("switch off: %v", err)
+		}
+		// A core that cannot take screenshots never tells a person they
+		// may not upload one.
+		switch label {
+		case "nil people", "no people", "nil registry", "no registry":
+			if !errors.Is(err, media.ErrPurposeNotAvailable) || errors.Is(err, media.ErrPurposeForbidden) {
+				t.Fatalf("%s: %v", label, err)
+			}
+		case "nil access log", "no private log", "nil storage":
+			if !errors.Is(err, media.ErrPrivateMediaDisabled) {
+				t.Fatalf("%s: %v", label, err)
+			}
 		}
 		if label == "no private storage" && !errors.Is(err, media.ErrPrivateMediaDisabled) {
 			t.Fatalf("private off: %v", err)
@@ -139,7 +152,7 @@ func TestProblemReportUploadGates(t *testing.T) {
 // transport, and nothing else about the person or the setup is asked.
 func TestProblemReportImagePurposeHiddenWhileOff(t *testing.T) {
 	e := newScreenshotEnv()
-	e.policy.ProblemReportImages = false
+	e.options.ProblemReportImages = false
 	e.dir.failure = errors.New("the directory must not be read")
 	svc := e.service()
 	file := media.UploadedFile{Name: "capture.png", Data: twoTonePNG(t)}

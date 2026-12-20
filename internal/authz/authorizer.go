@@ -81,12 +81,6 @@ func NewAuthorizer(policy Policy, options ...Option) Authorizer {
 	return a
 }
 
-// ProblemReportImagesOn reports the PROBLEM_REPORT_IMAGES switch only.
-// Every caller still needs an authorization decision for the current person.
-func (a *authorizer) ProblemReportImagesOn() bool {
-	return a != nil && a.policy.ProblemReportImages
-}
-
 func (a *authorizer) Allow(p Principal, r Resource, action Action) bool {
 	switch r.Type {
 	case TypeEvent, TypeEventDay, TypeSession:

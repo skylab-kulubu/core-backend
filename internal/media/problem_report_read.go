@@ -39,18 +39,10 @@ func (s *MemoryStore) problemReportLinkFor(_ context.Context, linkID, mediaID, p
 }
 
 func (s *service) reportLog() (reportLinkLog, error) {
-	if !s.reportSourcesEnabled() || s.private == nil || s.private.Storage == nil || len(s.private.LinkKey) != 32 || s.private.LinkOrigin == "" ||
-		!configuredReportDependency(s.private.Storage.keys) || !configuredReportDependency(s.private.Storage.blobs) {
-		return nil, ErrPrivateMediaDisabled
+	if err := s.ProblemReportImagesReadiness(); err != nil {
+		return nil, err
 	}
-	log, ok := s.private.AccessLog.(reportLinkLog)
-	if !ok || !configuredReportDependency(log) {
-		return nil, ErrPrivateMediaDisabled
-	}
-	if !configuredReportDependency(s.scans) {
-		return nil, ErrPurposeNeedsScanner
-	}
-	return log, nil
+	return s.private.AccessLog.(reportLinkLog), nil
 }
 
 // Check the live attachment again at open, even if the token has time left.

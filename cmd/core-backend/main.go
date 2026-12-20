@@ -1281,7 +1281,9 @@ func main() {
 		CoOrganizerSeats:   events,
 		NewsAuthors:        newsAuthors,
 		CMSEditors:         cmsImageUploaders(editableSites),
-		// Both nil while PROBLEM_REPORT_IMAGES is off.
+		// The switch itself, not read back from the authorizer; both
+		// sources are nil while it is off.
+		ProblemReportImages: reportImages,
 		ProblemReportPeople: screenshotUploaders,
 		ProblemReportApps:   screenshotApps,
 	})
@@ -1640,13 +1642,7 @@ func main() {
 		}
 	}
 	if reportImages {
-		ready, _ := mediaSvc.(interface{ ProblemReportImagesEnabled() bool })
-		if reportImageReader != nil && ready != nil && ready.ProblemReportImagesEnabled() {
-			log.Printf("problem report images: on")
-		} else {
-			log.Printf("problem report images: on, but not served: private media (%s) and a malware scanner (%s) are needed",
-				media.PrivateEnabledEnv, media.ClamAVAddrEnv)
-		}
+		log.Print(problemReportImagesState(mediaSvc, reportImageReader != nil))
 	}
 	terms.UseMemberships(identityService)
 	// Keycloak's console changes in the same record (docs/console-audit.md,
