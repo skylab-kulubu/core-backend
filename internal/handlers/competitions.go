@@ -2,7 +2,7 @@ package handlers
 
 import (
 	"errors"
-	"strings"
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -20,6 +20,24 @@ type CompetitionHandler struct {
 
 func NewCompetitionHandler(svc competition.Service) *CompetitionHandler {
 	return &CompetitionHandler{svc: svc}
+}
+
+// Both the reason and the detail come from this list. Neither the input
+// nor the underlying error text is safe to send to the caller.
+var competitionInputDetails = map[competition.InvalidReason]string{
+	competition.ErrNameRequired:          "Yarışmanın adını girin.",
+	competition.ErrNameTooLong:           fmt.Sprintf("Yarışma adını en fazla %d karakter olacak şekilde kısaltın.", competition.MaxNameRunes),
+	competition.ErrDescriptionTooLong:    fmt.Sprintf("Açıklamayı en fazla %d karakter olacak şekilde kısaltın.", competition.MaxDescriptionRunes),
+	competition.ErrReasonTooLong:         fmt.Sprintf("Gerekçeyi en fazla %d karakter olacak şekilde kısaltın.", competition.MaxReasonRunes),
+	competition.ErrTeamModeUnavailable:   "Takım katılımı henüz desteklenmiyor. Bireysel katılımı seçin.",
+	competition.ErrEntrantModeInvalid:    "Katılım türü geçersiz. Bireysel katılımı seçin.",
+	competition.ErrTicketListEmpty:       "Yarışmacı eklemek için en az bir bilet seçin.",
+	competition.ErrTooManyTickets:        fmt.Sprintf("Tek seferde en fazla %d bilet seçin.", competition.MaxEntrantsPerRequest),
+	competition.ErrTicketIDRequired:      "Kimliği eksik biletleri listeden çıkarıp yeniden seçin.",
+	competition.ErrDuplicateTicket:       "Aynı bileti birden fazla kez seçtiniz. Tekrarlanan biletleri kaldırın.",
+	competition.ErrTicketInvalid:         "Bilet listesini yenileyip bu etkinliğin biletlerinden seçim yapın.",
+	competition.ErrStageNotManual:        "Bu aşamada elle puan girilemiyor. Elle puan girişine açık bir aşama seçin.",
+	competition.ErrCandidateQueryTooLong: fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxCandidateQueryRunes),
 }
 
 // competitionError answers the service's errors. A 400 or 409 carries a
@@ -46,7 +64,7 @@ func competitionError(c fiber.Ctx, err error) error {
 	case errors.Is(err, competition.ErrTicketTaken):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "a ticket already is an entrant of this competition", "ticket_taken")
 	case errors.Is(err, competition.ErrConflict):
-		return problem(c, fiber.StatusConflict, "Conflict")
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Yarışma kayıtlarını yenileyip son değişiklikleri kontrol edin.", "competition_conflict")
 	case errors.Is(err, competition.ErrReasonRequired):
 		return problemDetailCode(c, fiber.StatusBadRequest, "Bad Request", "a reason is required", "reason_required")
 	case errors.Is(err, scoring.ErrInvalidPoints):
@@ -56,14 +74,16 @@ func competitionError(c fiber.Ctx, err error) error {
 	case errors.Is(err, competition.ErrUnknownStage):
 		return problemDetailCode(c, fiber.StatusBadRequest, "Bad Request", "not a stage of this competition", "unknown_stage")
 	case errors.Is(err, competition.ErrInvalid):
-		return problemDetail(c, fiber.StatusBadRequest, "Bad Request", strings.TrimPrefix(err.Error(), "competition: invalid: "))
+		var reason competition.InvalidReason
+		errors.As(err, &reason)
+		detail, ok := competitionInputDetails[reason]
+		if !ok {
+			reason, detail = "invalid_input", "Yarışma bilgilerini kontrol edip tekrar deneyin."
+		}
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", detail, "competition_invalid", fiber.Map{"reason": string(reason)})
 	default:
 		return err
 	}
-}
-
-func badRequest(c fiber.Ctx) error {
-	return problem(c, fiber.StatusBadRequest, "Bad Request")
 }
 
 func pathID(c fiber.Ctx, name string) (uuid.UUID, bool) {
@@ -103,11 +123,11 @@ func (h *CompetitionHandler) Create(c fiber.Ctx) error {
 	}
 	eventID, ok := pathID(c, "eventId")
 	if !ok {
-		return badRequest(c)
+		return badID(c, "eventId")
 	}
 	var body competitionCreateBody
 	if err := c.Bind().Body(&body); err != nil {
-		return badRequest(c)
+		return badBody(c)
 	}
 	created, err := h.svc.Create(c.Context(), p, eventID, competition.CreateInput{
 		Name: body.Name, Description: body.Description, EntrantMode: body.EntrantMode,
@@ -141,11 +161,11 @@ func (h *CompetitionHandler) ListByEvent(c fiber.Ctx) error {
 	}
 	eventID, ok := pathID(c, "eventId")
 	if !ok {
-		return badRequest(c)
+		return badID(c, "eventId")
 	}
 	visibility, err := lifecycleVisibility(c)
 	if err != nil {
-		return badRequest(c)
+		return badQuery(c, "lifecycle")
 	}
 	list, err := h.svc.ListByEvent(c.Context(), p, eventID, visibility)
 	if err != nil {
@@ -187,7 +207,7 @@ func (h *CompetitionHandler) withCompetition(c fiber.Ctx, do func(p authz.Princi
 	}
 	id, ok := pathID(c, "id")
 	if !ok {
-		return badRequest(c)
+		return badID(c, "id")
 	}
 	out, status, err := do(p, id)
 	if err != nil {
@@ -250,7 +270,7 @@ type competitionUpdateBody struct {
 func (h *CompetitionHandler) Update(c fiber.Ctx) error {
 	var body competitionUpdateBody
 	if err := c.Bind().Body(&body); err != nil {
-		return badRequest(c)
+		return badBody(c)
 	}
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		got, err := h.svc.Update(c.Context(), p, id, competition.UpdateInput{Name: body.Name, Description: body.Description})
@@ -269,7 +289,7 @@ func (h *CompetitionHandler) Transition(action string) fiber.Handler {
 		var body reasonBody
 		if action == "cancel" {
 			if err := c.Bind().Body(&body); err != nil {
-				return badRequest(c)
+				return badBody(c)
 			}
 		}
 		return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
@@ -468,7 +488,7 @@ type entrantsBody struct {
 func (h *CompetitionHandler) AddEntrants(c fiber.Ctx) error {
 	var body entrantsBody
 	if err := c.Bind().Body(&body); err != nil {
-		return badRequest(c)
+		return badBody(c)
 	}
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		added, err := h.svc.AddEntrants(c.Context(), p, id, body.TicketIDs)
@@ -521,7 +541,7 @@ func (h *CompetitionHandler) EntrantCandidates(c fiber.Ctx) error {
 	filter := competition.CandidateFilter{Query: c.Query("q")}
 	if raw := c.Query("checkedIn"); raw != "" {
 		if raw != "true" && raw != "false" {
-			return badRequest(c)
+			return badQuery(c, "checkedIn")
 		}
 		checkedIn := raw == "true"
 		filter.CheckedIn = &checkedIn
@@ -603,11 +623,11 @@ func (h *CompetitionHandler) SetScore(c fiber.Ctx) error {
 func (h *CompetitionHandler) RevokeEntry(c fiber.Ctx) error {
 	var body reasonBody
 	if err := c.Bind().Body(&body); err != nil {
-		return badRequest(c)
+		return badBody(c)
 	}
 	entryID, ok := pathID(c, "entryId")
 	if !ok {
-		return badRequest(c)
+		return badID(c, "entryId")
 	}
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		entry, err := h.svc.Revoke(c.Context(), p, id, entryID, body.Reason)

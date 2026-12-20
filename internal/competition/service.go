@@ -51,9 +51,9 @@ type Service interface {
 
 // Limits of what an organizer types in.
 const (
-	maxNameRunes        = 200
-	maxDescriptionRunes = 5000
-	maxReasonRunes      = 1000
+	MaxNameRunes        = 200
+	MaxDescriptionRunes = 5000
+	MaxReasonRunes      = 1000
 	// MaxEntrantsPerRequest bounds one AddEntrants call.
 	MaxEntrantsPerRequest = 500
 )
@@ -172,16 +172,19 @@ func withOwner(c Competition, err error, owner string) (Competition, error) {
 
 func cleanName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
-	if name == "" || utf8.RuneCountInString(name) > maxNameRunes {
-		return "", fmt.Errorf("%w: name is 1 to %d characters", ErrInvalid, maxNameRunes)
+	if name == "" {
+		return "", ErrNameRequired
+	}
+	if utf8.RuneCountInString(name) > MaxNameRunes {
+		return "", ErrNameTooLong
 	}
 	return name, nil
 }
 
 func cleanDescription(raw string) (string, error) {
 	desc := strings.TrimSpace(raw)
-	if utf8.RuneCountInString(desc) > maxDescriptionRunes {
-		return "", fmt.Errorf("%w: description is at most %d characters", ErrInvalid, maxDescriptionRunes)
+	if utf8.RuneCountInString(desc) > MaxDescriptionRunes {
+		return "", ErrDescriptionTooLong
 	}
 	return desc, nil
 }
@@ -193,8 +196,8 @@ func cleanReason(raw string) (string, error) {
 	if reason == "" {
 		return "", ErrReasonRequired
 	}
-	if utf8.RuneCountInString(reason) > maxReasonRunes {
-		return "", fmt.Errorf("%w: reason is at most %d characters", ErrInvalid, maxReasonRunes)
+	if utf8.RuneCountInString(reason) > MaxReasonRunes {
+		return "", ErrReasonTooLong
 	}
 	return reason, nil
 }
@@ -218,9 +221,9 @@ func (s *service) Create(ctx context.Context, p authz.Principal, eventID uuid.UU
 	switch in.EntrantMode {
 	case "", ModeIndividual:
 	case ModeTeam, ModeBoth:
-		return Competition{}, fmt.Errorf("%w: team entrants are not available yet", ErrInvalid)
+		return Competition{}, ErrTeamModeUnavailable
 	default:
-		return Competition{}, fmt.Errorf("%w: unknown entrant mode", ErrInvalid)
+		return Competition{}, ErrEntrantModeInvalid
 	}
 	strategy, _ := scoring.Lookup(scoring.SourceManual)
 	config := json.RawMessage(`{}`)
@@ -353,13 +356,19 @@ func (s *service) AddEntrants(ctx context.Context, p authz.Principal, id uuid.UU
 	if !allowed(c.Status, entrantStatuses) {
 		return nil, ErrStatus
 	}
-	if len(ticketIDs) == 0 || len(ticketIDs) > MaxEntrantsPerRequest {
-		return nil, fmt.Errorf("%w: 1 to %d tickets", ErrInvalid, MaxEntrantsPerRequest)
+	if len(ticketIDs) == 0 {
+		return nil, ErrTicketListEmpty
+	}
+	if len(ticketIDs) > MaxEntrantsPerRequest {
+		return nil, ErrTooManyTickets
 	}
 	seen := make(map[uuid.UUID]bool, len(ticketIDs))
 	for _, tid := range ticketIDs {
-		if tid == uuid.Nil || seen[tid] {
-			return nil, fmt.Errorf("%w: a ticket is missing or repeated", ErrInvalid)
+		if tid == uuid.Nil {
+			return nil, ErrTicketIDRequired
+		}
+		if seen[tid] {
+			return nil, ErrDuplicateTicket
 		}
 		seen[tid] = true
 	}
@@ -374,7 +383,7 @@ func (s *service) AddEntrants(ctx context.Context, p authz.Principal, id uuid.UU
 		}
 	}
 	if ofEvent != len(ticketIDs) {
-		return nil, fmt.Errorf("%w: every ticket must be a ticket of the competition's event", ErrInvalid)
+		return nil, ErrTicketInvalid
 	}
 	newIDs, err := s.store.AddIndividuals(ctx, c.ID, ticketIDs, lifecycle.ActorID(p.ID))
 	if err != nil {
@@ -432,7 +441,7 @@ func (s *service) SetScore(ctx context.Context, p authz.Principal, id uuid.UUID,
 		return Entry{}, err
 	}
 	if stage.Strategy != scoring.SourceManual {
-		return Entry{}, fmt.Errorf("%w: the stage does not take manual scores", ErrInvalid)
+		return Entry{}, ErrStageNotManual
 	}
 	if in.Points > scoring.MaxPoints || in.Points < -scoring.MaxPoints {
 		return Entry{}, fmt.Errorf("%w: %w", ErrInvalid, scoring.ErrInvalidPoints)
@@ -454,8 +463,8 @@ func (s *service) SetScore(ctx context.Context, p authz.Principal, id uuid.UUID,
 		return Entry{}, ErrOwnEntrant
 	}
 	reason := strings.TrimSpace(in.Reason)
-	if utf8.RuneCountInString(reason) > maxReasonRunes {
-		return Entry{}, fmt.Errorf("%w: reason is at most %d characters", ErrInvalid, maxReasonRunes)
+	if utf8.RuneCountInString(reason) > MaxReasonRunes {
+		return Entry{}, ErrReasonTooLong
 	}
 	return s.store.SetManualScore(ctx, ManualScore{
 		CompetitionID: c.ID, StageID: stage.ID, EntrantID: in.EntrantID, ReplacesID: in.ReplacesID,
@@ -519,7 +528,7 @@ const MaxCandidateQueryRunes = 100
 func (s *service) EntrantCandidates(ctx context.Context, p authz.Principal, id uuid.UUID, filter CandidateFilter) ([]Candidate, error) {
 	q := strings.ToLower(strings.TrimSpace(filter.Query))
 	if utf8.RuneCountInString(q) > MaxCandidateQueryRunes {
-		return nil, fmt.Errorf("%w: q is at most %d characters", ErrInvalid, MaxCandidateQueryRunes)
+		return nil, ErrCandidateQueryTooLong
 	}
 	// Who adds Entrants (Update), not who reads the Competition: the list
 	// serves adding them.
