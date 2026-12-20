@@ -4,7 +4,8 @@
 no report routes. Core validates the embedded
 [app register](../config/problem-report-apps.json) at startup in both modes.
 It resolves the configured team in the current directory on submission.
-For `skyapp` this is `/UYELER/ARGE/MOBILAB`.
+For `skyapp` this is `/UYELER/ARGE/MOBILAB`. Core reads that one Group by
+its path, never the realm's whole Group tree.
 
 All routes use the signed-in person's bearer token. A service account
 gets `403`. The reporter on submission and the owner of the `/me` list
@@ -78,7 +79,10 @@ out of both responses.
 
 With the switch on, `GET /v1/users/me/capabilities` includes two panel
 hints in `can`. When the directory cannot be read both values are false.
-With the switch off both keys are absent.
+With the switch off both keys are absent. ADMIN, YK, DK and people with no
+membership in or below the owner team are answered from their current
+memberships alone. Only members of the owner team cost the owner and team
+reads.
 
 | Current membership | `problemReport.read` | `problemReport.manage` |
 |---|---|---|

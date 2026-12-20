@@ -2,7 +2,6 @@ package httpx_test
 
 import (
 	"encoding/json"
-	"slices"
 	"strings"
 	"testing"
 
@@ -120,11 +119,16 @@ func TestProblemReportAccessOwnerOnly(t *testing.T) {
 	for _, path := range []string{web, web + "/FRONT", mobileLab + "/LIDERLER"} {
 		wantStatus(t, "not the app owner", e.setting("yk", path, allMembers), fiber.StatusBadRequest, "")
 	}
-	e.dir.PutGroup(identity.Group{ID: uuid.NewString(), Name: "MOBILAB", Path: "/UYELER/ORGANIZASYON/MOBILAB"})
-	wantStatus(t, "duplicate owner", e.setting("yk", mobileLab, allMembers), fiber.StatusBadRequest, "")
-	if e.attribute(mobileLab, accessAttr) != "" {
-		t.Fatal("ambiguous owner changed")
+	// Only the Group at the configured path owns the app, whatever else
+	// has its name.
+	elsewhere := "/UYELER/ORGANIZASYON/MOBILAB"
+	e.ids[elsewhere] = uuid.NewString()
+	e.dir.PutGroup(identity.Group{ID: e.ids[elsewhere], Name: "MOBILAB", Path: elsewhere})
+	wantStatus(t, "same name in another area", e.setting("yk", elsewhere, allMembers), fiber.StatusBadRequest, "")
+	if e.attribute(elsewhere, accessAttr) != "" {
+		t.Fatal("a Group outside the configured path took the setting")
 	}
+	wantStatus(t, "configured owner", e.setting("yk", mobileLab, allMembers), fiber.StatusOK, "")
 }
 
 func TestProblemReportAccessDelegation(t *testing.T) {
@@ -156,6 +160,16 @@ func TestProblemReportAccessRejectsTrailingData(t *testing.T) {
 func TestProblemReportAccessUnrelatedSettings(t *testing.T) {
 	e := newDelegationEnv(t, delegationSetup{on: true, problemReports: true, newsWorkflow: true})
 	e.setAttribute(mobileLab, accessAttr, "members")
+	reads := func(before int, op string) int {
+		n := 0
+		for _, done := range e.dir.Ops[before:] {
+			if done == op {
+				n++
+			}
+		}
+		return n
+	}
+	var unrelated int
 	for as, body := range map[string]string{
 		"mobLeader": `{"newsMemberAuthoring":"members"}`,
 		"yk":        `{"competitionManagers":"members"}`,
@@ -163,16 +177,20 @@ func TestProblemReportAccessUnrelatedSettings(t *testing.T) {
 		before := len(e.dir.Ops)
 		got := e.setting(as, mobileLab, body)
 		wantStatus(t, "other setting", got, fiber.StatusOK, "")
-		if slices.Contains(e.dir.Ops[before:], "ListGroups") {
+		if reads(before, "ListGroups") != 0 {
 			t.Fatal("unrelated setting read the whole directory")
+		}
+		if as == "yk" {
+			unrelated = reads(before, "GetGroup")
 		}
 		if _, ok := got.problem()["problemReportAccess"]; ok || e.attribute(mobileLab, accessAttr) != "members" {
 			t.Fatal("unrelated write echoed an unchecked setting or reset it")
 		}
 	}
+	// The owner check is one more read of a Group, by its path.
 	before := len(e.dir.Ops)
 	wantStatus(t, "explicit choice", e.setting("yk", mobileLab, onlyLeaders), fiber.StatusOK, "")
-	if !slices.Contains(e.dir.Ops[before:], "ListGroups") {
-		t.Fatal("explicit choice skipped the owner check")
+	if reads(before, "ListGroups") != 0 || reads(before, "GetGroup") != unrelated+1 {
+		t.Fatalf("explicit choice read %v", e.dir.Ops[before:])
 	}
 }

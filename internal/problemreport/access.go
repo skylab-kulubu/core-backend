@@ -3,6 +3,8 @@ package problemreport
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -23,6 +25,15 @@ type PrincipalSource interface {
 type TeamAccessSource interface {
 	ProblemReportTeamAccess(ctx context.Context, userID, ownerID uuid.UUID) (bool, error)
 }
+
+// ownerPaths answers from the register alone whether app is configured
+// and where its owner Team is. With it, YK, ADMIN, DK and people with no
+// membership at or below that path are decided without a directory read.
+type ownerPaths interface {
+	ProblemReportOwnerPath(app string) (string, bool)
+}
+
+var _ ownerPaths = (*identity.ProblemReportApps)(nil)
 
 type Authorizer struct {
 	owners Owners
@@ -84,6 +95,22 @@ func (a *Authorizer) access(ctx context.Context, p authz.Principal, app string, 
 	if a.owners == nil {
 		return fallback(ErrUnavailable)
 	}
+	privileged, isPrivileged := a.privileged(current)
+	if register, ok := a.owners.(ownerPaths); ok {
+		path, known := register.ProblemReportOwnerPath(app)
+		if !known {
+			return fallback(ErrAppUnknown)
+		}
+		if isPrivileged {
+			scope.everyOwner = true
+			return privileged, scope, nil
+		}
+		// Team access needs a current membership at or below the owner's
+		// path. ProblemReportTeamAccess still verifies it by id.
+		if !slices.ContainsFunc(current.Groups, func(g string) bool { return g == path || strings.HasPrefix(g, path+"/") }) {
+			return own, scope, nil
+		}
+	}
 	owner, err := a.owners.ProblemReportOwner(ctx, app)
 	if err != nil {
 		return fallback(ErrUnavailable)
@@ -91,7 +118,7 @@ func (a *Authorizer) access(ctx context.Context, p authz.Principal, app string, 
 	if owner == uuid.Nil {
 		return fallback(ErrAppUnknown)
 	}
-	if privileged, ok := a.privileged(current); ok {
+	if isPrivileged {
 		scope.everyOwner = true
 		return privileged, scope, nil
 	}

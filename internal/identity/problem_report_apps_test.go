@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -19,7 +20,7 @@ func TestProblemReportOwner(t *testing.T) {
 	check := func(app string, want uuid.UUID, failed bool) {
 		t.Helper()
 		got, err := apps.ProblemReportOwner(t.Context(), app)
-		if got != want || (err != nil) != failed {
+		if got != want || (err != nil) != failed || (failed && !errors.Is(err, ErrIncompleteGroups)) {
 			t.Fatalf("owner of %q = %s, %v", app, got, err)
 		}
 	}
@@ -27,26 +28,51 @@ func TestProblemReportOwner(t *testing.T) {
 	dir.PutGroup(Group{ID: id.String(), Name: "MOBILAB", Path: "/UYELER/ORGANIZASYON/MOBILAB"})
 	check("skyapp", uuid.Nil, true)
 	dir.PutGroup(g)
+	// A Group with the same name elsewhere does not matter.
+	dir.PutGroup(Group{ID: uuid.NewString(), Name: "mobilab", Path: "/UYELER/ARGE/OTHER/mobilab"})
+	dir.Ops = nil
 	check("skyapp", id, false)
-	incomplete, err := LoadProblemReportApps(incompleteReportGroups{dir})
-	if err != nil {
-		t.Fatal(err)
+	// One read by path, never the realm's whole tree.
+	if !slices.Equal(dir.Ops, []string{"GetGroup"}) {
+		t.Fatalf("owner reads %v", dir.Ops)
 	}
-	if _, err := incomplete.ProblemReportOwner(t.Context(), "skyapp"); !errors.Is(err, ErrIncompleteGroups) {
-		t.Fatalf("used a partial tree: %v", err)
-	}
+	dir.Ops = nil
 	for _, unknown := range []string{"SkyApp", "skyapp ", "other", ""} {
 		check(unknown, uuid.Nil, false)
 	}
-	dir.PutGroup(Group{ID: uuid.NewString(), Name: "mobilab", Path: "/UYELER/ARGE/OTHER/mobilab"})
-	check("skyapp", uuid.Nil, true)
+	if len(dir.Ops) != 0 {
+		t.Fatalf("an unknown app read the directory: %v", dir.Ops)
+	}
+	for name, answer := range map[string]Group{
+		"another name": {ID: id.String(), Name: "MOBILAB2", Path: g.Path},
+		"another path": {ID: id.String(), Name: g.Name, Path: "/UYELER/ARGE/MOBILAB/X"},
+		"bad id":       {ID: "MOBILAB", Name: g.Name, Path: g.Path},
+		"nil id":       {ID: uuid.Nil.String(), Name: g.Name, Path: g.Path},
+	} {
+		odd, err := LoadProblemReportApps(answeringGroups{g: answer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := odd.ProblemReportOwner(t.Context(), "skyapp"); got != uuid.Nil || !errors.Is(err, ErrIncompleteGroups) {
+			t.Fatalf("%s: %s, %v", name, got, err)
+		}
+	}
+	down := errors.New("keycloak down")
+	failing, err := LoadProblemReportApps(answeringGroups{err: down})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := failing.ProblemReportOwner(t.Context(), "skyapp"); got != uuid.Nil || !errors.Is(err, down) {
+		t.Fatalf("directory failure: %s, %v", got, err)
+	}
 }
 
-type incompleteReportGroups struct{ *Memory }
-
-func (incompleteReportGroups) ListGroupsComplete(context.Context) ([]Group, error) {
-	return nil, ErrIncompleteGroups
+type answeringGroups struct {
+	g   Group
+	err error
 }
+
+func (a answeringGroups) GetGroup(context.Context, string) (Group, error) { return a.g, a.err }
 
 func TestProblemReportAppsRejectInvalidConfig(t *testing.T) {
 	for _, bad := range []string{

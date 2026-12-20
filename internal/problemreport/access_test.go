@@ -189,3 +189,72 @@ func testProblemReportAccessRevocation(t *testing.T) {
 	}
 	check(Access{}, ErrForbidden)
 }
+
+// The register decides YK, ADMIN, DK and people outside the owner Team
+// without reading a Group. Only someone at or below the owner's path pays
+// for the owner read by path and the Team checks, never the whole tree.
+func TestProblemReportAccessGroupReads(t *testing.T) {
+	ctx := t.Context()
+	policy := authz.DefaultPolicy()
+	dir := identity.NewMemory()
+	ids := map[string]uuid.UUID{}
+	const team = "/UYELER/ARGE/MOBILAB"
+	for _, path := range []string{"/YK", "/ADMIN", "/DK", "/UYELER", "/UYELER/ARGE", "/UYELER/ARGE/WEBLAB", team, team + "/LIDERLER"} {
+		ids[path] = uuid.New()
+		dir.PutGroup(identity.Group{ID: ids[path].String(), Name: path[strings.LastIndex(path, "/")+1:], Path: path})
+	}
+	users := user.NewMemoryStore()
+	person := uuid.New()
+	dir.PutUser(identity.Person{ID: person})
+	if _, _, err := users.Upsert(ctx, user.User{ID: person, Email: "test@example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	apps, err := identity.LoadProblemReportApps(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	teams := identity.NewTeamDelegation(policy, dir, dir, identity.TeamDelegationOptions{})
+	source := identity.NewServiceWithOptions(dir, users, authz.NewAuthorizer(policy), identity.Options{Delegation: teams, ProblemReportApps: apps})
+	s := NewTeamService(&teamReadStore{}, NewAuthorizer(apps, source, teams, policy))
+	token := authz.Principal{ID: person.String()}
+	count := func(op string) int {
+		n := 0
+		for _, done := range dir.Ops {
+			if done == op {
+				n++
+			}
+		}
+		return n
+	}
+	for _, tc := range []struct {
+		path     string
+		want     Capabilities
+		getGroup int
+	}{
+		{"/YK", Capabilities{Read: true, Manage: true}, 0},
+		{"/ADMIN", Capabilities{Read: true, Manage: true}, 0},
+		{"/DK", Capabilities{Read: true}, 0},
+		{"/UYELER/ARGE/WEBLAB", Capabilities{}, 0},
+		{"", Capabilities{}, 0},
+		{team + "/LIDERLER", Capabilities{Read: true, Manage: true}, 1},
+	} {
+		if tc.path != "" {
+			if err := dir.AddMember(ctx, ids[tc.path].String(), person); err != nil {
+				t.Fatal(err)
+			}
+		}
+		dir.Ops = nil
+		got, err := s.CapabilitiesFor(ctx, token)
+		if err != nil || got != tc.want {
+			t.Fatalf("%q: %+v, %v", tc.path, got, err)
+		}
+		if count("ListGroups") != 0 || count("GetGroup") != tc.getGroup || (tc.getGroup == 0 && count("GroupNode") != 0) {
+			t.Fatalf("%q read %v", tc.path, dir.Ops)
+		}
+		if tc.path != "" {
+			if err := dir.RemoveMember(ctx, ids[tc.path].String(), person); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

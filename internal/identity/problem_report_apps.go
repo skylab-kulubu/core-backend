@@ -19,12 +19,17 @@ import (
 // current directory. Only top Teams in ARGE own apps.
 type ProblemReportApps struct {
 	teams map[string]string
-	dir   GroupLister
+	dir   ProblemReportGroups
+}
+
+// ProblemReportGroups reads one Group by its path (Directory.GetGroup).
+type ProblemReportGroups interface {
+	GetGroup(ctx context.Context, idOrPath string) (Group, error)
 }
 
 // LoadProblemReportApps validates the embedded register without reading the
 // directory. Owner lookups read it when needed.
-func LoadProblemReportApps(dir GroupLister) (*ProblemReportApps, error) {
+func LoadProblemReportApps(dir ProblemReportGroups) (*ProblemReportApps, error) {
 	teams, err := parseProblemReportApps(config.ProblemReportApps)
 	if err != nil {
 		return nil, fmt.Errorf("config/problem-report-apps.json: %w", err)
@@ -63,9 +68,21 @@ func parseProblemReportApps(raw []byte) (map[string]string, error) {
 	return teams, nil
 }
 
-// ProblemReportOwner returns no id for an unknown app. A known app without
-// one unambiguous owner is a directory error. Never fall back to a Group
-// with the same name in another area.
+// errNoProblemReportOwner: no Group of the configured code at the
+// configured path, as when the owner Team was renamed or deleted.
+var errNoProblemReportOwner = fmt.Errorf("%w: no owner Team at the app's configured path", ErrIncompleteGroups)
+
+// problemReportOwnerPath is where the register's code must be: a top Team
+// in ARGE.
+func problemReportOwnerPath(code string) string {
+	return "/UYELER/ARGE/" + code
+}
+
+// ProblemReportOwner returns no id for an unknown app. A known app's owner
+// is read by its configured path alone: one request, never the realm's
+// whole Group tree. No Group there, or one with another name or a
+// malformed id, is a directory error. Never fall back to a Group with the
+// same name in another area.
 func (a *ProblemReportApps) ProblemReportOwner(ctx context.Context, app string) (uuid.UUID, error) {
 	if a == nil || a.dir == nil {
 		return uuid.Nil, ErrIncompleteGroups
@@ -74,29 +91,24 @@ func (a *ProblemReportApps) ProblemReportOwner(ctx context.Context, app string) 
 	if !ok {
 		return uuid.Nil, nil
 	}
-	var groups []Group
-	var err error
-	if complete, ok := a.dir.(interface {
-		ListGroupsComplete(context.Context) ([]Group, error)
-	}); ok {
-		groups, err = complete.ListGroupsComplete(ctx)
-	} else {
-		groups, err = a.dir.ListGroups(ctx)
+	path := problemReportOwnerPath(code)
+	g, err := a.dir.GetGroup(ctx, path)
+	if errors.Is(err, ErrNotFound) {
+		return uuid.Nil, errNoProblemReportOwner
 	}
 	if err != nil {
 		return uuid.Nil, err
 	}
-	g, unique := onlyNamed(groups, code)
 	id, err := uuid.Parse(g.ID)
-	if !unique || g.Name != code || g.Path != "/UYELER/ARGE/"+code || err != nil || id == uuid.Nil || id.String() != g.ID {
-		return uuid.Nil, ErrIncompleteGroups
+	if g.Name != code || g.Path != path || err != nil || id == uuid.Nil || id.String() != g.ID {
+		return uuid.Nil, errNoProblemReportOwner
 	}
 	return id, nil
 }
 
 // owns is checked under the Team code lock against the Group being changed.
 func (a *ProblemReportApps) owns(ctx context.Context, g Group) (bool, error) {
-	if a == nil || g.Path != "/UYELER/ARGE/"+g.Name {
+	if a == nil || g.Path != problemReportOwnerPath(g.Name) {
 		return false, nil
 	}
 	for app, code := range a.teams {
