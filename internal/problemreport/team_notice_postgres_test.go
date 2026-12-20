@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,6 +19,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 // mutableLeaders are the owner team's direct leaders as the directory
@@ -358,5 +361,104 @@ func TestPostgresTeamNoticesPurge(t *testing.T) {
 	r.pass()
 	if sent := r.sky.take(); len(sent) != 1 || sent[0].n.Variables["Count"] != float64(1) {
 		t.Fatalf("sent %d", len(sent))
+	}
+}
+
+func (r *teamNoticeRig) person() authz.Principal {
+	r.t.Helper()
+	p := authz.Principal{ID: uuid.NewString()}
+	r.exec(`INSERT INTO users(id,email,first_name,last_name) VALUES ($1,$2,'A','B')`, p.ID, p.ID+"@example.test")
+	return p
+}
+
+func (r *teamNoticeRig) reportAs(p authz.Principal, key string) error {
+	in := Input{App: "skyapp", Kind: "other", Description: "Bir örnek bildirim", Context: DeviceContext{AppVersion: "1.0"}}
+	_, err := r.svc.Create(r.t.Context(), p, in, key)
+	return err
+}
+
+// Only a report that is written counts: a retry under the same key, one
+// over the daily limit and one by a person being erased add nothing.
+func TestPostgresTeamNoticesCountOnlyNewReports(t *testing.T) {
+	r := newTeamNoticeRig(t, true)
+	p := r.person()
+	for range 2 {
+		if err := r.reportAs(p, "same"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count, due := r.open(); count != 1 || !due {
+		t.Fatalf("a retry counted: %d", count)
+	}
+	for range dailyLimit - 1 {
+		if err := r.reportAs(p, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var limited *RateLimitError
+	if err := r.reportAs(p, ""); !errors.As(err, &limited) {
+		t.Fatalf("over the limit: %v", err)
+	}
+	gone := r.person()
+	if _, err := user.NewPostgresStore(r.pool).RequestDeletion(t.Context(), uuid.MustParse(gone.ID), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.reportAs(gone, ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("a person being erased: %v", err)
+	}
+	if count, _ := r.open(); count != dailyLimit {
+		t.Fatalf("counted %d of %d written reports", count, dailyLimit)
+	}
+	var notices, rows int
+	if err := r.pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM problem_report_team_notices),
+        (SELECT count(*) FROM mail_outbox WHERE kind='problem_reported')`).Scan(&notices, &rows); err != nil || notices != 1 || rows != 1 {
+		t.Fatalf("notices %d, rows %d: %v", notices, rows, err)
+	}
+}
+
+// A report that arrives while a first try seals the notice waits for the
+// lock, then starts the next notice: the sealed count does not change.
+func TestPostgresTeamNoticeSealHoldsTheLock(t *testing.T) {
+	r := newTeamNoticeRig(t, true)
+	r.report()
+	var notice uuid.UUID
+	if err := r.pool.QueryRow(t.Context(), `SELECT id FROM problem_report_team_notices`).Scan(&notice); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	// The same statements sealNotice runs, held open.
+	if _, err := tx.Exec(ctx, teamNoticeLock, "skyapp", r.team); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE problem_report_team_notices SET sealed_at = clock_timestamp(), recipients = '{}' WHERE id=$1`, notice); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.tryReport()
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the report did not wait for the seal: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	var sealed int
+	if err := r.pool.QueryRow(ctx, `SELECT report_count FROM problem_report_team_notices WHERE id=$1 AND sealed_at IS NOT NULL`, notice).Scan(&sealed); err != nil || sealed != 1 {
+		t.Fatalf("sealed count %d: %v", sealed, err)
+	}
+	if count, due := r.open(); count != 1 || due {
+		t.Fatalf("next notice: %d, due %v", count, due)
 	}
 }
