@@ -81,6 +81,12 @@ func NewAuthorizer(policy Policy, options ...Option) Authorizer {
 	return a
 }
 
+// ProblemReportsEnabled reports the feature gate only. Every caller still
+// needs an authorization decision for the current person.
+func (a *authorizer) ProblemReportsEnabled() bool {
+	return a != nil && a.policy.ProblemReports
+}
+
 func (a *authorizer) Allow(p Principal, r Resource, action Action) bool {
 	switch r.Type {
 	case TypeEvent, TypeEventDay, TypeSession:

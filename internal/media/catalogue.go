@@ -69,8 +69,8 @@ const (
 	// has checked the person uploaded it for that assignment, and gives a
 	// read link only to the person and those who review it.
 	PurposeTeamSubmission = "team_submission"
-	// PurposeProblemReportImage is reserved for private screenshots. It stays
-	// out of the upload catalogue until core can link and authorize each read.
+	// PurposeProblemReportImage is a private screenshot, linked by core
+	// after a clean scan and opened only through its report.
 	PurposeProblemReportImage = "problem_report_image"
 	// PurposeNewsImage is a News image (docs/news-workflow.md): a version's
 	// cover, gallery photo, body image or share image. Public and
@@ -87,7 +87,7 @@ const (
 var requiredPurposes = []string{
 	PurposeLegacy, PurposeProfilePicture, PurposeEventCover, PurposeEventGallery, PurposeCertificateAsset,
 	PurposeCMSImage, PurposeCMSFile, PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest, PurposeClubFile,
-	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission,
+	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission, PurposeProblemReportImage,
 	PurposeNewsImage, PurposeNewsFile,
 }
 

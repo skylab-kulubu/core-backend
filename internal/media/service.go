@@ -109,7 +109,9 @@ type service struct {
 	newsAuthors NewsAuthors
 	// cmsEditors tells who edits a site in the CMS (CMSEditors); nil is not
 	// knowing.
-	cmsEditors CMSEditors
+	cmsEditors          CMSEditors
+	problemReportPeople ProblemReportPeople
+	problemReportApps   ProblemReportApps
 }
 
 // CMSEditors tells whether p edits some site in the CMS: holds cms:access on
@@ -145,7 +147,11 @@ func NewService(media Store, blobs BlobStore, az authz.Authorizer, publicBase st
 }
 
 type ServiceOptions struct {
-	UploadStagingGrace time.Duration
+	// Both sources are required for screenshot uploads. Leave them unset
+	// until the report service can bind and authorize its images.
+	ProblemReportPeople ProblemReportPeople
+	ProblemReportApps   ProblemReportApps
+	UploadStagingGrace  time.Duration
 	// Catalogue is the Media purpose catalogue. The zero value is the
 	// reviewed catalogue carried in the binary.
 	Catalogue Catalogue
@@ -224,6 +230,7 @@ func NewServiceWithOptions(media Store, blobs BlobStore, az authz.Authorizer, pu
 		decoding: decoding, serviceProducts: options.ServiceProducts, private: options.Private,
 		direct: options.Direct, scans: options.Scans, coSeats: options.CoOrganizerSeats,
 		newsAuthors: options.NewsAuthors, cmsEditors: options.CMSEditors,
+		problemReportPeople: options.ProblemReportPeople, problemReportApps: options.ProblemReportApps,
 	}
 }
 
@@ -242,9 +249,11 @@ var reviewedCatalogue = sync.OnceValue(func() Catalogue {
 // UploadedFile is a file as its client sent it: its name, the type the client
 // declared, and its bytes.
 type UploadedFile struct {
-	Name        string
-	ContentType string
-	Data        []byte
+	// ProblemReportApp names the application of a report screenshot.
+	ProblemReportApp string
+	Name             string
+	ContentType      string
+	Data             []byte
 }
 
 func (s *service) Upload(ctx context.Context, p authz.Principal, name, contentType string, data []byte) (Media, error) {
@@ -289,8 +298,17 @@ func (s *service) UploadForPurpose(ctx context.Context, p authz.Principal, purpo
 // purposeRefusal is the first rule that refuses p an upload of the purpose
 // by the transport, nil when none does. Single-step uploads and Direct
 // upload check the same rules in the same order.
-func (s *service) purposeRefusal(ctx context.Context, p authz.Principal, purpose Purpose, transport Transport) error {
+func (s *service) purposeRefusal(ctx context.Context, p authz.Principal, purpose Purpose, transport Transport, reportApp string) error {
 	resource := authz.Resource{Type: authz.TypeMedia, MediaUploader: purpose.Uploader, MediaOwner: purpose.OwningProduct()}
+	if purpose.Name == PurposeProblemReportImage {
+		id, err := s.problemReporter(ctx, p, reportApp)
+		if err != nil {
+			return &PurposeRefusal{Err: err, Purpose: purpose.Name}
+		}
+		resource.ProblemReporterID = id
+	} else if reportApp != "" {
+		return &PurposeRefusal{Err: ErrPurposeForbidden, Purpose: purpose.Name}
+	}
 	allowed := s.authz.Allow(p, resource, authz.Upload)
 	// An Event's editor's rules name no Event: who may create none in their
 	// own teams uploads while they hold a Co-organizer seat
@@ -327,6 +345,11 @@ func (s *service) purposeRefusal(ctx context.Context, p authz.Principal, purpose
 		// refused, never stored publicly instead.
 		return &PurposeRefusal{Err: ErrPrivateMediaDisabled, Purpose: purpose.Name}
 	}
+	if purpose.Name == PurposeProblemReportImage {
+		if _, err := s.reportLog(); err != nil {
+			return &PurposeRefusal{Err: err, Purpose: purpose.Name}
+		}
+	}
 	if purpose.Transport != transport {
 		if transport == TransportSingleStep {
 			return &PurposeRefusal{Err: ErrDirectUploadOnly, Purpose: purpose.Name}
@@ -356,7 +379,7 @@ func (s *service) purposeRefusal(ctx context.Context, p authz.Principal, purpose
 }
 
 func (s *service) upload(ctx context.Context, p authz.Principal, purpose Purpose, file UploadedFile) (Media, error) {
-	if err := s.purposeRefusal(ctx, p, purpose, TransportSingleStep); err != nil {
+	if err := s.purposeRefusal(ctx, p, purpose, TransportSingleStep, file.ProblemReportApp); err != nil {
 		return Media{}, err
 	}
 	// Kept with the Media and shown as its name: it must read as what it
@@ -377,6 +400,13 @@ func (s *service) upload(ctx context.Context, p authz.Principal, purpose Purpose
 	stored, err := s.storedFile(ctx, purpose, file)
 	if err != nil {
 		return Media{}, err
+	}
+	if purpose.Name == PurposeProblemReportImage {
+		// A device filename can itself contain identifying information.
+		file.Name = "screenshot.png"
+		if stored.ctype == "image/jpeg" {
+			file.Name = "screenshot.jpg"
+		}
 	}
 	key := stored.keyPrefix + uuid.NewString() + stored.keySuffix
 	if private {
@@ -685,6 +715,11 @@ func purposeFile(purpose Purpose, data []byte) (storedFile, error) {
 	case err != nil:
 		return storedFile{}, err
 	}
+	// A screenshot may grow during re-encoding. Binding checks the size
+	// of the stored image too, so refuse it before staging any object.
+	if purpose.Name == PurposeProblemReportImage && int64(len(img.body)) > purpose.MaxBytes {
+		return storedFile{}, &PurposeRefusal{Err: ErrTooLarge, Purpose: purpose.Name, MaxBytes: purpose.MaxBytes}
+	}
 	return imageFile(img), nil
 }
 
@@ -726,7 +761,7 @@ func (s *service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Med
 	if err != nil {
 		return Media{}, err
 	}
-	if m.Visibility == VisibilityPrivate && !s.mayReadPrivate(p, m) {
+	if m.Purpose == PurposeProblemReportImage || (m.Visibility == VisibilityPrivate && !s.mayReadPrivate(p, m)) {
 		return Media{}, ErrNotFound
 	}
 	return s.withURL(m), nil
@@ -789,16 +824,31 @@ func (s *service) ListLifecycle(ctx context.Context, p authz.Principal, visibili
 	}
 	out := make([]Media, 0, len(items))
 	for _, m := range items {
-		out = append(out, s.withURL(m))
+		if m.Purpose != PurposeProblemReportImage {
+			out = append(out, s.withURL(m))
+		}
 	}
 	return out, nil
+}
+
+// Screenshots follow their report's lifecycle. General media management
+// cannot reveal, archive or restore them independently of the report.
+func (s *service) managedMedia(ctx context.Context, id uuid.UUID) (Media, error) {
+	m, err := s.media.GetIncludingDeleted(ctx, id)
+	if err != nil {
+		return Media{}, err
+	}
+	if m.Purpose == PurposeProblemReportImage {
+		return Media{}, ErrNotFound
+	}
+	return m, nil
 }
 
 func (s *service) Delete(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 	if !s.authz.Allow(p, authz.Resource{Type: authz.TypeMedia}, authz.Delete) {
 		return ErrForbidden
 	}
-	if _, err := s.media.GetIncludingDeleted(ctx, id); err != nil {
+	if _, err := s.managedMedia(ctx, id); err != nil {
 		return err
 	}
 	return s.media.Archive(ctx, id, lifecycle.ActorID(p.ID))
@@ -809,7 +859,7 @@ func (s *service) ArchiveOwn(ctx context.Context, p authz.Principal, id uuid.UUI
 	if uploader == nil {
 		return ErrInvalid
 	}
-	m, err := s.media.GetIncludingDeleted(ctx, id)
+	m, err := s.managedMedia(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -823,7 +873,7 @@ func (s *service) Restore(ctx context.Context, p authz.Principal, id uuid.UUID) 
 	if !s.authz.Allow(p, authz.Resource{Type: authz.TypeMedia}, authz.Delete) {
 		return Media{}, ErrForbidden
 	}
-	m, err := s.media.GetIncludingDeleted(ctx, id)
+	m, err := s.managedMedia(ctx, id)
 	if err != nil {
 		return Media{}, err
 	}

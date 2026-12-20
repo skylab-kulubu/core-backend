@@ -14,24 +14,23 @@ func TestCatalogue_ProblemReportImageClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := catalogue.Lookup("problem_report_image"); ok {
-		t.Fatal("uploads opened before record linking and private reads")
+	if _, ok := catalogue.Lookup(media.PurposeProblemReportImage); !ok {
+		t.Fatal("missing report image purpose")
+	}
+	e := newScreenshotEnv()
+	e.options.ProblemReportPeople, e.options.ProblemReportApps = nil, nil
+	file := media.UploadedFile{Name: "test.png", Data: twoTonePNG(t), ProblemReportApp: "skyapp"}
+	if _, err := e.service().UploadForPurpose(t.Context(), e.person, media.PurposeProblemReportImage, file); !errors.Is(err, media.ErrPurposeForbidden) {
+		t.Fatalf("unwired screenshot upload: %v", err)
 	}
 }
 
-// Only this test catalogue contains a screenshot purpose.
 func TestCatalogue_ProblemReportImageLimits(t *testing.T) {
 	parse := func(change func(map[string]any)) (media.Catalogue, error) {
 		data := reviewedCatalogueWith(t, func(purposes purposeEntries) {
-			entry := map[string]any{
-				"upload": "problem_reporter", "types": []string{"image/png", "image/jpeg"}, "max_mib": 10,
-				"visibility": "private", "encrypted": true, "scan": true, "pending_ttl": "24h",
-				"transport": "single_step", "attach": "core", "image": map[string]any{"reencode": true, "max_dimension": 2560},
-			}
 			if change != nil {
-				change(entry)
+				change(purposes["problem_report_image"])
 			}
-			purposes["problem_report_image"] = entry
 		})
 		return media.ParseCatalogue(data)
 	}

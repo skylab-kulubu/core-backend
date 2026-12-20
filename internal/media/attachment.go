@@ -54,6 +54,8 @@ const (
 	// (team_task_submission_files.media_id, migration 20261202120000;
 	// docs/team-workspace.md "Tasks"). The submission owns the link.
 	RoleTeamSubmission Role = "team_submission"
+	// RoleProblemReportImage is one screenshot bound to one report.
+	RoleProblemReportImage Role = "problem_report_image"
 	// The roles of a News version's Media (news_version_media, migration
 	// 20261203183000; docs/news-workflow.md "Media"): its cover, a gallery
 	// photo, an image its body shows, its share image (news_image) and an
@@ -101,20 +103,21 @@ var rolePurposes = map[authz.Product]map[Role][]string{
 		// A layout links its elements' fonts (fontMediaId) beside its
 		// images, all in this role: the database writes one role per
 		// layout column (certificate_layout_media_ids).
-		RoleCertificateAsset: {PurposeCertificateAsset, PurposeCertificateFont},
-		RoleEventFile:        {PurposeClubFile},
-		RoleEventVideo:       {PurposeVideo},
-		RoleEventVideoPoster: {PurposeEventCover, PurposeEventGallery},
-		RoleEventVideoFrame:  {PurposeVideoFrame},
-		RoleEventMap:         {PurposeEventMap},
-		RoleEventTicketImage: {PurposeEventCover, PurposeEventGallery},
-		RoleCertificateFont:  {PurposeCertificateFont},
-		RoleTeamSubmission:   {PurposeTeamSubmission},
-		RoleNewsCover:        {PurposeNewsImage},
-		RoleNewsGallery:      {PurposeNewsImage},
-		RoleNewsBody:         {PurposeNewsImage},
-		RoleNewsOG:           {PurposeNewsImage},
-		RoleNewsAttachment:   {PurposeNewsFile},
+		RoleCertificateAsset:   {PurposeCertificateAsset, PurposeCertificateFont},
+		RoleEventFile:          {PurposeClubFile},
+		RoleEventVideo:         {PurposeVideo},
+		RoleEventVideoPoster:   {PurposeEventCover, PurposeEventGallery},
+		RoleEventVideoFrame:    {PurposeVideoFrame},
+		RoleEventMap:           {PurposeEventMap},
+		RoleEventTicketImage:   {PurposeEventCover, PurposeEventGallery},
+		RoleCertificateFont:    {PurposeCertificateFont},
+		RoleTeamSubmission:     {PurposeTeamSubmission},
+		RoleProblemReportImage: {PurposeProblemReportImage},
+		RoleNewsCover:          {PurposeNewsImage},
+		RoleNewsGallery:        {PurposeNewsImage},
+		RoleNewsBody:           {PurposeNewsImage},
+		RoleNewsOG:             {PurposeNewsImage},
+		RoleNewsAttachment:     {PurposeNewsFile},
 	},
 	authz.ProductForms: {RoleFormsAnswer: {PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest}},
 	authz.ProductCMS:   {RoleCMSImage: {PurposeCMSImage}, RoleCMSFile: {PurposeCMSFile}},
@@ -133,7 +136,7 @@ var rolePurposes = map[authz.Product]map[Role][]string{
 // 20261203183000); a test keeps the two equal.
 var rolesWithoutLegacy = map[authz.Product][]Role{
 	authz.ProductCore: {RoleEventFile, RoleEventVideo, RoleEventVideoPoster, RoleEventVideoFrame, RoleEventMap, RoleEventTicketImage, RoleCertificateFont,
-		RoleTeamSubmission, RoleNewsCover, RoleNewsGallery, RoleNewsBody, RoleNewsOG, RoleNewsAttachment},
+		RoleTeamSubmission, RoleProblemReportImage, RoleNewsCover, RoleNewsGallery, RoleNewsBody, RoleNewsOG, RoleNewsAttachment},
 }
 
 // fits reports whether a Media of the purpose may play the product's role.
@@ -208,7 +211,7 @@ func checkLink(ctx context.Context, store Store, id uuid.UUID, product authz.Pro
 	if err != nil {
 		return Media{}, err
 	}
-	if !linkable(m, time.Now()) {
+	if !linkable(m, time.Now()) || (m.Purpose == PurposeProblemReportImage && role != RoleProblemReportImage) {
 		return Media{}, notLinkable
 	}
 	if may != nil {
@@ -222,6 +225,9 @@ func checkLink(ctx context.Context, store Store, id uuid.UUID, product authz.Pro
 	}
 	if !fits(product, role, m.Purpose) {
 		return m, &LinkRefusal{Err: ErrPurposeMismatch, MediaID: id, Role: role, Purpose: m.Purpose}
+	}
+	if role == RoleProblemReportImage && (!cleanReportImage(m) || m.Status != StatusPending || m.ExpiresAt == nil) {
+		return Media{}, notLinkable
 	}
 	return m, nil
 }
