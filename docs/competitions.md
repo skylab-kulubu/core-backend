@@ -325,5 +325,6 @@ adjustment exists.
 Migration `20261223120000_competition_entrant_status` adds
 `status_changed_by`, `status_changed_at` and `status_basis` to
 `competition_entrants`, and `restores_id` and `restore_reason` to
-`competition_submissions`; all `NULL` on older rows. The down migration
-refuses while one of them holds something.
+`competition_submissions`; all `NULL` on older rows. Its constraints come
+`NOT VALID`; `20261223121000_competition_entrant_status_validate` validates
+them. The down migration refuses while one of the columns holds something.

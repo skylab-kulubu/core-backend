@@ -9,7 +9,10 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 )
 
-const entrantStatusVersion = "20261223120000"
+const (
+	entrantStatusVersion         = "20261223120000"
+	entrantStatusValidateVersion = "20261223121000"
+)
 
 // Who changed an Entrant's status is an active account and is forgotten
 // with it; a ledger row's restoration names its reason, and neither changes
@@ -30,10 +33,11 @@ func TestCompetitionEntrantStatusMigration(t *testing.T) {
 	if err := exec(down); err != nil {
 		t.Fatalf("down without a change: %v", err)
 	}
-	if err := exec(`DELETE FROM schema_migrations WHERE version = ` + entrantStatusVersion); err != nil {
+	if err := exec(`DELETE FROM schema_migrations WHERE version IN (` + entrantStatusVersion + `, ` + entrantStatusValidateVersion + `)`); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, entrantStatusVersion) {
+	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, entrantStatusVersion) ||
+		!recorded(t, pool, entrantStatusValidateVersion) {
 		t.Fatalf("up again: %v", err)
 	}
 
