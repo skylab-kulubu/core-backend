@@ -161,8 +161,9 @@ func submittable(t Task, a Assignment, now time.Time) error {
 // submitRefusal is why person may not send a version of a now, nil when
 // they may: the task not published or archived, excused, accepted, past
 // their close, or no longer in the task's scope (ADR 0096: one's
-// own work only inside the scope). err is Keycloak that cannot be read.
-func (s *Service) submitRefusal(ctx context.Context, team identity.WorkspaceGroup, t Task, a Assignment, person uuid.UUID, now time.Time) (*ProblemError, error) {
+// own work only inside the scope). fresh reads that scope as taskExpected
+// does. err is Keycloak that cannot be read.
+func (s *Service) submitRefusal(ctx context.Context, team identity.WorkspaceGroup, t Task, a Assignment, person uuid.UUID, now time.Time, fresh bool) (*ProblemError, error) {
 	if !t.open() {
 		return &ProblemError{Status: http.StatusConflict, Code: CodeTaskNotOpen, Detail: "the task is not published or is archived"}, nil
 	}
@@ -171,7 +172,7 @@ func (s *Service) submitRefusal(ctx context.Context, team identity.WorkspaceGrou
 		errors.As(err, &refused)
 		return refused, nil
 	}
-	expected, err := s.taskExpected(ctx, team, t, false)
+	expected, err := s.taskExpected(ctx, team, t, fresh)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +185,7 @@ func (s *Service) submitRefusal(ctx context.Context, team identity.WorkspaceGrou
 // markSubmit fills the caller's own assignment's canSubmit and
 // submitRefusal.
 func (s *Service) markSubmit(ctx context.Context, team identity.WorkspaceGroup, t Task, a *Assignment, person uuid.UUID) error {
-	refused, err := s.submitRefusal(ctx, team, t, *a, person, s.now().UTC())
+	refused, err := s.submitRefusal(ctx, team, t, *a, person, s.now().UTC(), false)
 	if err != nil {
 		return err
 	}
@@ -217,7 +218,7 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, groupID string,
 		return AssignmentDetail{}, err
 	}
 	now := s.now().UTC()
-	if refused, err := s.submitRefusal(ctx, team, t, a, c.id, now); err != nil {
+	if refused, err := s.submitRefusal(ctx, team, t, a, c.id, now, false); err != nil {
 		return AssignmentDetail{}, err
 	} else if refused != nil {
 		return AssignmentDetail{}, refused

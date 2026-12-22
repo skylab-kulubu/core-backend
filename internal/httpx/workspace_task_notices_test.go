@@ -28,6 +28,7 @@ import (
 type noticeEnv struct {
 	*workspaceEnv
 	prefs *commpref.Service
+	sky   *mail.SkyNotify
 	// notices are the worker's own deliverers.
 	notices *workspace.TaskNotices
 	worker  *mailoutbox.Worker
@@ -76,7 +77,7 @@ func newNoticeEnv(t *testing.T) *noticeEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.notices = notices
+	e.notices, e.sky = notices, sky
 	e.store.NotifyTasks(true)
 	e.worker = mailoutbox.NewWorker(mailoutbox.NewPostgresStore(e.pool), map[mailoutbox.Kind]mailoutbox.Deliverer{
 		mailoutbox.KindTaskAssigned: notices.Assigned(), mailoutbox.KindTaskReviewed: notices.Reviewed(),
@@ -484,21 +485,8 @@ func TestWorkspaceTaskNoticeOfAReviewWhileItWaits(t *testing.T) {
 	e.told("returned, excused", e.pass(), "")
 
 	reviewed("cvMember", "accept")
-	config, err := workspace.ConfigFromEnv(func(name string) string { return map[string]string{workspace.ModeEnv: "on"}[name] })
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc, err := workspace.NewService(workspace.Options{Config: config, Store: e.store, Dir: unreadableMemberships{e.delegation}, Authz: e.az,
-		Seasons: season.NewPostgresStore(e.pool), Now: func() time.Time { return e.now }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	down, err := workspace.NewTaskNotices(svc, &mail.SkyNotify{BaseURL: "http://skynotify.invalid", Tokens: mail.StaticToken("tok")}, e.prefs)
-	if err != nil {
-		t.Fatal(err)
-	}
 	worker := e.worker
-	e.worker = mailoutbox.NewWorker(mailoutbox.NewPostgresStore(e.pool), map[mailoutbox.Kind]mailoutbox.Deliverer{mailoutbox.KindTaskReviewed: down.Reviewed()}, t.Logf)
+	e.worker = e.workerOver(unreadableMemberships{e.delegation}, "on", "")
 	e.told("Keycloak down", e.pass(), "")
 	if n := e.waiting(); n != 1 {
 		t.Fatalf("%d wait for Keycloak, want 1", n)
@@ -511,4 +499,122 @@ type unreadableMemberships struct{ *identity.TeamDelegation }
 
 func (unreadableMemberships) WorkspaceMemberships(context.Context, uuid.UUID) ([]identity.Group, error) {
 	return nil, context.DeadlineExceeded
+}
+
+// workerOver is e's worker reading the Teams from dir, in mode.
+func (e *noticeEnv) workerOver(dir workspace.Directory, mode, pilot string) *mailoutbox.Worker {
+	e.t.Helper()
+	config, err := workspace.ConfigFromEnv(func(name string) string {
+		return map[string]string{workspace.ModeEnv: mode, workspace.PilotTeamsEnv: pilot}[name]
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	svc, err := workspace.NewService(workspace.Options{Config: config, Store: e.store, Dir: dir, Authz: e.az,
+		Seasons: season.NewPostgresStore(e.pool), Now: func() time.Time { return e.now }})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	notices, err := workspace.NewTaskNotices(svc, e.sky, e.prefs)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return mailoutbox.NewWorker(mailoutbox.NewPostgresStore(e.pool), map[mailoutbox.Kind]mailoutbox.Deliverer{
+		mailoutbox.KindTaskAssigned: notices.Assigned(), mailoutbox.KindTaskReviewed: notices.Reviewed(),
+	}, e.t.Logf)
+}
+
+// changingTree is a directory whose tree changes while it is read.
+type changingTree struct {
+	*identity.TeamDelegation
+	// lost is a Group whose ancestors disagree with its path.
+	lost string
+	// before runs before each read of a person's Groups.
+	before func()
+	forgot *int
+}
+
+func (d changingTree) WorkspaceGroup(ctx context.Context, id string) (identity.WorkspaceGroup, error) {
+	if id == d.lost {
+		return identity.WorkspaceGroup{}, identity.ErrNotFound
+	}
+	return d.TeamDelegation.WorkspaceGroup(ctx, id)
+}
+
+func (d changingTree) WorkspaceMemberships(ctx context.Context, person uuid.UUID) ([]identity.Group, error) {
+	if d.before != nil {
+		d.before()
+	}
+	return d.TeamDelegation.WorkspaceMemberships(ctx, person)
+}
+
+func (d changingTree) ForgetAll() {
+	if d.forgot != nil {
+		*d.forgot++
+	}
+	d.TeamDelegation.ForgetAll()
+}
+
+// A tree changing under the read is no answer either: the notice waits, and
+// goes once Keycloak agrees with itself.
+func TestWorkspaceTaskNoticeWhileTheTreeChanges(t *testing.T) {
+	t.Parallel()
+	e := newNoticeEnv(t)
+	settled := e.worker
+	waits := func(when string, dir changingTree) {
+		t.Helper()
+		e.worker = e.workerOver(dir, "on", "")
+		e.told(when, e.pass(), "")
+		if n := e.waiting(); n != 1 {
+			t.Fatalf("%s: %d wait, want 1", when, n)
+		}
+		e.worker = settled
+	}
+	route := e.published(noticeTask + `,"scope":["` + e.ids[airlab+"/CV"] + `"],"people":["` + e.people["cvMember"].String() + `"]}`)
+	waits("the scope's Group, assigned", changingTree{TeamDelegation: e.delegation, lost: e.ids[airlab+"/CV"]})
+	waits("the Team, assigned", changingTree{TeamDelegation: e.delegation, lost: e.ids[airlab]})
+	e.told("assigned", e.pass(), "team.task.assigned", "cvMember")
+
+	e.ok("cvMember", fiber.MethodPost, route+"/submission", `{}`)
+	e.ok("leader", fiber.MethodPost, e.assignmentOf(route, "cvMember")+"/review", `{"version":1,"decision":"accept"}`)
+	waits("the Team, reviewed", changingTree{TeamDelegation: e.delegation, lost: e.ids[airlab]})
+	area, err := e.dir.CreateSubgroup(t.Context(), e.ids["/UYELER"], "ORGANIZASYON", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parents := []string{area.ID, e.ids["/UYELER/ARGE"]}
+	waits("the Team moved between two reads, twice", changingTree{TeamDelegation: e.delegation, before: func() {
+		if len(parents) == 0 {
+			t.Error("read a third time")
+			return
+		}
+		if _, err := e.dir.MoveGroup(t.Context(), e.ids[airlab], parents[0]); err != nil {
+			t.Error(err)
+		}
+		parents = parents[1:]
+	}})
+	e.told("reviewed", e.pass(), "team.task.reviewed", "cvMember")
+}
+
+// A workspace the switch keeps closed is settled at once: Keycloak is not
+// asked again for it, and nothing the directory keeps is dropped.
+func TestWorkspaceTaskNoticeOfAClosedWorkspace(t *testing.T) {
+	t.Parallel()
+	e := newNoticeEnv(t)
+	open := e.worker
+	route := e.published(noticeTask + `,"people":["` + e.people["member"].String() + `"]}`)
+	closed := func(when, mode, pilot string) {
+		t.Helper()
+		forgot := 0
+		e.worker = e.workerOver(changingTree{TeamDelegation: e.delegation, forgot: &forgot}, mode, pilot)
+		e.told(when, e.pass(), "")
+		if n := e.waiting(); n != 0 || forgot != 0 {
+			t.Fatalf("%s: %d wait, the directory forgot %d times", when, n, forgot)
+		}
+		e.worker = open
+	}
+	closed("assigned, not a pilot", "pilot", "GAMELAB")
+	e.ok("member", fiber.MethodPost, route+"/submission", `{}`)
+	e.ok("leader", fiber.MethodPost, e.assignmentOf(route, "member")+"/review", `{"version":1,"decision":"accept"}`)
+	closed("reviewed, off", "off", "")
 }
