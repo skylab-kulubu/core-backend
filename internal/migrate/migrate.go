@@ -3009,8 +3009,10 @@ $guard$)
 		WHERE EXISTS (
 			SELECT 1 FROM pg_constraint
 			WHERE conrelid = to_regclass('public.competition_adjustments') AND convalidated
-			  AND conname = 'competition_adjustments_request_hash_check')
-		  AND EXISTS (
+			  AND conname = 'competition_adjustments_request_hash_check')`,
+	20261223140100: `
+		SELECT 1
+		WHERE EXISTS (
 			SELECT 1 FROM pg_index
 			WHERE indexrelid = to_regclass('public.competition_adjustments_request_key') AND indisunique AND indisvalid
 			  AND pg_get_indexdef(indexrelid) LIKE '%(competition_id, recorded_by, request_hash) WHERE (request_hash IS NOT NULL)')`,
@@ -3025,6 +3027,7 @@ $guard$)
 var concurrentIndexes = map[int64]string{
 	20261005140000: "url_hits_personal_at_idx",
 	20261007120000: "url_hits_personal_at_v3_idx",
+	20261223140100: "competition_adjustments_request_key",
 }
 
 // LockName names the advisory lock Apply holds while it migrates. Advisory
