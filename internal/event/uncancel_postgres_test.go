@@ -38,13 +38,13 @@ func TestPostgresStoreUncancel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if changed, err := store.Uncancel(ctx, ev.ID, false); err != nil || changed {
+	if changed, err := store.Uncancel(ctx, ev.ID, nil, false); err != nil || changed {
 		t.Fatalf("uncancel a published Event: %v %v", changed, err)
 	}
 	if changed, err := store.Cancel(ctx, ev.ID, nil, "Ertelendi", false); err != nil || !changed {
 		t.Fatalf("cancel: %v %v", changed, err)
 	}
-	if changed, err := store.Uncancel(ctx, ev.ID, false); err != nil || !changed {
+	if changed, err := store.Uncancel(ctx, ev.ID, nil, false); err != nil || !changed {
 		t.Fatalf("uncancel: %v %v", changed, err)
 	}
 	var status, reason string
@@ -75,13 +75,24 @@ func TestPostgresStoreUncancel(t *testing.T) {
 		}
 	}
 
+	// Undoing is in the lifecycle record of the Competitions it brought
+	// back, after the cancellation.
+	for name, want := range map[string]string{"açık": "cancelled>open", "kapandı": "cancelled>closed", "kendi iptali": ""} {
+		var last string
+		if err := pool.QueryRow(ctx, `SELECT COALESCE((SELECT (data ->> 'from') || '>' || (data ->> 'to')
+			FROM competition_audit_events WHERE competition_id = $1 AND kind = 'status' AND data @> '{"withEvent": true}'
+			ORDER BY at DESC LIMIT 1), '')`, competitions[name]).Scan(&last); err != nil || last != want {
+			t.Errorf("%s: last audit row %q, want %q, %v", name, last, want, err)
+		}
+	}
+
 	// An Event that ended while cancelled comes back published and not
 	// active.
 	past := time.Now().Add(-72 * time.Hour)
 	if _, err := pool.Exec(ctx, `UPDATE events SET status = 'cancelled', start_date = $2, cancelled_at = now() WHERE id = $1`, ev.ID, past); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := store.Uncancel(ctx, ev.ID, false); err != nil || !changed {
+	if changed, err := store.Uncancel(ctx, ev.ID, nil, false); err != nil || !changed {
 		t.Fatalf("uncancel ended: %v %v", changed, err)
 	}
 	if got, err := store.Get(ctx, ev.ID); err != nil || got.Status != event.StatusPublished || got.Active {

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
@@ -1346,10 +1347,15 @@ func (s *PostgresStore) Cancel(ctx context.Context, id uuid.UUID, by *uuid.UUID,
 	if competitionReason == "" {
 		competitionReason = CompetitionCancelReason
 	}
-	if _, err := tx.Exec(ctx, `
+	rows, err := tx.Query(ctx, `
 		UPDATE competitions SET status = 'cancelled', cancel_reason = $2,
 			status_before_event_cancel = status, cancelled_with_event_at = now(), updated_at = now()
-		WHERE event_id = $1 AND archived_at IS NULL AND status <> 'cancelled'`, id, competitionReason); err != nil {
+		WHERE event_id = $1 AND archived_at IS NULL AND status <> 'cancelled'
+		RETURNING id, status_before_event_cancel, status`, id, competitionReason)
+	if err != nil {
+		return false, err
+	}
+	if err := recordCompetitionMoves(ctx, tx, rows, by, competitionReason); err != nil {
 		return false, err
 	}
 	// The Ticket holders' mail, queued with the cancellation.
@@ -1364,7 +1370,7 @@ func (s *PostgresStore) Cancel(ctx context.Context, id uuid.UUID, by *uuid.UUID,
 	return true, nil
 }
 
-func (s *PostgresStore) Uncancel(ctx context.Context, id uuid.UUID, notify bool) (bool, error) {
+func (s *PostgresStore) Uncancel(ctx context.Context, id uuid.UUID, by *uuid.UUID, notify bool) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -1402,10 +1408,19 @@ func (s *PostgresStore) Uncancel(ctx context.Context, id uuid.UUID, notify bool)
 			return false, err
 		}
 	}
-	if _, err := tx.Exec(ctx, `
+	rows, err := tx.Query(ctx, `
 		UPDATE competitions SET status = status_before_event_cancel, cancel_reason = '',
 			status_before_event_cancel = NULL, cancelled_with_event_at = NULL, updated_at = now()
-		WHERE event_id = $1 AND cancelled_with_event_at IS NOT NULL`, id); err != nil {
+		WHERE event_id = $1 AND cancelled_with_event_at IS NOT NULL
+		RETURNING id, 'cancelled', status`, id)
+	if err != nil {
+		return false, err
+	}
+	err = recordCompetitionMoves(ctx, tx, rows, by, "")
+	if subjectlock.IsInactiveAccountReference(err) {
+		return false, ErrForbidden
+	}
+	if err != nil {
 		return false, err
 	}
 	// A place freed while it was cancelled goes to the waiting list now.
@@ -1416,6 +1431,31 @@ func (s *PostgresStore) Uncancel(ctx context.Context, id uuid.UUID, notify bool)
 		return false, err
 	}
 	return true, nil
+}
+
+// recordCompetitionMoves writes the lifecycle record of the Competitions an
+// Event's cancellation, or its undoing, moved: rows are their id and their
+// status before and after.
+func recordCompetitionMoves(ctx context.Context, tx pgx.Tx, rows pgx.Rows, by *uuid.UUID, reason string) error {
+	type move struct {
+		id       uuid.UUID
+		from, to string
+	}
+	moves, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (move, error) {
+		var m move
+		err := row.Scan(&m.id, &m.from, &m.to)
+		return m, err
+	})
+	if err != nil {
+		return err
+	}
+	for _, m := range moves {
+		if err := audit.Record(ctx, tx, m.id, audit.Status, audit.Actor{ID: by},
+			audit.Data{From: m.from, To: m.to, Reason: reason, WithEvent: true}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *PostgresStore) Unpublish(ctx context.Context, id uuid.UUID) (bool, error) {

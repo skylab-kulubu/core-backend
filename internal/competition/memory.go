@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
@@ -36,6 +37,7 @@ type MemoryStore struct {
 	competitions map[uuid.UUID]Competition
 	entrants     map[uuid.UUID][]memoryEntrant
 	entries      map[uuid.UUID][]Entry
+	history      map[uuid.UUID][]HistoryEvent
 }
 
 type memoryEntrant struct {
@@ -49,7 +51,40 @@ func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) 
 		competitions: map[uuid.UUID]Competition{},
 		entrants:     map[uuid.UUID][]memoryEntrant{},
 		entries:      map[uuid.UUID][]Entry{},
+		history:      map[uuid.UUID][]HistoryEvent{},
 	}
+}
+
+// record adds a row to the Competition's lifecycle record; the caller holds
+// mu.
+func (s *MemoryStore) record(id uuid.UUID, kind audit.Kind, by audit.Actor, data audit.Data) {
+	s.history[id] = append(s.history[id], HistoryEvent{
+		ID: uuid.New(), Kind: kind, At: time.Now().UTC(), ActorID: by.ID, Basis: by.Basis, Data: data,
+	})
+}
+
+func (s *MemoryStore) History(ctx context.Context, id uuid.UUID) ([]HistoryEvent, error) {
+	s.mu.Lock()
+	out := slices.Clone(s.history[id])
+	s.mu.Unlock()
+	slices.Reverse(out)
+	for i, e := range out {
+		var u user.User
+		if e.ActorID != nil {
+			var err error
+			if u, err = s.users.Get(ctx, *e.ActorID); err != nil && !errors.Is(err, user.ErrNotFound) {
+				return nil, err
+			}
+		}
+		out[i].ActorName = actorName(u.AccountState, u.FirstName, u.LastName)
+		if u.AccountState != user.AccountActive {
+			out[i].ActorID = nil
+		}
+	}
+	if out == nil {
+		out = []HistoryEvent{}
+	}
+	return out, nil
 }
 
 func cloneCompetition(c Competition) Competition {
@@ -57,17 +92,18 @@ func cloneCompetition(c Competition) Competition {
 	return c
 }
 
-func (s *MemoryStore) Create(_ context.Context, c Competition, first Stage) (Competition, error) {
+func (s *MemoryStore) Create(_ context.Context, c Competition, first Stage, by audit.Actor) (Competition, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
 	c.ID = uuid.New()
-	c.CreatedAt, c.UpdatedAt = now, now
+	c.CreatedBy, c.CreatedAt, c.UpdatedAt = by.ID, now, now
 	first.ID = uuid.New()
 	first.CompetitionID = c.ID
 	first.CreatedAt, first.UpdatedAt = now, now
 	c.Stages = []Stage{first}
 	s.competitions[c.ID] = c
+	s.record(c.ID, audit.Created, by, audit.Data{})
 	return cloneCompetition(c), nil
 }
 
@@ -104,19 +140,22 @@ func (s *MemoryStore) ListByEvent(_ context.Context, eventID uuid.UUID, visibili
 	return out, nil
 }
 
-func (s *MemoryStore) Update(_ context.Context, c Competition) (Competition, error) {
+func (s *MemoryStore) Update(_ context.Context, c Competition, by audit.Actor) (Competition, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	got, err := s.get(c.ID, false)
 	if err != nil {
 		return Competition{}, err
 	}
+	if fields := changedFields(got, c); len(fields) > 0 {
+		s.record(c.ID, audit.Updated, by, audit.Data{Fields: fields})
+	}
 	got.Name, got.Description, got.UpdatedAt = c.Name, c.Description, time.Now().UTC()
 	s.competitions[c.ID] = got
 	return cloneCompetition(got), nil
 }
 
-func (s *MemoryStore) Transition(_ context.Context, id uuid.UUID, from []Status, to Status, reason string) (Competition, error) {
+func (s *MemoryStore) Transition(_ context.Context, id uuid.UUID, from []Status, to Status, reason string, by audit.Actor) (Competition, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	got, err := s.get(id, false)
@@ -126,6 +165,7 @@ func (s *MemoryStore) Transition(_ context.Context, id uuid.UUID, from []Status,
 	if !slices.Contains(from, got.Status) {
 		return Competition{}, ErrStatus
 	}
+	s.record(id, audit.Status, by, audit.Data{From: string(got.Status), To: string(to), Reason: reason})
 	got.Status, got.UpdatedAt = to, time.Now().UTC()
 	if to == StatusCancelled {
 		got.CancelReason = reason
@@ -134,7 +174,7 @@ func (s *MemoryStore) Transition(_ context.Context, id uuid.UUID, from []Status,
 	return cloneCompetition(got), nil
 }
 
-func (s *MemoryStore) Archive(_ context.Context, id uuid.UUID, actor *uuid.UUID) error {
+func (s *MemoryStore) Archive(_ context.Context, id uuid.UUID, by audit.Actor) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	got, err := s.get(id, true)
@@ -143,21 +183,25 @@ func (s *MemoryStore) Archive(_ context.Context, id uuid.UUID, actor *uuid.UUID)
 	}
 	if got.ArchivedAt == nil {
 		now := time.Now().UTC()
-		got.ArchivedAt, got.ArchivedBy, got.UpdatedAt = &now, actor, now
+		got.ArchivedAt, got.ArchivedBy, got.UpdatedAt = &now, by.ID, now
 		s.competitions[id] = got
+		s.record(id, audit.Archived, by, audit.Data{})
 	}
 	return nil
 }
 
-func (s *MemoryStore) Restore(_ context.Context, id uuid.UUID) error {
+func (s *MemoryStore) Restore(_ context.Context, id uuid.UUID, by audit.Actor) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	got, err := s.get(id, true)
 	if err != nil {
 		return err
 	}
-	got.ArchivedAt, got.ArchivedBy = nil, nil
-	s.competitions[id] = got
+	if got.ArchivedAt != nil {
+		got.ArchivedAt, got.ArchivedBy = nil, nil
+		s.competitions[id] = got
+		s.record(id, audit.Restored, by, audit.Data{})
+	}
 	return nil
 }
 
