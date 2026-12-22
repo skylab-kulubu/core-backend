@@ -38,6 +38,7 @@ type MemoryStore struct {
 	entrants     map[uuid.UUID][]memoryEntrant
 	entries      map[uuid.UUID][]Entry
 	history      map[uuid.UUID][]HistoryEvent
+	adjustments  map[uuid.UUID][]Adjustment
 }
 
 type memoryEntrant struct {
@@ -52,6 +53,7 @@ func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) 
 		entrants:     map[uuid.UUID][]memoryEntrant{},
 		entries:      map[uuid.UUID][]Entry{},
 		history:      map[uuid.UUID][]HistoryEvent{},
+		adjustments:  map[uuid.UUID][]Adjustment{},
 	}
 }
 
@@ -458,4 +460,59 @@ func (s *MemoryStore) Entries(_ context.Context, competitionID uuid.UUID) ([]Ent
 		out = []Entry{}
 	}
 	return out, nil
+}
+
+func (s *MemoryStore) AddAdjustment(ctx context.Context, stage Stage, a Adjustment) (Adjustment, error) {
+	if a.Kind == AdjustmentTiebreak {
+		l := stageLedger{}
+		var err error
+		if l.entrants, err = s.Entrants(ctx, a.CompetitionID); err != nil {
+			return Adjustment{}, err
+		}
+		if l.entries, err = s.Entries(ctx, a.CompetitionID); err != nil {
+			return Adjustment{}, err
+		}
+		if l.adjustments, err = s.Adjustments(ctx, a.CompetitionID); err != nil {
+			return Adjustment{}, err
+		}
+		if a.AheadOf, err = l.tiedWith(stage, a.EntrantID); err != nil {
+			return Adjustment{}, err
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !allowed(s.competitions[a.CompetitionID].Status, scoreStatuses) {
+		return Adjustment{}, ErrStatus
+	}
+	now := time.Now().UTC()
+	a.ID, a.OccurredAt, a.RecordedAt = uuid.New(), now, now
+	s.adjustments[a.CompetitionID] = append(s.adjustments[a.CompetitionID], a)
+	return a, nil
+}
+
+func (s *MemoryStore) RevokeAdjustment(_ context.Context, competitionID, adjustmentID uuid.UUID, actor *uuid.UUID, basis, reason string) (Adjustment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !allowed(s.competitions[competitionID].Status, scoreStatuses) {
+		return Adjustment{}, ErrStatus
+	}
+	for i, a := range s.adjustments[competitionID] {
+		if a.ID != adjustmentID {
+			continue
+		}
+		if a.RevokedAt != nil {
+			return Adjustment{}, ErrConflict
+		}
+		now := time.Now().UTC()
+		a.RevokedAt, a.RevokedBy, a.RevokeReason, a.RevokedBasis = &now, actor, reason, basis
+		s.adjustments[competitionID][i] = a
+		return a, nil
+	}
+	return Adjustment{}, ErrNotFound
+}
+
+func (s *MemoryStore) Adjustments(_ context.Context, competitionID uuid.UUID) ([]Adjustment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Adjustment{}, s.adjustments[competitionID]...), nil
 }

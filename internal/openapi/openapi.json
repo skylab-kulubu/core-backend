@@ -424,6 +424,109 @@
                 },
                 "type": "object"
             },
+            "CompetitionAdjustment": {
+                "properties": {
+                    "aheadOf": {
+                        "description": "AheadOf are the Entrants a tiebreak puts its Entrant ahead of.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "basis": {
+                        "description": "Basis is its writer's authority: privileged, leader, member_setting\nor staff.",
+                        "example": "leader",
+                        "type": "string"
+                    },
+                    "competitionId": {
+                        "type": "string"
+                    },
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "penalty",
+                            "bonus",
+                            "tiebreak"
+                        ],
+                        "example": "penalty",
+                        "type": "string"
+                    },
+                    "occurredAt": {
+                        "type": "string"
+                    },
+                    "points": {
+                        "description": "Points is what a penalty takes off or a bonus adds, always positive;\nabsent on a tiebreak.",
+                        "example": 10,
+                        "type": "number"
+                    },
+                    "reason": {
+                        "example": "Geç teslim",
+                        "type": "string"
+                    },
+                    "recordedAt": {
+                        "type": "string"
+                    },
+                    "recordedBy": {
+                        "type": "string"
+                    },
+                    "revokeReason": {
+                        "type": "string"
+                    },
+                    "revokedAt": {
+                        "type": "string"
+                    },
+                    "revokedBasis": {
+                        "type": "string"
+                    },
+                    "revokedBy": {
+                        "type": "string"
+                    },
+                    "stageId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "CompetitionAdjustmentRequest": {
+                "properties": {
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "penalty",
+                            "bonus",
+                            "tiebreak"
+                        ],
+                        "example": "penalty",
+                        "type": "string"
+                    },
+                    "points": {
+                        "description": "Points is a positive number for penalty and bonus; left out for\ntiebreak.",
+                        "example": 10,
+                        "type": "number"
+                    },
+                    "reason": {
+                        "example": "Geç teslim",
+                        "type": "string"
+                    },
+                    "stageId": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "entrantId",
+                    "kind",
+                    "reason"
+                ],
+                "type": "object"
+            },
             "CompetitionCreateRequest": {
                 "properties": {
                     "description": {
@@ -531,6 +634,11 @@
             },
             "CompetitionLeaderboardRow": {
                 "properties": {
+                    "adjustments": {
+                        "description": "Adjustments is what the live penalties and bonuses add up to; absent\nwithout any.",
+                        "example": -10,
+                        "type": "number"
+                    },
                     "displayName": {
                         "example": "Ayşe Işık",
                         "type": "string"
@@ -554,6 +662,7 @@
                         "type": "integer"
                     },
                     "score": {
+                        "description": "Score has the penalties and bonuses in it.",
                         "example": 50.5,
                         "type": "number"
                     }
@@ -18370,6 +18479,318 @@
                 ]
             }
         },
+        "/competitions/{id}/adjustments": {
+            "get": {
+                "description": "Yarışmanın cezaları, ek puanları ve eşitlik kararları, geri alınanlar dahil, eskiden yeniye. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "listCompetitionAdjustments",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/CompetitionAdjustment"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Düzeltmeleri listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "post": {
+                "description": "Yarışmacıya gerekçeli bir düzeltme yazar (stageId yoksa ilk aşama). penalty points kadar düşer, bonus ekler; points sıfırdan büyük, en çok üç ondalıklı. Puanı olmayan yarışmacı sıralamaya girmez, düzeltmesi puanı yazılınca sayılır. tiebreak yarışma dışında verilmiş eşitlik kararıdır (ani ölüm turu): yarışmacıyı o an derecesini paylaştığı herkesin önüne koyar (aheadOf), puanı değiştirmez, points almaz; derecesini paylaşan yoksa 409 not_tied. Karar yalnız hâlâ eşit olanların sırasını değiştirir. Neden zorunlu (reason_required), en çok 1000 karakter. Kimse üyesi olduğu yarışmacıya düzeltme yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "addCompetitionAdjustment",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionAdjustmentRequest",
+                                "description": "Yarışmacı, tür, puan ve neden"
+                            }
+                        }
+                    },
+                    "description": "Yarışmacı, tür, puan ve neden",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CompetitionAdjustment"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz, gövde okunamadı (invalid_body), entrantId ya da kind yok (missing_field), puan geçersiz (invalid_points), yarışmacı etkin değil (unknown_entrant), aşama yarışmanın değil (unknown_stage), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: adjustment_kind_invalid, adjustment_points_invalid, tiebreak_points, reason_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmacının derecesini paylaşan yok (not_tied) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ceza, ek puan ya da eşitlik kararı yaz",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/adjustments/{adjustmentId}/revoke": {
+            "post": {
+                "description": "Canlı bir cezayı, ek puanı ya da eşitlik kararını nedeniyle geri alır; satır silinmez, sıralamada artık sayılmaz. Neden zorunlu (reason_required), en çok 1000 karakter. Zaten geri alınmışsa 409. Kimse üyesi olduğu yarışmacının düzeltmesini, onu geriye koyan eşitlik kararını da, geri alamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "revokeCompetitionAdjustment",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Düzeltme",
+                        "in": "path",
+                        "name": "adjustmentId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionReasonRequest",
+                                "description": "Geri alma nedeni"
+                            }
+                        }
+                    },
+                    "description": "Geri alma nedeni",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CompetitionAdjustment"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id, adjustmentId ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı yönetme yetkisi yok ya da düzeltme kişinin kendi yarışmacısını etkiliyor (own_entrant)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma, etkinliği ya da düzeltme yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Düzeltme zaten geri alınmış (competition_conflict) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Düzeltmeyi geri al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
         "/competitions/{id}/archive": {
             "post": {
                 "description": "Yarışmayı arşive kaldırır: okumalarda görünmez, durumu korunur, restore ile geri gelir. Zaten arşivdeyse de 204. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
@@ -19245,7 +19666,7 @@
         },
         "/competitions/{id}/leaderboard": {
             "get": {
-                "description": "İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlılar eşitlik kararı (tiebreak) yoksa aynı dereceyi paylaşır. entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "getCompetitionLeaderboard",
                 "parameters": [
                     {

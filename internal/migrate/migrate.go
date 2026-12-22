@@ -2970,6 +2970,20 @@ $guard$)
 			WHERE tgrelid = to_regclass('public.competition_audit_events') AND NOT tgisinternal
 			  AND tgname IN ('competition_audit_events_append_only', 'competition_audit_events_require_active_actor')
 		  ) = 2`,
+	// What a Competition's adjustment rests on: its writer's and revoker's
+	// basis, and whom a tiebreak decides over.
+	20261223110000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competition_adjustments'
+			  AND column_name IN ('actor_basis', 'revoked_basis', 'ahead_of')
+		  ) = 3
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_adjustments')
+			  AND conname = 'competition_adjustments_revoked_basis_revoked'
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
