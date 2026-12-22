@@ -7,6 +7,7 @@ records:
 | --- | --- | --- |
 | `core.guest-items-linked` | the user sync linked guest Tickets or certificates to their account ([guest-account-links.md](guest-account-links.md)) | inbox |
 | `club.app-role` | somebody gave them an app role directly, or took it back ([app-assignments.md](app-assignments.md)) | inbox and e-mail |
+| `core.certificate-revoked` | somebody revoked their certificate and issued no other | inbox and e-mail; a guest by e-mail alone |
 
 Unset or `off`: nobody is told and nothing is queued; any other value stops
 startup.
@@ -16,8 +17,8 @@ startup.
 - **Queued with the change.** The write that makes the change queues the notice
   in its own transaction, in [`mail_outbox`](mail-outbox.md). No text, name or
   address is stored: what the notice says is read when it is sent.
-- **Two minutes later.** What one pass links is one notice, however many
-  records it was.
+- **Two minutes later**, a revoked certificate ten. What one pass links is one
+  notice, however many records it was.
 - **Not their own doing.** A person's change to their own record is not told.
 - **Nothing of what is past.** What happened while the setting was off is not
   told later.
@@ -44,6 +45,15 @@ A role given to a Group is not told here: its members are told of their
 membership, and ADMIN of the Group's roles
 ([privilege-change-mail.md](privilege-change-mail.md)). A role changed in
 Keycloak's console is not told either.
+
+## Revoked certificates
+
+`FirstName`, `EventName`, `Serial`, `OwnerTeam`, `Theme` and `EventBannerUrl`
+always go, and never a reason. Nothing goes when another certificate was issued
+for the same Ticket before the notice is sent: its own mail tells of it.
+Whoever gets the certificate's mail gets this one: a member by a Notification,
+a guest Ticket's guest, linked to an account or not, at the address on the
+certificate.
 
 ## Turning it on
 

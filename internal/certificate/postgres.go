@@ -3,16 +3,19 @@ package certificate
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 )
 
 type PostgresStore struct {
-	pool *pgxpool.Pool
+	pool        *pgxpool.Pool
+	tellRevoked bool
 }
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
@@ -229,13 +232,35 @@ func (s *PostgresStore) ListByEvent(ctx context.Context, eventID uuid.UUID) ([]C
 	return scanCerts(rows)
 }
 
-func (s *PostgresStore) Revoke(ctx context.Context, serial string) (Certificate, error) {
+// RevocationNoticeDelay is how long the notice of a revocation waits: a
+// certificate revoked to be issued anew is not told of
+// (docs/record-notices.md).
+const RevocationNoticeDelay = 10 * time.Minute
+
+// NotifyRevocations sets whether a certificate's person is told that
+// somebody else revoked it (docs/record-notices.md).
+func (s *PostgresStore) NotifyRevocations(on bool) { s.tellRevoked = on }
+
+func (s *PostgresStore) Revoke(ctx context.Context, serial string, by uuid.UUID) (Certificate, error) {
 	var row certScan
-	err := s.pool.QueryRow(ctx, `
-		UPDATE certificates SET revoked_at = COALESCE(revoked_at, now())
-		WHERE serial = $1
-		RETURNING `+certCols, serial,
-	).Scan(row.dest()...)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var now bool
+		if err := tx.QueryRow(ctx, `
+			WITH was AS (
+				SELECT id AS was_id, revoked_at IS NULL AS live FROM certificates WHERE serial = $1 FOR UPDATE
+			)
+			UPDATE certificates SET revoked_at = COALESCE(revoked_at, now())
+			FROM was WHERE id = was_id
+			RETURNING `+certCols+`, live`, serial,
+		).Scan(row.dest(&now)...); err != nil {
+			return err
+		}
+		if !s.tellRevoked || !now || row.c.OwnerID != nil && *row.c.OwnerID == by {
+			return nil
+		}
+		_, err := mailoutbox.EnqueueAfter(ctx, tx, mailoutbox.KindCertificateRevoked, []uuid.UUID{row.c.ID}, RevocationNoticeDelay)
+		return err
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Certificate{}, ErrNotFound
 	}

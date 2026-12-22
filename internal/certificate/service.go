@@ -457,7 +457,8 @@ func (s *service) Revoke(ctx context.Context, p authz.Principal, serial string) 
 	if !s.authz.Allow(p, s.certificateResource(ctx, c), authz.Revoke) {
 		return ErrForbidden
 	}
-	_, err = s.store.Revoke(ctx, serial)
+	by, _ := uuid.Parse(p.ID)
+	_, err = s.store.Revoke(ctx, serial, by)
 	return err
 }
 

@@ -41,6 +41,7 @@ Idempotency-Key: core-certificate-mail:<certificate_mails.id>
 - **A mail keeps its way.** The first claim decides it (`via_notification`) and every later try goes the same way under the same key: SkyNotify keeps the keys of the two endpoints apart, so a try on the other one could mail twice. A mail tried before the switch turned ends the way it began; one not tried yet goes the new way. SkyNotify's `422 notification.idempotency_key_reused` (an earlier try was taken, something the mail is made of changed since) counts as `sent`.
 - **Resend.** For one certificate it is a new Notification: mail and inbox again. For an Event (`all`, `failed`) whoever has an item already (a `sent` Notification of the certificate) gets the mail alone. A reissued certificate is a new one, with an item of its own.
 - **Revoked meanwhile:** `cancelled`, as above; nothing reaches the inbox.
+  A revocation has a notice of its own ([record-notices.md](record-notices.md#revoked-certificates)).
 - **Turning it on:** seed the type `core.certificate` first (skynotify-frontend). Until SkyNotify knows the type or its text (`422 notification.type_unknown`, `409`) the row waits, its mail too, within `MailRetryWindow`; "yeniden gönder" with scope `failed` takes one given up. Nothing is sent for certificates already mailed.
 - **Turning it off** is the way back: a row that waits for the type then goes by address (SkyNotify holds nothing under its key); one whose answer was lost still ends as a Notification.
 

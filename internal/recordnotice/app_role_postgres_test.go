@@ -21,6 +21,8 @@ type notice struct {
 	typ    string
 	person uuid.UUID
 	vars   map[string]any
+	// email and name, for a guest alone.
+	email, name string
 }
 
 type outbox struct {
@@ -30,7 +32,16 @@ type outbox struct {
 }
 
 func (o *outbox) RecordNotice(_ context.Context, typ, _ string, person uuid.UUID, vars map[string]any) error {
-	o.sent = append(o.sent, notice{typ, person, vars})
+	o.sent = append(o.sent, notice{typ: typ, person: person, vars: vars})
+	return nil
+}
+
+func (o *outbox) RecordMail(_ context.Context, typ, _, email, fullName string, vars map[string]string) error {
+	n := notice{typ: typ, email: email, name: fullName, vars: map[string]any{}}
+	for k, v := range vars {
+		n.vars[k] = v
+	}
+	o.sent = append(o.sent, n)
 	return nil
 }
 
@@ -89,7 +100,7 @@ func (o *outbox) told(when string, want ...notice) {
 		o.t.Fatalf("%s: told %+v, want %d", when, got, len(want))
 	}
 	for i := range want {
-		if got[i].typ != want[i].typ || got[i].person != want[i].person || !maps.Equal(got[i].vars, want[i].vars) {
+		if got[i].typ != want[i].typ || got[i].person != want[i].person || got[i].email != want[i].email || got[i].name != want[i].name || !maps.Equal(got[i].vars, want[i].vars) {
 			o.t.Fatalf("%s: told %+v\nwant %+v", when, got[i], want[i])
 		}
 	}
@@ -122,7 +133,7 @@ func TestAppRoleChanges(t *testing.T) {
 		}
 	}
 	told := func(action, role, actor string) notice {
-		return notice{mail.AppRoleType, ada, map[string]any{"AppName": "Panel: kısa link ve sertifika", "RoleName": role, "Action": action, "EffectiveAt": "23.12.2026", "ActorName": actor}}
+		return notice{typ: mail.AppRoleType, person: ada, vars: map[string]any{"AppName": "Panel: kısa link ve sertifika", "RoleName": role, "Action": action, "EffectiveAt": "23.12.2026", "ActorName": actor}}
 	}
 
 	change(admin, teamaudit.ActionAppAssign, ada, "certificate:issue", teamaudit.OutcomeOK)
