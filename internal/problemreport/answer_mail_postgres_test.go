@@ -1,11 +1,13 @@
 package problemreport
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/rand/v2"
 	"net/http"
 	"slices"
@@ -20,6 +22,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -40,6 +43,8 @@ type answerInbox struct {
 	onWire func(text string)
 	// lose drops the answer to a request that was taken.
 	lose func(text string) bool
+	// refuse answers 400 with the request's own body in the message.
+	refuse bool
 
 	mu     sync.Mutex
 	bodies map[string]string
@@ -59,6 +64,10 @@ func (s *answerInbox) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	if err := req.Context().Err(); err != nil {
 		return nil, err
+	}
+	if s.refuse {
+		echo, _ := json.Marshal(map[string]string{"code": "notification.invalid", "message": string(body)})
+		return &http.Response{StatusCode: http.StatusBadRequest, Body: io.NopCloser(bytes.NewReader(echo))}, nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -439,9 +448,13 @@ func TestPostgresAnswerNotice(t *testing.T) {
 		d.rows("sent")
 	})
 
-	// The text is in the report and nowhere else, at every step.
+	// The text is in the report and nowhere else at every step: no table, log
+	// line or metric has it, not even when SkyNotify's refusal echoes it.
 	run("no copy of the text", func(t *testing.T, d *answerDesk) {
 		const secret = "yalnız-kayıtta-duran-metin"
+		var calls strings.Builder
+		d.sky.Logger = log.New(&calls, "", 0)
+		gauges := outbox.NewGauges(pool, outbox.Delays{})
 		only := func() {
 			t.Helper()
 			names, err := pool.Query(t.Context(), `SELECT oid::regclass::text FROM pg_class
@@ -462,6 +475,13 @@ func TestPostgresAnswerNotice(t *testing.T) {
 					t.Errorf("%s holds the text: %v", table, found)
 				}
 			}
+			if err := gauges.Refresh(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			metrics := gauges.Prometheus()
+			if !strings.Contains(metrics, `skylab_outbox_pending{outbox="mail_outbox"}`) || strings.Contains(metrics, secret) {
+				t.Error("the outbox metrics lack the queue or hold the text")
+			}
 		}
 		d.save(secret, "")
 		only()
@@ -472,8 +492,16 @@ func TestPostgresAnswerNotice(t *testing.T) {
 		d.pass(1)
 		only()
 		d.rows("expired/skynotify_unreachable")
-		if len(d.logs) != 1 || strings.Contains(strings.Join(d.logs, "\n"), secret) {
-			t.Fatalf("log lines %d, or the text in them", len(d.logs))
+
+		d.inbox.refuse = true
+		d.save(secret+" düzeltildi", "")
+		d.pass(1)
+		only()
+		d.rows("expired/skynotify_unreachable", "refused/skynotify_400")
+		// One line each for giving up and for the refusal; the call's own
+		// warning goes to the client's log.
+		if len(d.logs) != 2 || calls.Len() == 0 || strings.Contains(strings.Join(d.logs, "\n")+calls.String(), secret) {
+			t.Fatalf("%d worker lines, %d bytes of call warnings, or the text in them", len(d.logs), calls.Len())
 		}
 	})
 }
