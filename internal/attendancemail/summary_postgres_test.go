@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/attendancemail"
+	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -140,6 +141,39 @@ func TestDaysSummaryOnPostgres(t *testing.T) {
 	}
 	if r := e.pass(t, at(13, 31)); r.Planned != 1 || r.Queued != 1 || r.Sent != 1 || e.sink.sent[1].holder.Sub != *e.member.OwnerID {
 		t.Fatalf("after the new end %+v", r)
+	}
+}
+
+// An Event of two days: a summary each day, each after its own last Session,
+// the second one the last.
+func TestDaysSummaryEachDay(t *testing.T) {
+	ctx := context.Background()
+	e := newSummaryPG(t, at(7, 0))
+	next := at(7, 0).AddDate(0, 0, 1)
+	end := next.Add(time.Hour)
+	second, err := e.events.CreateDay(ctx, event.Day{EventID: e.ev.ID, Name: "2. gün", StartDate: &next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	final, err := e.events.CreateSession(ctx, event.Session{EventDayID: second.ID, Title: "Final", SpeakerName: "Ada", SessionType: "TALK", StartTime: &next, EndTime: &end, CertificateCounted: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.pass(t, at(7, 0))
+	e.checkIn(t, e.guest, e.talk)
+	if _, err := e.tickets.AddCheckIn(ctx, ticket.CheckIn{TicketID: e.guest.ID, EventDayID: second.ID, SessionID: final.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.pass(t, at(9, 16)); r.Planned != 1 || r.Sent != 1 {
+		t.Fatalf("first day %+v", r)
+	}
+	if r := e.pass(t, end.Add(31*time.Minute)); r.Planned != 1 || r.Sent != 1 || len(e.sink.sent) != 2 {
+		t.Fatalf("second day %+v", r)
+	}
+	first, last := e.sink.sent[0], e.sink.sent[1]
+	if first.key == last.key || first.vars["DayLabel"] != "1. gün · 14 Mart Cuma" || first.vars["IsLastDay"] != false ||
+		last.vars["DayLabel"] != "2. gün · 15 Mart Cumartesi" || last.vars["IsLastDay"] != true || last.vars["DayTotal"] != 1 {
+		t.Fatalf("mails %+v\n%+v", first, last)
 	}
 }
 
