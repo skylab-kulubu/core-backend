@@ -106,6 +106,10 @@ const (
 	// Seasons after the task's have ended (ADR 0096); the cutoff
 	// is a day past that Season's last day, as for the attendance.
 	TeamTaskPeopleSlack = day
+	// TeamPollVotePeriod: a vote in a Team's poll (team_poll_votes), 30 days
+	// after the poll closed; the counts were written at the close
+	// and stay.
+	TeamPollVotePeriod = 30 * day
 	// ProblemReportPeriod runs from submission, even for open reports.
 	ProblemReportPeriod = 365 * day
 	// EventMessagePeriod runs from submission, including withdrawn messages.
@@ -141,6 +145,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, doorUndoRules()...)
 	rules = append(rules, teamWorkspaceRules()...)
 	rules = append(rules, teamTaskRules()...)
+	rules = append(rules, teamPollRules()...)
 	rules = append(rules, problemReportRules()...)
 	rules = append(rules, eventMessageRules()...)
 	return append(rules, auditRules(c)...)
@@ -539,6 +544,18 @@ func teamTaskRules() []Rule {
 		Name: "team_task_named_people", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_task_people", alias: "tp", key: "ctid", Period: TeamTaskPeopleSlack,
 		where: teamTaskSeasonsEnded("tp.task_id"),
+	}}
+}
+
+// teamPollRules are the team polls' (docs/team-workspace.md "Polls"):
+// who gave which vote goes 30 days after the poll closed. closed_at is
+// written in the transaction that writes the options' totals, so no count is
+// lost; a poll the workspace job has not closed yet keeps its votes.
+func teamPollRules() []Rule {
+	return []Rule{{
+		Name: "team_poll_votes", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_poll_votes", alias: "pv", key: "ctid", Period: TeamPollVotePeriod,
+		where: `(SELECT tp.closed_at FROM team_poll_options po JOIN team_polls tp ON tp.id = po.poll_id WHERE po.id = pv.option_id) < $1`,
 	}}
 }
 

@@ -64,7 +64,15 @@ var (
 		"id": "uuid", "title": "string", "dueAt": "time", "closeAt": "time?", "submissionType": "string",
 		"maxScore": "int?", "team": "object", "assignment": "object",
 	}
-	contractTask = contractFields{
+	contractWorkPoll = contractFields{"id": "uuid", "title": "string", "kind": "string", "closesAt": "time", "voted": "bool", "team": "object"}
+	contractPoll     = contractFields{
+		"id": "uuid", "title": "string", "description": "string", "kind": "string", "resultVisibility": "string", "closesAt": "time",
+		"status": "string", "closedAt": "time?", "outcome": "string", "voters": "int", "resultsVisible": "bool", "options": "array", "can": "object",
+	}
+	contractPollCan    = contractFields{"vote": "bool", "addOption": "bool"}
+	contractPollOption = contractFields{"id": "uuid", "title": "string", "description": "string", "link": "string", "proposedBy": "object", "mine": "int?", "result": "object?"}
+	contractPollResult = contractFields{"support": "int", "neutral": "int", "against": "int", "score": "int"}
+	contractTask       = contractFields{
 		"id": "uuid", "teamId": "uuid", "seasonId": "uuid?", "title": "string", "description": "string", "dueAt": "time",
 		"closeAt": "time?", "submissionType": "string", "maxScore": "int?", "leadersIncluded": "bool", "status": "string",
 		"publishedAt": "time?", "scope": "array", "people": "array", "createdBy": "uuid?", "createdAt": "time",
@@ -291,10 +299,11 @@ func TestSkyAppContract(t *testing.T) {
 	meeting := e.meeting("leader", airlab, ninetyTen)
 	task := e.published(`{"title":"Hafta 3 ödevi","description":"CNN eğitimi","dueAt":"2026-12-08T20:59:00Z","closeAt":"2026-12-10T20:59:00Z","submissionType":"file","maxScore":10}`)
 	wantStatus(t, "open", e.send("leader", fiber.MethodPost, meeting+"/open", ""), fiber.StatusOK, "")
+	poll := e.pollOf("leader", map[string]any{"options": pollOptions("Drone")})
 
 	// İşlerim.
 	work := wantContractAnswer(t, "work", e.call("member", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusOK,
-		contractFields{"teams": "array", "meetings": "array", "attendanceRates": "array", "tasks": "array"})
+		contractFields{"teams": "array", "meetings": "array", "attendanceRates": "array", "tasks": "array", "polls": "array"})
 	wantContractFields(t, "work.teams[0]", contractItem(t, "teams", work["teams"], 0), contractWorkTeam)
 	m := wantContractFields(t, "work.meetings[0]", contractItem(t, "meetings", work["meetings"], 0), joinFields(contractMeeting, contractFields{"team": "object"}))
 	wantContractFields(t, "work.meetings[0].can", m["can"], contractMeetingCan)
@@ -308,6 +317,31 @@ func TestSkyAppContract(t *testing.T) {
 	if _, refused := a["submitRefusal"]; a["canSubmit"] != true || refused || a["state"] != "assigned" {
 		t.Errorf("member's open assignment %v", a)
 	}
+	wp := wantContractFields(t, "work.polls[0]", contractItem(t, "polls", work["polls"], 0), contractWorkPoll)
+	wantContractFields(t, "work.polls[0].team", wp["team"], contractTeamRef)
+
+	// A poll: read, voted in, closed.
+	pollAt := func(where string, r contractResponse) (map[string]any, map[string]any) {
+		p := wantContractAnswer(t, where, r, fiber.StatusOK, contractPoll)
+		wantContractFields(t, where+".can", p["can"], contractPollCan)
+		return p, wantContractFields(t, where+".options[0]", contractItem(t, "options", p["options"], 0), contractPollOption)
+	}
+	_, option := pollAt("poll", e.call("member", fiber.MethodGet, poll, ""))
+	optionID, _ := option["id"].(string)
+	vote := func(value string) contractResponse {
+		return e.call("member", fiber.MethodPut, poll+"/vote", `{"optionId":"`+optionID+`","value":`+value+`}`)
+	}
+	_, option = pollAt("vote", vote("1"))
+	if result := wantContractFields(t, "vote.options[0].result", option["result"], contractPollResult); option["mine"] != 1.0 || result["support"] != 1.0 {
+		t.Errorf("member's vote %v", option)
+	}
+	if _, option = pollAt("vote taken back", vote("null")); option["mine"] != nil {
+		t.Errorf("member's vote taken back %v", option)
+	}
+	wantContractProblem(t, "a vote of 2", vote("2"), fiber.StatusBadRequest, workspace.CodeFieldInvalid, contractFields{"field": "string"})
+	wantStatus(t, "close the poll", e.send("leader", fiber.MethodPost, poll+"/close", `{}`), fiber.StatusOK, "")
+	wantContractProblem(t, "a vote after the close", vote("1"), fiber.StatusConflict, workspace.CodePollClosed, nil)
+
 	wantContractProblem(t, "work without a token", e.call("", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusUnauthorized, "", nil)
 	wantContractProblem(t, "work with a bad token", e.call("bad", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusUnauthorized, "token_invalid", nil)
 
@@ -519,6 +553,7 @@ func TestSkyAppContractOff(t *testing.T) {
 		{fiber.MethodGet, e.ws(airlab) + "/tasks", ""},
 		{fiber.MethodGet, task, ""},
 		{fiber.MethodPost, task + "/submission", `{}`},
+		{fiber.MethodPut, e.ws(airlab) + "/polls/" + uuid.NewString() + "/vote", `{}`},
 	} {
 		if got := e.call("member", r.method, r.path, r.body); got.status != fiber.StatusNotFound {
 			t.Errorf("off %s %s: %d %s", r.method, r.path, got.status, got.body)

@@ -2963,6 +2963,13 @@ $guard$)
 		WHERE table_schema = 'public' AND column_name = 'person_removed_at'
 		  AND table_name IN ('team_meeting_attendance', 'team_task_assignments')
 		HAVING count(*) = 2`,
+	// A Team's polls (docs/team-workspace.md "Polls").
+	20261222190000: `
+		SELECT 1 WHERE to_regclass('public.team_polls_open_idx') IS NOT NULL
+		  AND to_regclass('public.team_poll_scope') IS NOT NULL
+		  AND to_regclass('public.team_poll_options') IS NOT NULL
+		  AND to_regclass('public.team_poll_votes_user_idx') IS NOT NULL
+		  AND to_regclass('public.team_poll_option_totals') IS NOT NULL`,
 	// The Competitions' lifecycle record, with its kinds and the triggers
 	// that keep it append-only and its actor an active account.
 	20261223100000: `
