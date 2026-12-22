@@ -63,6 +63,10 @@ type shellAnswer struct {
 	// whose rule cannot be read now is left out. Only a hint for the
 	// launcher: each app decides every request itself.
 	Apps []shell.App `json:"apps" validate:"required"`
+	// Incomplete is true when the rule of one or more apps could not be read
+	// now, and absent otherwise: an app missing from this answer may still
+	// be the person's. Ask again after about ten seconds.
+	Incomplete bool `json:"incomplete,omitempty"`
 	// ProfilePicture is the person's picture in core, null when they have
 	// none or have no core record (openapi.nullableProperties).
 	ProfilePicture *shellPicture `json:"profilePicture" validate:"required"`
@@ -71,7 +75,7 @@ type shellAnswer struct {
 // Get answers GET /v1/users/me/shell.
 //
 //	@Summary		Uygulama başlatıcımı ve fotoğrafımı getir
-//	@Description	Her ürünün üst çubuğu için: kişinin açabildiği uygulamalar (katalog sırasıyla, bu ortamın adresleriyle) ve profil fotoğrafının adresi. Kurallar core'un servis hesabıyla Keycloak'tan okunur, token'ın içeriğinden değil; bu yüzden aud içinde core olan her ürünün kişi token'ı aynı yanıtı alır. Kuralı okunamayan uygulama yanıtta yer almaz, yanıt yine 200. Fotoğraf core'daki kayıttan gelir (kart boyutu, yoksa resmin kendisi); kayıt ya da fotoğraf yoksa null. Bu uç core kaydı açmaz, token'dan kayıt eşitlemez. Yalnız ipucudur: her uygulama kendi isteğine yeniden karar verir. Kişi başına bir dakika önbelleklenebilir.
+//	@Description	Her ürünün üst çubuğu için: kişinin açabildiği uygulamalar (katalog sırasıyla, bu ortamın adresleriyle) ve profil fotoğrafının adresi. Kurallar core'un servis hesabıyla Keycloak'tan okunur, token'ın içeriğinden değil; bu yüzden aud içinde core olan her ürünün kişi token'ı aynı yanıtı alır. Kuralı okunamayan uygulama yanıtta yer almaz; yanıt yine 200 olur, incomplete: true taşır ve önbelleklenmez: listede olmayan uygulama kişiye kapalı sayılmaz, yaklaşık on saniye sonra yeniden sorulur. Fotoğraf core'daki kayıttan gelir (kart boyutu, yoksa resmin kendisi); kayıt ya da fotoğraf yoksa null. Bu uç core kaydı açmaz, token'dan kayıt eşitlemez. Yalnız ipucudur: her uygulama kendi isteğine yeniden karar verir. Tam yanıt kişi başına bir dakika önbelleklenebilir.
 //	@ID				getMyShell
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -89,26 +93,30 @@ func (h *ShellHandler) Get(c fiber.Ctx) error {
 	if ident.ServiceAccount {
 		return problem(c, fiber.StatusForbidden, "Forbidden")
 	}
-	answer := shellAnswer{Apps: h.appsOf(c, ident.ID), ProfilePicture: h.pictureOf(c, ident.ID)}
+	apps, whole := h.appsOf(c, ident.ID)
+	answer := shellAnswer{Apps: apps, Incomplete: !whole, ProfilePicture: h.pictureOf(c, ident.ID)}
 	c.Set(fiber.HeaderCacheControl, "private, max-age=60")
+	if !whole {
+		c.Set(fiber.HeaderCacheControl, "private, no-store")
+	}
 	c.Set(fiber.HeaderVary, fiber.HeaderAuthorization)
 	return c.JSON(answer)
 }
 
-// appsOf never fails the answer: apps that cannot be read are left out and
-// the read is logged.
-func (h *ShellHandler) appsOf(c fiber.Ctx, userID uuid.UUID) []shell.App {
+// appsOf never fails the answer: apps that cannot be read are left out, the
+// list is then not whole and the read is logged.
+func (h *ShellHandler) appsOf(c fiber.Ctx, userID uuid.UUID) (apps []shell.App, whole bool) {
 	if h.apps == nil {
-		return []shell.App{}
+		return []shell.App{}, true
 	}
 	apps, remembered, err := h.apps.For(c.Context(), userID)
 	if apps == nil {
 		apps = []shell.App{}
 	}
-	if err != nil || !remembered {
+	if !remembered {
 		h.log(c, "shell_apps", len(apps), err)
 	}
-	return apps
+	return apps, err == nil
 }
 
 // pictureOf is the person's profile picture, nil without one. A record that
