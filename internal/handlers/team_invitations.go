@@ -16,9 +16,23 @@ type TeamInvitations interface {
 	List(ctx context.Context, p authz.Principal, groupRef string) ([]teaminvite.Item, error)
 	Resend(ctx context.Context, p authz.Principal, id uuid.UUID) (teaminvite.Receipt, error)
 	Revoke(ctx context.Context, p authz.Principal, id uuid.UUID) error
+
+	Mine(ctx context.Context, p authz.Principal) ([]teaminvite.Waiting, error)
+	Accept(ctx context.Context, p authz.Principal, id uuid.UUID) (teaminvite.Joined, error)
+	Decline(ctx context.Context, p authz.Principal, id uuid.UUID) error
+	DeclineByKey(ctx context.Context, key string) error
 }
 
-// TeamInvitationsHandler serves the routes of those who invite.
+// TeamInvitationDeclinePath is where the Account center sends the key of a
+// mail's decline link, without a sign-in.
+const TeamInvitationDeclinePath = "/v1/invitations/decline"
+
+// TeamInvitationDeclinesPerClientMinute is that route's budget a minute per
+// client address.
+const TeamInvitationDeclinesPerClientMinute = 10
+
+// TeamInvitationsHandler serves the routes of those who invite and of the
+// invited.
 type TeamInvitationsHandler struct {
 	svc TeamInvitations
 }
@@ -165,6 +179,131 @@ func (h *TeamInvitationsHandler) Revoke(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
+// Mine answers GET /v1/users/me/invitations.
+//
+//	@Summary		Bana gelen ekip davetleri
+//	@Description	Kişinin kanıtlanmış adreslerine gelen, hâlâ bekleyen davetler; yeniden eskiye. Kanıtlanmış adres: doğrulanmış birincil e-posta ve YTÜ hesabının okul e-postası. Birincil olmayan kişisel e-posta sayılmaz.
+//	@ID				listMyTeamInvitations
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Produce		json
+//	@Success		200	{array}		teaminvite.Waiting
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Token bir kişinin değil"
+//	@Failure		404	{object}	openapi.Problem	"TEAM_INVITATIONS kapalı"
+//	@Failure		503	{object}	openapi.Problem	"Hesap ya da ekip şu an okunamadı (invitation_unavailable, Retry-After)"
+//	@Router			/users/me/invitations [get]
+func (h *TeamInvitationsHandler) Mine(c fiber.Ctx) error {
+	p, err := caller(c)
+	if err != nil {
+		return teamInvitationError(c, err)
+	}
+	items, err := h.svc.Mine(c.Context(), p)
+	if err != nil {
+		return teamInvitationError(c, err)
+	}
+	return c.JSON(items)
+}
+
+// Accept answers POST /v1/users/me/invitations/{id}/accept.
+//
+//	@Summary		Ekip davetini kabul et
+//	@Description	Kişiyi ekibe sıradan üye olarak ekler ve daveti bitirir. Üyelik davet edenin adına yazılır; davet edenin yetkisi o anda yeniden okunur, kalmamışsa davet geçersiz olur (410 invitation_void). Kişi zaten doğrudan üyeyse yalnız davet biter. Kendi kabul ettiği daveti yeniden kabul etmek bir şey değiştirmez. Kanıtlanmış bir adresine gelmemiş davet, hiç yokmuş gibi 404.
+//	@ID				acceptMyTeamInvitation
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Davet kimliği"	format(uuid)
+//	@Success		200	{object}	teaminvite.Joined
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id, param)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Token bir kişinin değil"
+//	@Failure		404	{object}	openapi.Problem	"Kişiye gelen böyle bir davet yok ya da TEAM_INVITATIONS kapalı"
+//	@Failure		409	{object}	openapi.Problem	"Ekibe şu an eklenemiyor (group_tree_mismatch, team_code_not_unique, group_limit); davet bekler"
+//	@Failure		410	{object}	openapi.Problem	"Davet artık geçerli değil (invitation_void) ya da süresi doldu (invitation_expired)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Failure		429	{object}	openapi.Problem	"Davet edenin dakikalık yazma sınırı doldu (rate_limited); davet bekler"
+//	@Failure		503	{object}	openapi.Problem	"Şu an okunamadı ya da yazılamadı (invitation_unavailable, protection_unverified, audit_unavailable); davet bekler"
+//	@Router			/users/me/invitations/{id}/accept [post]
+func (h *TeamInvitationsHandler) Accept(c fiber.Ctx) error {
+	p, err := caller(c)
+	if err != nil {
+		return teamInvitationError(c, err)
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return badID(c, "id")
+	}
+	out, err := h.svc.Accept(auditContext(c, p), p, id)
+	if err != nil {
+		return teamInvitationError(c, err)
+	}
+	return c.JSON(out)
+}
+
+// Decline answers POST /v1/users/me/invitations/{id}/decline.
+//
+//	@Summary		Ekip davetini reddet
+//	@Description	Kişinin kanıtlanmış adresine gelen bekleyen daveti bitirir ve adresi siler. Başka her davet 404.
+//	@ID				declineMyTeamInvitation
+//	@Tags			Hesabım
+//	@Security		keycloak
+//	@Param			id	path	string	true	"Davet kimliği"	format(uuid)
+//	@Success		204	"Reddedildi"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id, param)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Token bir kişinin değil"
+//	@Failure		404	{object}	openapi.Problem	"Kişiyi bekleyen böyle bir davet yok ya da TEAM_INVITATIONS kapalı"
+//	@Failure		410	{object}	openapi.Problem	"Davetin süresi doldu (invitation_expired)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Failure		503	{object}	openapi.Problem	"Hesap şu an okunamadı (invitation_unavailable, Retry-After)"
+//	@Router			/users/me/invitations/{id}/decline [post]
+func (h *TeamInvitationsHandler) Decline(c fiber.Ctx) error {
+	p, err := caller(c)
+	if err != nil {
+		return teamInvitationError(c, err)
+	}
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil {
+		return badID(c, "id")
+	}
+	if err := h.svc.Decline(c.Context(), p, id); err != nil {
+		return teamInvitationError(c, err)
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+type teamInvitationDeclineBody struct {
+	Token string `json:"token" validate:"required" example:"0Bm1b0Yk8n2vXo2Jg3cQm7w1s4t5u6v7x8y9zA0B1C2"`
+} //	@name	TeamInvitationDeclineRequest
+
+// DeclineByLink answers POST /v1/invitations/decline. Whatever the body
+// holds, the answer is the same.
+//
+//	@Summary		Ekip davetini postadaki bağlantıyla reddet
+//	@Description	Giriş yok: davet postasındaki ret bağlantısının anahtarı izindir ve yalnız reddeder. Yanıt her durumda 204: anahtarın geçerli olup olmadığını söylemez. İstemci adresi başına dakikada 10 istek.
+//	@ID				declineTeamInvitationByLink
+//	@Tags			Gruplar
+//	@Security
+//	@Accept			json
+//	@Param			body	body	TeamInvitationDeclineRequest	true	"Bağlantının # işaretinden sonraki anahtarı"
+//	@Success		204		"Anahtar geçerliyse davet reddedildi"
+//	@Failure		404		{object}	openapi.Problem	"TEAM_INVITATIONS kapalı"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Failure		429		{object}	openapi.Problem	"İstemci adresi başına dakikada 10 istek aşıldı (rate_limited; retryAfterSeconds)"
+//	@Failure		503		{object}	openapi.Problem	"Davetlere şu an ulaşılamıyor (invitation_unavailable, Retry-After)"
+//	@Router			/invitations/decline [post]
+func (h *TeamInvitationsHandler) DeclineByLink(c fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	var body teamInvitationDeclineBody
+	// A body that cannot be read is an unknown key.
+	_ = c.Bind().Body(&body)
+	if err := h.svc.DeclineByKey(c.Context(), body.Token); err != nil {
+		return teamInvitationError(c, err)
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
 func teamInvitationError(c fiber.Ctx, err error) error {
 	var refused *teaminvite.RefusalError
 	switch {
@@ -175,8 +314,13 @@ func teamInvitationError(c fiber.Ctx, err error) error {
 			title = "Conflict"
 		case fiber.StatusTooManyRequests:
 			title = "Too Many Requests"
+		case fiber.StatusGone:
+			title = "Gone"
 		}
 		return problemCode(c, refused.Status, title, refused.Code)
+	case errors.Is(err, teaminvite.ErrUnavailable):
+		c.Set(fiber.HeaderRetryAfter, "5")
+		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "invitation_unavailable")
 	case errors.Is(err, teaminvite.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
 	}

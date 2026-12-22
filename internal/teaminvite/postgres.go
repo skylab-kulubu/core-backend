@@ -3,10 +3,12 @@ package teaminvite
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
@@ -17,12 +19,17 @@ import (
 // count of an address in team_invitation_address_counts.
 type PostgresStore struct {
 	pool *pgxpool.Pool
+	// settling is this process's turn to Settle: one holds a connection
+	// while decide takes others, and two could wait for each other.
+	settling chan struct{}
 }
 
 // NewPostgresStore builds the store over pool.
-func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }
+func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
+	return &PostgresStore{pool: pool, settling: make(chan struct{}, 1)}
+}
 
-const columns = `id, group_id, group_path, COALESCE(email, ''), inviter_id, status, created_at, expires_at, finished_at,
+const columns = `id, group_id, group_path, COALESCE(email, ''), inviter_id, status, created_at, expires_at, finished_at, accepted_user_id,
 	resend_count, resent_at, last_sent_at, mail_queued_at`
 
 // endSQL is what every ending writes beside its status: the address, the
@@ -32,7 +39,7 @@ const endSQL = `email = NULL, decline_digests = '{}',
 
 func scan(row pgx.Row) (Invitation, error) {
 	var i Invitation
-	err := row.Scan(&i.ID, &i.GroupID, &i.GroupPath, &i.Email, &i.InviterID, &i.Status, &i.CreatedAt, &i.ExpiresAt, &i.FinishedAt,
+	err := row.Scan(&i.ID, &i.GroupID, &i.GroupPath, &i.Email, &i.InviterID, &i.Status, &i.CreatedAt, &i.ExpiresAt, &i.FinishedAt, &i.AcceptedBy,
 		&i.ResendCount, &i.ResentAt, &i.LastSentAt, &i.MailQueuedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Invitation{}, ErrNotFound
@@ -119,6 +126,10 @@ func (s *PostgresStore) List(ctx context.Context, groupID uuid.UUID, since time.
 	if err != nil {
 		return nil, err
 	}
+	return scanAll(rows)
+}
+
+func scanAll(rows pgx.Rows) ([]Invitation, error) {
 	defer rows.Close()
 	var out []Invitation
 	for rows.Next() {
@@ -177,6 +188,78 @@ func (s *PostgresStore) Void(ctx context.Context, id uuid.UUID, now time.Time) e
 	_, err := s.pool.Exec(ctx, `UPDATE team_invitations SET status = 'void', finished_at = $2, `+endSQL+`
 		WHERE id = $1 AND status = 'pending'`, id, now)
 	return err
+}
+
+func (s *PostgresStore) WaitingFor(ctx context.Context, addresses []string, now time.Time) ([]Invitation, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+columns+` FROM team_invitations
+		WHERE status = 'pending' AND email = ANY($1) AND expires_at >= $2
+		ORDER BY created_at DESC, id`, addresses, now)
+	if err != nil {
+		return nil, err
+	}
+	return scanAll(rows)
+}
+
+func (s *PostgresStore) Settle(ctx context.Context, id uuid.UUID, now time.Time, decide func(ctx context.Context, i Invitation) (Ending, error)) error {
+	select {
+	case s.settling <- struct{}{}:
+		defer func() { <-s.settling }()
+	case <-ctx.Done():
+		return fmt.Errorf("%w: waiting for its turn", ErrUnavailable)
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
+			return err
+		}
+		i, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM team_invitations WHERE id = $1 FOR UPDATE`, id))
+		if err != nil {
+			return err
+		}
+		end, err := decide(ctx, i)
+		if err != nil || end.Status == "" {
+			return err
+		}
+		if end.AcceptedBy == nil {
+			_, err = tx.Exec(ctx, `UPDATE team_invitations SET status = $2, finished_at = $3, `+endSQL+`
+				WHERE id = $1`, id, end.Status, now)
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE team_invitations SET status = $2, finished_at = $3, accepted_user_id = $4, `+endSQL+`
+			WHERE id = $1`, id, end.Status, now, *end.AcceptedBy)
+		return err
+	})
+	var pg *pgconn.PgError
+	switch {
+	case subjectlock.IsInactiveAccountReference(err):
+		return identity.ErrForbidden
+	case errors.As(err, &pg) && (pg.Code == lockNotAvailable || pg.Code == deadlockDetected):
+		return fmt.Errorf("%w: held by another", ErrUnavailable)
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%w: took too long", ErrUnavailable)
+	}
+	return err
+}
+
+// PostgreSQL's lock_timeout, and a deadlock: erasing an account holds the
+// person first and their invitations second.
+const (
+	lockNotAvailable = "55P03"
+	deadlockDetected = "40P01"
+)
+
+func (s *PostgresStore) Decline(ctx context.Context, id uuid.UUID, now time.Time) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE team_invitations SET status = 'declined', finished_at = $2, `+endSQL+`
+		WHERE id = $1 AND status = 'pending' AND expires_at >= $2`, id, now)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (s *PostgresStore) DeclineByDigest(ctx context.Context, digest []byte, now time.Time) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE team_invitations SET status = 'declined', finished_at = $2, `+endSQL+`
+		WHERE status = 'pending' AND expires_at >= $2 AND decline_digests @> ARRAY[$1::bytea]`, digest, now)
+	return tag.RowsAffected() > 0, err
 }
 
 func (s *PostgresStore) ClaimMail(ctx context.Context, now time.Time, lease time.Duration) (*Mail, error) {

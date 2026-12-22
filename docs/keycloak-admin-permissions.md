@@ -60,6 +60,8 @@ With `TEAM_DELEGATION=on` ([`team-delegation.md`](team-delegation.md)) core read
 
 ## Role rules
 
+With `TEAM_INVITATIONS=on` ([`team-invitations.md`](team-invitations.md)) the invited person's routes read their own account (`GET /users/{id}`), the Team (`GET /groups/{id}`) and, when they join, the inviter's account, Groups and effective roles on `core` (`GET /users/{id}`, `GET /users/{id}/groups`, `GET /users/{id}/role-mappings/clients/{client}/composite`) and the person's Groups; the add is the member route's. `query-groups` and `view-users` cover the reads: nothing new is needed.
+
 Before a Privileged member add or remove ([`team-delegation.md`](team-delegation.md#role-rules)), core reads, for the Group and every Group above it by path (`GET /group-by-path/{path}`), the `realm-management` roles it holds in effect: `GET /groups/{id}/role-mappings/clients/{realm-management}/composite`, which expands composite roles, a realm role's included; the client's id comes from `GET /clients?clientId=realm-management`, kept for the process. Before a role mapping write it reads the Group's client role mappings (`GET /groups/{id}/role-mappings`) and children (`GET /groups/{id}/children`), and for each role it adds (and a direct role) the role (`GET /clients/{id}/roles`) and its composites at any depth (`GET /roles-by-id/{id}/composites`, `GET /clients/{id}` for their clients), as the protection read does. A rename of a Group with client roles reads its mappings. The user read core already does (`GET /users/{id}`) carries `serviceAccountClientId`. `view-clients`, `query-groups` and `view-users` cover them all: nothing new is needed.
 
 ## Group count report

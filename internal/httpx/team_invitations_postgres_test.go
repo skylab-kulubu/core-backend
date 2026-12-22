@@ -13,22 +13,25 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/handlers"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teaminvite"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"github.com/skylab-kulubu/core-backend/internal/ytu"
 )
 
 // invitationPost takes every invitation mail.
-type invitationPost struct{ to []string }
+type invitationPost struct{ to, declineURLs []string }
 
 func (*invitationPost) TeamInvitationConfigured() bool { return true }
-func (p *invitationPost) TeamInvitation(_ context.Context, _, to string, _ mail.TeamInvitation) error {
-	p.to = append(p.to, to)
+func (p *invitationPost) TeamInvitation(_ context.Context, _, to string, in mail.TeamInvitation) error {
+	p.to, p.declineURLs = append(p.to, to), append(p.declineURLs, in.DeclineURL)
 	return nil
 }
 
@@ -41,15 +44,17 @@ func (e *delegationEnv) withInvitations(delegated bool, now func() time.Time) (*
 		e.t.Fatal(err)
 	}
 	accounts := user.NewPostgresStore(pool)
+	e.pool, e.rows, e.accounts = pool, accounts, identity.NewMemoryAccounts()
 	for name, id := range e.people {
 		if _, _, err := user.NewService(accounts).Ensure(e.t.Context(), id, user.Profile{Email: strings.ToLower(name) + "@example.test", FirstName: name, LastName: "Kişi"}); err != nil {
 			e.t.Fatal(err)
 		}
+		e.accounts.PutAccount(identity.AccountUser{ID: id, Email: strings.ToLower(name) + "@example.test", EmailVerified: true, Enabled: true})
 	}
 	policy := authz.DefaultPolicy()
 	policy.TeamDelegation = delegated
 	az := authz.NewAuthorizer(policy)
-	options := identity.Options{TeamCodes: e.codes, TeamAudit: e.audit,
+	options := identity.Options{TeamCodes: e.codes, TeamAudit: e.audit, Membership: e.heard,
 		Delegation: identity.NewTeamDelegation(policy, e.dir, e.dir, identity.TeamDelegationOptions{})}
 	deps := memoryDepsDecidedBy(e.dir, options, az)
 	deps.Identity = identity.NewServiceWithOptions(identity.AuditedDirectory(e.dir, e.audit, nil), e.users, az, options)
@@ -60,7 +65,7 @@ func (e *delegationEnv) withInvitations(delegated bool, now func() time.Time) (*
 		Settings: teaminvite.Settings{Enabled: true, TTL: teaminvite.DefaultTTL, AccountCenterURL: "https://my.test", NoticeURL: "https://site.test/k.pdf"},
 		Rules:    teaminvite.Rules{PrivilegedRoots: policy.PrivilegedRoots, LeaderSubgroups: policy.LeaderSubgroups},
 		Store:    teaminvite.NewPostgresStore(pool), Memberships: deps.Identity, Groups: e.dir,
-		People: teammail.DirectoryPeople{Directory: e.dir, Accounts: accounts}, Accounts: accounts, Mail: post, Now: now, Logf: log.New(&logs, "", 0).Printf,
+		People: teammail.DirectoryPeople{Directory: e.dir, Accounts: accounts}, Accounts: accounts, Directory: e.accounts, Mail: post, Now: now, Logf: log.New(&logs, "", 0).Printf,
 		DeclineKey: teaminvite.DeriveDeclineKey([]byte("a test secret")),
 	})
 	if err != nil {
@@ -193,6 +198,8 @@ func TestTeamInvitationsWithoutDelegationAndOff(t *testing.T) {
 	const web = "/UYELER/ARGE/WEBLAB"
 	paths := []struct{ method, path string }{
 		{fiber.MethodPost, e.group(web) + "/invitations"}, {fiber.MethodGet, e.group(web) + "/invitations"},
+		{fiber.MethodGet, "/v1/users/me/invitations"}, {fiber.MethodPost, "/v1/invitations/decline"},
+		{fiber.MethodPost, "/v1/users/me/invitations/" + uuid.NewString() + "/accept"}, {fiber.MethodPost, "/v1/users/me/invitations/" + uuid.NewString() + "/decline"},
 		{fiber.MethodPost, "/v1/invitations/" + uuid.NewString() + "/resend"}, {fiber.MethodDelete, "/v1/invitations/" + uuid.NewString()},
 	}
 	for _, r := range paths {
@@ -208,5 +215,183 @@ func TestTeamInvitationsWithoutDelegationAndOff(t *testing.T) {
 	got.decode(t, &receipt)
 	if h, m, s := receipt.ExpiresAt.Clock(); h != 23 || m != 59 || s != 59 || time.Until(receipt.ExpiresAt) < 13*24*time.Hour {
 		t.Fatalf("last day %s", receipt.ExpiresAt)
+	}
+}
+
+// The invited person's side, over the real decisions: who sees and joins
+// what, in whose name, and what ends an invitation.
+func TestJoiningATeamByInvitation(t *testing.T) {
+	e := newDelegationEnv(t, delegationSetup{on: true})
+	now := time.Now()
+	svc, _, logs := e.withInvitations(true, func() time.Time { return now })
+	const web, front, mine = "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/WEBLAB/FRONT", "/v1/users/me/invitations"
+	send := func(as, path, address string) string {
+		t.Helper()
+		got := e.invite(as, path, address)
+		wantStatus(t, "invite "+address, got, 202, "")
+		var r teaminvite.Receipt
+		got.decode(t, &r)
+		return r.ID.String()
+	}
+	answer := func(who, id, what string) rawResponse {
+		return e.send(e.token(who), fiber.MethodPost, mine+"/"+id+"/"+what, "")
+	}
+	status := func(what, id string, want teaminvite.Status) {
+		t.Helper()
+		got, err := teaminvite.NewPostgresStore(e.pool).Get(t.Context(), uuid.MustParse(id))
+		if err != nil || got.Status != want || want != teaminvite.StatusPending && got.Email != "" {
+			t.Errorf("%s: row %s, address kept %t (%v), want %s", what, got.Status, got.Email != "", err, want)
+		}
+	}
+
+	// A person who registered with the address the mail went to.
+	first := send("webLeader", web, "Newcomer@Example.test")
+	list := e.send(e.token("newcomer"), fiber.MethodGet, mine, "")
+	wantStatus(t, "my invitations", list, 200, "")
+	var waiting []teaminvite.Waiting
+	list.decode(t, &waiting)
+	if len(waiting) != 1 || waiting[0].ID.String() != first || waiting[0].TeamName == "" || waiting[0].InviterName == "" || strings.Contains(string(list.body), "@") {
+		t.Fatalf("my invitations: %s", list.body)
+	}
+	wantStatus(t, "another's invitation, join", answer("outsider", first, "accept"), 404, "")
+	wantStatus(t, "another's invitation, decline", answer("outsider", first, "decline"), 404, "")
+	if got := e.send(e.token("outsider"), fiber.MethodGet, mine, ""); string(got.body) != "[]" {
+		t.Errorf("another's list: %s", got.body)
+	}
+	wantStatus(t, "no such invitation", answer("newcomer", uuid.NewString(), "accept"), 404, "")
+	wantStatus(t, "a bad id", answer("newcomer", "x", "accept"), 400, "invalid_id")
+
+	audited, told := len(e.audit.Rows()), len(e.heard.all())
+	joined := answer("newcomer", first, "accept")
+	wantStatus(t, "join", joined, 200, "")
+	if !e.directlyIn("newcomer", web) || !strings.Contains(string(joined.body), `"status":"accepted"`) {
+		t.Fatalf("not a member: %s", joined.body)
+	}
+	rows := e.audit.Rows()[audited:]
+	if len(rows) != 1 || rows[0].Action != teamaudit.ActionMemberAdd || rows[0].Via != teamaudit.ViaInvitation || rows[0].Outcome != teamaudit.OutcomeOK ||
+		rows[0].Actor.ID != e.people["webLeader"] || rows[0].Actor.Basis != teamaudit.BasisLeader || rows[0].TargetUserID != e.people["newcomer"] {
+		t.Fatalf("audit %+v", rows)
+	}
+	if changes := e.heard.all()[told:]; len(changes) != 1 || !changes[0].Added || changes[0].UserID != e.people["newcomer"] {
+		t.Fatalf("the membership mail is not asked for: %+v", changes)
+	}
+	status("joined", first, teaminvite.StatusAccepted)
+	wantStatus(t, "join again", answer("newcomer", first, "accept"), 200, "")
+	wantStatus(t, "decline a joined one", answer("newcomer", first, "decline"), 404, "")
+
+	// Already in the Team: the invitation ends, nothing is written.
+	again := send("yk", web, "newcomer@example.test")
+	wantStatus(t, "join while in the Team", answer("newcomer", again, "accept"), 200, "")
+	status("already in", again, teaminvite.StatusAccepted)
+	if n := len(e.audit.Rows()) - audited; n != 1 {
+		t.Fatalf("%d membership writes, want the first alone", n)
+	}
+
+	// The School e-mail of a YTÜ account, and of one that is not.
+	school := send("yk", front, "yildiz@std.yildiz.edu.tr")
+	outsider := identity.AccountUser{ID: e.people["outsider"], Email: "outsider@example.test", Enabled: true,
+		Attributes: map[string][]string{"schoolEmail": {"yildiz@std.yildiz.edu.tr"}, "personalEmail": {"kisisel@example.test"}, "personalEmailVerifiedAt": {"2026-12-01T10:00:00Z"}}}
+	e.accounts.PutAccount(outsider)
+	wantStatus(t, "a school address without a YTÜ sign-in", answer("outsider", school, "accept"), 404, "")
+	if _, err := e.rows.SetYTUProfile(t.Context(), outsider.ID, ytu.Profile{University: "YTÜ", Faculty: "F", Department: "D"}); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "a YTÜ account", answer("outsider", school, "accept"), 200, "")
+
+	// Not proven: the Primary e-mail before its mail, the Personal e-mail's
+	// stamp.
+	for _, address := range []string{"outsider@example.test", "kisisel@example.test"} {
+		id := send("yk", web, address)
+		wantStatus(t, "an unproven address", answer("outsider", id, "accept"), 404, "")
+		if got := e.send(e.token("outsider"), fiber.MethodGet, mine, ""); string(got.body) != "[]" {
+			t.Errorf("an unproven address lists %s", got.body)
+		}
+	}
+
+	// The inviter lost the Team meanwhile.
+	lost := send("frontLeader", front, "exleader@example.test")
+	if err := e.dir.RemoveMember(t.Context(), e.ids[front+"/LIDERLER"], e.people["frontLeader"]); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "an ex-Leader's invitation", answer("exLeader", lost, "accept"), 410, "invitation_void")
+	status("an ex-Leader's", lost, teaminvite.StatusVoid)
+	if e.directlyIn("exLeader", front) {
+		t.Fatal("joined by an ex-Leader's invitation")
+	}
+	wantStatus(t, "an ended one again", answer("exLeader", lost, "accept"), 404, "")
+
+	declined := send("yk", web, "exleader@example.test")
+	wantStatus(t, "decline", answer("exLeader", declined, "decline"), 204, "")
+	status("declined", declined, teaminvite.StatusDeclined)
+
+	late := send("yk", front, "exleader@example.test")
+	now = now.Add(16 * 24 * time.Hour)
+	wantStatus(t, "join after the last day", answer("exLeader", late, "accept"), 410, "invitation_expired")
+	wantStatus(t, "decline after the last day", answer("exLeader", late, "decline"), 410, "invitation_expired")
+	if e.directlyIn("exLeader", front) {
+		t.Fatal("joined after the last day")
+	}
+
+	metrics := svc.Prometheus()
+	for _, line := range []string{`{result="accepted"} 3`, `{result="declined"} 1`, `{result="void"} 1`, `{result="expired"} 2`} {
+		if !strings.Contains(metrics, "skylab_invitation_decisions_total"+line+"\n") {
+			t.Errorf("no %s in\n%s", line, metrics)
+		}
+	}
+	if strings.Contains(logs.String(), "@") {
+		t.Errorf("a log line holds an address:\n%s", logs)
+	}
+}
+
+// The mail's decline link: no sign-in, one answer whatever the key.
+func TestDecliningATeamInvitationByLink(t *testing.T) {
+	e := newDelegationEnv(t, delegationSetup{on: true})
+	now := time.Now()
+	svc, post, logs := e.withInvitations(true, func() time.Time { return now })
+	got := e.invite("yk", "/UYELER/ARGE/WEBLAB", "ada@example.org")
+	var r teaminvite.Receipt
+	got.decode(t, &r)
+	if err := svc.Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_, key, _ := strings.Cut(post.declineURLs[0], "#t=")
+	left := func() teaminvite.Status {
+		t.Helper()
+		i, err := teaminvite.NewPostgresStore(e.pool).Get(t.Context(), r.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return i.Status
+	}
+	decline := func(body string) rawResponse {
+		return e.send("", fiber.MethodPost, handlers.TeamInvitationDeclinePath, body)
+	}
+	for _, body := range []string{"", "{", `{"token":""}`, `{"token":"x"}`, `{"token":"` + strings.Repeat("A", 43) + `"}`} {
+		if got := decline(body); got.status != 204 || len(got.body) != 0 {
+			t.Errorf("%q: %d %s", body, got.status, got.body)
+		}
+	}
+	if s := left(); s != teaminvite.StatusPending {
+		t.Fatalf("a wrong key made it %s", s)
+	}
+	for range 2 {
+		if got := decline(`{"token":"` + key + `"}`); got.status != 204 || len(got.body) != 0 {
+			t.Errorf("the key: %d %s", got.status, got.body)
+		}
+	}
+	if s := left(); s != teaminvite.StatusDeclined {
+		t.Fatalf("the key left it %s", s)
+	}
+	for range handlers.TeamInvitationDeclinesPerClientMinute - 7 {
+		decline(`{"token":"x"}`)
+	}
+	wantStatus(t, "over the minute's budget", decline(`{"token":"x"}`), 429, "rate_limited")
+	if metrics := svc.Prometheus(); !strings.Contains(metrics, `skylab_invitation_decisions_total{result="declined"} 1`+"\n") {
+		t.Errorf("metrics\n%s", metrics)
+	}
+	for _, private := range []string{key, "ada", "0.0.0.0"} {
+		if strings.Contains(logs.String(), private) {
+			t.Errorf("a log line holds %q:\n%s", private, logs)
+		}
 	}
 }

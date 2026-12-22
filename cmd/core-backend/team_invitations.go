@@ -18,6 +18,7 @@ type teamInvitationsDeps struct {
 	pool        *pgxpool.Pool
 	dir         identity.Directory
 	users       user.Store
+	accounts    identity.AccountDirectory
 	memberships identity.Service
 	sky         *mail.SkyNotify
 	rules       teaminvite.Rules
@@ -41,7 +42,7 @@ func startTeamInvitations(ctx context.Context, getenv func(string) string, deps 
 	}
 	svc, err := teaminvite.NewService(teaminvite.Config{
 		Settings: settings, Rules: deps.rules, Store: teaminvite.NewPostgresStore(deps.pool), Memberships: deps.memberships,
-		Groups: deps.dir, People: teammail.DirectoryPeople{Directory: deps.dir, Accounts: deps.users}, Accounts: deps.users,
+		Groups: deps.dir, People: teammail.DirectoryPeople{Directory: deps.dir, Accounts: deps.users}, Accounts: deps.users, Directory: deps.accounts,
 		Mail: deps.sky, Logf: logf, DeclineKey: declineKey,
 	})
 	if err != nil {

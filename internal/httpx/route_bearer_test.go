@@ -69,6 +69,8 @@ var routesAheadOfBearer = []string{
 	"POST " + consent.ConfirmPath,
 	"GET " + commpref.UnsubscribePath,
 	"POST " + commpref.UnsubscribePath,
+	// The decline link of a team invitation's mail (docs/team-invitations.md).
+	"POST " + handlers.TeamInvitationDeclinePath,
 	"POST /v1/events/:eventId/applications/guest",
 	"GET /v1/media/:id/content",
 }
@@ -116,6 +118,9 @@ var routesBehindBearerSample = []string{
 	"GET /v1/subject-requests",
 	"POST /v1/tickets/search",
 	"GET /v1/users/me/capabilities",
+	"GET /v1/users/me/invitations",
+	"POST /v1/users/me/invitations/:id/accept",
+	"POST /v1/users/me/invitations/:id/decline",
 	"GET /v1/users/directory",
 	"GET /v1/certificates/me",
 	"POST /v1/tickets/:id/notification",
@@ -184,6 +189,7 @@ func TestEveryRouteButThePublicOnesReadsTheBearer(t *testing.T) {
 	deps.FormBackfills = unusedFormBackfills{}
 	deps.FormMappings = unusedFormMappings{}
 	deps.FormRespondents = unusedFormRespondents{}
+	deps.TeamInvitations = openAPIDeps(t).TeamInvitations
 	deps.AppAssignments = true
 	clients, err := apppref.ParseClients("forms:skyforms")
 	if err != nil {

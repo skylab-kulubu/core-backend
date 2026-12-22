@@ -241,7 +241,10 @@ are answered as on the member routes.
 | 400 | `invitation_email` | | Not an address core takes, or one on the club's own domain. |
 | 409 | `invitation_team_full` | | 50 invitations already wait in the Team. |
 | 409 | `invitation_closed` | | The invitation is finished. |
+| 410 | `invitation_void` | | To the invited: the inviter may no longer add to the Team, or the Team is not there. |
+| 410 | `invitation_expired` | | To the invited: the last day has passed. |
 | 429 | `invitation_rate` | | A limit on invitations or resends is reached; the answer does not say which. |
+| 503 | `invitation_unavailable` | | Something the answer rests on could not be read; nothing changed. `Retry-After`. |
 
 ## Problem reports
 

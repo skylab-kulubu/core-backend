@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,9 +27,29 @@ import (
 type allowed struct {
 	dir      *identity.Memory
 	stranger uuid.UUID
+	// principal and add are what PrincipalFor and AddMember fail with;
+	// adding runs in the middle of an add.
+	principal, add error
+	adding         func()
+	adds           atomic.Int32
 }
 
-func (a allowed) MembershipWriteDecision(ctx context.Context, p authz.Principal, ref string) (identity.MembershipDecision, error) {
+func (a *allowed) PrincipalFor(_ context.Context, id uuid.UUID) (authz.Principal, error) {
+	return as(id), a.principal
+}
+
+func (a *allowed) AddMember(ctx context.Context, _ authz.Principal, ref string, id uuid.UUID) error {
+	a.adds.Add(1)
+	if a.adding != nil {
+		a.adding()
+	}
+	if a.add != nil {
+		return a.add
+	}
+	return a.dir.AddMember(ctx, ref, id)
+}
+
+func (a *allowed) MembershipWriteDecision(ctx context.Context, p authz.Principal, ref string) (identity.MembershipDecision, error) {
 	if p.ID == a.stranger.String() {
 		return identity.MembershipDecision{}, identity.ErrForbidden
 	}
@@ -63,6 +84,8 @@ type fixture struct {
 	pool                      *pgxpool.Pool
 	dir                       *identity.Memory
 	svc                       *teaminvite.Service
+	gate                      *allowed
+	accounts                  *identity.MemoryAccounts
 	box                       *postbox
 	logs                      *bytes.Buffer
 	now                       time.Time
@@ -79,6 +102,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := migrate.Apply(ctx, f.pool); err != nil {
 		t.Fatal(err)
 	}
+	f.gate, f.accounts = &allowed{dir: f.dir, stranger: f.stranger}, identity.NewMemoryAccounts()
 	f.dir.PutGroup(identity.Group{ID: f.web, Name: "WEBLAB", Path: "/UYELER/ARGE/WEBLAB", Attributes: map[string]string{"display_name_tr": "Web Geliştirme"}})
 	f.dir.PutGroup(identity.Group{ID: f.mob, Name: "MOBILAB", Path: "/UYELER/ARGE/MOBILAB"})
 	users := user.NewPostgresStore(f.pool)
@@ -86,6 +110,7 @@ func newFixture(t *testing.T) *fixture {
 		if _, _, err := user.NewService(users).Ensure(ctx, id, user.Profile{Email: name + "@club.test", FirstName: name, LastName: "Kişi"}); err != nil {
 			t.Fatal(err)
 		}
+		f.accounts.PutAccount(identity.AccountUser{ID: id, Email: name + "@club.test", EmailVerified: true, Enabled: true})
 	}
 	settings, err := teaminvite.SettingsFromEnv(func(name string) string {
 		return map[string]string{teaminvite.ModeEnv: "on"}[name]
@@ -95,8 +120,8 @@ func newFixture(t *testing.T) *fixture {
 	}
 	f.svc, err = teaminvite.NewService(teaminvite.Config{
 		Settings: settings, Rules: teaminvite.Rules{PrivilegedRoots: []string{"/UYELER/YK"}, LeaderSubgroups: []string{"LIDERLER"}},
-		Store: teaminvite.NewPostgresStore(f.pool), Memberships: allowed{dir: f.dir, stranger: f.stranger}, Groups: f.dir,
-		People: names{f.inviter: "Ada Kişi"}, Accounts: users, Mail: f.box, DeclineKey: teaminvite.DeriveDeclineKey([]byte("a test secret")),
+		Store: teaminvite.NewPostgresStore(f.pool), Memberships: f.gate, Groups: f.dir,
+		People: names{f.inviter: "Ada Kişi"}, Accounts: users, Directory: f.accounts, Mail: f.box, DeclineKey: teaminvite.DeriveDeclineKey([]byte("a test secret")),
 		Now: func() time.Time { return f.now }, Logf: log.New(f.logs, "", 0).Printf,
 	})
 	if err != nil {
