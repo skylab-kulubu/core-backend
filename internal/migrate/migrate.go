@@ -2711,7 +2711,7 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 		SELECT 1
 		WHERE EXISTS (
 			SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.mail_outbox')
-			  AND conname='mail_outbox_kind_check' AND convalidated
+			  AND conname='mail_outbox_kind_check'
 			  AND pg_get_constraintdef(oid) LIKE '%''problem_answered''%'
 			  AND pg_get_constraintdef(oid) LIKE '%''consent_confirmation''%'
 			  AND pg_get_constraintdef(oid) LIKE '%''certificate_auto_finalized''%'

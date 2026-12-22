@@ -26,7 +26,9 @@ CREATE TABLE IF NOT EXISTS problem_reports (
 
 -- An existing table gets the same deletion behaviour as a new one.
 ALTER TABLE problem_reports
+    -- squawk-ignore ban-drop-constraint -- the same statement adds it back with the deletion rule it must have
     DROP CONSTRAINT IF EXISTS problem_reports_reporter_id_fkey,
+    -- squawk-ignore ban-drop-constraint -- the same statement adds it back with the deletion rule it must have
     DROP CONSTRAINT IF EXISTS problem_reports_answered_by_fkey,
     ADD CONSTRAINT problem_reports_reporter_id_fkey
         FOREIGN KEY (reporter_id) REFERENCES users (id) ON DELETE CASCADE,
