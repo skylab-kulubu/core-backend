@@ -352,6 +352,5 @@ them. The down migration refuses while one of the columns holds something.
 
 Migration `20261223140000_competition_adjustment_requests` adds
 `competition_adjustments.request_hash`, the digest of an `Idempotency-Key`
-(`NULL` without one); `20261223140100_competition_adjustment_request_key`
-builds, without blocking a write, the index that keeps it unique per
-Competition and author. The down migration refuses while a row has one.
+(`NULL` without one), unique per Competition and author. The down migration
+refuses while a row has one.

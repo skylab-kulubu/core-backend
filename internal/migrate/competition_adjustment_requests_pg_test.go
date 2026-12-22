@@ -9,10 +9,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 )
 
-const (
-	adjustmentRequestsVersion   = "20261223140000"
-	adjustmentRequestKeyVersion = "20261223140100"
-)
+const adjustmentRequestsVersion = "20261223140000"
 
 // One adjustment per author and key of a Competition; the key's digest is
 // never edited. Down refuses while a row has one; without one it takes the
@@ -40,16 +37,13 @@ func TestCompetitionAdjustmentRequestsMigration(t *testing.T) {
 		}
 	}
 	down := readDown(t, adjustmentRequestsVersion+"_competition_adjustment_requests.down.sql")
-	if err := exec(readDown(t, adjustmentRequestKeyVersion+"_competition_adjustment_request_key.down.sql")); err != nil {
-		t.Fatalf("the index's down: %v", err)
-	}
 	if err := exec(down); err != nil {
 		t.Fatalf("down without a key: %v", err)
 	}
-	if err := exec(`DELETE FROM schema_migrations WHERE version IN (` + adjustmentRequestsVersion + `, ` + adjustmentRequestKeyVersion + `)`); err != nil {
+	if err := exec(`DELETE FROM schema_migrations WHERE version = ` + adjustmentRequestsVersion); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, adjustmentRequestsVersion) || !recorded(t, pool, adjustmentRequestKeyVersion) {
+	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, adjustmentRequestsVersion) {
 		t.Fatalf("up again: %v", err)
 	}
 
