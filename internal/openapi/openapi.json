@@ -2499,6 +2499,11 @@
                         "example": "event_not_published",
                         "type": "string"
                     },
+                    "correlationId": {
+                        "description": "The request's X-Request-Id, on a 5xx only.",
+                        "example": "5f7c2a8e-0000-4000-8000-000000000001",
+                        "type": "string"
+                    },
                     "detail": {
                         "example": "Not Found",
                         "type": "string"
