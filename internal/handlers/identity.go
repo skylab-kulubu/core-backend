@@ -1259,7 +1259,7 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 // AddUserExtraRole answers POST /v1/users/{id}/client-roles {clientId, role}.
 //
 //	@Summary		Kişiye client rolü ver
-//	@Description	Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Yetki: users:manage.
+//	@Description	Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Her değişiklik ve kuralın reddettiği her istek Ekip denetim kaydına yazılır (user.roles); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.
 //	@ID				addUserClientRole
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1273,6 +1273,7 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok, kişiye doğrudan rol kapalı (direct_role_not_allowed) ya da Keycloak yönetim rolü (keycloak_admin_role)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi, client ya da rol yok"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id}/client-roles [post]
 func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -1287,7 +1288,7 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 	if err := c.Bind().Body(&role); err != nil {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	}
-	if err := h.svc.AddUserExtraRole(c.Context(), p, id, role); err != nil {
+	if err := h.svc.AddUserExtraRole(auditContext(c, p), p, id, role); err != nil {
 		return identityError(c, err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
@@ -1296,7 +1297,7 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 // RemoveUserExtraRole answers DELETE /v1/users/{id}/client-roles?clientId=&role=.
 //
 //	@Summary		Kişiden client rolünü al
-//	@Description	Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Yetki: users:manage.
+//	@Description	Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Ekip denetim kaydına yazılır (user.roles); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.
 //	@ID				removeUserClientRole
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1310,6 +1311,7 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi, client ya da rol yok"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id}/client-roles [delete]
 func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -1321,7 +1323,7 @@ func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	}
 	role := identity.ClientRole{ClientID: c.Query("clientId"), Role: c.Query("role")}
-	if err := h.svc.RemoveUserExtraRole(c.Context(), p, id, role); err != nil {
+	if err := h.svc.RemoveUserExtraRole(auditContext(c, p), p, id, role); err != nil {
 		return identityError(c, err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)

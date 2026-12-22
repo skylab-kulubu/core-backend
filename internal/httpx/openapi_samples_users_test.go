@@ -116,7 +116,8 @@ func TestOpenAPISampleUsersManagement(t *testing.T) {
 	keys := testauth.New(t)
 	dir := identity.NewMemory()
 	dir.PutClientRole(identity.ClientRole{ClientID: "forms", Role: "skyforms:access"})
-	deps := memoryDepsOver(dir, identity.Options{})
+	audit := teamaudit.NewMemory()
+	deps := memoryDepsOver(dir, identity.Options{TeamAudit: audit})
 	deps.ParseToken = keys.Parse()
 	app := httpx.New(deps)
 	ykID := uuid.NewString()
@@ -146,6 +147,9 @@ func TestOpenAPISampleUsersManagement(t *testing.T) {
 		fiber.StatusForbidden, fiber.MethodPost, "/users/{id}/client-roles")
 	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodDelete, person+"/client-roles?clientId=forms&role=skyforms:access", ""),
 		fiber.StatusNoContent, fiber.MethodDelete, "/users/{id}/client-roles")
+	audit.SetUnavailable(true)
+	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodDelete, person+"/client-roles?clientId=forms&role=skyforms:access", ""),
+		fiber.StatusServiceUnavailable, fiber.MethodDelete, "/users/{id}/client-roles")
 	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodPost, person+"/logout", ""), fiber.StatusNoContent, fiber.MethodPost, "/users/{id}/logout")
 	wantDocumented(t, usersSampleCall(t, app, member, fiber.MethodDelete, person, ""), fiber.StatusForbidden, fiber.MethodDelete, "/users/{id}")
 	if own := wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodDelete, "/v1/users/"+ykID, ""), fiber.StatusConflict, fiber.MethodDelete, "/users/{id}"); !strings.Contains(string(own), `"code":"own_account"`) {

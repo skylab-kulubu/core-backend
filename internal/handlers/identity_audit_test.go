@@ -32,6 +32,7 @@ func auditedApp(t *testing.T, ident authn.Identity, dir *identity.Memory, audit 
 // ledger, for one.
 func auditedAppWith(t *testing.T, ident authn.Identity, dir *identity.Memory, audit teamaudit.Writer, options identity.Options) *fiber.App {
 	t.Helper()
+	options.TeamAudit, options.AdminGroups = audit, dir
 	svc := identity.NewServiceWithOptions(identity.AuditedDirectory(dir, audit, t.Logf), user.NewMemoryStore(),
 		authz.NewAuthorizer(authz.DefaultPolicy()), options)
 	h := NewIdentityHandler(svc)
@@ -47,6 +48,8 @@ func auditedAppWith(t *testing.T, ident authn.Identity, dir *identity.Memory, au
 	app.Post("/v1/groups/:groupId/members", h.AddMember)
 	app.Delete("/v1/groups/:groupId/members/:userId", h.RemoveMember)
 	app.Put("/v1/groups/:groupId/client-roles", h.SetGroupClientRoles)
+	app.Post("/v1/users/:id/client-roles", h.AddUserExtraRole)
+	app.Delete("/v1/users/:id/client-roles", h.RemoveUserExtraRole)
 	return app
 }
 
@@ -57,6 +60,8 @@ type auditFixture struct {
 	// (a top Team's Leader group takes roles).
 	leaders               identity.Group
 	member, sub, newcomer uuid.UUID
+	// service is a client's service account: who takes a role directly.
+	service uuid.UUID
 }
 
 // auditTree is /UYELER/ARGE/WEBLAB with a sub-team AGC; member sits in
@@ -76,6 +81,8 @@ func auditTree() auditFixture {
 	for _, id := range []uuid.UUID{f.member, f.sub, f.newcomer} {
 		f.dir.PutUser(identity.Person{ID: id, Email: id.String() + "@example.test", FirstName: "Ada"})
 	}
+	f.service = uuid.New()
+	f.dir.PutUser(identity.Person{ID: f.service, Username: "service-account-forms", ServiceAccount: true})
 	ctx := context.Background()
 	_ = f.dir.AddMember(ctx, f.weblab.ID, f.member)
 	_ = f.dir.AddMember(ctx, f.agc.ID, f.sub)
@@ -100,7 +107,7 @@ func auditRequest(t *testing.T, app *fiber.App, method, target, body string) (*h
 	return resp, string(b)
 }
 
-var groupWrites = []string{"CreateGroup", "UpdateGroup", "AddMember", "RemoveMember", "SetGroupClientRoles"}
+var groupWrites = []string{"CreateGroup", "UpdateGroup", "AddMember", "RemoveMember", "SetGroupClientRoles", "AddUserExtraRole", "RemoveUserExtraRole"}
 
 func writeOps(dir *identity.Memory) []string {
 	var ops []string
@@ -166,10 +173,24 @@ func auditWrites(f auditFixture) []auditWrite {
 					t.Fatalf("roles row before %+v after %+v", row.Before, row.After)
 				}
 			}},
+		{"give a direct role", fiber.MethodPost, "/v1/users/" + f.service.String() + "/client-roles", `{"clientId":"core","role":"media:attach"}`, fiber.StatusNoContent,
+			func(t *testing.T, f auditFixture, row teamaudit.Row) {
+				if row.Action != teamaudit.ActionUserRoles || row.TargetUserID != f.service || row.GroupID != "" || row.GroupPath != "" ||
+					row.Before != nil || row.After == nil || !slices.Equal(row.After.Roles, []string{"core:media:attach"}) {
+					t.Fatalf("give row %+v before %+v after %+v", row, row.Before, row.After)
+				}
+			}},
+		{"take a direct role", fiber.MethodDelete, "/v1/users/" + f.service.String() + "/client-roles?clientId=core&role=media:attach", "", fiber.StatusNoContent,
+			func(t *testing.T, f auditFixture, row teamaudit.Row) {
+				if row.Action != teamaudit.ActionUserRoles || row.TargetUserID != f.service || row.GroupID != "" || row.GroupPath != "" ||
+					row.After != nil || row.Before == nil || !slices.Equal(row.Before.Roles, []string{"core:media:attach"}) {
+					t.Fatalf("take row %+v before %+v after %+v", row, row.Before, row.After)
+				}
+			}},
 	}
 }
 
-// Every Group write of Privileged leaves exactly one row, finished ok, with
+// Every Group write and direct role change of Privileged leaves exactly one row, finished ok, with
 // the caller as the actor on a privileged basis, the token's client and the
 // request's id.
 func TestPrivilegedGroupWritesLeaveOneAuditRowEach(t *testing.T) {
@@ -258,5 +279,41 @@ func TestFailedAndForbiddenGroupWrites(t *testing.T) {
 	resp, _ = auditRequest(t, forbidden, fiber.MethodPost, "/v1/groups/"+f.weblab.ID+"/members", `{"userId":"`+f.newcomer.String()+`"}`)
 	if resp.StatusCode != fiber.StatusForbidden || len(audit.Rows()) != 1 {
 		t.Fatalf("forbidden: status %d rows %d", resp.StatusCode, len(audit.Rows()))
+	}
+}
+
+// A direct role a rule refuses is a denied row with the rule's code, and
+// nothing reaches the directory; an unknown person writes none.
+func TestRefusedDirectRolesAreDeniedRows(t *testing.T) {
+	t.Parallel()
+	f := auditTree()
+	audit := teamaudit.NewMemory()
+	app := auditedApp(t, ykIdent(), f.dir, audit)
+	for i, tc := range []struct {
+		person     uuid.UUID
+		body, code string
+		role       string
+	}{
+		{f.member, `{"clientId":"core","role":"events:manage"}`, identity.CodeDirectRoleNotAllowed, "core:events:manage"},
+		{f.service, `{"clientId":"realm-management","role":"manage-users"}`, identity.CodeKeycloakAdminRole, "realm-management:manage-users"},
+	} {
+		resp, body := auditRequest(t, app, fiber.MethodPost, "/v1/users/"+tc.person.String()+"/client-roles", tc.body)
+		if resp.StatusCode != fiber.StatusForbidden || !strings.Contains(body, `"code":"`+tc.code+`"`) {
+			t.Fatalf("%s: status %d %s", tc.code, resp.StatusCode, body)
+		}
+		rows := audit.Rows()
+		if len(rows) != i+1 {
+			t.Fatalf("%s: rows %+v", tc.code, rows)
+		}
+		row := rows[i]
+		if row.Action != teamaudit.ActionUserRoles || row.Outcome != teamaudit.OutcomeDenied || row.ErrorCode != tc.code ||
+			row.TargetUserID != tc.person || row.Actor.ID != ykIdent().ID || row.Actor.Basis != teamaudit.BasisPrivileged ||
+			!slices.Equal(row.After.Roles, []string{tc.role}) {
+			t.Fatalf("%s: row %+v after %+v", tc.code, row, row.After)
+		}
+	}
+	resp, _ := auditRequest(t, app, fiber.MethodPost, "/v1/users/"+uuid.NewString()+"/client-roles", `{"clientId":"core","role":"media:attach"}`)
+	if resp.StatusCode != fiber.StatusNotFound || len(audit.Rows()) != 2 || len(writeOps(f.dir)) != 0 {
+		t.Fatalf("unknown person: status %d rows %d ops %v", resp.StatusCode, len(audit.Rows()), writeOps(f.dir))
 	}
 }

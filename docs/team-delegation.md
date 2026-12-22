@@ -302,7 +302,7 @@ attributes (`GET /v1/groups/{id}`).
 
 The role cleanup ("Microsoft gibi"): access comes through Groups, and a role is mapped only where the rule allows it. These hold for every caller, Privileged included.
 
-- **No direct role on a person.** `POST /v1/users/{id}/client-roles` for a person answers `403 direct_role_not_allowed`, with a `detail`. A client's service account (Keycloak's `serviceAccountClientId`) still takes one. `DELETE /v1/users/{id}/client-roles` stays: the direct roles given before are taken off (F2). Switch: `DIRECT_USER_ROLES=off|on`, `off` when unset (refused); any other value stops startup; `on` gives the route back as it was, as the way back.
+- **No direct role on a person.** `POST /v1/users/{id}/client-roles` for a person answers `403 direct_role_not_allowed`, with a `detail`. A client's service account (Keycloak's `serviceAccountClientId`) still takes one. `DELETE /v1/users/{id}/client-roles` stays: the direct roles given before are taken off (F2). Switch: `DIRECT_USER_ROLES=off|on`, `off` when unset (refused); any other value stops startup; `on` gives the route back as it was, as the way back. Both routes write a `user.roles` row in the Team audit record, a refused give a `denied` one ([team-audit.md](team-audit.md)).
 - **Role placement.** `PUT /v1/groups/{id}/client-roles` adds a client role only to:
   - a Privileged root itself (`/ADMIN`, `/UYELER/YK`, …), not a Group under one (a YK duty group);
   - a top Team's Leader group (`/UYELER/<area>/<team>/LIDERLER` or `KOORDINATORLER`), not a Sub-team's;
