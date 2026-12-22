@@ -10,7 +10,10 @@ import (
 // The Notification types (and e-mail template keys) of what others did to a
 // person's own records (docs/record-notices.md). GuestItemsLinkedType goes to
 // the inbox alone, as SkyNotify's type says.
-const GuestItemsLinkedType = "core.guest-items-linked"
+const (
+	GuestItemsLinkedType = "core.guest-items-linked"
+	AppRoleType          = "club.app-role"
+)
 
 const kindRecordNotice = "record_notice"
 

@@ -65,6 +65,9 @@ const (
 	// certificates were linked to their account (docs/record-notices.md);
 	// the row's ref is the account.
 	KindGuestItemsLinked Kind = "guest_items_linked"
+	// KindAppRoleChanged tells a person that somebody gave them an app role
+	// or took it back; the row's ref is the Team audit row.
+	KindAppRoleChanged Kind = "app_role_changed"
 )
 
 // RecordNoticeDelay is how long a notice of a person's own record waits
@@ -196,6 +199,19 @@ func ReplaceAfter(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID, wait
 	return err
 }
 
+// Cancel settles the waiting row of kind for ref as skipped, code superseded,
+// and answers whether there was one. A row tried before may have been sent
+// and is left as it is.
+func Cancel(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE mail_outbox SET done_at = now(), outcome = 'skipped', error_code = 'superseded'
+		WHERE kind = $1 AND ref_id = $2 AND done_at IS NULL AND attempts = 0`, string(kind), ref)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // EnqueueAfter is Enqueue for each of refs in one statement, due wait from
 // the database's now. It answers how many rows it wrote.
 func EnqueueAfter(ctx context.Context, tx Execer, kind Kind, refs []uuid.UUID, wait time.Duration) (int64, error) {
@@ -274,7 +290,7 @@ type Worker struct {
 // takes a line with no address, name or variable.
 func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
 	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
-	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice, KindGuestItemsLinked} {
+	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice, KindGuestItemsLinked, KindAppRoleChanged} {
 		if d, ok := deliverers[kind]; ok && d != nil {
 			w.deliverers[kind] = d
 			w.kinds = append(w.kinds, kind)
