@@ -409,7 +409,7 @@ func (s *service) CreateGroup(ctx context.Context, p authz.Principal, parentRef,
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return Group{}, ErrInvalid
+		return Group{}, fieldRequired("name")
 	}
 	parentPath := ""
 	if parentRef != "" {
@@ -1269,8 +1269,8 @@ func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uu
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
 		return err
 	}
-	if role.ClientID == "" || role.Role == "" {
-		return ErrInvalid
+	if err := namedRole(role); err != nil {
+		return err
 	}
 	person, err := s.dir.GetUser(ctx, id)
 	if err != nil {
@@ -1289,8 +1289,8 @@ func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
 		return err
 	}
-	if role.ClientID == "" || role.Role == "" {
-		return ErrInvalid
+	if err := namedRole(role); err != nil {
+		return err
 	}
 	return s.dir.RemoveUserExtraRole(ctx, id, role)
 }
@@ -1300,7 +1300,7 @@ func (s *service) CreateUser(ctx context.Context, p authz.Principal, in Person) 
 		return Person{}, err
 	}
 	if in.Email == "" {
-		return Person{}, ErrInvalid
+		return Person{}, fieldRequired("email")
 	}
 	created, err := s.dir.CreateUser(ctx, in)
 	if err != nil {

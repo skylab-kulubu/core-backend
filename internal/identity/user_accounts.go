@@ -883,7 +883,7 @@ func (s *UserAccounts) VerifyEmail(ctx context.Context, p authz.Principal, id uu
 	switch kind {
 	case "", "primary", PrimaryPersonal:
 	default:
-		return ErrInvalid
+		return invalid("email_kind_invalid")
 	}
 	email := accountEmail(u)
 	stamp := s.o.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
@@ -960,7 +960,7 @@ func (s *UserAccounts) SetPrimary(ctx context.Context, p authz.Principal, id uui
 		return err
 	}
 	if kind != PrimarySchool && kind != PrimaryPersonal {
-		return ErrInvalid
+		return invalid("email_kind_invalid")
 	}
 	email := accountEmail(u)
 	address := email.School

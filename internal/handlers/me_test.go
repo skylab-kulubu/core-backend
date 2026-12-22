@@ -784,3 +784,37 @@ func TestProfilePictureUploadsAsProfilePictureHTTP(t *testing.T) {
 		t.Fatalf("picture %+v err %v", picture, err)
 	}
 }
+
+// A refused profile write says which field to fix, a refused picture what
+// was wrong with the file.
+func TestProfileRefusalCodes(t *testing.T) {
+	t.Parallel()
+	person := authn.Identity{ID: uuid.New(), Profile: user.Profile{Email: "ada@example.com", FirstName: "Ada", LastName: "Lovelace"}}
+	users := user.NewService(user.NewMemoryStore())
+	me := NewMeHandler(users, media.NewService(media.NewMemoryStore(), media.NewMemoryBlob(), authz.NewAuthorizer(authz.DefaultPolicy()), "https://cdn.example.test"))
+	app := fiber.New(fiber.Config{ErrorHandler: ErrorHandler})
+	app.Use(func(c fiber.Ctx) error { c.Locals(authn.LocalsIdentity, person); return c.Next() })
+	app.Use(middlewares.NewJIT(users).Handle)
+	app.Put("/me", me.PutMe)
+	app.Patch("/me", me.PatchMe)
+	app.Post("/me/picture", me.ProfilePicture)
+
+	wantCode(t, "PUT unreadable", callCoded(t, app, fiber.MethodPut, "/me", `{`), 400, "invalid_body")
+	wantCode(t, "PATCH unreadable", callCoded(t, app, fiber.MethodPatch, "/me", `{`), 400, "invalid_body")
+	for field, body := range map[string]string{"firstName": `{"lastName":"Lovelace"}`, "lastName": `{"firstName":"Ada"}`} {
+		got := callCoded(t, app, fiber.MethodPut, "/me", body)
+		wantCode(t, "PUT without "+field, got, 400, "profile_invalid")
+		if got.body["field"] != field {
+			t.Errorf("field = %v, want %s", got.body["field"], field)
+		}
+	}
+	wantCode(t, "no file", callCoded(t, app, fiber.MethodPost, "/me/picture", `{}`), 400, "file_required")
+}
+
+func TestProfileOfABlockedAccountCode(t *testing.T) {
+	t.Parallel()
+	app := fiber.New(fiber.Config{ErrorHandler: ErrorHandler})
+	app.Get("/", func(c fiber.Ctx) error { return meError(c, user.ErrAccountBlocked) })
+	got := callCoded(t, app, fiber.MethodGet, "/", "")
+	wantCode(t, "blocked", got, 401, "account_blocked")
+}

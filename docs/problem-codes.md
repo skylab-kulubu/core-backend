@@ -13,10 +13,105 @@ meaning of its own (a bare `409` read as "already in", a title read instead
 of a code): such clients are updated first, then the code ships. The
 panel's door (core-frontend#187) reads `already_checked_in` and
 `ambiguous_match`; sky-app reads a bare `409` from Apply as "already
-registered", so that answer stays codeless. Codes of other areas are listed in their own documents
-(for example docs/certificate-template-errors.md,
+registered", so that answer stays codeless. Codes of other areas are listed
+in their own documents (for example docs/certificate-template-errors.md,
 docs/attendee-import.md, docs/event-capacity.md). This document grows area by
-area; the Tickets and door section is the first.
+area.
+
+## Any route
+
+The general error handler and the server itself answer with these, on any
+path.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `request_malformed` | | the server could not read the request at all |
+| 404 | `route_not_found` | | no route has this path |
+| 405 | `method_not_allowed` | | the path has a route, for another method |
+| 409 | `user_conflict` | | the person's record could not be written: a value that must be unique is another person's, or too many people registered at once |
+| 413 | `body_too_large` | `max`: bytes | the body is larger than the route, or the server, takes |
+| 429 | `rate_limited` | `retryAfterSeconds` where the budget is a route's own | too many requests |
+| 431 | `headers_too_large` | | the headers are larger than 16 KB |
+| 500 | `internal_error` | `correlationId` | core failed |
+
+An answer whose reason has no code of its own carries the code of its
+status, which says no more than the status does:
+
+| Status | `code` |
+|---|---|
+| 400 | `bad_request` |
+| 401 | `token_missing` when the request has no `Authorization` header, `unauthorized` when it has one |
+| 403 | `forbidden` |
+| 404 | `not_found` |
+| 500 | `internal_error` |
+| 503 | `service_unavailable` |
+
+A client that falls back on the status does the same for these.
+
+**`correlationId`.** Every 5xx carries it: the request's `X-Request-Id`,
+which is the `request_id` of that request's log lines
+(docs/observability.md). A 5xx never answers with the error's own text; a
+person who reports the `correlationId` gives enough to find it.
+
+**Answers without a code.** A `409` whose reason has no code stays without
+one, because released clients read a bare `409` as "already there". So do the
+other statuses not named above, and the routes that hide themselves with an
+empty 404 (docs/guest-apply.md).
+
+## The caller
+
+The gates before a route. A client renews the session on `token_missing` and
+`token_invalid`; `account_blocked` and `token_subject_unknown` do not go away
+with a new token.
+
+| Status | `code` | `WWW-Authenticate` | Meaning |
+|---|---|---|---|
+| 401 | `token_missing` | | no bearer token |
+| 401 | `token_invalid` | | the token did not verify: expired, malformed, or issued for someone else |
+| 401 | `account_blocked` | `Bearer error="invalid_token"`, or none when the block is seen while core opens the person's record | the account is blocked or being deleted |
+| 401 | `token_subject_unknown` | `Bearer error="invalid_token"` | Keycloak does not know the token's person |
+| 503 | `account_check_unavailable` | | whether the account is blocked could not be read (`Retry-After`) |
+| 503 | `groups_unavailable` | | the person's Groups could not be read (`Retry-After`) |
+
+## Own profile
+
+`/v1/users/me` and its picture.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `profile_invalid` | `field`: `firstName` or `lastName` | the profile was sent without it |
+| 400 | `file_required` | | no file in the form's `image` or `file` field |
+| 400 | `file_unreadable` | | the file could not be read |
+| 400 | `media_invalid` | | the picture was refused without a more exact reason |
+| 401 | `account_blocked` | | as above |
+
+## Accounts, Groups and assignments
+
+`/v1/users`, `/v1/groups`, `/v1/apps` and `/v1/team-audit-records`, with
+`invalid_id`, `invalid_body` and `invalid_query` (below).
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `field_required` | `field` | the body leaves the field out, or empty |
+| 400 | `display_name_too_long` | `field`, `max` | `displayNameTr` or `displayNameEn` is too long |
+| 400 | `not_a_team` | | the Group is not a Team, and only a Team takes this |
+| 400 | `parent_id_invalid` | | a move's `parentRef` is not a Group id |
+| 400 | `leader_kind_invalid` | | `kind` is not one of the two kinds of Leader |
+| 400 | `parent_is_leader_group` | | nothing is created under a Leader group |
+| 400 | `team_settings_empty` | | the settings change sets nothing |
+| 400 | `team_setting_invalid` | `field` | the setting has no such value |
+| 400 | `problem_report_access_not_owned` | | the Team owns no product, so it has no problem report access to set |
+| 400 | `query_too_short` | `min` | a people search needs more characters |
+| 400 | `app_role_unknown` | | the assignment list's `role` is not a role of the app |
+| 400 | `target_type_invalid` | | `type` is not `group` or `user` |
+| 400 | `target_id_invalid` | | the target's `id` is not a UUID |
+| 400 | `role_unknown` | | the client has no such role |
+| 400 | `email_kind_invalid` | | the address `kind` is not one the account has |
+| 400 | `identity_conflict` | | Keycloak refused the write: the value (an e-mail, a username, a Group name) is in use |
+| 400 | `identity_invalid` | | refused without a more exact reason |
+| 409 | `user_conflict`, `account_blocked` | | as above |
+| 503 | `account_erasure_disabled` | `correlationId` | deleting accounts is off on this server |
+| 503 | `account_access_unavailable` | `correlationId` | the account's access could not be closed |
 
 ## The request's shape
 
@@ -28,7 +123,7 @@ Any route, before a service reads the request.
 | 400 | `invalid_body` | | the body is not the route's JSON |
 | 400 | `invalid_query` | `param`: the query parameter (`status`, `include`, `use`, `notify`, `kind`, …) | a query parameter has a value the route does not take |
 
-The Tickets and door routes use these codes. Event edits (`PUT` and `PATCH`
+The Tickets and door, account and Group routes use these codes. Event edits (`PUT` and `PATCH`
 on `/v1/events/{id}`), cancellation and its reversal (`POST` on the same
 path with `/cancel` or `/uncancel`) use `invalid_id` with `param: "id"`
 and `invalid_body`. Both POST routes still accept an omitted body.
@@ -319,7 +414,6 @@ docs/guest-self-check-in.md), `guest_check_in_rate_limited`,
 `event_not_published`, `registration_closed` (409), the `import_*` codes
 (docs/attendee-import.md).
 
-Not yet coded: `401`, `403` and `404` that the status already explains
-(no token, not allowed, no such Ticket, Event or Session), and a `409` of a
-Ticket that is already there; the general error handler gives them a code
-next.
+A `401`, `403` or `404` that the status already explains (no token, not
+allowed, no such Ticket, Event or Session) carries the status's own code; a
+`409` of a Ticket that is already there has none ("Any route").

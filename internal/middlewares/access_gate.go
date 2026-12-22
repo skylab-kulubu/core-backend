@@ -38,10 +38,10 @@ func accountAccessGate(reader accessgate.Reader, metrics *accessgate.Metrics, lo
 			return c.Next()
 		case accessgate.Blocked:
 			c.Set(fiber.HeaderWWWAuthenticate, `Bearer error="invalid_token"`)
-			return fiber.ErrUnauthorized
+			return refuse(fiber.ErrUnauthorized, CodeAccountBlocked)
 		default:
 			c.Set(fiber.HeaderRetryAfter, "1")
-			return fiber.ErrServiceUnavailable
+			return refuse(fiber.ErrServiceUnavailable, CodeAccountCheckUnavailable)
 		}
 	}
 }

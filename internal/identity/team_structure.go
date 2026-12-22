@@ -102,13 +102,20 @@ func (s *service) CreateSubTeam(ctx context.Context, p authz.Principal, parentRe
 func (s *service) createSubTeam(ctx context.Context, records teamcode.Records, parent Group, in NewSubTeam) (Group, error) {
 	code := strings.TrimSpace(in.Code)
 	tr, en := strings.TrimSpace(in.DisplayNameTr), strings.TrimSpace(in.DisplayNameEn)
-	if code == "" || tr == "" || utf8.RuneCountInString(tr) > maxDisplayName || utf8.RuneCountInString(en) > maxDisplayName {
-		return Group{}, ErrInvalid
+	switch {
+	case code == "":
+		return Group{}, fieldRequired("code")
+	case tr == "":
+		return Group{}, fieldRequired("displayNameTr")
+	case utf8.RuneCountInString(tr) > maxDisplayName:
+		return Group{}, displayNameTooLong("displayNameTr")
+	case utf8.RuneCountInString(en) > maxDisplayName:
+		return Group{}, displayNameTooLong("displayNameEn")
 	}
 	// Only a Team takes Sub-teams: not an area, a root, a Leader group or a
 	// Group outside the members' tree.
 	if !s.isTeam(parent.Path) {
-		return Group{}, ErrInvalid
+		return Group{}, notATeam()
 	}
 	if err := s.subTeamCode(parent.Path, code); err != nil {
 		return Group{}, err
@@ -188,8 +195,11 @@ func (s *service) ChangeTeamCode(ctx context.Context, p authz.Principal, groupRe
 // changeTeamCode renames the Team g, read inside the lock, to code.
 func (s *service) changeTeamCode(ctx context.Context, records teamcode.Records, g Group, code string) (Group, error) {
 	code = strings.TrimSpace(code)
-	if code == "" || !s.isTeam(g.Path) {
-		return Group{}, ErrInvalid
+	if code == "" {
+		return Group{}, fieldRequired("code")
+	}
+	if !s.isTeam(g.Path) {
+		return Group{}, notATeam()
 	}
 	if code == g.Name {
 		return g, nil
