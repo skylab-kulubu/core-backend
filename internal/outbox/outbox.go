@@ -48,7 +48,9 @@ const (
 	CoOrganizerNotifications = "co_organizer_notifications"
 	NewsPublications         = "news_publications"
 	NewsNotices              = "news_notices"
-	MediaCDNPurges           = "media_cdn_purges"
+	// NewsRevalidations are the messages to the sites that show a News.
+	NewsRevalidations = "news_revalidations"
+	MediaCDNPurges    = "media_cdn_purges"
 	// MailOutbox is the mails core used to post inline (docs/mail-outbox.md):
 	// the contact consent's confirm link and the auto-finalized mail.
 	MailOutbox = "mail_outbox"
@@ -92,6 +94,7 @@ var (
 		{NewsPublications, []Reason{Refused}},
 		// A notice Notify does not take is tried for a day.
 		{NewsNotices, []Reason{Expired}},
+		{NewsRevalidations, []Reason{Expired}},
 		{MediaCDNPurges, expiredOrRefused},
 		{MailOutbox, expiredOrRefused},
 		{UserWelcomes, expiredOrRefused},

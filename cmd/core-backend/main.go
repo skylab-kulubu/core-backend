@@ -1655,6 +1655,13 @@ func main() {
 		if err != nil {
 			obslog.Fatal(err)
 		}
+		newsHooks, noSecret, err := newsSurfaces.RevalidateHooksFromEnv(os.Getenv)
+		if err != nil {
+			obslog.Fatal(err)
+		}
+		if len(newsHooks)+len(noSecret) > 0 {
+			log.Printf("news revalidation: %d sites are told about a change; not told, their secret unset: %v", len(newsHooks), noSecret)
+		}
 		newsSvc, err = news.NewService(news.Options{
 			Mode: newsMode, Store: newsStore, Dir: delegation, Authz: az,
 			Events: events, Seasons: seasons, Surfaces: newsSurfaces, Logf: log.Printf,
@@ -1668,6 +1675,9 @@ func main() {
 			// publisher runs or not (without one, they wait).
 			Outbox:    news.PostgresOutbox{},
 			Inscribed: newsInscribed,
+			// The sites told about a change (docs/news-workflow.md "Site
+			// revalidation").
+			Revalidate: newsHooks,
 			// The names of the people an answer names (people): core's
 			// accounts, one read an answer.
 			Names: news.AccountNames{Accounts: users},
@@ -1684,6 +1694,7 @@ func main() {
 		// The publisher and the nightly consistency check: off with the
 		// switch, or without NEWS_INSCRIBED_URL.
 		worker("news publisher", newsSvc.RunPublisher(workers))
+		worker("news revalidation", newsSvc.RunRevalidations(workers))
 	}
 	identityService := identity.NewServiceWithOptions(auditedDir, users, az, identity.Options{
 		AccountErasureEnabled: workerEnabled,

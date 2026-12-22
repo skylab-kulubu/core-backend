@@ -3074,6 +3074,13 @@ $guard$)
 			WHERE conrelid = to_regclass('public.attendance_displays') AND conname = 'attendance_displays_key_hash_key')
 		  AND to_regclass('public.attendance_displays_event_idx') IS NOT NULL
 		  AND to_regclass('public.attendance_displays_session_idx') IS NOT NULL`,
+	// The messages core owes the sites that show a News.
+	20261223142000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.news_revalidations') AND conname = 'news_revalidations_event_check')
+		  AND to_regclass('public.news_revalidations_due_idx') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

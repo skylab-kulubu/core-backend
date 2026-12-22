@@ -53,9 +53,10 @@ var sources = map[string]source{
 	CoOrganizerNotifications: {due: "created_at + make_interval(secs => $5::float8)"},
 	// A job may be written for later (a file still being scanned); a failed
 	// one counts from its first failure.
-	NewsPublications: {where: "state = 'pending'", due: "COALESCE(first_failed_at, next_attempt_at)"},
-	NewsNotices:      {where: "done_at IS NULL", due: "due_at"},
-	MediaCDNPurges:   {due: "queued_at"},
+	NewsPublications:  {where: "state = 'pending'", due: "COALESCE(first_failed_at, next_attempt_at)"},
+	NewsNotices:       {where: "done_at IS NULL", due: "due_at"},
+	NewsRevalidations: {due: "created_at"},
+	MediaCDNPurges:    {due: "queued_at"},
 	// A problem report team notice is written due up to an hour later, a
 	// task's notice and one of a person's own record minutes later: each
 	// counts from then, or from its first try.

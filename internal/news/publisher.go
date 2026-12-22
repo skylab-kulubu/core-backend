@@ -160,6 +160,9 @@ func (s *Service) runJob(ctx context.Context, j job, lease time.Time, report *Pu
 			r.Events[i].VersionID, r.Events[i].VersionNumber = &r.Written.ID, &r.Written.Number
 		}
 	}
+	if changesReaders(r.Outcome) {
+		r.Revalidate = s.revalidateKeys()
+	}
 	held, err := s.store.finishJob(ctx, j, lease, now, r)
 	if err != nil || !held {
 		if err == nil {
