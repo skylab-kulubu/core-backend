@@ -1959,6 +1959,11 @@
             },
             "MediaUploadForm": {
                 "properties": {
+                    "app": {
+                        "description": "App is the application a problem report screenshot is for; sent only\nwith purpose problem_report_image.",
+                        "example": "skyapp",
+                        "type": "string"
+                    },
                     "file": {
                         "format": "binary",
                         "type": "string"
@@ -2517,6 +2522,20 @@
                 },
                 "type": "object"
             },
+            "ProblemReportImageStatus": {
+                "properties": {
+                    "status": {
+                        "enum": [
+                            "scanning",
+                            "ready",
+                            "failed"
+                        ],
+                        "example": "ready",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "ProblemReportPatch": {
                 "additionalProperties": false,
                 "minProperties": 2,
@@ -2961,6 +2980,10 @@
                         "example": "admin",
                         "type": "string"
                     },
+                    "module": {
+                        "$ref": "#/components/schemas/ShellAppModule",
+                        "description": "Module is the app's runtime module in the admin panel; left out for\nan app without one on this deployment."
+                    },
                     "name": {
                         "description": "Name and Description are the launcher's two lines.",
                         "example": "Yönetim",
@@ -2972,6 +2995,43 @@
                         "type": "string"
                     }
                 },
+                "type": "object"
+            },
+            "ShellAppModule": {
+                "properties": {
+                    "contract": {
+                        "description": "Contract is the major version of the panel's module contract the\nmodule is written for.",
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "entry": {
+                        "description": "Entry is the module's entry file, a path on the panel's own origin.",
+                        "example": "/_mf/notify/sha-1b2c3d4/remoteEntry.js",
+                        "type": "string"
+                    },
+                    "integrity": {
+                        "description": "Integrity is the entry file's Subresource Integrity value.",
+                        "example": "sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC",
+                        "type": "string"
+                    },
+                    "prefix": {
+                        "description": "Prefix is the panel's path the module's pages live under.",
+                        "example": "/notify",
+                        "type": "string"
+                    },
+                    "version": {
+                        "description": "Version is the build of the module this deployment loads.",
+                        "example": "sha-1b2c3d4",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "contract",
+                    "entry",
+                    "integrity",
+                    "prefix",
+                    "version"
+                ],
                 "type": "object"
             },
             "ShellProfilePicture": {
@@ -8749,6 +8809,7 @@
                     "event_ticket_image",
                     "certificate_font",
                     "team_submission",
+                    "problem_report_image",
                     "news_cover",
                     "news_gallery",
                     "news_body",
@@ -8772,6 +8833,7 @@
                     "RoleEventTicketImage",
                     "RoleCertificateFont",
                     "RoleTeamSubmission",
+                    "RoleProblemReportImage",
                     "RoleNewsCover",
                     "RoleNewsGallery",
                     "RoleNewsBody",
@@ -35131,18 +35193,18 @@
                 ]
             },
             "post": {
-                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
+                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı; problem_report_image (PNG, JPEG; 10 MiB; yalnız PROBLEM_REPORT_IMAGES açıkken, kişi) sorun bildirimi ekran görüntüsüdür, özel ve taramalıdır, yeniden kodlanır ve konum ile cihaz bilgisi silinir. Bu amaçta app alanı uygulama adını (skyapp) taşır; purpose ve app form gövdesinde birer kez gelir, sorgu dizesindeki ya da farklı yazılmış bir purpose isteği 400 ile reddettirir. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
                 "operationId": "uploadMedia",
                 "requestBody": {
                     "content": {
                         "multipart/form-data": {
                             "schema": {
                                 "$ref": "#/components/schemas/MediaUploadForm",
-                                "description": "Dosya (file) ve isteğe bağlı amaç (purpose)"
+                                "description": "Dosya (file), isteğe bağlı amaç (purpose) ve ekran görüntüsünün uygulaması (app)"
                             }
                         }
                     },
-                    "description": "Dosya (file) ve isteğe bağlı amaç (purpose)",
+                    "description": "Dosya (file), isteğe bağlı amaç (purpose) ve ekran görüntüsünün uygulaması (app)",
                     "required": true
                 },
                 "responses": {
@@ -35164,7 +35226,7 @@
                                 }
                             }
                         },
-                        "description": "Dosya yok ya da boş ya da eski kurallara uymuyor; amaç bilinmiyor (purpose_unknown), amaç Doğrudan yüklemeyle gönderilir (purpose_requires_direct_upload), dosya adı geçersiz (media_name_invalid)"
+                        "description": "Dosya yok ya da boş ya da eski kurallara uymuyor; amaç bilinmiyor (purpose_unknown), amaç Doğrudan yüklemeyle gönderilir (purpose_requires_direct_upload), dosya adı geçersiz (media_name_invalid), ekran görüntüsünün purpose ya da app alanı belirsiz (invalid_body)"
                     },
                     "401": {
                         "content": {
@@ -40375,7 +40437,7 @@
                 ]
             },
             "post": {
-                "description": "Bildiren kişi oturumdan belirlenir. app yapılandırılmış uygulama adı, kind bug, suggestion veya other olmalıdır. description baş ve sondaki boşluklar çıkarılınca 10–2000 karakter olmalıdır. context içindeki her alan en fazla 100 karakter olabilir. mediaIds atlanır veya boş dizi gönderilir. Alan adları büyük ve küçük harfe duyarlıdır. Ek alanlar, yinelenen adlar ve null değerler reddedilir.\nKişi tüm uygulamalarda son 24 saatte en fazla beş yeni bildirim oluşturabilir. Aynı anahtar ve içerikle tekrar gönderim yeni kayıt oluşturmadan güncel özeti döndürür. İlk kayıtta answer null olur. Yanıt önbelleğe alınmaz.",
+                "description": "Bildiren kişi oturumdan belirlenir. app yapılandırılmış uygulama adı, kind bug, suggestion veya other olmalıdır. description baş ve sondaki boşluklar çıkarılınca 10–2000 karakter olmalıdır. context içindeki her alan en fazla 100 karakter olabilir. PROBLEM_REPORT_IMAGES kapalıyken mediaIds atlanır veya boş dizi gönderilir. Açıkken mediaIds en fazla üç ekran görüntüsünün Medya kimliğini gösterilecekleri sırayla taşır: kişinin POST /media ile problem_report_image amacıyla yüklediği, taraması temiz biten ve başka bildirime eklenmemiş görseller. Bu koşulu sağlamayan bir kimlik bütün isteği 400 ile reddettirir. Alan adları büyük ve küçük harfe duyarlıdır. Ek alanlar, yinelenen adlar ve null değerler reddedilir.\nKişi tüm uygulamalarda son 24 saatte en fazla beş yeni bildirim oluşturabilir. Aynı anahtar ve içerikle tekrar gönderim yeni kayıt oluşturmadan güncel özeti döndürür. İlk kayıtta answer null olur. Yanıt önbelleğe alınmaz.",
                 "operationId": "createProblemReport",
                 "parameters": [
                     {
@@ -40515,6 +40577,112 @@
                     }
                 ],
                 "summary": "Sorun bildir",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            }
+        },
+        "/problem-reports/images/{mediaId}/status": {
+            "get": {
+                "description": "PROBLEM_REPORT_IMAGES açıkken vardır. Yalnız görseli yükleyen kişi, görsel bir bildirime eklenmeden önce durumunu görür: scanning (virüs taraması sürüyor), ready (bildirime eklenebilir) ya da failed (tarama reddetti, dosya silindi). Başkasının görseli, bildirime eklenmiş, süresi dolmuş ya da hiç olmayan görsel aynı 404'ü alır. Dosya, adres ya da Medya kaydı dönmez. Yanıt önbelleğe alınmaz.\nHer görsel için en sık üç saniyede bir sorun. Sınır kişi başına ve sunucu örneği başına dakikada 60 istektir; aşılınca 429 döner.",
+                "operationId": "getProblemReportImageStatus",
+                "parameters": [
+                    {
+                        "description": "POST /media'nın döndürdüğü Medya kimliği (UUID)",
+                        "in": "path",
+                        "name": "mediaId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemReportImageStatus"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz Medya kimliği (problem_report_invalid, fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişisel hesap gerekli (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Görsel yok ya da bu kişinin bekleyen görseli değil; veya PROBLEM_REPORT_IMAGES kapalı"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi başına, sunucu örneği başına dakikada 60 istek aşıldı (problem_report_image_status_rate_limited, retryAfterSeconds)",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Yeniden denemeden önce beklenecek saniye",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekran görüntüsünün tarama durumunu getir",
                 "tags": [
                     "Sorun bildirimleri"
                 ]
@@ -40821,6 +40989,268 @@
                     }
                 ],
                 "summary": "Sorun bildirimini yanıtla, kapat veya yeniden aç",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            }
+        },
+        "/problem-reports/{reportId}/images/links": {
+            "post": {
+                "description": "PROBLEM_REPORT_IMAGES açıkken vardır. Kaydı okuyabilen kişi (bildiren, seçili ekip kapsamı, YK, ADMIN ve DK) her istekte güncel yetkisiyle denetlenir. Görseller gönderildikleri sırayla döner, görselsiz kayıtta boş dizi döner. Her bağlantı yalnız isteği yapan kişi içindir, beş dakika geçerlidir ve GET /problem-reports/{reportId}/images/{mediaId}/content adresini açar. Gövde gönderilmez. Yanıt önbelleğe alınmaz.",
+                "operationId": "createProblemReportImageLinks",
+                "parameters": [
+                    {
+                        "description": "Bildirim kimliği (UUID)",
+                        "in": "path",
+                        "name": "reportId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/media.ReadLink"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz bildirim kimliği ya da gövde (problem_report_invalid, fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirime erişim yok (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirim bulunamadı (problem_report_not_found) veya PROBLEM_REPORT_IMAGES kapalı"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB sınırını aşıyor (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Medya kapalı (private_media_disabled)"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi (problem_report_unavailable) ya da özel Medya deposuna ulaşılamıyor (private_media_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sorun bildiriminin ekran görüntülerine okuma bağlantısı al",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            }
+        },
+        "/problem-reports/{reportId}/images/{mediaId}/content": {
+            "get": {
+                "description": "PROBLEM_REPORT_IMAGES açıkken vardır. Hem oturum hem de aynı kişiye bu kayıt ve görsel için verilmiş okuma bağlantısının token'ı gerekir. Kayda erişim her açılışta yeniden denetlenir: ekip kapsamı daralır ya da kişi ekipten çıkarsa süresi dolmamış bağlantı da açılmaz. Görsel her zaman indirilir (Content-Disposition attachment) ve her açılış erişim kaydına yazılır. Token yalnız bu adreste kabul edilir ve günlüklere yazılmaz. Yanıt önbelleğe alınmaz.",
+                "operationId": "downloadProblemReportImage",
+                "parameters": [
+                    {
+                        "description": "Bildirim kimliği (UUID)",
+                        "in": "path",
+                        "name": "reportId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Görselin Medya kimliği (UUID)",
+                        "in": "path",
+                        "name": "mediaId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Okuma bağlantısının token'ı",
+                        "in": "query",
+                        "name": "token",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "image/jpeg": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            },
+                            "image/png": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "PNG ya da JPEG",
+                        "headers": {
+                            "Content-Disposition": {
+                                "description": "attachment",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz kimlik (problem_report_invalid, fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirime erişim yok (problem_report_forbidden), token bu kişi ve görsel için değil (media_link_invalid) ya da süresi geçti (media_link_expired)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirim ya da görsel bulunamadı (problem_report_not_found) veya PROBLEM_REPORT_IMAGES kapalı"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Medya kapalı (private_media_disabled)"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi (problem_report_unavailable) ya da özel Medya deposuna ulaşılamıyor (private_media_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sorun bildiriminin ekran görüntüsünü indir",
                 "tags": [
                     "Sorun bildirimleri"
                 ]

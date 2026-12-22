@@ -15,6 +15,9 @@ func TestProblemReportsMigration(t *testing.T) {
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
+	// Undo the image links before testing the report table alone: they
+	// reference it. Their version goes too, so they come back with the table.
+	undoProblemReportImages(t, pool)
 	down := readDown(t, version+"_problem_reports.down.sql")
 	person := uuid.New()
 	if _, err := pool.Exec(ctx, `INSERT INTO users(id,email,first_name,last_name) VALUES ($1,'report@example.test','A','B')`, person); err != nil {
@@ -61,7 +64,7 @@ func TestProblemReportsMigration(t *testing.T) {
 	if _, err := reader.Exec(ctx, `SELECT count(*) FROM users`); err != nil {
 		t.Fatal(err)
 	}
-	check(1)
+	check(2) // The report table and its image links both need to be recreated.
 	check(0)
 
 	// A guard with the right name but a different UPDATE column or

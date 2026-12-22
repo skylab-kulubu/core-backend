@@ -125,6 +125,19 @@
       "service": "forms",
       "image": { "reencode": true, "max_dimension": 2560 }
     },
+    "problem_report_image": {
+      "description": "A person's private screenshot for a problem report. Core checks access to the report on each read.",
+      "upload": "problem_reporter",
+      "types": ["image/png", "image/jpeg"],
+      "max_mib": 10,
+      "visibility": "private",
+      "encrypted": true,
+      "scan": true,
+      "pending_ttl": "24h",
+      "transport": "single_step",
+      "attach": "core",
+      "image": { "reencode": true, "max_dimension": 2560 }
+    },
     "team_submission": {
       "description": "A file a person sends for a team task (docs/team-workspace.md): uploaded while a team workspace is open, linked by core to that person's submission only, opened through a read link only by the person and those who review it. A notebook (.ipynb) is sent inside a ZIP.",
       "upload": "team_workspace",

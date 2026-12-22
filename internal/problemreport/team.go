@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 )
 
 var ErrNotFound = errors.New("problem_report_not_found")
@@ -77,8 +78,9 @@ type TeamStore interface {
 }
 
 type TeamService struct {
-	store TeamStore
-	auth  *Authorizer
+	store  TeamStore
+	auth   *Authorizer
+	images media.ProblemReportImages
 }
 
 func NewTeamService(store TeamStore, auth *Authorizer) *TeamService {
@@ -167,35 +169,44 @@ func (s *TeamService) List(ctx context.Context, p authz.Principal, q TeamQuery) 
 }
 
 func (s *TeamService) Detail(ctx context.Context, p authz.Principal, id uuid.UUID) (TeamDetail, error) {
-	person, err := personID(p)
+	person, ref, err := s.readableReport(ctx, p, id)
 	if err != nil {
 		return TeamDetail{}, err
 	}
+	// Own reads always use the same projection as Mine, even during a
+	// directory outage or when the reporter is also on the Team.
+	return s.store.teamDetail(ctx, id, ref, person != ref.reporter)
+}
+
+// A previous detail response or a signed link is never an access grant.
+func (s *TeamService) readableReport(ctx context.Context, p authz.Principal, id uuid.UUID) (uuid.UUID, reportRef, error) {
+	person, err := personID(p)
+	if err != nil {
+		return uuid.Nil, reportRef{}, err
+	}
 	if id == uuid.Nil {
-		return TeamDetail{}, &InvalidError{Fields: []string{"id"}}
+		return uuid.Nil, reportRef{}, &InvalidError{Fields: []string{"id"}}
 	}
 	if s.auth == nil {
-		return TeamDetail{}, ErrUnavailable
+		return uuid.Nil, reportRef{}, ErrUnavailable
 	}
 	ref, err := s.store.teamReference(ctx, id)
 	if err != nil {
-		return TeamDetail{}, err
+		return uuid.Nil, reportRef{}, err
 	}
 	access, err := s.auth.RecordAccess(ctx, p, ref.app, ref.team, ref.reporter)
 	// Only a caller-supplied app filter can be invalid. A retired app on
 	// a stored report gives nobody else a Team grant.
 	if errors.Is(err, ErrAppUnknown) {
-		return TeamDetail{}, ErrForbidden
+		return uuid.Nil, reportRef{}, ErrForbidden
 	}
 	if err != nil {
-		return TeamDetail{}, err
+		return uuid.Nil, reportRef{}, err
 	}
 	if !access.Read {
-		return TeamDetail{}, ErrForbidden
+		return uuid.Nil, reportRef{}, ErrForbidden
 	}
-	// Own reads always use the same projection as Mine, even during a
-	// directory outage or when the reporter is also on the Team.
-	return s.store.teamDetail(ctx, id, ref, person != ref.reporter)
+	return person, ref, nil
 }
 
 // The cursor follows the open-first order, then creation time and UUID,

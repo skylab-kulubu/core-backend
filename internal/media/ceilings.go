@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 )
@@ -11,6 +12,9 @@ import (
 // The hard ceilings of ADR-0052. No catalogue entry can loosen them: core
 // refuses to start with a catalogue that breaks one.
 var (
+	// ErrCeilingProblemReportImage keeps a screenshot private, scanned and
+	// re-encoded without generating publicly addressable sizes.
+	ErrCeilingProblemReportImage = errors.New("media purpose catalogue: invalid problem report image rules")
 	// ErrCeilingPublicType: a public purpose accepts only raster images,
 	// SVG (sanitized, served as a download), PDF, MP4 and, where the
 	// catalogue names it, ZIP (ErrCeilingZIP).
@@ -108,6 +112,8 @@ var (
 // means raising those first.
 const MaxScanBytes = 1 << 30
 
+const problemReportImageMiB = 10
+
 // svgPurposes are the only purposes that may accept SVG.
 var svgPurposes = []string{"cms_image", PurposeEventCover, PurposeEventGallery}
 
@@ -139,6 +145,15 @@ const (
 )
 
 func checkCeilings(p Purpose) error {
+	if p.Name == PurposeProblemReportImage || p.Uploader == authz.MediaUploaderProblemReporter {
+		if p.Name != PurposeProblemReportImage || p.Uploader != authz.MediaUploaderProblemReporter ||
+			p.Attach != AttachCore || p.Transport != TransportSingleStep || p.Visibility != VisibilityPrivate ||
+			!p.Encrypted || !p.Scan || !p.Image.Reencode || len(p.Image.Sizes) != 0 ||
+			p.PendingTTL != 24*time.Hour ||
+			len(p.Types) != 2 || !p.accepts("image/jpeg") || !p.accepts("image/png") {
+			return fmt.Errorf("%s: %w", p.Name, ErrCeilingProblemReportImage)
+		}
+	}
 	if p.Name == PurposeNewsFile && (!p.Scan || !slices.Equal(p.Types, []string{pdfType})) {
 		return fmt.Errorf("%s: %w", p.Name, ErrCeilingNewsFile)
 	}

@@ -85,7 +85,7 @@ func (e redactedError) Unwrap() error { return e.cause }
 // It is an SQL condition on the Media id names, read under the purge's locks
 // once the person's own profile link is gone:
 //
-//   - answer_file, answer_file_large, team_submission: theirs;
+//   - answer_file, answer_file_large, team_submission, problem_report_image: theirs;
 //   - profile_picture: theirs, unless it is someone's current profile
 //     picture, which makes it that person's;
 //   - legacy: theirs while only personal
@@ -102,6 +102,7 @@ func personalOnErasureSQL(id string) string {
 			WHEN '` + PurposeAnswerFile + `' THEN true
 			WHEN '` + PurposeAnswerFileLarge + `' THEN true
 			WHEN '` + PurposeTeamSubmission + `' THEN true
+			WHEN '` + PurposeProblemReportImage + `' THEN true
 			WHEN '` + PurposeProfilePicture + `' THEN NOT EXISTS (SELECT 1 FROM users WHERE profile_picture_id = upload.id)
 			WHEN '` + PurposeLegacy + `' THEN NOT EXISTS (
 				SELECT 1 FROM media_attachments link

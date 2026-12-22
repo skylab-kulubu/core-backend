@@ -69,6 +69,9 @@ const (
 	// has checked the person uploaded it for that assignment, and gives a
 	// read link only to the person and those who review it.
 	PurposeTeamSubmission = "team_submission"
+	// PurposeProblemReportImage is a private screenshot, linked by core
+	// after a clean scan and opened only through its report.
+	PurposeProblemReportImage = "problem_report_image"
 	// PurposeNewsImage is a News image (docs/news-workflow.md): a version's
 	// cover, gallery photo, body image or share image. Public and
 	// re-encoded, so its metadata (EXIF, GPS) never reaches the CDN.
@@ -84,7 +87,7 @@ const (
 var requiredPurposes = []string{
 	PurposeLegacy, PurposeProfilePicture, PurposeEventCover, PurposeEventGallery, PurposeCertificateAsset,
 	PurposeCMSImage, PurposeCMSFile, PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest, PurposeClubFile,
-	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission,
+	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission, PurposeProblemReportImage,
 	PurposeNewsImage, PurposeNewsFile,
 }
 
@@ -255,7 +258,13 @@ func ParseCatalogue(data []byte) (Catalogue, error) {
 	}
 	purposes := make(map[string]Purpose, len(file.Purposes))
 	for _, name := range slices.Sorted(maps.Keys(file.Purposes)) {
-		p, err := file.Purposes[name].purpose(name)
+		entry := file.Purposes[name]
+		// Validate the declared size before shifting MiB into bytes, where
+		// an out-of-range value could wrap to the permitted size.
+		if name == PurposeProblemReportImage && entry.MaxMiB != problemReportImageMiB {
+			return Catalogue{}, fmt.Errorf("%s: %w", name, ErrCeilingProblemReportImage)
+		}
+		p, err := entry.purpose(name)
 		if err != nil {
 			return Catalogue{}, fmt.Errorf("%w: %s: %v", ErrCatalogueInvalid, name, err)
 		}
