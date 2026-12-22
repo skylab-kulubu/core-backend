@@ -19,6 +19,7 @@ Keycloak's own admin events show every such change as made by
 | `POST /v1/groups` | `team.create` | the new Group (its id once Keycloak answers) | after: path, parent id, code |
 | `PATCH /v1/groups/:groupId` with a new name | `team.code` | the Group | code and path; the attributes that differ |
 | `PATCH /v1/groups/:groupId` otherwise | `group.attributes` | the Group | the attributes that differ |
+| `PATCH /v1/groups/:groupId/profile` ([team-delegation.md](team-delegation.md#team-profile)) | `team.profile` | the Team | the attributes that differ: names, descriptions, and the logo as its Media id |
 | `POST /v1/groups/:groupId/members` | `member.add` | the Group | none; `target_user_id` is the person. An add to a Privileged Group of someone not YTÜ-linked: after `{"unverifiedAck": true\|false}` (below) |
 | `DELETE /v1/groups/:groupId/members/:userId` | `member.remove` | the Group the membership is removed from: through a parent roster, the Source group the person sits in | none; `target_user_id` is the person |
 | `PUT /v1/groups/:groupId/client-roles` | `group.roles` | the Group | the role mappings before and after, as `client:role` |
@@ -50,7 +51,8 @@ group grants it (the nearest one at or above the Group). A Leader's Sub-team cre
 ([team-delegation.md](team-delegation.md#team-structure)) carry
 it too. So do a Leader's `leader.add` and `leader.remove`
 ([team-delegation.md](team-delegation.md#leaders)) and `team.move`.
-`team.profile` is reserved for a later change.
+A Leader's `team.profile` ([team-delegation.md](team-delegation.md#team-profile))
+is one of theirs as well.
 Reads are not recorded. A change made in Keycloak's own console is recorded
 once `KEYCLOAK_CONSOLE_AUDIT` is on: core reads it back from Keycloak's admin
 events, within a minute, as a finished row with `via` `console` and basis

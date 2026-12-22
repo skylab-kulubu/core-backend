@@ -93,7 +93,7 @@ func (e redactedError) Unwrap() error { return e.cause }
 //     Media attachment, one of core's own links, the safety net, someone's
 //     profile) makes it club content;
 //   - every other purpose (event_cover, event_gallery, cms_image, cms_file,
-//     club_file, video, certificate_asset): club content.
+//     club_file, video, certificate_asset, team_logo): club content.
 //
 // A guest Answer file (answer_file_guest) and a video's frame have no
 // uploader: no person's erasure records them, so the rule never reads them.

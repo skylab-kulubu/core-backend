@@ -3206,6 +3206,98 @@
                 ],
                 "type": "object"
             },
+            "TeamProfile": {
+                "properties": {
+                    "descriptionEn": {
+                        "type": "string"
+                    },
+                    "descriptionTr": {
+                        "type": "string"
+                    },
+                    "displayNameEn": {
+                        "type": "string"
+                    },
+                    "displayNameTr": {
+                        "type": "string"
+                    },
+                    "logoMediaId": {
+                        "type": "string"
+                    },
+                    "logoSizes": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/media.ImageAddress"
+                        },
+                        "type": "object"
+                    },
+                    "logoUrl": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "TeamProfileChange": {
+                "properties": {
+                    "descriptionEn": {
+                        "anyOf": [
+                            {
+                                "example": "Builds the club's web products.",
+                                "maxLength": 280,
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "descriptionTr": {
+                        "anyOf": [
+                            {
+                                "example": "Kulübün web ürünlerini geliştirir.",
+                                "maxLength": 280,
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "displayNameEn": {
+                        "anyOf": [
+                            {
+                                "example": "Web Lab",
+                                "maxLength": 64,
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "displayNameTr": {
+                        "anyOf": [
+                            {
+                                "example": "Web Laboratuvarı",
+                                "maxLength": 64,
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "logoMediaId": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "type": "object"
+            },
             "TeamSettingsChange": {
                 "properties": {
                     "absenceNoticeExcused": {
@@ -8279,6 +8371,15 @@
                     "id": {
                         "type": "string"
                     },
+                    "logoSizes": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/media.ImageAddress"
+                        },
+                        "type": "object"
+                    },
+                    "logoUrl": {
+                        "type": "string"
+                    },
                     "path": {
                         "type": "string"
                     },
@@ -8298,6 +8399,15 @@
                     },
                     "displayName": {
                         "$ref": "#/components/schemas/identity.LocalizedText"
+                    },
+                    "logoSizes": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/media.ImageAddress"
+                        },
+                        "type": "object"
+                    },
+                    "logoUrl": {
+                        "type": "string"
                     },
                     "members": {
                         "items": {
@@ -8823,6 +8933,7 @@
                     "news_body",
                     "news_og",
                     "news_attachment",
+                    "team_logo",
                     "answer",
                     "image",
                     "file"
@@ -8847,6 +8958,7 @@
                     "RoleNewsBody",
                     "RoleNewsOG",
                     "RoleNewsAttachment",
+                    "RoleTeamLogo",
                     "RoleFormsAnswer",
                     "RoleCMSImage",
                     "RoleCMSFile"
@@ -32489,7 +32601,7 @@
                 ]
             },
             "patch": {
-                "description": "Grubun adını ve özniteliklerini yazar. attributes verilirse team_problem_report_access dışındaki özniteliklerin yerine geçer. Verilmezse öznitelikler kalır. Sorun bildirimlerine erişim yalnız ekip ayarlarından değiştirilir. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.",
+                "description": "Grubun adını ve özniteliklerini yazar. attributes verilirse team_problem_report_access dışındaki özniteliklerin yerine geçer. Verilmezse öznitelikler kalır. Sorun bildirimlerine erişim yalnız ekip ayarlarından değiştirilir. logo_media_id değişiyorsa yeni logo çağıranın kendi yüklediği kare bir team_logo Medyası olmalıdır (422 media_not_linkable, media_purpose_mismatch, media_not_square); verilmezse logo kalkar. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.",
                 "operationId": "updateGroup",
                 "parameters": [
                     {
@@ -32593,7 +32705,7 @@
                                 }
                             }
                         },
-                        "description": "Ad Ekip kodu değil (invalid_name) ya da ayrılmış (reserved_name)"
+                        "description": "Ad Ekip kodu değil (invalid_name) ya da ayrılmış (reserved_name) ya da logo bağlanamaz (media_not_linkable, media_purpose_mismatch, media_not_square; mediaId, role)"
                     },
                     "503": {
                         "content": {
@@ -34182,6 +34294,146 @@
                 ]
             }
         },
+        "/groups/{groupId}/profile": {
+            "patch": {
+                "description": "Ekibin görünen adını, kısa açıklamasını ve logosunu grubun özniteliklerine yazar. Verilmeyen alan kalır; null ya da boş metin alanı boşaltır (logoMediaId null logoyu kaldırır); en az bir alan verilir; bilinmeyen alan 400 (public_listing, public_leaders ve team_door_scan gibi Privileged'ın öznitelikleri burada yazılmaz ve değişmez). Ad en çok 64, açıklama en çok 280 karakterdir; baştaki ve sondaki boşluk atılır; satır sonu, denetim karakteri ve < > alınmaz (400 team_profile_invalid; field, reason too_long ya da invalid_characters, max). Logo önce POST /media ile team_logo amacıyla yüklenir (kare PNG ya da WebP, en çok 1 MiB); yalnız çağıranın kendi yüklediği logo bağlanır, Privileged için de (başkasınınki, olmayan, silinen ya da süresi geçen Medya 422 media_not_linkable; başka amaçla yüklenen 422 media_purpose_mismatch; kare olmayan 422 media_not_square). Ekibin bugünkü logosu, kim yüklediyse, yeniden gönderilebilir. Bırakılan logo hiçbir yerde kullanılmıyorsa 30 gün sonra silinir. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına team.profile olarak eski ve yeni değerleriyle (logo için Medya kimliğiyle) yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Hiçbir şeyi değiştirmeyen istek yazmaz ve kayıt bırakmaz. Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "operationId": "setTeamProfile",
+                "parameters": [
+                    {
+                        "description": "Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TeamProfileChange",
+                                "description": "Değişecek alanlar"
+                            }
+                        }
+                    },
+                    "description": "Değişecek alanlar",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TeamProfile"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı, alan bilinmiyor, hiçbir alan verilmedi, grup ekip değil ya da metin saklanamaz (team_profile_invalid; field, reason, max)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Profil yazma yetkisi yok ya da korunan grup (protected_group)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ağaç uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Logo bağlanamaz (media_not_linkable, media_purpose_mismatch, media_not_square; mediaId, role)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Lider yazma bütçesi aşıldı (rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekibin profilini yaz",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
         "/groups/{groupId}/settings": {
             "put": {
                 "description": "Ekibin kendi ayarlarını grubun özniteliklerine yazar. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. problemReportAccess yalnız PROBLEM_REPORTS açıkken uygulamanın sahibi ekipte alınır. İstekte verilmezse kayıtlı seçim korunur ve bu alan yanıtta yer almaz. leaders (varsayılan) lider ve koordinatörlere, members tüm ekibe sorun bildirimlerini okuma, yanıtlama ve kapatma yetkisi verir. Başka bir ekip veya kapalı özellik için bu alanı içeren istek 400 döner. Sahip ekip o an okunamazsa hiçbir şey yazılmaz ve 503 problem_report_unavailable döner. meetingLateMinutes (0–240) ve absenceNoticeExcused ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
@@ -35201,7 +35453,7 @@
                 ]
             },
             "post": {
-                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı; problem_report_image (PNG, JPEG; 10 MiB; yalnız PROBLEM_REPORT_IMAGES açıkken, kişi) sorun bildirimi ekran görüntüsüdür, özel ve taramalıdır, yeniden kodlanır ve konum ile cihaz bilgisi silinir; bir kişi her sunucu kopyasında 24 saatte en çok 30 ekran görüntüsü yükler, aşınca 429 media_rate_limited döner. Bu amaçta app alanı uygulama adını (skyapp) taşır; purpose ve app form gövdesinde birer kez gelir, sorgu dizesindeki ya da farklı yazılmış bir purpose isteği 400 ile reddettirir. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
+                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), team_logo (PNG, WebP; 1 MiB; her kişi; kare olması ekibe bağlanırken aranır), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı; problem_report_image (PNG, JPEG; 10 MiB; yalnız PROBLEM_REPORT_IMAGES açıkken, kişi) sorun bildirimi ekran görüntüsüdür, özel ve taramalıdır, yeniden kodlanır ve konum ile cihaz bilgisi silinir; bir kişi her sunucu kopyasında 24 saatte en çok 30 ekran görüntüsü yükler, aşınca 429 media_rate_limited döner. Bu amaçta app alanı uygulama adını (skyapp) taşır; purpose ve app form gövdesinde birer kez gelir, sorgu dizesindeki ya da farklı yazılmış bir purpose isteği 400 ile reddettirir. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
                 "operationId": "uploadMedia",
                 "requestBody": {
                     "content": {
@@ -45431,7 +45683,7 @@
         },
         "/teams": {
             "get": {
-                "description": "Sitelerde listelenen ekipler (public_listing açık gruplar): kimlik, kod, yol ve görünen ad. Token göndermeden de çağrılabilir; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek, üç ekip rotası (bu, üyeler ve Liderler) bir bütçeyi paylaşır.",
+                "description": "Sitelerde listelenen ekipler (public_listing açık gruplar): kimlik, kod, yol, görünen ad ve varsa logo (logoUrl, logoSizes; logosu olmayan ekipte yoktur). Token göndermeden de çağrılabilir; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek, üç ekip rotası (bu, üyeler ve Liderler) bir bütçeyi paylaşır.",
                 "operationId": "listPublicTeams",
                 "responses": {
                     "200": {

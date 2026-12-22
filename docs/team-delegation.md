@@ -298,6 +298,81 @@ attributes (`GET /v1/groups/{id}`).
   `NEWS_WORKFLOW` is on (as the workspace's two follow `TEAM_WORKSPACE`):
   off, a body of it alone is `400` and the answer leaves it out.
 
+## Team profile
+
+`PATCH /v1/groups/{id}/profile` writes what a Team's page and lists say of
+it, as its Group's attributes:
+
+| Field | Attribute | Rule |
+|---|---|---|
+| `displayNameTr`, `displayNameEn` | `display_name_tr`, `display_name_en` | at most 64 characters |
+| `descriptionTr`, `descriptionEn` | `description_tr`, `description_en` | at most 280 characters |
+| `logoMediaId` | `logo_media_id` | a `team_logo` Media the caller uploaded |
+
+```
+PATCH /v1/groups/{id}/profile
+{"displayNameTr": "Web Laboratuvarı", "descriptionTr": "…", "logoMediaId": "6e1f…"}
+→ 200 {"displayNameTr": "Web Laboratuvarı", "displayNameEn": "Web Lab", "descriptionTr": "…",
+       "descriptionEn": "", "logoMediaId": "6e1f…", "logoUrl": "https://…",
+       "logoSizes": {"card": {"url": …}, "page": {"url": …}}}
+```
+
+- **Who.** As the [Team settings](#team-settings): the Team's Leader, a
+  Leader of a Team above (delegation on, `Manages`; the managed tree's
+  `can["team.settings"]` says so for both) and Privileged. A protected
+  Group is Privileged's. Only a Team has a profile: a Leader group, an
+  area or a root is `400`.
+- **Which fields.** Only those above. A field left out keeps its value;
+  `null` or `""` clears it (`logoMediaId: null` removes the logo); at least
+  one is given. Any other field is `400` and nothing is written, so the
+  attributes that stay Privileged's (`public_listing`, `public_leaders`,
+  `team_door_scan`) are never written here.
+- **How.** Keycloak writes a Group's attributes as a whole. The Group is
+  read, the change merged in and the whole written back under the Team code
+  lock every other Group write of core takes, so the attributes the request
+  does not name keep the value they have at that moment.
+- **Texts** are plain text: blanks around them are dropped, and a line
+  break, a control character, one that turns the writing direction or an
+  angle bracket is `400 team_profile_invalid` (`field`, `reason`
+  `invalid_characters`), as is a text past its length (`reason` `too_long`,
+  `max`). A Sub-team is still opened with a name of up to 80 characters
+  ([Team structure](#team-structure)); such a name stays until someone
+  changes it here.
+- **Record.** A change is a `team.profile` row with the old and new values
+  (the logo as its Media id), a refusal a `denied` row. A request that
+  changes nothing writes neither.
+
+### Logo
+
+The logo is uploaded first, with `POST /v1/media` and `purpose=team_logo`:
+a PNG or WebP of at most 1 MiB, never an SVG, public
+([media-lifecycle.md](media-lifecycle.md)). Anyone signed in uploads one;
+what matters is who links it:
+
+- Only the caller's **own** upload is linked, Privileged's included. Someone
+  else's is answered as one that does not exist (`422 media_not_linkable`).
+  The logo the Team already has may be sent again by anyone who manages it,
+  so a form that sends the whole profile works.
+- Another purpose is `422 media_purpose_mismatch`, an image that is not
+  square `422 media_not_square`.
+- `PATCH /v1/groups/{id}` (Privileged's) still replaces the attributes as a
+  whole; a `logo_media_id` it changes passes the same check, and one it
+  leaves out removes the logo.
+
+The attribute names the logo; a Media attachment (owner `group`, role
+`team_logo`) keeps the Media from being purged. The two are in two systems:
+core links the Media before it writes the attribute and unlinks the
+previous logo after, and a list shows a logo only while both name the same
+Media. A replaced or removed logo, and a deleted Team's, is detached and
+purged 30 days later like any other Media. A Group deleted in Keycloak's own
+console keeps its logo's Media.
+
+`GET /v1/teams` and the rosters (`GET /v1/teams/{team}/members`,
+`/leaders`) answer `logoUrl` and `logoSizes`, left out for a Team without a
+logo. The panel reads the current values from the Group's attributes
+(`GET /v1/groups/{id}`) and an unlisted Team's logo from
+`GET /v1/media/{logo_media_id}`.
+
 ## Role rules
 
 The role cleanup ("Microsoft gibi"): access comes through Groups, and a role is mapped only where the rule allows it. These hold for every caller, Privileged included.
@@ -352,6 +427,7 @@ Errors are RFC 9457 problems with `code` (and `reason` for placement). The panel
 | `POST /v1/groups/{id}/members` `{userId}` | membership of the Group | an active account; limits below |
 | `DELETE /v1/groups/{id}/members/{userId}` | `Manages` of the Group, membership of the Source group | the person leaves the Group they sit in |
 | `PUT /v1/groups/{id}/settings` | `Manages` (a Team only) | the Team's own settings, below |
+| `PATCH /v1/groups/{id}/profile` | `Manages` (a Team only) | the Team's names, short description and logo ([Team profile](#team-profile)) |
 | `POST /v1/groups/{id}/children` `{code, displayNameTr, displayNameEn?}` | `Manages` of the Team | a Sub-team ([Team structure](#team-structure)) |
 | `PUT /v1/groups/{id}/code` `{code}` | Privileged only; `ManagesStrict` with `TEAM_DELEGATION_LEADER_CODES=on` (`Policy.ChangesTeamCode`) | the Sub-team's code |
 | `DELETE /v1/groups/{id}` | `ManagesStrict` | the Sub-team and every Group under it, all empty |

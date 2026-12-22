@@ -185,7 +185,7 @@ type Problem struct {
 var methods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 // nullableProperties are the schema properties an answer always carries
-// that may be null, by schema name. swag drops x-nullable beside a $ref, so
+// that may be null, and a body's that null clears, by schema name. swag drops x-nullable beside a $ref, so
 // Build writes them the way OpenAPI 3.1 does: anyOf the schema and null.
 var nullableProperties = map[string][]string{
 	// GET /v1/users/me/shell: no picture is null (docs/shell.md).
@@ -198,6 +198,8 @@ var nullableProperties = map[string][]string{
 	"problemreport.Report":     {"answer"},
 	// An erased Event message author has no subject id.
 	"eventmessage.Creator": {"id"},
+	// null clears a field of a Team's profile (docs/team-delegation.md).
+	"TeamProfileChange": {"displayNameTr", "displayNameEn", "descriptionTr", "descriptionEn", "logoMediaId"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,

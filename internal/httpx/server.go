@@ -998,6 +998,7 @@ func New(deps Deps) *fiber.App {
 	app.Patch("/v1/groups/:groupId", body256K, ident.UpdateGroup)
 	app.Delete("/v1/groups/:groupId", body16K, ident.DeleteGroup)
 	app.Put("/v1/groups/:groupId/settings", body16K, ident.SetTeamSettings)
+	app.Patch("/v1/groups/:groupId/profile", body16K, ident.SetTeamProfile)
 	app.Post("/v1/groups/:groupId/children", body16K, ident.CreateSubTeam)
 	app.Put("/v1/groups/:groupId/code", body16K, ident.ChangeTeamCode)
 	app.Get("/v1/groups/:groupId/leaders", ident.TeamLeaders)

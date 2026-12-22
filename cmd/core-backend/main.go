@@ -1677,6 +1677,8 @@ func main() {
 		TeamWorkspace:         workspaceConfig.Opens,
 		NewsWorkflow:          newsMode == news.ModeOn,
 		ProblemReportApps:     reportApps,
+		TeamLogos: media.NewTeamLogos(mediaStore,
+			media.Addresses{Base: cdnBase, Mode: imageAddressMode, Catalogue: mediaPurposes}),
 	})
 	var personalReports *problemreport.Service
 	var reportTeams handlers.ProblemReportTeams

@@ -182,6 +182,19 @@
       "transport": "direct",
       "attach": "core"
     },
+    "team_logo": {
+      "description": "A Team's logo (docs/team-delegation.md, \"Team profile\"): a square image a person uploads and core links to the Team, when they manage it and uploaded the logo themselves.",
+      "upload": "authenticated",
+      "types": ["image/png", "image/webp"],
+      "max_mib": 1,
+      "visibility": "public",
+      "encrypted": false,
+      "scan": false,
+      "pending_ttl": "24h",
+      "transport": "single_step",
+      "attach": "core",
+      "image": { "reencode": true, "max_dimension": 1024, "sizes": { "card": 256, "page": 512 } }
+    },
     "club_file": {
       "description": "A large club download, such as event material or a dataset, that anyone can open: one of an Event's files (decision C1). A ZIP is served only as a download (decision D6).",
       "upload": "event_editor",

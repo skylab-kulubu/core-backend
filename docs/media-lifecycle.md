@@ -330,6 +330,7 @@ The initial entries:
 | `problem_report_image` | problem_reporter (a person, no service account, while `PROBLEM_REPORT_IMAGES` is on) | PNG, JPEG, re-encoded, scanned | 10 MiB | private | single-step | core (a problem report's screenshots; [problem-reports.md](problem-reports.md#screenshots)) |
 | `news_image` | news_author (a person who writes News now, while `NEWS_WORKFLOW` is on) | JPEG, PNG, WebP, GIF | 10 MiB | public | single-step | core (a News version's cover, gallery, body images and share image; [news-workflow.md](news-workflow.md#media)) |
 | `news_file` | news_author | PDF | 50 MiB | public, scanned | direct | core (a News version's attachments) |
+| `team_logo` | authenticated | PNG, WebP | 1 MiB | public | single-step | core (a Team's logo, square, linked only by the person who uploaded it; [team-delegation.md](team-delegation.md#logo)) |
 | `cms_image` | cms_editor (a person who edits some site in the CMS) | JPEG, PNG, WebP, GIF, SVG | 10 MiB | public | single-step | cms (no service client yet: kept, see above) |
 | `cms_file` | authenticated | PDF | 20 MiB | public | single-step | cms (no service client yet) |
 | `answer_file` | authenticated | PDF, JPEG, PNG, DOCX | 50 MiB | private, scanned | single-step | forms |
@@ -1239,6 +1240,7 @@ a member roster) loads the small image:
 | Event summary (`event.Resource`): `GET /v1/door/events`; the `event` of every ticket answer (`/v1/tickets/me`, `/v1/tickets`, `/v1/tickets/{id}`, `/v1/tickets/user/{userId}/event/{eventId}`, `/v1/events/{eventId}/tickets`, the application answers under `/v1/events/{eventId}/applications/…`); the `event` of every competitor answer (`/v1/competitors…`, `/v1/events/{eventId}/competitors…`; leaderboards have none) | `coverImageUrl` | `coverImageSizes` |
 | The caller's profile (`GET`/`PUT`/`PATCH /v1/users/me`, `POST /v1/users/me/profile-picture`) | `profilePictureUrl` | `profilePictureSizes` |
 | Public team roster (`GET /v1/teams/{team}/members`) | `members[].profilePictureUrl` | `members[].profilePictureSizes` |
+| A Team's logo (`GET /v1/teams`, both rosters, `PATCH /v1/groups/{groupId}/profile`) | `logoUrl` | `logoSizes` |
 | User reads (`GET /v1/users` list entries, `GET /v1/users/{id}` card) | `profilePictureUrl` | `profilePictureSizes` |
 | Dashboard summary's joiners (`GET /v1/dashboard/summary`) | `members.recentJoiners[].profilePictureUrl` | `members.recentJoiners[].profilePictureSizes` |
 
@@ -1403,6 +1405,11 @@ anonymization and maintenance SQL:
 | A team task submission's files (`team_task_submission_files.media_id`, migration `20261202120000`) | `team_task_submission` | `team_submission` |
 | A problem report's screenshots (`problem_report_images`, migration `20261219170000`) | `problem_report` | `problem_report_image` |
 | A News version's Media (`news_version_media`, written from the version's own fields; migration `20261203183000`) | `news_version` | `news_cover`, `news_gallery`, `news_body`, `news_og` (`news_image`), `news_attachment` (`news_file`) |
+
+A Team's logo is the one link no table of core's holds: its Keycloak
+Group's attribute names it, and core writes the attachment itself
+(`owner_type` `group`, `owner_id` the Group's id, role `team_logo`,
+migration `20261223160000`; [team-delegation.md](team-delegation.md#logo)).
 
 `owner_service` is `core` for all of them. Only a changed link is written: a
 record that still links a Media archived after it was linked can be saved as
