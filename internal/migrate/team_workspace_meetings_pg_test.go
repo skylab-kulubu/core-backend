@@ -88,7 +88,7 @@ func TestTeamWorkspaceMeetingsMigration(t *testing.T) {
 	if n := tables(); n != 0 {
 		t.Fatalf("after down: %d tables", n)
 	}
-	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version IN (`+teamWorkspaceMeetingsVersion+`, `+teamMeetingAttendanceVersion+`, `+teamMeetingMinutesVersion+`)`); err != nil {
+	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version IN (`+teamWorkspaceMeetingsVersion+`, `+teamMeetingAttendanceVersion+`, `+teamMeetingMinutesVersion+`, `+teamPersonRemovedVersion+`)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Apply(ctx, pool); err != nil {

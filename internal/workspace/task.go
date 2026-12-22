@@ -254,6 +254,8 @@ type Assignment struct {
 	SubmitRefusal string `json:"submitRefusal,omitempty"`
 	// extendedTo is the stored extension.
 	extendedTo *time.Time
+	// removed: the retention sweep took the person off.
+	removed bool
 }
 
 // dueOf is the person's due: the later of the task's and their own

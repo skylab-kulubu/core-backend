@@ -14,7 +14,7 @@ import (
 // GetMinutes answers GET …/meetings/{meetingId}/minutes.
 //
 //	@Summary		Toplantının tutanağını getir
-//	@Description	Tutanak: state (none, draft, published), version (yazarken gönderilir; tutanak yokken 0), notes (HTML'siz Markdown), decisions, author (ilk yazan; hesabı silinmişse erased), actionItems (tutanaktan doğan, arşivlenmemiş görevler: taskId, title, dueAt, assignee) ve yoklamadan gelen participants (counts duruma göre sayılar; people Var ve Geç olanlar). Yayımlanmış tutanağı toplantının kapsamını okuyan herkes okur; participants.people yalnız yöneticiye ve Privileged okuyucuya, ötekilere null. Yayımlanmadan yalnız toplantıyı yönetenler okur (tutanak yoksa state none); toplantıyı okuyan başka herkese, Privileged okuyucuya da, taslak olsun olmasın aynı 404 minutes_not_published. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Tutanak: state (none, draft, published), version (yazarken ve yayımlarken gönderilir; tutanak yokken 0), notes (Markdown) ve decisions, yazıldığı gibi: içindeki HTML ayıklanmaz, istemci onu düz metin olarak gösterir. author ilk yazan, chair toplantıyı yöneten (belirtilmemişse null), correctedAt ve correctedBy yayından sonraki son düzeltme (yoksa null), actionItems tutanaktan doğan görevler (taskId, title, dueAt, assignee; archived: yayından sonra arşivlendi, yayından önce arşivlenen listede yok) ve yoklamadan gelen participants (counts duruma göre sayılar; people Var ve Geç olanlar). Yayımlanmış tutanağı toplantının kapsamını okuyan herkes okur; participants.people yalnız yöneticiye ve Privileged okuyucuya, ötekilere null. Bir kişinin userId'si null ise erased hesabının silindiğini, removed kaydın kişiyi tuttuğu sürenin dolduğunu söyler. Yayımlanmadan yalnız toplantıyı yönetenler okur (tutanak yoksa state none); toplantıyı okuyan başka herkese, Privileged okuyucuya da, taslak olsun olmasın aynı 404 minutes_not_published. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
 //	@ID				getWorkspaceMeetingMinutes
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
@@ -42,7 +42,7 @@ func (h *WorkspaceHandler) GetMinutes(c fiber.Ctx) error {
 // WriteMinutes answers PUT …/meetings/{meetingId}/minutes.
 //
 //	@Summary		Toplantının tutanağını yaz
-//	@Description	Tutanağın metnini bütünüyle değiştirir; üç alan da zorunlu: version okunan son sürüm (ilk yazışta 0), notes HTML'siz Markdown (en çok 20 000 karakter), decisions en çok 50 karar (her biri tek satır, en çok 500; boşlar atılır). Arada başkası yazdıysa 409 minutes_changed: yeniden okunur. Toplantı başladıktan (ya da yoklama açıldıktan) sonra yazılır (409 meeting_not_begun); iptal edilmiş toplantıya yazılmaz (409 meeting_cancelled). Yayımlanmış tutanak da değişir ve yayında kalır. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Tutanağı bütünüyle değiştirir. Zorunlu: version okunan son sürüm (ilk yazışta 0), notes Markdown (en çok 20 000 karakter), decisions en çok 50 karar (her biri tek satır, en çok 500; boşlar atılır). HTML ayıklanmaz; istemci metni düz metin olarak gösterir. İsteğe bağlı chairId toplantıyı yöneten kişi: ekipteki biri, isteği yapanın kendisi ya da zaten yazılı olan (değilse 400 people_invalid); gönderilmezse kimse yazılmaz. Arada başkası yazdıysa 409 minutes_changed: yeniden okunur. Toplantı başladıktan (ya da yoklama açıldıktan) sonra yazılır (409 meeting_not_begun); iptal edilmiş toplantıya yazılmaz (409 meeting_cancelled). Yayımlanmış tutanak da değişir ve yayında kalır; metin değiştiyse correctedAt ve correctedBy yazılır. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
 //	@ID				writeWorkspaceMeetingMinutes
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
@@ -52,7 +52,7 @@ func (h *WorkspaceHandler) GetMinutes(c fiber.Ctx) error {
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
 //	@Param			body	body	workspace.MinutesInput	true	"Tutanak"
 //	@Success		200	{object}	workspace.MinutesView
-//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı (invalid_body), alan eksik (field_required), geçersiz (field_invalid) ya da uzun (field_too_long, max), karar fazla (too_many_decisions)"
+//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı (invalid_body), alan eksik (field_required), geçersiz (field_invalid) ya da uzun (field_too_long, max), karar fazla (too_many_decisions), yöneten ekipte değil (people_invalid)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
@@ -79,18 +79,21 @@ func (h *WorkspaceHandler) WriteMinutes(c fiber.Ctx) error {
 // PublishMinutes answers POST …/meetings/{meetingId}/minutes/publish.
 //
 //	@Summary		Toplantının tutanağını yayımla
-//	@Description	Tutanağı toplantının kapsamına açar. Notu ve kararı olmayan tutanak yayımlanmaz (409 minutes_empty); yayımlanmış tutanak yeniden yayımlanmaz (409 minutes_published) ve yayından kalkmaz. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Tutanağın okunan sürümünü (version, zorunlu) toplantının kapsamına açar ve sürümü artırır; arada başkası yazdıysa yayımlanmaz (409 minutes_changed), yeniden okunur. Notu ve kararı olmayan tutanak yayımlanmaz (409 minutes_empty); yayımlanmış tutanak yeniden yayımlanmaz (409 minutes_published) ve yayından kalkmaz. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
 //	@ID				publishWorkspaceMeetingMinutes
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
+//	@Accept			json
 //	@Produce		json
 //	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
+//	@Param			body	body	workspace.PublishInput	true	"Yayımlanan sürüm"
 //	@Success		200	{object}	workspace.MinutesView
+//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı (invalid_body), sürüm eksik (field_required) ya da geçersiz (field_invalid)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		409	{object}	openapi.Problem	"Tutanak boş (minutes_empty), yayımlanmış (minutes_published), toplantı başlamadı (meeting_not_begun) ya da iptal (meeting_cancelled)"
+//	@Failure		409	{object}	openapi.Problem	"Tutanak arada değişti (minutes_changed), boş (minutes_empty), yayımlanmış (minutes_published), toplantı başlamadı (meeting_not_begun) ya da iptal (meeting_cancelled)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/meetings/{meetingId}/minutes/publish [post]
@@ -99,7 +102,11 @@ func (h *WorkspaceHandler) PublishMinutes(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	v, err := h.svc.PublishMinutes(c.Context(), p, c.Params("groupId"), id)
+	var in workspace.PublishInput
+	if err := decodeStrict(c.Body(), &in); err != nil {
+		return badBody(c)
+	}
+	v, err := h.svc.PublishMinutes(c.Context(), p, c.Params("groupId"), id, in)
 	if err != nil {
 		return workspaceError(c, err)
 	}
@@ -109,7 +116,7 @@ func (h *WorkspaceHandler) PublishMinutes(c fiber.Ctx) error {
 // CreateActionItem answers POST …/meetings/{meetingId}/minutes/action-items.
 //
 //	@Summary		Aksiyon maddesini göreve çevir
-//	@Description	Aksiyon maddesinden tek adımda yayımlanmış bir görev açar: title (1–120), userId (toplantının kapsamında şimdi olan kişi, Liderler dahil; değilse 400 people_invalid), dueAt (RFC 3339, ileride; geçmişse 409 task_due_passed), isteğe bağlı description (HTML'siz Markdown, en çok 10 000). Görevin kapsamı toplantınınki, teslim türü none (Tamamladım), sourceMeeting'i bu toplantıdır; kişi görev bildirimini alır. Görev bundan sonra görev uçlarıyla değişir ve arşivlenir. Toplantı başladıktan sonra (409 meeting_not_begun), iptal edilmemişse (409 meeting_cancelled); tutanağın yazılmış ya da yayımlanmış olması gerekmez. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Aksiyon maddesinden tek adımda yayımlanmış bir görev açar: title (1–120), userId (toplantının kapsamında şimdi olan kişi, Liderler dahil; değilse 400 people_invalid), dueAt (RFC 3339, ileride; geçmişse 409 task_due_passed), isteğe bağlı description (Markdown, en çok 10 000). Görevin kapsamı toplantınınki, teslim türü none (Tamamladım), sourceMeeting'i bu toplantıdır; kişi görev bildirimini alır. Görev bundan sonra görev uçlarıyla değişir ve arşivlenir. Toplantı başladıktan sonra (409 meeting_not_begun), iptal edilmemişse (409 meeting_cancelled); tutanağın yazılmış ya da yayımlanmış olması gerekmez. Idempotency-Key gönderilirse aynı kişinin bu toplantıda aynı anahtarla yinelediği istek ikinci görev açmaz, ilkini döner; her yeni madde yeni anahtar ister. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
 //	@ID				createWorkspaceMeetingActionItem
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
@@ -117,9 +124,10 @@ func (h *WorkspaceHandler) PublishMinutes(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
 //	@Param			meetingId	path	string	true	"Toplantı kimliği"	format(uuid)
+//	@Param			Idempotency-Key	header	string	false	"İsteğin tekrar anahtarı, en çok 128 karakter"
 //	@Param			body	body	workspace.ActionItemInput	true	"Aksiyon maddesi"
 //	@Success		201	{object}	workspace.TaskView
-//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı (invalid_body), alan eksik (field_required) ya da uzun (field_too_long, max), kişi kapsamda değil (people_invalid)"
+//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı (invalid_body), alan eksik (field_required) ya da uzun (field_too_long, max), kişi kapsamda değil (people_invalid), Idempotency-Key 128 karakterden uzun (request_key_too_long)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
@@ -136,7 +144,7 @@ func (h *WorkspaceHandler) CreateActionItem(c fiber.Ctx) error {
 	if err := decodeStrict(c.Body(), &in); err != nil {
 		return badBody(c)
 	}
-	t, err := h.svc.CreateActionItem(c.Context(), p, c.Params("groupId"), id, in)
+	t, err := h.svc.CreateActionItem(c.Context(), p, c.Params("groupId"), id, in, c.Get("Idempotency-Key"))
 	if err != nil {
 		return workspaceError(c, err)
 	}

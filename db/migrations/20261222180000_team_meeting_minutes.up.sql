@@ -17,11 +17,32 @@ CREATE TABLE IF NOT EXISTS team_meeting_minutes (
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     published_at TIMESTAMPTZ,
     published_by UUID,
+    corrected_at TIMESTAMPTZ,
+    corrected_by UUID,
+    chair_id     UUID,
     CONSTRAINT team_meeting_minutes_notes_check CHECK (char_length(notes) <= 20000),
     CONSTRAINT team_meeting_minutes_decisions_check CHECK (cardinality(decisions) <= 50 AND array_position(decisions, NULL) IS NULL),
-    CONSTRAINT team_meeting_minutes_version_check CHECK (version >= 1)
+    CONSTRAINT team_meeting_minutes_version_check CHECK (version >= 1),
+    CONSTRAINT team_meeting_minutes_corrected_check CHECK (corrected_at IS NULL OR published_at IS NOT NULL)
 );
 COMMENT ON TABLE team_meeting_minutes IS
     'A team meeting''s minutes (docs/team-workspace.md): its managers'' alone until published_at, its scope''s after.';
 COMMENT ON COLUMN team_meeting_minutes.version IS
-    'Raised by every write; a write names the version it read, so two writers never undo each other.';
+    'Raised by every write and by the publication; both name the version they read, so nobody undoes or publishes a text they have not seen.';
+COMMENT ON COLUMN team_meeting_minutes.corrected_at IS
+    'The last change of the text after its publication, with corrected_by.';
+COMMENT ON COLUMN team_meeting_minutes.chair_id IS
+    'Who chaired the meeting, when its managers say so.';
+
+-- A repeated request (Idempotency-Key) makes no second action item.
+CREATE TABLE IF NOT EXISTS team_action_item_requests (
+    meeting_id   UUID        NOT NULL REFERENCES team_meetings (id) ON DELETE CASCADE,
+    user_id      UUID        NOT NULL,
+    request_hash TEXT        NOT NULL,
+    task_id      UUID        NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (meeting_id, user_id, request_hash),
+    CONSTRAINT team_action_item_requests_hash_check CHECK (request_hash ~ '^[0-9a-f]{64}$')
+);
+COMMENT ON TABLE team_action_item_requests IS
+    'The action item a request made: the SHA-256 of its Idempotency-Key, by meeting and requester. No foreign key to team_tasks: a task is archived, never deleted.';

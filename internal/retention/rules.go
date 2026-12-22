@@ -454,7 +454,7 @@ func teamWorkspaceRules() []Rule {
 		Table: "team_meeting_attendance_changes", alias: "tc", key: "id", Period: TeamAttendanceChangePeriod,
 		where: `tc.changed_at < $1`,
 	}, {
-		Name: "team_attendance_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Name: "team_attendance_people", Version: 2, Kind: KindSweep, Action: ActionScrub,
 		Table: "team_meeting_attendance", alias: "ta", key: "id", Period: TeamAttendancePeopleSlack,
 		where: `ta.user_id IS NOT NULL AND (
 			SELECT count(*) FROM seasons ls
@@ -462,7 +462,7 @@ func teamWorkspaceRules() []Rule {
 			  AND ls.start_date > (SELECT COALESCE(ms.end_date, tm.starts_at) FROM team_meetings tm
 				LEFT JOIN seasons ms ON ms.id = tm.season_id WHERE tm.id = ta.meeting_id)
 		) >= 2`,
-		set: `user_id = NULL, marked_by = NULL`,
+		set: `user_id = NULL, marked_by = NULL, person_removed_at = now()`,
 	}, {
 		Name: "team_checkin_failures_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_checkin_failures", alias: "tf", key: "ctid", Period: TeamCheckinFailurePeriod,
@@ -517,10 +517,10 @@ func teamTaskRules() []Rule {
 		where: `ts.content_removed_at IS NULL AND ` + teamTaskContentEnd("ts.assignment_id") + ` < $1`,
 		set:   `links = '{}', body = '', content_removed_at = now()`,
 	}, {
-		Name: "team_task_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Name: "team_task_people", Version: 2, Kind: KindSweep, Action: ActionScrub,
 		Table: "team_task_assignments", alias: "ta", key: "id", Period: TeamTaskPeopleSlack,
 		where: `ta.user_id IS NOT NULL AND ` + teamTaskSeasonsEnded("ta.task_id"),
-		set:   `user_id = NULL, reviewed_by = NULL, updated_by = NULL`,
+		set:   `user_id = NULL, reviewed_by = NULL, updated_by = NULL, person_removed_at = now()`,
 	}, {
 		Name: "team_task_comments", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_task_comments", alias: "tc", key: "id", Period: TeamTaskPeopleSlack,
