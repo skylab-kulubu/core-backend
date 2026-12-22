@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -154,6 +155,32 @@ type LeaderboardRow struct {
 	// EntryID is the Entrant's live manual score in the Stage: what a
 	// correction names as replacesId, and what a revocation revokes.
 	EntryID *uuid.UUID `json:"entryId"`
+}
+
+// HistoryEvent is a row of a Competition's lifecycle record
+// (docs/competitions.md "History"). A client shows a kind it does not know
+// without its detail: later releases write more of them.
+type HistoryEvent struct {
+	ID   uuid.UUID  `json:"id"`
+	Kind audit.Kind `json:"kind" swaggertype:"string" example:"status"`
+	At   time.Time  `json:"at"`
+	// ActorID is who made the change; absent once their account is erased.
+	ActorID *uuid.UUID `json:"actorId,omitempty"`
+	// ActorName is their name now, "Silinmiş kullanıcı" without an account.
+	ActorName string `json:"actorName" example:"Ayşe Işık"`
+	// Basis is what their right rested on (privileged, leader,
+	// member_setting, staff); absent for a change made with the Event's.
+	Basis string     `json:"basis,omitempty" example:"leader"`
+	Data  audit.Data `json:"data"`
+}
+
+// actorName is how a record names the person who acted: by name while the
+// account is active, else as a deleted one.
+func actorName(state user.AccountState, first, last string) string {
+	if name := strings.TrimSpace(first + " " + last); state == user.AccountActive && name != "" {
+		return name
+	}
+	return user.DeletedDisplayName
 }
 
 // CreateInput is a new Competition of an Event.

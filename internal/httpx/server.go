@@ -1326,6 +1326,7 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/competitions/:id/cancel", body16K, comps.CancelCompetition)
 		app.Post("/v1/competitions/:id/archive", body16K, comps.Archive)
 		app.Post("/v1/competitions/:id/restore", body16K, comps.Restore)
+		app.Get("/v1/competitions/:id/history", comps.History)
 		app.Get("/v1/competitions/:id/entrants", comps.Entrants)
 		app.Post("/v1/competitions/:id/entrants", body256K, comps.AddEntrants)
 		app.Get("/v1/competitions/:id/entrant-candidates", comps.EntrantCandidates)

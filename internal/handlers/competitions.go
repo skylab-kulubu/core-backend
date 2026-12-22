@@ -466,6 +466,28 @@ func (h *CompetitionHandler) Restore(c fiber.Ctx) error {
 	})
 }
 
+// History is GET /v1/competitions/{id}/history.
+//
+//	@Summary		Yarışmanın geçmişini listele
+//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored. Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				listCompetitionHistory
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Success		200		{array}		competition.HistoryEvent
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı okuma yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/competitions/{id}/history [get]
+func (h *CompetitionHandler) History(c fiber.Ctx) error {
+	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		list, err := h.svc.History(c.Context(), p, id)
+		return list, fiber.StatusOK, err
+	})
+}
+
 // entrantsBody is POST /v1/competitions/{id}/entrants's body.
 type entrantsBody struct {
 	TicketIDs []uuid.UUID `json:"ticketIds"`

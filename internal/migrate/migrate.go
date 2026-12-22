@@ -2941,6 +2941,23 @@ $guard$)
 		WHERE conrelid=to_regclass('public.mail_outbox')
 		  AND conname='mail_outbox_kind_check' AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'`,
+	// The Competitions' lifecycle record, with its kinds and the triggers
+	// that keep it append-only and its actor an active account.
+	20261223100000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_audit_events') IS NOT NULL
+		  AND to_regclass('public.competition_audit_events_competition_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events')
+			  AND conname = 'competition_audit_events_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''copied_from''%'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE tgrelid = to_regclass('public.competition_audit_events') AND NOT tgisinternal
+			  AND tgname IN ('competition_audit_events_append_only', 'competition_audit_events_require_active_actor')
+		  ) = 2`,
 	// What a Competition's adjustment rests on: its writer's and revoker's
 	// basis, and whom a tiebreak decides over.
 	20261223110000: `

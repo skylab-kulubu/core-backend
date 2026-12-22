@@ -138,6 +138,9 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 		competitionsSampleStatus(t, post, step.path, call(yk, post, one+"/"+step.action, ""), fiber.StatusOK)
 	}
 	competitionsSampleStatus(t, post, "/competitions/{id}/open", call(yk, post, one+"/open", ""), fiber.StatusConflict)
+	competitionsSampleStatus(t, get, "/competitions/{id}/history", call(yk, get, one+"/history", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/competitions/{id}/history",
+		call(groupToken(t, keys, uuid.NewString()), get, one+"/history", ""), fiber.StatusForbidden)
 
 	// A member enters with their own Ticket and reads their own list; "me"
 	// is not read as a Competition's id.

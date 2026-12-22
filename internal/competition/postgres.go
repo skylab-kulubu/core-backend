@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
@@ -91,7 +93,7 @@ func writeErr(err error) error {
 	return err
 }
 
-func (s *PostgresStore) Create(ctx context.Context, c Competition, first Stage) (Competition, error) {
+func (s *PostgresStore) Create(ctx context.Context, c Competition, first Stage, by audit.Actor) (Competition, error) {
 	config := first.Config
 	if len(config) == 0 {
 		config = json.RawMessage(`{}`)
@@ -102,7 +104,7 @@ func (s *PostgresStore) Create(ctx context.Context, c Competition, first Stage) 
 			INSERT INTO competitions (id, event_id, name, description, entrant_mode, status, created_by)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			RETURNING `+competitionCols,
-			uuid.New(), c.EventID, c.Name, c.Description, c.EntrantMode, string(c.Status), c.CreatedBy))
+			uuid.New(), c.EventID, c.Name, c.Description, c.EntrantMode, string(c.Status), by.ID))
 		if err != nil {
 			return err
 		}
@@ -116,7 +118,7 @@ func (s *PostgresStore) Create(ctx context.Context, c Competition, first Stage) 
 		}
 		created.Stages = []Stage{stage}
 		out = created
-		return nil
+		return audit.Record(ctx, tx, created.ID, audit.Created, by, audit.Data{})
 	})
 	return out, writeErr(err)
 }
@@ -200,68 +202,133 @@ func (s *PostgresStore) ListByEvent(ctx context.Context, eventID uuid.UUID, visi
 	return s.withStages(ctx, out)
 }
 
-func (s *PostgresStore) Update(ctx context.Context, c Competition) (Competition, error) {
-	_, err := s.pool.Exec(ctx, `
-		UPDATE competitions SET name = $2, description = $3, updated_at = now()
-		WHERE id = $1 AND archived_at IS NULL`, c.ID, c.Name, c.Description)
+// lockCompetition reads the Competition for a change to it within tx,
+// archived or not: whoever changes it at the same time waits, so the change's
+// audit row says what it really changed.
+func lockCompetition(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Competition, error) {
+	c, err := scanCompetition(tx.QueryRow(ctx, `SELECT `+competitionCols+` FROM competitions
+		WHERE id = $1 FOR NO KEY UPDATE`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Competition{}, ErrNotFound
+	}
+	return c, err
+}
+
+func (s *PostgresStore) Update(ctx context.Context, c Competition, by audit.Actor) (Competition, error) {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		old, err := lockCompetition(ctx, tx, c.ID)
+		if err != nil {
+			return err
+		}
+		if old.ArchivedAt != nil {
+			return ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE competitions SET name = $2, description = $3, updated_at = now()
+			WHERE id = $1`, c.ID, c.Name, c.Description); err != nil {
+			return err
+		}
+		fields := changedFields(old, c)
+		if len(fields) == 0 {
+			return nil
+		}
+		return audit.Record(ctx, tx, c.ID, audit.Updated, by, audit.Data{Fields: fields})
+	})
 	if err != nil {
-		return Competition{}, err
+		return Competition{}, writeErr(err)
 	}
 	return s.Get(ctx, c.ID)
 }
 
-func (s *PostgresStore) Transition(ctx context.Context, id uuid.UUID, from []Status, to Status, reason string) (Competition, error) {
-	statuses := make([]string, len(from))
-	for i, st := range from {
-		statuses[i] = string(st)
-	}
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE competitions
-		SET status = $2,
-			cancel_reason = CASE WHEN $2 = 'cancelled' THEN $3 ELSE cancel_reason END,
-			updated_at = now()
-		WHERE id = $1 AND archived_at IS NULL AND status = ANY($4)`, id, string(to), reason, statuses)
-	if err != nil {
-		return Competition{}, err
-	}
-	if tag.RowsAffected() == 0 {
-		if _, err := s.Get(ctx, id); err != nil {
-			return Competition{}, err
+func (s *PostgresStore) Transition(ctx context.Context, id uuid.UUID, from []Status, to Status, reason string, by audit.Actor) (Competition, error) {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		old, err := lockCompetition(ctx, tx, id)
+		if err != nil {
+			return err
 		}
-		return Competition{}, ErrStatus
+		if old.ArchivedAt != nil {
+			return ErrNotFound
+		}
+		if !slices.Contains(from, old.Status) {
+			return ErrStatus
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE competitions
+			SET status = $2,
+				cancel_reason = CASE WHEN $2 = 'cancelled' THEN $3 ELSE cancel_reason END,
+				updated_at = now()
+			WHERE id = $1`, id, string(to), reason); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, id, audit.Status, by,
+			audit.Data{From: string(old.Status), To: string(to), Reason: reason})
+	})
+	if err != nil {
+		return Competition{}, writeErr(err)
 	}
 	return s.Get(ctx, id)
 }
 
-func (s *PostgresStore) Archive(ctx context.Context, id uuid.UUID, actor *uuid.UUID) error {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE competitions
-		SET archived_at = COALESCE(archived_at, now()),
-			archived_by = CASE WHEN archived_at IS NULL THEN $2 ELSE archived_by END,
-			updated_at = CASE WHEN archived_at IS NULL THEN now() ELSE updated_at END
-		WHERE id = $1`, id, actor)
-	if err != nil {
-		return writeErr(err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+func (s *PostgresStore) Archive(ctx context.Context, id uuid.UUID, by audit.Actor) error {
+	return writeErr(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		old, err := lockCompetition(ctx, tx, id)
+		if err != nil || old.ArchivedAt != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE competitions SET archived_at = now(), archived_by = $2, updated_at = now()
+			WHERE id = $1`, id, by.ID); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, id, audit.Archived, by, audit.Data{})
+	}))
 }
 
-func (s *PostgresStore) Restore(ctx context.Context, id uuid.UUID) error {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE competitions
-		SET archived_at = NULL, archived_by = NULL,
-			updated_at = CASE WHEN archived_at IS NOT NULL THEN now() ELSE updated_at END
-		WHERE id = $1`, id)
+func (s *PostgresStore) Restore(ctx context.Context, id uuid.UUID, by audit.Actor) error {
+	return writeErr(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		old, err := lockCompetition(ctx, tx, id)
+		if err != nil || old.ArchivedAt == nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE competitions SET archived_at = NULL, archived_by = NULL, updated_at = now()
+			WHERE id = $1`, id); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, id, audit.Restored, by, audit.Data{})
+	}))
+}
+
+func (s *PostgresStore) History(ctx context.Context, id uuid.UUID) ([]HistoryEvent, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT a.id, a.kind, a.at, a.actor_id, COALESCE(a.actor_basis, ''), a.data,
+			COALESCE(u.account_state, ''), COALESCE(u.first_name, ''), COALESCE(u.last_name, '')
+		FROM competition_audit_events a
+		LEFT JOIN users u ON u.id = a.actor_id
+		WHERE a.competition_id = $1
+		ORDER BY a.at DESC, a.id DESC`, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+	defer rows.Close()
+	out := []HistoryEvent{}
+	for rows.Next() {
+		var e HistoryEvent
+		var data []byte
+		var state, first, last string
+		if err := rows.Scan(&e.ID, &e.Kind, &e.At, &e.ActorID, &e.Basis, &data, &state, &first, &last); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(data, &e.Data); err != nil {
+			return nil, err
+		}
+		e.ActorName = actorName(user.AccountState(state), first, last)
+		if user.AccountState(state) != user.AccountActive {
+			e.ActorID = nil
+		}
+		out = append(out, e)
 	}
-	return nil
+	return out, rows.Err()
 }
 
 func (s *PostgresStore) Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketRef, error) {

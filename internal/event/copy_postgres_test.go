@@ -174,6 +174,14 @@ func TestPostgresCopy(t *testing.T) {
 			OR (st.position = 2 AND st.starts_at IS NULL))`, c.ID, stamp("2027-03-13T20:00:00+03:00"), stamp("2027-03-13T22:00:00+03:00")); n != 2 {
 		t.Fatalf("stages %d", n)
 	}
+	// Each copy's lifecycle record starts with where it came from.
+	if n := d.count(t, `SELECT count(*) FROM competition_audit_events a
+		JOIN competitions c ON c.id = a.competition_id
+		JOIN competitions source ON source.id = (a.data ->> 'competitionId')::uuid AND source.name = c.name
+		WHERE c.event_id = $1 AND a.kind = 'copied_from' AND a.actor_id = $2 AND source.event_id = (a.data ->> 'eventId')::uuid
+			AND source.event_id = $3`, c.ID, d.yk.ID, d.source.ID); n != 2 {
+		t.Fatalf("copied_from rows %d", n)
+	}
 	for _, table := range []string{"competition_entrants", "competition_submissions"} {
 		if n := d.count(t, `SELECT count(*) FROM `+table+` x JOIN competitions c ON c.id = x.competition_id WHERE c.event_id = $1`, c.ID); n != 0 {
 			t.Fatalf("%s copied: %d", table, n)
