@@ -207,13 +207,10 @@ func TestWorkspacePollOrder(t *testing.T) {
 	if p.order() != "B,C,D,A" || b.Support != 2 || b.Against != 1 || b.Score != 15 || c.Neutral != 2 || c.Score != 14 || p.Voters != 3 {
 		t.Fatalf("order %s, B %+v, C %+v, %d voters", p.order(), b, c, p.Voters)
 	}
-	// The support alone: B 1 and D 1·… tie on the score, the support decides.
+	// New weights: C 3, B 1, and D and A both 0, where D has the support.
 	wantStatus(t, "weights", e.send("leader", fiber.MethodPatch, route, `{"weights":{"support":1,"neutral":1,"against":-1}}`), fiber.StatusOK, "")
-	if p = e.poll("member", route); p.order() != "C,B,A,D" && p.order() != "C,B,D,A" || p.option(t, "C").Result.Score != 3 || p.option(t, "B").Result.Score != 1 {
+	if p = e.poll("member", route); p.order() != "C,B,D,A" || p.option(t, "C").Result.Score != 3 || p.option(t, "D").Result.Score != 0 {
 		t.Fatalf("new weights: %s", p.order())
-	}
-	if p.order() != "C,B,D,A" {
-		t.Fatalf("D and A are both 0, and D has the support: %s", p.order())
 	}
 
 	// A vote changes while the poll is open, and is taken back.
