@@ -3,7 +3,9 @@ package mailoutbox
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +22,9 @@ type memStore struct {
 	rows     []Row
 	kinds    [][]Kind
 	finished map[uuid.UUID]finish
+	// finishErr is what Finish returns, expired what Purge says it expired.
+	finishErr error
+	expired   int64
 }
 
 type finish struct {
@@ -51,10 +56,12 @@ func (s *memStore) Finish(_ context.Context, id, _ uuid.UUID, outcome Outcome, c
 		s.finished = map[uuid.UUID]finish{}
 	}
 	s.finished[id] = finish{outcome, code, retryIn}
-	return nil
+	return s.finishErr
 }
 
-func (s *memStore) Purge(context.Context, time.Duration) (int64, error) { return 0, nil }
+func (s *memStore) Purge(context.Context, time.Duration) (int64, int64, error) {
+	return s.expired, 0, nil
+}
 
 // answer is a Deliverer that answers err and records the keys it was given.
 type answer struct {
@@ -120,6 +127,56 @@ func TestWorkerSettlesEveryAnswer(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A row this worker did not settle is not counted as given up: a replaced
+// row's mail is owed by the new one, a lost row's by whoever claimed it.
+func TestWorkerCountsOnlyWhatItSettles(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	refused := &answer{err: &mail.SendError{Status: http.StatusBadRequest}}
+	tooLate := &answer{err: &mail.SendError{}}
+	for _, tc := range []struct {
+		settled   error
+		deliverer *answer
+		reason    outbox.Reason
+		counted   int64
+	}{
+		{nil, refused, outbox.Refused, 1}, {nil, tooLate, outbox.Expired, 1},
+		{ErrSuperseded, refused, outbox.Refused, 0}, {ErrSuperseded, tooLate, outbox.Expired, 0},
+		{ErrLeaseLost, refused, outbox.Refused, 0}, {errors.New("database"), refused, outbox.Refused, 0},
+	} {
+		store := &memStore{finishErr: tc.settled, rows: []Row{{ID: uuid.New(), Kind: KindProblemAnswered, Ref: uuid.New(), Attempts: 30,
+			FirstTriedAt: now.Add(-24 * time.Hour), ClaimedAt: now, answerDeadline: time.Now().Add(time.Hour), answerLeaseDeadline: time.Now().Add(time.Hour)}}}
+		before := outbox.GivenUp(outbox.MailOutbox, tc.reason)
+		if n, err := NewWorker(store, map[Kind]Deliverer{KindProblemAnswered: tc.deliverer}, nil).Pass(t.Context(), Batch); err != nil || n != 1 || len(store.finished) != 1 {
+			t.Fatalf("pass: %d %v", n, err)
+		}
+		if got := outbox.GivenUp(outbox.MailOutbox, tc.reason) - before; got != tc.counted {
+			t.Errorf("Finish answered %v: %s counted %d times, want %d", tc.settled, tc.reason, got, tc.counted)
+		}
+	}
+}
+
+// No worker tries the rows the clean-up expires: it counts them and writes one
+// line, and none when there is nothing to say.
+func TestWorkerCountsWhatTheCleanUpExpires(t *testing.T) {
+	for _, expired := range []int64{0, 3} {
+		var lines []string
+		w := NewWorker(&memStore{expired: expired}, nil, func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) })
+		before := outbox.GivenUp(outbox.MailOutbox, outbox.Expired)
+		w.purge(t.Context())
+		w.purge(t.Context())
+		if got := outbox.GivenUp(outbox.MailOutbox, outbox.Expired) - before; got != expired {
+			t.Errorf("%d expired, %d counted", expired, got)
+		}
+		var want []string
+		if expired > 0 {
+			want = []string{"WARN mail outbox problem_answered: 3 expired before they went, settled by the clean-up"}
+		}
+		if !slices.Equal(lines, want) {
+			t.Errorf("%d expired: lines %q", expired, lines)
+		}
 	}
 }
 
@@ -257,9 +314,9 @@ type busyStore struct {
 	purged chan int
 }
 
-func (s *busyStore) Purge(context.Context, time.Duration) (int64, error) {
+func (s *busyStore) Purge(context.Context, time.Duration) (int64, int64, error) {
 	s.purged <- len(s.rows)
-	return 0, nil
+	return 0, 0, nil
 }
 
 // A busy queue can serve full batches for hours. The purge must get a turn

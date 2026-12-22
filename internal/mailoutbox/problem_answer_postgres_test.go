@@ -107,7 +107,7 @@ func TestProblemAnswerNoticeLifecycle(t *testing.T) {
 		other.ClaimToken = uuid.New()
 		finish(other, mailoutbox.Sent, "", mailoutbox.ErrLeaseLost)
 		claim()
-		finish(second, end.outcome, end.code, nil)
+		finish(second, end.outcome, end.code, mailoutbox.ErrSuperseded)
 		state(second.ID, end.want)
 		finish(second, mailoutbox.Sent, "", mailoutbox.ErrLeaseLost)
 		next := claim(report)[0]
@@ -117,13 +117,47 @@ func TestProblemAnswerNoticeLifecycle(t *testing.T) {
 		second = next
 	}
 
+	// Without an answer SkyNotify may still be working on the old text. The
+	// row itself is tried again after its backoff, not after its lease; one
+	// that replaces it waits for the lease, whether it was written during the
+	// send or after it.
+	const unanswered = "skynotify_unreachable"
+	due := func(id uuid.UUID) {
+		t.Helper()
+		exec(`UPDATE mail_outbox SET next_attempt_at=now() WHERE id=$1`, id)
+	}
+	lapse := func(id uuid.UUID) {
+		t.Helper()
+		exec(`UPDATE mail_outbox SET claimed_until=now()-interval '1 second' WHERE id=$1`, id)
+	}
+	finish(second, "", unanswered, nil)
+	state(second.ID, "waiting "+unanswered)
+	claim()
+	due(second.ID)
+	if again := claim(report)[0]; again.ID != second.ID || again.Attempts != 2 {
+		t.Fatal("an unanswered try did not go again as the same row")
+	} else {
+		second = again
+	}
+	replace(report)
+	finish(second, "", unanswered, mailoutbox.ErrSuperseded)
+	state(second.ID, "skipped superseded")
+	claim()
+	lapse(second.ID)
+	second = claim(report)[0]
+	finish(second, "", unanswered, nil)
+	replace(report)
+	claim()
+	lapse(second.ID)
+	second = claim(report)[0]
+
 	// A worker that died holds it back no longer than its lease. Another
 	// report's row never waits for this one.
 	replace(report)
 	elsewhere := answered()
 	replace(elsewhere)
 	finish(claim(elsewhere)[0], mailoutbox.Sent, "", nil)
-	exec(`UPDATE mail_outbox SET claimed_until=now()-interval '1 second' WHERE id=$1`, second.ID)
+	lapse(second.ID)
 	finish(second, mailoutbox.Sent, "", mailoutbox.ErrLeaseLost)
 	last := claim(report)[0]
 	finish(last, mailoutbox.Sent, "", nil)
@@ -146,21 +180,22 @@ func TestProblemAnswerNoticeLifecycle(t *testing.T) {
 
 	// The purge runs without a deliverer: it settles what waited 48 hours
 	// and what has no answer left to send, and nothing else.
-	expired, cleared, deleted, minutes := answered(), answered(), answered(), answered()
-	for _, id := range []uuid.UUID{expired, cleared, deleted, minutes} {
+	expired, cleared, deleted, deletedLate, minutes := answered(), answered(), answered(), answered(), answered()
+	for _, id := range []uuid.UUID{expired, cleared, deleted, deletedLate, minutes} {
 		replace(id)
 	}
-	exec(`UPDATE mail_outbox SET created_at=now()-interval '48 hours 1 minute' WHERE ref_id=$1`, expired)
+	exec(`UPDATE mail_outbox SET created_at=now()-interval '48 hours 1 minute' WHERE ref_id IN ($1,$2)`, expired, deletedLate)
 	exec(`UPDATE mail_outbox SET created_at=now()-interval '47 hours 56 minutes' WHERE ref_id=$1`, minutes)
 	exec(`UPDATE problem_reports SET answer=NULL WHERE id=$1`, cleared)
-	exec(`DELETE FROM problem_reports WHERE id=$1`, deleted)
-	for range 2 {
-		if _, err := mailoutbox.NewPostgresStore(pool).Purge(ctx, mailoutbox.Retention); err != nil {
-			t.Fatal(err)
+	exec(`DELETE FROM problem_reports WHERE id IN ($1,$2)`, deleted, deletedLate)
+	// Only an answer the reporter should have had counts as expired, once.
+	for _, want := range []int64{1, 0} {
+		if n, gone, err := mailoutbox.NewPostgresStore(pool).Purge(ctx, mailoutbox.Retention); err != nil || n != want || gone != 0 {
+			t.Fatalf("purge expired %d and deleted %d, want %d and 0: %v", n, gone, want, err)
 		}
 	}
 	for id, want := range map[uuid.UUID]string{
-		expired: `outcome='expired' AND attempts=0`, cleared: `outcome='skipped'`, deleted: `outcome='skipped'`,
+		expired: `outcome='expired' AND attempts=0`, cleared: `outcome='skipped'`, deleted: `outcome='skipped'`, deletedLate: `outcome='skipped'`,
 		minutes: `done_at IS NULL`, report: `done_at IS NULL`,
 	} {
 		if count(t, pool, `ref_id=$1 AND `+want+` AND claim_token IS NULL AND created_at=(SELECT max(created_at) FROM mail_outbox WHERE ref_id=$1)`, id) != 1 {

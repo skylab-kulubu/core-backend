@@ -32,7 +32,9 @@ func (s *PostgresStore) Claim(ctx context.Context, kinds []Kind, limit int, leas
 		WITH picked AS (
 			SELECT q.id FROM mail_outbox q
 			WHERE done_at IS NULL AND next_attempt_at <= now() AND kind = ANY($1::text[])
-			  AND (claimed_until IS NULL OR claimed_until < now())
+			  -- A row whose last try got no answer keeps its lease without a
+			  -- token (Finish) and may go again itself, under the same key.
+			  AND (claimed_until IS NULL OR claimed_until < now() OR claim_token IS NULL)
 			  AND (q.kind <> 'problem_answered' OR q.created_at > now() - make_interval(secs => $5))
 			  -- The row this one replaced may still be on its way (Replace).
 			  AND NOT EXISTS (
@@ -74,7 +76,12 @@ func (s *PostgresStore) Claim(ctx context.Context, kinds []Kind, limit int, leas
 
 // Finish settles a claimed row, or makes it due again retryIn from now. A
 // row replaced during its send is settled already: Finish lets go of the
-// claim that holds the new row back, and records the mail if it went.
+// claim that holds the new row back, records the mail if it went and returns
+// ErrSuperseded.
+//
+// A problem report's answer that SkyNotify gave no answer to keeps its lease
+// (without the token): the request may still be worked on, and a correction
+// must not overtake it. The other kinds have no row that replaces another.
 func (s *PostgresStore) Finish(ctx context.Context, id, token uuid.UUID, outcome Outcome, code string, retryIn time.Duration) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE mail_outbox
@@ -82,44 +89,56 @@ func (s *PostgresStore) Finish(ctx context.Context, id, token uuid.UUID, outcome
 			outcome = NULLIF($3, ''),
 			error_code = NULLIF($4, ''),
 			next_attempt_at = CASE WHEN $3 = '' THEN now() + make_interval(secs => $5) ELSE next_attempt_at END,
-			claimed_until = NULL, claim_token = NULL
+			claimed_until = CASE WHEN kind = 'problem_answered' AND $4 = $6 THEN claimed_until END,
+			claim_token = NULL
 		WHERE id = $1 AND claim_token = $2 AND done_at IS NULL
 		  AND (kind <> 'problem_answered' OR claimed_until > clock_timestamp())`,
-		id, token, string(outcome), code, retryIn.Seconds())
-	if err == nil && tag.RowsAffected() == 0 {
-		tag, err = s.pool.Exec(ctx, `
-			UPDATE mail_outbox
-			SET claimed_until = NULL, claim_token = NULL,
-				outcome = CASE WHEN $3 = 'sent' THEN $3 ELSE outcome END,
-				error_code = CASE WHEN $3 = 'sent' THEN NULLIF($4, '') ELSE error_code END
-			WHERE id = $1 AND claim_token = $2 AND done_at IS NOT NULL AND claimed_until > clock_timestamp()`,
-			id, token, string(outcome), code)
-	}
+		id, token, string(outcome), code, retryIn.Seconds(), noAnswer)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() != 1 {
-		return ErrLeaseLost
+	if tag.RowsAffected() == 1 {
+		return nil
 	}
-	return nil
+	tag, err = s.pool.Exec(ctx, `
+		UPDATE mail_outbox
+		SET claimed_until = CASE WHEN $4 = $5 THEN claimed_until END,
+			claim_token = NULL,
+			outcome = CASE WHEN $3 = 'sent' THEN $3 ELSE outcome END,
+			error_code = CASE WHEN $3 = 'sent' THEN NULLIF($4, '') ELSE error_code END
+		WHERE id = $1 AND claim_token = $2 AND done_at IS NOT NULL AND claimed_until > clock_timestamp()`,
+		id, token, string(outcome), code, noAnswer)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 1 {
+		return ErrSuperseded
+	}
+	return ErrLeaseLost
 }
 
 // Purge also runs when no problem report deliverer is registered. It
-// settles the answers that waited too long, counted from enqueue and
-// including those never claimed, and those whose report or answer is gone.
-func (s *PostgresStore) Purge(ctx context.Context, olderThan time.Duration) (int64, error) {
-	if _, err := s.pool.Exec(ctx, `
-		UPDATE mail_outbox m SET done_at=now(), claimed_until=NULL, claim_token=NULL,
-			outcome=CASE WHEN created_at <= now() - make_interval(secs => $1) THEN 'expired' ELSE 'skipped' END
-		WHERE kind='problem_answered' AND done_at IS NULL AND (
-			created_at <= now() - make_interval(secs => $1)
-			OR NOT EXISTS (SELECT 1 FROM problem_reports r WHERE r.id=m.ref_id AND r.answer IS NOT NULL)
-		)`, MailKeyLimit.Seconds()); err != nil {
-		return 0, err
+// settles the answers whose report or text is gone as skipped, and those that
+// waited too long as expired, counted from enqueue and including those never
+// claimed. No worker tries those again, so its count is the only sign of them.
+func (s *PostgresStore) Purge(ctx context.Context, olderThan time.Duration) (expired, deleted int64, err error) {
+	if err := s.pool.QueryRow(ctx, `
+		WITH settled AS (
+			UPDATE mail_outbox m SET done_at=now(), claimed_until=NULL, claim_token=NULL,
+				outcome=CASE WHEN EXISTS (SELECT 1 FROM problem_reports r WHERE r.id=m.ref_id AND r.answer IS NOT NULL)
+					THEN 'expired' ELSE 'skipped' END
+			WHERE kind='problem_answered' AND done_at IS NULL AND (
+				created_at <= now() - make_interval(secs => $1)
+				OR NOT EXISTS (SELECT 1 FROM problem_reports r WHERE r.id=m.ref_id AND r.answer IS NOT NULL)
+			)
+			RETURNING outcome
+		)
+		SELECT count(*) FROM settled WHERE outcome='expired'`, MailKeyLimit.Seconds()).Scan(&expired); err != nil {
+		return 0, 0, err
 	}
 	tag, err := s.pool.Exec(ctx, `DELETE FROM mail_outbox WHERE done_at IS NOT NULL AND done_at < now() - make_interval(secs => $1)`, olderThan.Seconds())
 	if err != nil {
-		return 0, err
+		return expired, 0, err
 	}
-	return tag.RowsAffected(), nil
+	return expired, tag.RowsAffected(), nil
 }

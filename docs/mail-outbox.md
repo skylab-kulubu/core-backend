@@ -25,12 +25,12 @@ A changed answer replaces the waiting row (`mailoutbox.Replace`) in the transact
 - Corrected before the notice went: one notice, with the latest text.
 - Corrected while a worker was preparing to send: the worker checks its row again right before the request and drops the old text.
 - Corrected with the request already on its way: that notice cannot be called back. The new row is claimed only after the old send has ended, so the correction arrives as a second notice. If the worker died, the new row waits until its lease runs out, at most eight and a half minutes. The old row ends `sent` if SkyNotify took it.
-- Corrected after a try whose reply was lost: SkyNotify may have taken the old text. The old row stays `superseded`, the new text goes under its own key, and the reporter may get both.
+- Corrected after a try SkyNotify did not answer (15 seconds, a broken connection): it may have taken the old text or still be working on it. The row keeps that try's lease, and the new row waits until it has run out, between one and eight and a half minutes, so the correction does not overtake the old text. The old row ends `superseded`, and the reporter may get both. Without a correction the lease delays nothing: the row itself goes again after its usual backoff, under the same key.
 - Changed back to a text that already went, before the change between them was sent: that text goes again. Core keeps no sent text to compare with.
 
 A row waits at most `MailKeyLimit` (48 hours) from the save that wrote it, including time before the first claim. Nothing moves that limit. A new text gets 48 hours of its own, because it is a new notice to the reporter; saving the same text, closing or reopening writes no row. If a worker loses its lease before the request, it leaves the row for another worker to claim under the same key.
 
-The hourly purge settles a row past its 48 hours as `expired` and one whose report or answer is gone as `skipped`, even when no core has an answer deliverer. The worker checks the purge's schedule after every batch, and after downtime the first purge catches up. The down migration of `20261219151000` refuses to run while a row of this kind waits, and removes the settled ones before restoring the previous kinds.
+The hourly purge settles a row past its 48 hours as `expired` and one whose report or answer is gone, however old, as `skipped`, even when no core has an answer deliverer. It counts the expired ones as given up and writes one line with their number. The worker checks the purge's schedule after every batch, and after downtime the first purge catches up. The down migration of `20261219151000` refuses to run while a row of this kind waits, and removes the settled ones before restoring the previous kinds.
 
 ## Worker
 
@@ -43,7 +43,7 @@ Each try sends under the row's own key, `core-mail-outbox:<kind>:<row id>`, the 
 | SkyNotify took it | `sent` |
 | SkyNotify refused the key as used for another body (`*.idempotency_key_reused`): the first request went, the variables read since differ | `sent`, code `key_reused` |
 | nothing owed any more (consent confirmed, ended or erased; link expired; publisher unknown or gone; report, answer or reporter gone) | `skipped` |
-| the answer changed before it went | `skipped`, code `superseded` |
+| the answer changed before it went | `skipped`, code `superseded`; not counted as given up, whatever SkyNotify answers the old request |
 | the mail is turned off (no template key, no SkyNotify) | `skipped`, code `mail_unconfigured` |
 | refused for good (400, 422) | `refused`, code `skynotify_<status>`; counted `skylab_outbox_given_up_total{outbox="mail_outbox",reason="refused"}` |
 | anything else (5xx, 429, 401/403, 404, no answer, a database error) | due again after 1, 2, 4 … 60 minutes, then hourly |

@@ -318,14 +318,39 @@ func TestPostgresAnswerNotice(t *testing.T) {
 		d.rows("sent", "sent")
 	})
 
-	// SkyNotify took the first answer and its reply was lost. The correction
-	// goes under a key of its own.
+	// A correction commits while SkyNotify is refusing the old answer. The
+	// correction still goes, so nothing was given up.
+	run("refused after a correction", func(t *testing.T, d *answerDesk) {
+		before := outbox.GivenUp(outbox.MailOutbox, outbox.Refused)
+		d.save("İlk yanıt", "")
+		d.inbox.refuse = true
+		d.inbox.onWire = func(text string) {
+			if text == "İlk yanıt" {
+				d.save("Düzeltme", "")
+			}
+		}
+		d.pass(1)
+		d.rows(superseded, "waiting")
+		d.inbox.refuse = false
+		d.pass(1)
+		d.taken("Düzeltme")
+		d.rows(superseded, "sent")
+		if got := outbox.GivenUp(outbox.MailOutbox, outbox.Refused); got != before {
+			t.Fatalf("%d counted as given up", got-before)
+		}
+	})
+
+	// SkyNotify's reply was lost: it may have taken the first answer or still
+	// be working on it. The correction waits for the lease and goes under a
+	// key of its own.
 	run("corrected after a lost reply", func(t *testing.T, d *answerDesk) {
 		d.save("İlk yanıt", "")
 		d.inbox.lose = func(text string) bool { return text == "İlk yanıt" }
 		d.pass(1)
 		d.rows("waiting/skynotify_unreachable")
 		d.save("Düzeltme", "")
+		d.pass(0)
+		d.expireLease()
 		d.pass(1)
 		d.taken("İlk yanıt", "Düzeltme")
 		d.rows(superseded, "sent")
@@ -449,7 +474,9 @@ func TestPostgresAnswerNotice(t *testing.T) {
 	})
 
 	// The text is in the report and nowhere else at every step: no table, log
-	// line or metric has it, not even when SkyNotify's refusal echoes it.
+	// line or metric has it, not even when SkyNotify's refusal echoes it. The
+	// panel's request is internal/httpx's
+	// TestProblemReportAnswerStaysInTheReport.
 	run("no copy of the text", func(t *testing.T, d *answerDesk) {
 		const secret = "yalnız-kayıtta-duran-metin"
 		var calls strings.Builder
@@ -457,23 +484,8 @@ func TestPostgresAnswerNotice(t *testing.T) {
 		gauges := outbox.NewGauges(pool, outbox.Delays{})
 		only := func() {
 			t.Helper()
-			names, err := pool.Query(t.Context(), `SELECT oid::regclass::text FROM pg_class
-                WHERE relkind IN ('r','p') AND relnamespace='public'::regnamespace`)
-			if err != nil {
-				t.Fatal(err)
-			}
-			tables, err := pgx.CollectRows(names, pgx.RowTo[string])
-			if err != nil || len(tables) < 50 {
-				t.Fatalf("%d tables: %v", len(tables), err)
-			}
-			for _, table := range tables {
-				var found bool
-				if err := pool.QueryRow(t.Context(), `SELECT EXISTS(SELECT 1 FROM `+table+` x WHERE x::text LIKE '%'||$1||'%')`, secret).Scan(&found); err != nil {
-					t.Fatal(err)
-				}
-				if found != (table == "problem_reports") {
-					t.Errorf("%s holds the text: %v", table, found)
-				}
+			if tables := testpostgres.TablesHolding(t, pool, secret); !slices.Equal(tables, []string{"problem_reports"}) {
+				t.Errorf("tables with the text: %v", tables)
 			}
 			if err := gauges.Refresh(t.Context()); err != nil {
 				t.Fatal(err)
@@ -495,6 +507,7 @@ func TestPostgresAnswerNotice(t *testing.T) {
 
 		d.inbox.refuse = true
 		d.save(secret+" düzeltildi", "")
+		d.expireLease()
 		d.pass(1)
 		only()
 		d.rows("expired/skynotify_unreachable", "refused/skynotify_400")
@@ -532,7 +545,10 @@ func TestPostgresAnswerEditsWhileSending(t *testing.T) {
 					return
 				}
 				// The backoff is a minute; a lost reply is retried at once.
-				if _, err := pool.Exec(context.Background(), `UPDATE mail_outbox SET next_attempt_at=now() WHERE done_at IS NULL AND next_attempt_at>now()`); err != nil {
+				// SkyNotify was done with it, so its lease ends at once too.
+				if _, err := pool.Exec(context.Background(), `
+					UPDATE mail_outbox SET next_attempt_at=now(), claimed_until=NULL
+					WHERE claim_token IS NULL AND (claimed_until IS NOT NULL OR done_at IS NULL AND next_attempt_at>now())`); err != nil {
 					t.Errorf("due: %v", err)
 					return
 				}
