@@ -1850,6 +1850,7 @@ func main() {
 		MediaDecodeMetrics:        decodeBudget,
 		MemoryMetrics:             memory,
 		EventMapMetrics:           eventMapMetrics,
+		AttendanceMailMetrics:     attendancemail.Metrics{},
 		CertificateMetrics:        certificateMetrics,
 		TicketImages:              ticketImages,
 		MapRegions:                &mapregion.Service{Store: mapRegions, Authz: az, Address: media.ConfiguredAddresses().Object},

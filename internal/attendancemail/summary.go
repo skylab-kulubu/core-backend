@@ -3,7 +3,9 @@ package attendancemail
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,11 +48,9 @@ type SummaryQueue interface {
 	// from then.
 	SummaryOff(ctx context.Context) error
 	// PlanSummaries queues the summary of each day that was over delay ago:
-	// a row for each active Ticket with a Check-in that day. It answers the
-	// days planned and the rows queued; on is false, and nothing planned,
-	// while no one said since when the summary is on. One replica plans at a
-	// time.
-	PlanSummaries(ctx context.Context, now time.Time, delay time.Duration) (days, rows int, on bool, err error)
+	// a row for each active Ticket with a Check-in that day. One replica plans
+	// at a time.
+	PlanSummaries(ctx context.Context, now time.Time, delay time.Duration) (Plan, error)
 	// SummaryState reports whether the address of the claimed summary was
 	// told of the day already, and whether the Event's attendance is closed.
 	SummaryState(ctx context.Context, claimed Mail) (told, closed bool, err error)
@@ -71,7 +71,21 @@ type summaryClock struct {
 	missing time.Time
 }
 
-// plan plans the days that are over, at most once a planInterval.
+// planErrors counts the plannings that failed in this process: a day's, or a
+// whole pass's before it came to the days.
+var planErrors atomic.Int64
+
+// Metrics is the day's summary's counter for /v1/metrics
+// (docs/attendance-mail.md). No Event or person appears.
+type Metrics struct{}
+
+func (Metrics) Prometheus() string {
+	return fmt.Sprintf("# TYPE skylab_attendance_summary_plan_errors_total counter\nskylab_attendance_summary_plan_errors_total %d\n", planErrors.Load())
+}
+
+// plan plans the days that are over, at most once a planInterval. A day that
+// fails is logged, counted and tried again by a later pass; it stops neither
+// the other days nor the mails waiting.
 func (s *Service) plan(ctx context.Context) (days, rows int, err error) {
 	now := s.now().UTC()
 	clock := &s.summary
@@ -84,20 +98,24 @@ func (s *Service) plan(ctx context.Context) (days, rows int, err error) {
 		}
 		clock.armed, clock.missing = true, time.Time{}
 	}
-	days, rows, on, err := s.config.Queue.PlanSummaries(ctx, now, s.config.SummaryDelay)
+	plan, err := s.config.Queue.PlanSummaries(ctx, now, s.config.SummaryDelay)
 	if err != nil {
 		return 0, 0, err
 	}
+	for _, failed := range plan.Failed {
+		planErrors.Add(1)
+		s.logger.Printf("attendance mail: a day's summary could not be planned and is tried again: %v", failed)
+	}
 	clock.next = now.Add(planInterval)
 	switch {
-	case on:
+	case plan.On:
 		clock.missing = time.Time{}
 	case clock.missing.IsZero():
 		clock.missing = now
 	case now.Sub(clock.missing) >= rearmAfter:
 		clock.armed = false
 	}
-	return days, rows, nil
+	return plan.Days, plan.Rows, nil
 }
 
 // settled is a row done with, and how.
@@ -247,8 +265,10 @@ func (s *Service) deliverSummary(ctx context.Context, d *summaryDelivery, report
 		}
 	}
 	source := mail.NotificationSource{Kind: "event", Ref: ev.ID.String()}
+	// No expiry: the Event is over by now, and with its end the inbox item
+	// would be gone minutes after it came.
 	err = s.config.Mail.AttendanceMail(ctx, s.config.SummaryType, summaryKey(claimed), to.to,
-		s.summaryVars(ev, claimed, to.firstName, parts, closed), source, ev.EndsAt())
+		s.summaryVars(ev, claimed, to.firstName, parts, closed), source, nil)
 	var refused *mail.SendError
 	switch {
 	case errors.Is(err, mail.ErrMaybeDelivered):
@@ -447,7 +467,7 @@ func lastDay(p Progress, day uuid.UUID) bool {
 
 // The summary's one line about the certificate.
 const (
-	noteSoon     = "Sertifikan katılım kapanınca (yaklaşık 1 saat sonra) gelecek."
+	noteSoon     = "Sertifikan katılım kapanınca gelecek."
 	noteByHand   = "Sertifikan, düzenleyen katılımı kapatınca gelecek."
 	noteMet      = "Sertifika koşulunu sağladın."
 	noteNotMet   = "Bu etkinlikte sertifika koşulu sağlanmadı."

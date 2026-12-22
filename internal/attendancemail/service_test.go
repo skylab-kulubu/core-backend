@@ -143,6 +143,7 @@ type sent struct {
 	typ, key string
 	holder   mail.TicketHolder
 	vars     map[string]any
+	expires  *time.Time
 }
 
 type fakeMail struct {
@@ -150,8 +151,8 @@ type fakeMail struct {
 	err  error
 }
 
-func (f *fakeMail) AttendanceMail(_ context.Context, typ, key string, holder mail.TicketHolder, vars map[string]any, _ mail.NotificationSource, _ *time.Time) error {
-	f.sent = append(f.sent, sent{typ, key, holder, vars})
+func (f *fakeMail) AttendanceMail(_ context.Context, typ, key string, holder mail.TicketHolder, vars map[string]any, _ mail.NotificationSource, expires *time.Time) error {
+	f.sent = append(f.sent, sent{typ, key, holder, vars, expires})
 	return f.err
 }
 

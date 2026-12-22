@@ -48,7 +48,8 @@ const summaryHolds = 6
 // a send in the minute before now: then limited is true and nothing is
 // taken. The count and the claim happen under sendLock, so two replicas
 // never both take the minute's last place, nor each a summary of the same
-// address. A receipt whose Ticket's summary of that day is open is left for
+// address: the few summaries held now are read once, not again for every row
+// of the day. A receipt whose Ticket's summary of that day is open is left for
 // the summary to take along (SummaryRows).
 func (q *PostgresQueue) Claim(ctx context.Context, now time.Time, lease time.Duration, perMinute int) (Mail, bool, bool, error) {
 	tx, err := q.pool.Begin(ctx)
@@ -71,6 +72,10 @@ func (q *PostgresQueue) Claim(ctx context.Context, now time.Time, lease time.Dur
 		}
 	}
 	m, err := scanMail(tx.QueryRow(ctx, `
+		WITH held AS (
+			SELECT event_day_id, lead_ticket_id FROM attendance_mails
+			WHERE kind = 'summary' AND done_at IS NULL AND claimed_at IS NOT NULL AND next_attempt_at > $1
+		)
 		UPDATE attendance_mails SET claimed_at = $1, attempted_at = $1, next_attempt_at = $2
 		WHERE id = (
 			SELECT m.id FROM attendance_mails m
@@ -79,10 +84,7 @@ func (q *PostgresQueue) Claim(ctx context.Context, now time.Time, lease time.Dur
 				SELECT 1 FROM attendance_mails o JOIN sessions s ON s.id = m.session_id
 				WHERE o.kind = 'summary' AND o.ticket_id = m.ticket_id AND o.event_day_id = s.event_day_id
 				  AND o.done_at IS NULL AND o.attempts < $3))
-			  AND NOT (m.kind = 'summary' AND EXISTS (
-				SELECT 1 FROM attendance_mails o
-				WHERE o.kind = 'summary' AND o.event_day_id = m.event_day_id AND o.lead_ticket_id = m.lead_ticket_id
-				  AND o.id <> m.id AND o.done_at IS NULL AND o.claimed_at IS NOT NULL AND o.next_attempt_at > $1))
+			  AND NOT (m.kind = 'summary' AND (m.event_day_id, m.lead_ticket_id) IN (SELECT event_day_id, lead_ticket_id FROM held))
 			ORDER BY CASE m.kind WHEN 'welcome' THEN 0 WHEN 'recorded' THEN 1 ELSE 2 END, m.next_attempt_at, m.created_at, m.id
 			LIMIT 1
 			FOR UPDATE SKIP LOCKED)

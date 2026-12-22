@@ -308,6 +308,7 @@ func (s *Service) Pass(ctx context.Context) (Report, error) {
 		if ctx.Err() != nil {
 			return report, ctx.Err()
 		}
+		planErrors.Add(1)
 		s.logger.Printf("attendance mail: the day's summary could not be planned and is tried again: %v", err)
 	}
 	for range maxMails {

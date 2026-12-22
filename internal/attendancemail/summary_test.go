@@ -27,8 +27,8 @@ var summaryVariables = []string{
 
 func (q *fakeQueue) SummaryOn(context.Context, time.Time) error { return nil }
 func (q *fakeQueue) SummaryOff(context.Context) error           { return nil }
-func (q *fakeQueue) PlanSummaries(context.Context, time.Time, time.Duration) (int, int, bool, error) {
-	return 0, 0, true, nil
+func (q *fakeQueue) PlanSummaries(context.Context, time.Time, time.Duration) (attendancemail.Plan, error) {
+	return attendancemail.Plan{On: true}, nil
 }
 
 func (q *fakeQueue) SummaryState(_ context.Context, claimed attendancemail.Mail) (bool, bool, error) {
@@ -107,6 +107,9 @@ func TestSummaryCarriesTheTemplatesVariables(t *testing.T) {
 	days, _ := e.twoDays(0, 2)
 	e.summary(e.member, days[0], e.member)
 	got := e.sendOne(t)
+	if got.expires != nil {
+		t.Fatalf("the inbox item expires at %v, after the Event it is about", got.expires)
+	}
 	if got.typ != mail.AttendanceSummaryType || got.holder.Sub != *e.member.OwnerID || !strings.HasPrefix(got.key, "core:attendance-mail:summary:") {
 		t.Fatalf("mail %+v", got)
 	}
@@ -146,7 +149,7 @@ func TestSummaryCertificateNote(t *testing.T) {
 		"met before the last day":       {rule: event.RuleCount, attended: []int{0, 1, 2}, required: -1, want: "Sertifika koşulunu sağladın."},
 		"enough, a required to come":    {rule: event.RuleCount, attended: []int{0, 1, 2}, required: 7, want: "Sertifika için zorunlu oturumlara katılman gerekiyor."},
 		"a required missed":             {rule: event.RuleCount, attended: []int{0, 1}, required: 3, want: "Bu etkinlikte sertifika koşulu sağlanmadı."},
-		"last, met, closes by itself":   {rule: event.RuleCount, attended: []int{0, 4, 5}, last: true, auto: true, required: -1, want: "Sertifikan katılım kapanınca (yaklaşık 1 saat sonra) gelecek."},
+		"last, met, closes by itself":   {rule: event.RuleCount, attended: []int{0, 4, 5}, last: true, auto: true, required: -1, want: "Sertifikan katılım kapanınca gelecek."},
 		"last, met, closed by hand":     {rule: event.RuleCount, attended: []int{0, 4, 5}, last: true, required: -1, want: "Sertifikan, düzenleyen katılımı kapatınca gelecek."},
 		"last, met, closed meanwhile":   {rule: event.RuleCount, attended: []int{0, 4, 5}, last: true, auto: true, closed: true, required: -1, want: "Sertifika koşulunu sağladın."},
 		"last, not met":                 {rule: event.RuleCount, attended: []int{4}, last: true, auto: true, required: -1, want: "Bu etkinlikte sertifika koşulu sağlanmadı."},

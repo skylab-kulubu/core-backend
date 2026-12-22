@@ -51,8 +51,13 @@ days of the last seven days are told.
 **Once.** The worker looks once a minute, one replica at a time
 (`pg_try_advisory_xact_lock`), and writes the day (`attendance_summary_days`)
 and its rows in one transaction. A Check-in written after that (at the desk, by
-an offline door) queues no summary. A day put off after it was planned (a live
-Session of it ends in the future again) is planned again once it is over:
+an offline door) queues no summary. A summary dropped between the plan and the
+send is not planned again: turning the Event's switch off and on, or cancelling
+the Event and taking that back, in those minutes leaves the day untold. A day
+that cannot be planned stops no other day: it is logged, counted in
+`skylab_attendance_summary_plan_errors_total` on `/v1/metrics` and tried again a
+minute later, up to seven days after it. A day put off after it was planned (a
+live Session of it ends in the future again) is planned again once it is over:
 whoever was told already is not told again.
 
 **One mail an address.** Tickets of the Event under the same address (a guest
@@ -66,6 +71,9 @@ day are held for the summary; it takes them along and they are done as
 `merged`. When it does not go, they go on their own; also after its sixth
 failed try.
 
+**In the inbox** it does not expire: the welcome and the receipt go with the
+Event's end, which is past when the summary comes.
+
 **Read again** when it goes: the Event, its switch, the Ticket, the day still
 over, and the Ticket's Check-ins. An undone last Check-in, a cancelled Ticket, a
 cancelled, archived or put-off Event: no mail (`dropped`).
@@ -76,7 +84,7 @@ cancelled, archived or put-off Event: no mail (`dropped`).
 |---|---|
 | no rule | empty |
 | condition met, a later day to come, or attendance already closed | "Sertifika koşulunu sağladın." |
-| condition met on the last day, attendance closes by itself | "Sertifikan katılım kapanınca (yaklaşık 1 saat sonra) gelecek." |
+| condition met on the last day, attendance closes by itself | "Sertifikan katılım kapanınca gelecek." |
 | condition met on the last day, closed by hand | "Sertifikan, düzenleyen katılımı kapatınca gelecek." |
 | still possible, counted Sessions missing | "Sertifika için N oturum daha gerekiyor." |
 | still possible, only required Sessions missing | "Sertifika için zorunlu oturumlara katılman gerekiyor." |
@@ -237,7 +245,9 @@ The day's summary, on its own:
    (skynotify-frontend's seed). Without them its sends are tried again for a
    day, then given up.
 3. `ATTENDANCE_SUMMARY_MAIL=on`, with `ATTENDANCE_MAIL=on`. The startup log
-   names the summary's type and its delay. Only days due from then on are told.
+   names the summary's type and its delay. Only days due from then on are told,
+   so the deploy must not fall half an hour (the delay) after any Event's last
+   Session of the day: a day due just before core starts is never told.
 4. Rollback: `ATTENDANCE_SUMMARY_MAIL=off` (rows waiting are dropped). Rolling
    the migrations back drops the summary's rows and the Event's switch; the
    other two mails stay.

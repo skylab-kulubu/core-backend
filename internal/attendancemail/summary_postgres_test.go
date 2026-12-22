@@ -177,6 +177,43 @@ func TestDaysSummaryEachDay(t *testing.T) {
 	}
 }
 
+// A day that cannot be planned stops neither the other days nor the mails; it
+// is counted and planned by a later pass.
+func TestDaysSummaryPlansTheOtherDays(t *testing.T) {
+	ctx := context.Background()
+	e := newSummaryPG(t, at(7, 0))
+	start, end := at(7, 0), at(8, 45)
+	second, err := e.events.CreateDay(ctx, event.Day{EventID: e.ev.ID, Name: "2. salon", StartDate: &start})
+	if err != nil {
+		t.Fatal(err)
+	}
+	side, err := e.events.CreateSession(ctx, event.Session{EventDayID: second.ID, Title: "Atölye", SpeakerName: "Ada", SessionType: "TALK", StartTime: &start, EndTime: &end})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.pass(t, at(7, 0))
+	e.checkIn(t, e.guest, e.talk)
+	if _, err := e.tickets.AddCheckIn(ctx, ticket.CheckIn{TicketID: e.member.ID, EventDayID: second.ID, SessionID: side.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `ALTER TABLE attendance_summary_days ADD CONSTRAINT day_refused CHECK (event_day_id <> '`+e.day.ID.String()+`')`); err != nil {
+		t.Fatal(err)
+	}
+	before := attendancemail.Metrics{}.Prometheus()
+	if r := e.pass(t, at(9, 16)); r.Planned != 1 || r.Queued != 1 || r.Sent != 1 || e.sink.sent[0].holder.Sub != *e.member.OwnerID {
+		t.Fatalf("beside the failed day %+v", r)
+	}
+	if after := (attendancemail.Metrics{}).Prometheus(); after == before {
+		t.Fatal("the failed day was not counted")
+	}
+	if _, err := e.pool.Exec(ctx, `ALTER TABLE attendance_summary_days DROP CONSTRAINT day_refused`); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.pass(t, at(9, 18)); r.Planned != 1 || r.Sent != 1 || e.sink.sent[1].holder.Email != "deniz@example.com" {
+		t.Fatalf("tried again %+v", r)
+	}
+}
+
 // The queue is read again when it goes: undone Check-ins drop the summary
 // planned, and so does the day put off before it went; that one goes after
 // the new end.
@@ -186,8 +223,8 @@ func TestDaysSummaryPutOffBeforeItWent(t *testing.T) {
 	e.pass(t, at(7, 0))
 	e.checkIn(t, e.guest, e.talk)
 	undone := e.checkIn(t, e.member, e.talk)
-	if _, rows, on, err := e.queue.PlanSummaries(ctx, at(9, 16), attendancemail.DefaultSummaryDelay); err != nil || !on || rows != 2 {
-		t.Fatalf("plan %d %v %v", rows, on, err)
+	if plan, err := e.queue.PlanSummaries(ctx, at(9, 16), attendancemail.DefaultSummaryDelay); err != nil || !plan.On || plan.Rows != 2 {
+		t.Fatalf("plan %+v %v", plan, err)
 	}
 	if ok, err := e.tickets.RemoveCheckInByID(ctx, undone.ID, nil); err != nil || !ok {
 		t.Fatal(ok, err)
@@ -251,8 +288,8 @@ func TestDaysSummaryTellsNoOldDay(t *testing.T) {
 	if err := e.queue.SummaryOff(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, on, err := e.queue.PlanSummaries(ctx, at(20, 0), 0); err != nil || on {
-		t.Fatalf("off: %v %v", on, err)
+	if plan, err := e.queue.PlanSummaries(ctx, at(20, 0), 0); err != nil || plan.On {
+		t.Fatalf("off: %+v %v", plan, err)
 	}
 }
 
@@ -274,13 +311,13 @@ func TestDaysSummaryIsPlannedOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			d, r, _, err := e.queue.PlanSummaries(ctx, at(9, 16), attendancemail.DefaultSummaryDelay)
+			plan, err := e.queue.PlanSummaries(ctx, at(9, 16), attendancemail.DefaultSummaryDelay)
 			if err != nil {
 				t.Error(err)
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			days, rows = days+d, rows+r
+			days, rows = days+plan.Days, rows+plan.Rows
 		}()
 	}
 	wg.Wait()

@@ -3,11 +3,24 @@ package attendancemail
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
+
+// Plan is what one planning did.
+type Plan struct {
+	// Days and Rows are the days planned and the rows queued.
+	Days, Rows int
+	// Failed are the days that could not be planned, one error each; a later
+	// planning tries them again.
+	Failed []error
+	// On is false, and nothing planned, while no one said since when the
+	// summary is on.
+	On bool
+}
 
 // planLock is the advisory lock a pass takes while it plans the days'
 // summaries: one replica plans at a time, another one skips.
@@ -35,29 +48,31 @@ func (q *PostgresQueue) SummaryOff(ctx context.Context) error {
 // live Session ended delay ago or earlier, within SummaryWindow, the Event
 // published and current with its switch on, and the summary already on when
 // the day was due. The day is recorded with its rows, in one transaction
-// under planLock, so it is planned once.
+// under planLock, so it is planned once. A day that fails is undone alone:
+// the others are planned all the same.
 //
 // A day planned and then put off (a live Session of it ends after now) is
 // forgotten first: it is planned again once it is over. Whoever was told
 // already is not told again; a row the worker dropped meanwhile is queued
 // again.
-func (q *PostgresQueue) PlanSummaries(ctx context.Context, now time.Time, delay time.Duration) (int, int, bool, error) {
+func (q *PostgresQueue) PlanSummaries(ctx context.Context, now time.Time, delay time.Duration) (Plan, error) {
+	plan := Plan{On: true}
 	tx, err := q.pool.Begin(ctx)
 	if err != nil {
-		return 0, 0, true, err
+		return plan, err
 	}
 	defer tx.Rollback(ctx)
 	var locked bool
 	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock($1)`, int64(planLock)).Scan(&locked); err != nil || !locked {
-		return 0, 0, true, err
+		return plan, err
 	}
 	var since time.Time
 	err = tx.QueryRow(ctx, `SELECT since FROM attendance_summary_since`).Scan(&since)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, 0, false, nil
+		return Plan{}, nil
 	}
 	if err != nil {
-		return 0, 0, true, err
+		return plan, err
 	}
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM attendance_summary_days p
@@ -66,7 +81,7 @@ func (q *PostgresQueue) PlanSummaries(ctx context.Context, now time.Time, delay 
 			JOIN events e ON e.id = d.event_id
 			JOIN sessions s ON s.event_day_id = d.id AND s.archived_at IS NULL AND NOT s.cancelled
 			WHERE d.id = p.event_day_id AND d.archived_at IS NULL AND `+sessionEndsSQL+` > $1)`, now, now.Add(-Keep)); err != nil {
-		return 0, 0, true, err
+		return plan, err
 	}
 	rows, err := tx.Query(ctx, `
 		WITH ends AS (
@@ -86,52 +101,71 @@ func (q *PostgresQueue) PlanSummaries(ctx context.Context, now time.Time, delay 
 		  AND ends_at > $4
 		ORDER BY ends_at, id`, now, delay.Seconds(), since, now.Add(-SummaryWindow))
 	if err != nil {
-		return 0, 0, true, err
-	}
-	type dueDay struct {
-		id, eventID uuid.UUID
-		date        string
+		return plan, err
 	}
 	due, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (dueDay, error) {
 		var d dueDay
 		return d, row.Scan(&d.id, &d.eventID, &d.date)
 	})
 	if err != nil {
-		return 0, 0, true, err
+		return plan, err
 	}
-	queued := 0
 	for _, day := range due {
-		if _, err := tx.Exec(ctx, `INSERT INTO attendance_summary_days (event_day_id, planned_at) VALUES ($1, $2)`, day.id, now); err != nil {
-			return 0, 0, true, err
-		}
-		tag, err := tx.Exec(ctx, `
-			WITH addressed AS (
-				SELECT t.id, t.created_at, t.status, COALESCE(
-					NULLIF(lower(btrim(CASE WHEN t.ticket_type = 'GUEST' THEN t.guest_email ELSE u.email END)), ''),
-					t.id::text) AS address
-				FROM tickets t LEFT JOIN users u ON u.id = t.owner_id
-				WHERE t.event_id = $2
-			), led AS (
-				SELECT id, status, first_value(id) OVER (PARTITION BY address ORDER BY created_at, id) AS lead FROM addressed
-			)
-			INSERT INTO attendance_mails (id, kind, ticket_id, event_id, entry_date, event_day_id, lead_ticket_id, created_at, next_attempt_at)
-			SELECT gen_random_uuid(), 'summary', led.id, $2, $3::date, $1, led.lead, $4, $4
-			FROM led
-			WHERE led.status = 'active' AND EXISTS (
-				SELECT 1 FROM ticket_checkins c
-				JOIN sessions s ON s.id = c.session_id AND s.event_day_id = $1 AND s.archived_at IS NULL AND NOT s.cancelled
-				WHERE c.ticket_id = led.id)
-			ON CONFLICT (event_day_id, ticket_id) WHERE kind = 'summary' DO UPDATE SET
-				done_at = NULL, outcome = NULL, attempts = 0, claimed_at = NULL, attempted_at = NULL,
-				entry_date = EXCLUDED.entry_date, lead_ticket_id = EXCLUDED.lead_ticket_id,
-				created_at = EXCLUDED.created_at, next_attempt_at = EXCLUDED.next_attempt_at
-			WHERE attendance_mails.outcome = 'dropped'`, day.id, day.eventID, day.date, now)
+		var rows int
+		err := pgx.BeginFunc(ctx, tx, func(tx pgx.Tx) (err error) {
+			rows, err = planDay(ctx, tx, day, now)
+			return err
+		})
 		if err != nil {
-			return 0, 0, true, err
+			if ctx.Err() != nil {
+				return Plan{On: true}, ctx.Err()
+			}
+			plan.Failed = append(plan.Failed, fmt.Errorf("day %s: %w", day.id, err))
+			continue
 		}
-		queued += int(tag.RowsAffected())
+		plan.Days++
+		plan.Rows += rows
 	}
-	return len(due), queued, true, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return Plan{On: true}, err
+	}
+	return plan, nil
+}
+
+// dueDay is an EventDay to plan, with the Istanbul day its mails name.
+type dueDay struct {
+	id, eventID uuid.UUID
+	date        string
+}
+
+// planDay records day and queues its rows.
+func planDay(ctx context.Context, tx pgx.Tx, day dueDay, now time.Time) (int, error) {
+	if _, err := tx.Exec(ctx, `INSERT INTO attendance_summary_days (event_day_id, planned_at) VALUES ($1, $2)`, day.id, now); err != nil {
+		return 0, err
+	}
+	tag, err := tx.Exec(ctx, `
+		WITH addressed AS (
+			SELECT t.id, t.created_at, t.status, COALESCE(
+				NULLIF(lower(btrim(CASE WHEN t.ticket_type = 'GUEST' THEN t.guest_email ELSE u.email END)), ''),
+				t.id::text) AS address
+			FROM tickets t LEFT JOIN users u ON u.id = t.owner_id
+			WHERE t.event_id = $2
+		), led AS (
+			SELECT id, status, first_value(id) OVER (PARTITION BY address ORDER BY created_at, id) AS lead FROM addressed
+		)
+		INSERT INTO attendance_mails (id, kind, ticket_id, event_id, entry_date, event_day_id, lead_ticket_id, created_at, next_attempt_at)
+		SELECT gen_random_uuid(), 'summary', led.id, $2, $3::date, $1, led.lead, $4, $4
+		FROM led
+		WHERE led.status = 'active' AND EXISTS (
+			SELECT 1 FROM ticket_checkins c
+			JOIN sessions s ON s.id = c.session_id AND s.event_day_id = $1 AND s.archived_at IS NULL AND NOT s.cancelled
+			WHERE c.ticket_id = led.id)
+		ON CONFLICT (event_day_id, ticket_id) WHERE kind = 'summary' DO UPDATE SET
+			done_at = NULL, outcome = NULL, attempts = 0, claimed_at = NULL, attempted_at = NULL,
+			entry_date = EXCLUDED.entry_date, lead_ticket_id = EXCLUDED.lead_ticket_id,
+			created_at = EXCLUDED.created_at, next_attempt_at = EXCLUDED.next_attempt_at
+		WHERE attendance_mails.outcome = 'dropped'`, day.id, day.eventID, day.date, now)
+	return int(tag.RowsAffected()), err
 }
 
 // SummaryState reports whether a summary of the day went to the claimed
