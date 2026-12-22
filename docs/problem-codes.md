@@ -126,7 +126,17 @@ Any route, before a service reads the request.
 The Tickets and door, account and Group routes use these codes. Event edits (`PUT` and `PATCH`
 on `/v1/events/{id}`), cancellation and its reversal (`POST` on the same
 path with `/cancel` or `/uncancel`) use `invalid_id` with `param: "id"`
-and `invalid_body`. Both POST routes still accept an omitted body.
+and `invalid_body`. Both POST routes still accept an omitted body. The other
+Event routes answer the same way: reading, archiving, restoring, publishing
+and unpublishing, organizers, image and video lists, a video's poster
+(`param` `id` or `mediaId`; a missing or zero `posterId` is `field_required`
+with `field`), the Ticket image, the form mapping and the respondents. Event
+lists name `lifecycle` or `drafts`, and `/v1/events/places` names `limit`,
+in `invalid_query`.
+
+When the request is well formed but the service refuses it without a more
+precise reason, the code names the record: `event_invalid`,
+`ticket_request_invalid` or `certificate_invalid` (400).
 
 ## Event creation and copying
 
@@ -241,7 +251,9 @@ path ID takes precedence over a malformed body.
 | 400 | `invalid_id` | `param` is `id` on routes for an individual batch, template, asset or font. |
 | 400 | `invalid_query` | On `GET /v1/certificate-templates`, a nonempty `eventId` must be a UUID. The response includes `param` set to `eventId`. |
 | 400 | `invalid_query` | On `GET /v1/certificate-fonts` and `GET /v1/certificate-assets/{id}/text`, a nonempty `template` must be a UUID. The response includes `param` set to `template`. |
-| 400 | `invalid_body` | The JSON for template creation, editing, preview or an Event mail retry cannot be decoded. A preview still accepts an omitted sample. |
+| 413 | `body_too_large` | The body of `POST /v1/certificate-assets/{id}/text-conversion` is over 256 KiB; `max` is the limit in bytes. |
+| 400 | `invalid_body` | The JSON for template creation, editing, preview, a font, a text conversion or an Event mail retry cannot be decoded. A preview still accepts an omitted sample. |
+| 400 | `invalid_query` | On `GET /v1/certificate-assets/{id}/preview`, `max` must be a number from 16 to 4000. The response includes `param` set to `max`. |
 | 400 | `resend_scope_invalid` | On `POST /v1/events/{eventId}/certificates/mail/resend`, `scope` must be `failed` or `all`. |
 
 An unavailable mail queue still returns 503 `certificate_mail_unavailable`

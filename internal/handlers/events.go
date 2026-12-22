@@ -205,7 +205,7 @@ func eventError(c fiber.Ctx, err error) error {
 	case errors.As(err, &invalid):
 		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", invalid.Code, fiber.Map(invalid.Fields))
 	case errors.Is(err, event.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "event_invalid")
 	default:
 		return err
 	}
@@ -373,11 +373,11 @@ func withoutCurrentDrafts(events []event.Event) []event.Event {
 func (h *EventHandler) List(c fiber.Ctx) error {
 	visibility, err := lifecycleVisibility(c)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "lifecycle")
 	}
 	drafts, err := draftsQuery(c)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "drafts")
 	}
 	owner := c.Query("ownerTeam")
 	activeOnly := c.Query("active") == "true"
@@ -473,7 +473,7 @@ func (h *EventHandler) Restore(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	restored, err := h.svc.Restore(c.Context(), p, id)
 	if err != nil {
@@ -507,7 +507,7 @@ func (h *EventHandler) Places(c fiber.Ctx) error {
 	limit := 0
 	if raw := c.Query("limit"); raw != "" {
 		if limit, err = strconv.Atoi(raw); err != nil || limit < 1 {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badQuery(c, "limit")
 		}
 	}
 	places, err := h.svc.Places(c.Context(), p, strings.TrimSpace(c.Query("ownerTeam")), limit)
@@ -557,7 +557,7 @@ func (h *EventHandler) ListActive(c fiber.Ctx) error {
 func (h *EventHandler) Get(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	p := callerOrNil(c)
 	ev, err := h.svc.Get(c.Context(), p, id)
@@ -599,7 +599,7 @@ func (h *EventHandler) Publish(c fiber.Ctx) error {
 	var body publishBody
 	if len(bytes.TrimSpace(requestBody(c))) > 0 {
 		if err := c.Bind().Body(&body); err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badBody(c)
 		}
 	}
 	return h.statusChange(c, func(ctx context.Context, p authz.Principal, id uuid.UUID) (event.Event, error) {
@@ -826,7 +826,7 @@ func (h *EventHandler) statusChange(c fiber.Ctx, change func(ctx context.Context
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	changed, err := change(c.Context(), p, id)
 	if err != nil {
@@ -959,7 +959,7 @@ func (h *EventHandler) Delete(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if err := h.svc.Delete(c.Context(), p, id); err != nil {
 		return eventError(c, err)
@@ -1027,11 +1027,11 @@ func (h *EventHandler) eventMediaChange(c fiber.Ctx, change func(p authz.Princip
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var ids []uuid.UUID
 	if err := c.Bind().Body(&ids); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := change(p, id, ids)
 	if err != nil {
@@ -1227,12 +1227,15 @@ type posterBody struct {
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/videos/{mediaId}/poster [put]
 func (h *EventHandler) SetVideoPoster(c fiber.Ctx) error {
-	return h.videoPosterChange(c, func() (*uuid.UUID, bool) {
+	return h.videoPosterChange(c, func() (*uuid.UUID, error) {
 		var body posterBody
-		if err := c.Bind().Body(&body); err != nil || body.PosterID == nil {
-			return nil, false
+		if err := c.Bind().Body(&body); err != nil {
+			return nil, &event.InvalidError{Code: "invalid_body"}
 		}
-		return body.PosterID, true
+		if body.PosterID == nil {
+			return nil, &event.InvalidError{Code: "field_required", Fields: map[string]any{"field": "posterId"}}
+		}
+		return body.PosterID, nil
 	})
 }
 
@@ -1255,27 +1258,27 @@ func (h *EventHandler) SetVideoPoster(c fiber.Ctx) error {
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/videos/{mediaId}/poster [delete]
 func (h *EventHandler) ClearVideoPoster(c fiber.Ctx) error {
-	return h.videoPosterChange(c, func() (*uuid.UUID, bool) { return nil, true })
+	return h.videoPosterChange(c, func() (*uuid.UUID, error) { return nil, nil })
 }
 
 // videoPosterChange gives the video the path names the poster the request
 // names (nil clears it), and answers the Event.
-func (h *EventHandler) videoPosterChange(c fiber.Ctx, poster func() (*uuid.UUID, bool)) error {
+func (h *EventHandler) videoPosterChange(c fiber.Ctx, poster func() (*uuid.UUID, error)) error {
 	p, err := caller(c)
 	if err != nil {
 		return eventError(c, err)
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	videoID, err := uuid.Parse(c.Params("mediaId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "mediaId")
 	}
-	posterID, ok := poster()
-	if !ok {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	posterID, err := poster()
+	if err != nil {
+		return eventError(c, err)
 	}
 	updated, err := h.svc.SetVideoPoster(c.Context(), p, id, videoID, posterID)
 	if err != nil {

@@ -42,6 +42,7 @@ func eventServiceApp(t *testing.T, ident authn.Identity, svc event.Service) *fib
 	app.Post("/v1/events/:id/restore", h.Restore)
 	app.Post("/v1/events/:id/publish", h.Publish)
 	app.Post("/v1/events/:id/unpublish", h.Unpublish)
+	app.Put("/v1/events/:id/videos/:mediaId/poster", h.SetVideoPoster)
 	app.Post("/v1/events/:id/images", h.AddImages)
 	app.Delete("/v1/events/:id/images", h.RemoveImages)
 	return app
