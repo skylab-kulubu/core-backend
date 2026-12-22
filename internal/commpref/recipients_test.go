@@ -737,8 +737,9 @@ func TestRecipientsDirectoryReadLogsCounts(t *testing.T) {
 		!strings.HasSuffix(lines[0], `,"accounts":12,"linked":1,"school_email":2,"primary_unverified":1,"members":1}`) {
 		t.Fatalf("line: %s", lines[0])
 	}
+	values := strings.Replace(lines[0], `"members":`, "", 1) // the count's own name
 	for _, name := range []string{"member", "ytu", "unlinked"} {
-		if strings.Contains(lines[0], name) || strings.Contains(lines[0], f.p[name].String()) {
+		if strings.Contains(values, name) || strings.Contains(values, f.p[name].String()) {
 			t.Fatalf("names a person: %s", lines[0])
 		}
 	}
