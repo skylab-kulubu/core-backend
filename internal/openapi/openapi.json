@@ -133,6 +133,182 @@
                 },
                 "type": "object"
             },
+            "AttendanceDisplay": {
+                "properties": {
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "createdBy": {
+                        "type": "string"
+                    },
+                    "createdByName": {
+                        "description": "CreatedByName is who made it, \"Silinmiş kullanıcı\" without an account.",
+                        "example": "Ayşe Işık",
+                        "type": "string"
+                    },
+                    "expiresAt": {
+                        "description": "ExpiresAt is when it dies; it moves with the Event's end.",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "label": {
+                        "example": "Oditoryum perdesi",
+                        "type": "string"
+                    },
+                    "lastSeenAt": {
+                        "description": "LastSeenAt is when a screen last asked for it, to the minute; absent\nwhen none has.",
+                        "type": "string"
+                    },
+                    "revokedAt": {
+                        "type": "string"
+                    },
+                    "sessionId": {
+                        "description": "SessionID is the Session it is pinned to; absent when it follows the\nclock.",
+                        "type": "string"
+                    },
+                    "sessionTitle": {
+                        "example": "Açılış",
+                        "type": "string"
+                    },
+                    "state": {
+                        "$ref": "#/components/schemas/attendancedisplay.State",
+                        "example": "active"
+                    },
+                    "ttlSeconds": {
+                        "example": 60,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "AttendanceDisplayCreated": {
+                "properties": {
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "createdBy": {
+                        "type": "string"
+                    },
+                    "createdByName": {
+                        "description": "CreatedByName is who made it, \"Silinmiş kullanıcı\" without an account.",
+                        "example": "Ayşe Işık",
+                        "type": "string"
+                    },
+                    "expiresAt": {
+                        "description": "ExpiresAt is when it dies; it moves with the Event's end.",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "label": {
+                        "example": "Oditoryum perdesi",
+                        "type": "string"
+                    },
+                    "lastSeenAt": {
+                        "description": "LastSeenAt is when a screen last asked for it, to the minute; absent\nwhen none has.",
+                        "type": "string"
+                    },
+                    "revokedAt": {
+                        "type": "string"
+                    },
+                    "sessionId": {
+                        "description": "SessionID is the Session it is pinned to; absent when it follows the\nclock.",
+                        "type": "string"
+                    },
+                    "sessionTitle": {
+                        "example": "Açılış",
+                        "type": "string"
+                    },
+                    "state": {
+                        "$ref": "#/components/schemas/attendancedisplay.State",
+                        "example": "active"
+                    },
+                    "ttlSeconds": {
+                        "example": 60,
+                        "type": "integer"
+                    },
+                    "url": {
+                        "example": "https://yildizskylab.com/ekran/ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "AttendanceDisplayCurrent": {
+                "properties": {
+                    "expiresAt": {
+                        "description": "ExpiresAt is the QR's.",
+                        "type": "string"
+                    },
+                    "refreshAfterSeconds": {
+                        "description": "RefreshAfterSeconds is when to ask again, in every state.",
+                        "example": 15,
+                        "type": "integer"
+                    },
+                    "sessionId": {
+                        "description": "SessionID, SessionTitle and StartsAt are the Session the QR is for,\nor the next one while there is none.",
+                        "type": "string"
+                    },
+                    "sessionTitle": {
+                        "example": "Açılış",
+                        "type": "string"
+                    },
+                    "startsAt": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "$ref": "#/components/schemas/attendancedisplay.State",
+                        "example": "active"
+                    },
+                    "svg": {
+                        "type": "string"
+                    },
+                    "url": {
+                        "description": "URL is what the QR says, SVG the QR drawn: black on white, with the\nfour-module margin.",
+                        "example": "https://yildizskylab.com/kapi/3f1c2b6e-1111-4a2b-8c3d-000000000001?dq=v1.t3kq8g.AbCdEfGh.a.0123456789abcdef",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "AttendanceDisplayList": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/AttendanceDisplay"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "AttendanceDisplayRequest": {
+                "properties": {
+                    "label": {
+                        "description": "Label is what the panel's list calls it, 1–80 characters.",
+                        "example": "Oditoryum perdesi",
+                        "type": "string"
+                    },
+                    "sessionId": {
+                        "description": "SessionID pins the link to a Session; left out, it follows the clock.",
+                        "type": "string"
+                    },
+                    "ttlSeconds": {
+                        "default": 60,
+                        "description": "TTLSeconds is how long each QR lives, 60–180.",
+                        "example": 60,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "label"
+                ],
+                "type": "object"
+            },
             "AttendeeImportRequest": {
                 "properties": {
                     "pastCapacity": {
@@ -3858,6 +4034,25 @@
                     "SelfDeletionProcessing",
                     "SelfDeletionCompleted",
                     "SelfDeletionManualIntervention"
+                ]
+            },
+            "attendancedisplay.State": {
+                "enum": [
+                    "active",
+                    "between_sessions",
+                    "overlap_pick_needed",
+                    "not_started",
+                    "ended",
+                    "revoked"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "StateActive",
+                    "StateBetween",
+                    "StateOverlap",
+                    "StateNotStarted",
+                    "StateEnded",
+                    "StateRevoked"
                 ]
             },
             "audit.Data": {
@@ -16531,6 +16726,78 @@
                 "summary": "Atama hedeflerini ara",
                 "tags": [
                     "Uygulamalar"
+                ]
+            }
+        },
+        "/attendance-displays/{displayKey}/current": {
+            "get": {
+                "description": "Ekran sayfasının okuduğu JSON. Giriş yok: yoldaki anahtar okuma hakkıdır. state active ise o oturumun yeni basılmış yoklama QR'ı (url ve çizimi svg: siyah beyaz, dört modül boşluklu) gelir; öteki durumlarda QR gelmez: between_sessions (sıradaki oturum sessionTitle ve startsAt ile), overlap_pick_needed (aynı anda birden çok oturum: oturuma sabit bağlantı gerekir), not_started, ended, revoked. Ekran refreshAfterSeconds sonra yeniden sorar, durum ne olursa olsun. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). Bağlantı başına dakikada 20 istek (attendance_display_rate_limited), istemci adresi başına 120 (rate_limited); aşılınca 429, Retry-After.",
+                "operationId": "getAttendanceDisplayCurrent",
+                "parameters": [
+                    {
+                        "description": "Bağlantının anahtarı",
+                        "in": "path",
+                        "name": "displayKey",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AttendanceDisplayCurrent"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Böyle bir bağlantı yok"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstek bütçesi aşıldı (attendance_display_rate_limited, rate_limited; retryAfterSeconds)",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Yeniden denemeden önce beklenecek saniye",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    }
+                },
+                "security": [],
+                "summary": "Yoklama ekranının şu an göstereceğini al",
+                "tags": [
+                    "Oturumlar"
                 ]
             }
         },
@@ -29663,6 +29930,276 @@
                 "summary": "Etkinliği güncelle",
                 "tags": [
                     "Etkinlikler"
+                ]
+            }
+        },
+        "/events/{id}/attendance-displays": {
+            "get": {
+                "description": "Etkinliğin yoklama ekranı bağlantıları, en yenisi önce, iptal edilenler dahil: ad, sabitlendiği oturum, açan kişi (createdBy, createdByName), ekranı en son ne zaman sordu (lastSeenAt, dakika hassasiyetinde) ve ekranın şu an gösterdiği durum (state). Bağlantının adresi gelmez. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri. Etkinliğin biletlerini okuyabilen de okur (DK grubu, global:read).",
+                "operationId": "listAttendanceDisplays",
+                "parameters": [
+                    {
+                        "description": "Etkinlik",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AttendanceDisplayList"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bağlantıları okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok, arşivde ya da görülemeyen taslak; ATTENDANCE_DISPLAY_URL boşsa her zaman"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yoklama ekranı bağlantılarını listele",
+                "tags": [
+                    "Oturumlar"
+                ]
+            },
+            "post": {
+                "description": "Projeksiyonda ya da OBS'de giriş yapmadan açılan, dönen yoklama QR'ını gösteren bir bağlantı oluşturur. url yalnız bu yanıtta gelir; core anahtarın yalnız özetini saklar, kaybolan bağlantı iptal edilip yenisi açılır. sessionId verilirse ekran o oturumun QR'ını oturum penceresi boyunca (başlangıçtan 12 saat önce, bitişten 12 saat sonra) gösterir; verilmezse o anda süren oturumu saatten bulur. Oturumun başlangıç ve bitiş saati olmalıdır. ttlSeconds her QR'ın ömrüdür (60–180, varsayılan 60); görüntü salona gecikmeli ulaşıyorsa uzatılır. Bağlantı etkinliğin bitişinden 12 saat sonra ölür. Bağlantıyı açan herkes yoklama QR'ını görür: canlı yayına konmaz. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
+                "operationId": "createAttendanceDisplay",
+                "parameters": [
+                    {
+                        "description": "Etkinlik",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AttendanceDisplayRequest",
+                                "description": "Ad, varsa oturum ve QR ömrü"
+                            }
+                        }
+                    },
+                    "description": "Ad, varsa oturum ve QR ömrü",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AttendanceDisplayCreated"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, alan geçersiz (attendance_display_invalid; fields: label, ttlSeconds, sessionId: oturum bu etkinlikte yok, arşivde ya da iptal), oturumun saatleri yok (session_times_required) ya da etkinliğin tarihi yok (event_dates_required)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapıda yoklama yetkisi yok ya da etkinlik açık değil (event_closed; reason: event_not_published, event_cancelled, event_archived, event_ended)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok ya da görülemeyen taslak; ATTENDANCE_DISPLAY_URL boşsa her zaman"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yoklama ekranı bağlantısı oluştur",
+                "tags": [
+                    "Oturumlar"
+                ]
+            }
+        },
+        "/events/{id}/attendance-displays/{displayId}": {
+            "delete": {
+                "description": "Bağlantıyı iptal eder; ekranı bir sonraki sorusunda revoked alır ve QR göstermez. O ana kadar gösterdiği son QR kendi ömrü bitene kadar (en çok 180 saniye) geçer. Zaten iptal edilmiş bağlantı için de 204. Etkinlik taslak, iptal, arşivde ya da bitmiş olsa da iptal edilir. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
+                "operationId": "revokeAttendanceDisplay",
+                "parameters": [
+                    {
+                        "description": "Etkinlik",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Bağlantı",
+                        "in": "path",
+                        "name": "displayId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapıda yoklama yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da bağlantı yok; ATTENDANCE_DISPLAY_URL boşsa her zaman"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yoklama ekranı bağlantısını iptal et",
+                "tags": [
+                    "Oturumlar"
                 ]
             }
         },

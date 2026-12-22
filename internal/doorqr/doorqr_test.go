@@ -713,3 +713,43 @@ func TestSessionWindowMatchesSessionOpen(t *testing.T) {
 		t.Fatal("open sides")
 	}
 }
+
+// A display link's token lives as long as the link asks, within the bounds,
+// and is taken to its end though it outlives the door's TTL; a door token
+// cannot claim that long a life.
+func TestDisplayTokenOfALinkLivesLonger(t *testing.T) {
+	g, c := newGate(t, Config{Mode: ModeQR})
+	for asked, want := range map[time.Duration]time.Duration{
+		time.Second: MinDisplayTTL, 90 * time.Second: 90 * time.Second, time.Hour: MaxDisplayTTL,
+	} {
+		pass, err := g.MintDisplay(sessionID, eventID, asked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pass.Class != ClassDisplay || pass.MaxUses != DefaultDisplayMaxUses || !pass.ExpiresAt.Equal(c.now.Add(want)) || pass.RefreshAfter != want/4 {
+			t.Fatalf("%s: %+v", asked, pass)
+		}
+	}
+	pass, err := g.MintDisplay(sessionID, eventID, MaxDisplayTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := admit(g, pass.Token); err != nil {
+		t.Fatalf("fresh: %v", err)
+	}
+	c.now = c.now.Add(MaxDisplayTTL - time.Second)
+	if err := admit(g, pass.Token); err != nil {
+		t.Fatalf("near its end: %v", err)
+	}
+	c.now = c.now.Add(time.Hour)
+	if err := admit(g, pass.Token); !errors.Is(err, ErrExpired) {
+		t.Fatalf("after its end: %v", err)
+	}
+	door, err := g.mint(ClassDoor, sessionID, eventID, c.now, MaxDisplayTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := admit(g, door.Token); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a door token with a display's life: %v", err)
+	}
+}

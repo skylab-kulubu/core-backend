@@ -112,6 +112,11 @@ const (
 	DefaultTTL = 60 * time.Second
 	MinTTL     = 30 * time.Second
 	MaxTTL     = 10 * time.Minute
+	// MinDisplayTTL and MaxDisplayTTL bound the lifetime an attendance
+	// display's link asks for (MintDisplay): longer than a door token's when
+	// the room sees the screen through a stream with a delay.
+	MinDisplayTTL = 60 * time.Second
+	MaxDisplayTTL = 180 * time.Second
 	// DefaultMaxUses is how many guests one token checks in (successful or
 	// already checked in). Failed attempts do not count; the route's
 	// per-address budget limits those.
@@ -445,7 +450,18 @@ func (g *Gate) MintFor(class Class, sessionID, eventID uuid.UUID) (Pass, error) 
 	if class != ClassDisplay {
 		class = ClassDoor
 	}
-	exp := now.Add(g.cfg.TTL)
+	return g.mint(class, sessionID, eventID, now, g.cfg.TTL)
+}
+
+// MintDisplay signs a display token that lives for ttl, held within
+// MinDisplayTTL and MaxDisplayTTL (docs/attendance-display.md).
+func (g *Gate) MintDisplay(sessionID, eventID uuid.UUID, ttl time.Duration) (Pass, error) {
+	ttl = min(max(ttl, MinDisplayTTL), MaxDisplayTTL)
+	return g.mint(ClassDisplay, sessionID, eventID, g.clock().Truncate(time.Second), ttl)
+}
+
+func (g *Gate) mint(class Class, sessionID, eventID uuid.UUID, now time.Time, ttl time.Duration) (Pass, error) {
+	exp := now.Add(ttl)
 	jti := make([]byte, jtiBytes)
 	if _, err := rand.Read(jti); err != nil {
 		return Pass{}, err
@@ -465,7 +481,7 @@ func (g *Gate) MintFor(class Class, sessionID, eventID uuid.UUID) (Pass, error) 
 		MaxUses:      g.maxUses(class),
 		IssuedAt:     now,
 		ExpiresAt:    exp,
-		RefreshAfter: g.cfg.TTL / 4,
+		RefreshAfter: ttl / 4,
 	}, nil
 }
 
@@ -551,9 +567,13 @@ func (g *Gate) Admit(raw string, sessionID, eventID uuid.UUID) (Use, error) {
 	if !now.Before(exp) {
 		return Use{}, ErrExpired
 	}
-	// No token is minted to live longer than TTL; one that claims to is
+	// No token is minted to live longer than this; one that claims to is
 	// from a clock far ahead or another configuration.
-	if exp.After(now.Add(g.cfg.TTL + ClockLeeway)) {
+	longest := g.cfg.TTL
+	if class == ClassDisplay {
+		longest = max(longest, MaxDisplayTTL)
+	}
+	if exp.After(now.Add(longest + ClockLeeway)) {
 		return Use{}, ErrInvalid
 	}
 	key := string(class) + "." + parts[1] + "." + parts[2]
