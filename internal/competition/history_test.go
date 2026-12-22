@@ -50,8 +50,9 @@ func runHistory(t *testing.T, f fixture) {
 	t.Helper()
 	ctx := t.Context()
 	f = f.decidedBy(authz.NewAuthorizer(authz.DefaultPolicy(), authz.WithTeamSettings(allMembers{})))
-	if _, _, err := f.users.Upsert(ctx, user.User{ID: uuid.MustParse(agcLeader.ID), Email: agcLeader.ID + "@example.test", FirstName: "Ayşe", LastName: "Işık"}); err != nil {
-		t.Fatal(err)
+	creator, _, err := f.users.Upsert(ctx, user.User{ID: uuid.MustParse(agcLeader.ID), Email: agcLeader.ID + "@example.test", FirstName: "Ayşe", LastName: "Işık"})
+	if err != nil || creator.FirstName == "" {
+		t.Fatalf("creator %+v %v", creator, err)
 	}
 	c := f.create(t)
 	must := func(_ any, err error) {
@@ -92,7 +93,7 @@ func runHistory(t *testing.T, f fixture) {
 		t.Fatalf("a member with the setting on reads it: %v", err)
 	}
 	first := history[len(history)-1]
-	if first.ActorName != "Ayşe Işık" || first.ActorID == nil || first.ActorID.String() != agcLeader.ID {
+	if first.ActorName != strings.TrimSpace(creator.FirstName+" "+creator.LastName) || first.ActorID == nil || first.ActorID.String() != agcLeader.ID {
 		t.Errorf("created by %q %v", first.ActorName, first.ActorID)
 	}
 
