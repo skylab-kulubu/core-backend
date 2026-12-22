@@ -60,8 +60,10 @@ Migration `20261222130000` adds `account_security_notices`, one row per notice.
 The purge settles a waiting row 48 hours old as `expired`, counted as given up,
 and one whose notice is gone (its person erased) as `skipped`, also when security
 notices are off. It then deletes every notice whose row settled, with the old
-address it may hold. The down migration refuses pending rows of this kind and
-removes the settled ones before restoring the previous kinds.
+address it may hold, and the recorded addresses
+(`account_security_addresses`) of accounts that are no longer active. The down
+migration refuses pending rows of this kind and removes the settled ones before
+restoring the previous kinds.
 
 ## Worker
 
