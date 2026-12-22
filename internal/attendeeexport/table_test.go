@@ -14,10 +14,32 @@ func TestCSVTextNeverReadsAsAFormula(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
 		"=1+1": "'=1+1", "+90": "'+90", "-5": "'-5", "@SUM(A1)": "'@SUM(A1)", "\tx": "'\tx", "\rx": "'\rx",
-		"Ada": "Ada", "": "", "a=b": "a=b",
+		"\nx": "'\nx", "  =1+1": "'  =1+1", "＝1+1": "'＝1+1", "－5": "'－5",
+		"Ada": "Ada", "": "", "a=b": "a=b", "ayse+x@ornek.example": "ayse+x@ornek.example",
 	} {
 		if got := csvText(in); got != want {
 			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
+
+// What a spreadsheet would turn into a date or a number stays the text it
+// is; a text that only holds a number or a month's name is left alone.
+func TestCSVTextNeverReadsAsADateOrANumber(t *testing.T) {
+	t.Parallel()
+	for _, in := range []string{
+		"5.1.10", "3/4", "12-11", "10:30", "007", "0555 123 45 67", "1.234,5", "1E5", "2,5e+3", "%50", "50%", "₺100", "(12)", "2026",
+		"Kasım 2026", "KASIM 2026", "3 Mart", "Mar-5", "5 Mayıs 2026", "NİSAN 5", "1.Oca", "Dec 24, 2026", " 5.1.10 ",
+	} {
+		if got := csvText(in); got != "'"+in {
+			t.Errorf("%q is written %q", in, got)
+		}
+	}
+	for _, in := range []string{
+		"3. sınıflar", "2026 Güz", "Kasım bülteni", "Mart", "ARTLAB 2026", "1. sınıf", "5.1.10 sürümü", "SKY-2026-0001",
+	} {
+		if got := csvText(in); got != in {
+			t.Errorf("%q is written %q", in, got)
 		}
 	}
 }
@@ -26,13 +48,15 @@ func TestCSVShape(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 11, 27, 6, 30, 0, 0, time.UTC)
 	out, err := CSV(Table{
-		Columns: []Column{{Header: "Ad"}, {Header: "Sayı", Kind: Number}, {Header: "Zaman", Kind: DateTime}, {Header: "Boş", Kind: DateTime}},
-		Rows:    [][]any{{"Çağrı; \"Ş\"", 3, &at, (*time.Time)(nil)}},
+		Columns: []Column{{Header: "Ad"}, {Header: "Sayı", Kind: Number}, {Header: "Zaman", Kind: DateTime}, {Header: "Boş", Kind: DateTime}, {Header: "Gün", Kind: Stamp}, {Header: "Sürüm"}},
+		Rows:    [][]any{{"Çağrı; \"Ş\"", 3, &at, (*time.Time)(nil), "27.11.2026", "5.1.10"}, {"Ali,=1+1"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := BOM + "Ad;Sayı;Zaman;Boş\r\n\"Çağrı; \"\"Ş\"\"\";3;27.11.2026 09:30;\r\n"
+	want := BOM + `"Ad";"Sayı";"Zaman";"Boş";"Gün";"Sürüm"` + "\r\n" +
+		`"Çağrı; ""Ş""";"3";"27.11.2026 09:30";"";"27.11.2026";"'5.1.10"` + "\r\n" +
+		`"Ali,=1+1";"";"";"";"";""` + "\r\n"
 	if string(out) != want {
 		t.Fatalf("%q", out)
 	}

@@ -2941,6 +2941,17 @@ $guard$)
 		WHERE conrelid=to_regclass('public.mail_outbox')
 		  AND conname='mail_outbox_kind_check' AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'`,
+	// The Team audit record's workspace.export (docs/team-workspace.md
+	// "Report").
+	20261222200000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_action_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''workspace.export''%'`,
+	// The check 20261222200000 widened NOT VALID, validated.
+	20261222201000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_action_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''workspace.export''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

@@ -221,3 +221,45 @@ func TestOpenAPISampleWorkspaceTasks(t *testing.T) {
 	workspaceSample(t, e, "cvLeader", fiber.MethodPost, link, linkPath, "", fiber.StatusCreated)
 	workspaceSample(t, e, "nlpMember", fiber.MethodPost, link, linkPath, "", fiber.StatusNotFound)
 }
+
+// A Team's report, a person's card and the downloads.
+func TestOpenAPISampleWorkspaceReport(t *testing.T) {
+	e := newWorkspaceEnv(t, "pilot")
+	seedReport(t, e)
+	const (
+		reportPath   = "/workspaces/{groupId}/report"
+		progressPath = "/workspaces/{groupId}/members/{userId}/progress"
+		exportPath   = "/workspaces/{groupId}/exports/{file}"
+	)
+	ws := e.ws(airlab)
+	card := ws + "/members/" + e.people["cvMember"].String() + "/progress"
+	for _, c := range []struct {
+		as, target, path string
+		want             int
+	}{
+		{"leader", ws + "/report", reportPath, fiber.StatusOK},
+		{"cvLeader", ws + "/report?scope=" + e.ids[airlab+"/CV"], reportPath, fiber.StatusOK},
+		{"leader", ws + "/report?from=x", reportPath, fiber.StatusBadRequest},
+		{"", ws + "/report", reportPath, fiber.StatusUnauthorized},
+		{"member", ws + "/report", reportPath, fiber.StatusForbidden},
+		{"admin", e.ws("/UYELER/ARGE/WEBLAB") + "/report", reportPath, fiber.StatusNotFound},
+		{"cvMember", card, progressPath, fiber.StatusOK},
+		{"cvLeader", card, progressPath, fiber.StatusOK},
+		{"leader", ws + "/members/x/progress", progressPath, fiber.StatusBadRequest},
+		{"", card, progressPath, fiber.StatusUnauthorized},
+		{"outsider", card, progressPath, fiber.StatusForbidden},
+		{"member", card, progressPath, fiber.StatusNotFound},
+		{"leader", ws + "/exports/attendance.csv", exportPath, fiber.StatusOK},
+		{"leader", ws + "/exports/attendance.xlsx", exportPath, fiber.StatusOK},
+		{"leader", ws + "/exports/tasks.csv", exportPath, fiber.StatusOK},
+		{"leader", ws + "/exports/tasks.xlsx", exportPath, fiber.StatusOK},
+		{"leader", ws + "/exports/tasks.xlsx?scope=" + e.ids["/UYELER/ARGE/WEBLAB"], exportPath, fiber.StatusBadRequest},
+		{"", ws + "/exports/tasks.csv", exportPath, fiber.StatusUnauthorized},
+		{"member", ws + "/exports/tasks.csv", exportPath, fiber.StatusForbidden},
+		{"leader", ws + "/exports/people.csv", exportPath, fiber.StatusNotFound},
+	} {
+		workspaceSample(t, e, c.as, fiber.MethodGet, c.target, c.path, "", c.want)
+	}
+	e.audit.SetUnavailable(true)
+	workspaceSample(t, e, "leader", fiber.MethodGet, ws+"/exports/tasks.csv", exportPath, "", fiber.StatusServiceUnavailable)
+}

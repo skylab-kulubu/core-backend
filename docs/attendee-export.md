@@ -50,9 +50,14 @@ no-store`, `X-Content-Type-Options: nosniff`.
   ticket page, QR and certificate code draw with) and `mscfb`, so it waits
   for a release of its own.
 - CSV: UTF-8 with a byte order mark, semicolon-separated, CRLF (how Excel
-  opens it on a Turkish system); dates as `26.11.2026 14:05`; a text that
-  starts with `= + - @`, a tab or a carriage return gets a leading
-  apostrophe (OWASP CSV injection).
+  opens it on a Turkish system), every cell quoted; dates as
+  `26.11.2026 14:05`. A text gets a leading apostrophe when a spreadsheet
+  would read it as a formula (it starts with `= + - @`, their full-width
+  forms too, after any blanks, or with a tab or a line break; OWASP CSV
+  injection) or turn it into a date or a number: `5.1.10` would become
+  05.01.2010, `Kasım 2026` a day and `0555…` lose its zero. The dates core
+  writes itself (Gün, Alana giriş zamanları, En yoğun saat) are left for the
+  spreadsheet to read as dates.
 
 ## Reports
 
@@ -65,10 +70,10 @@ grade as the Ticket holds them (a Walk-in's, [walk-in.md](walk-in.md)); a
 member's university and department from their account, no phone (the
 account's phone is not shown to organizers). The grade is written as the
 panel shows it (Hazırlık, 1.–4. sınıf, Yüksek lisans, Doktora, Mezun, Diğer). The
-phone is a text cell in the XLSX; in the CSV a leading `+` gets the
-apostrophe below, so Excel keeps it as text, and the apostrophe shows in
-the cell (`'+905551112233`): the XLSX is the format to read phones in
-(the phone is exported).
+phone is a text cell in the XLSX; in the CSV it gets the apostrophe above,
+so Excel keeps it as text, and the apostrophe shows in the cell
+(`'+905551112233`): the XLSX is the format to read phones in (the phone is
+exported).
 
 | Report | Rows | Columns after the person |
 | --- | --- | --- |
