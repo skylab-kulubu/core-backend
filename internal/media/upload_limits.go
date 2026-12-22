@@ -29,6 +29,13 @@ func DefaultUploadLimits() UploadLimits {
 	return UploadLimits{Count: 100, CountWindow: 10 * time.Minute, DailyBytes: 2048 << 20}
 }
 
+// ProblemReportImageLimits is each person's own budget for problem report
+// screenshots, beside the one above: 30 a rolling day, twice what the day's
+// five reports can carry, each at the purpose's 10 MiB.
+func ProblemReportImageLimits() UploadLimits {
+	return UploadLimits{Count: 30, CountWindow: uploadVolumeWindow, DailyBytes: 30 * problemReportImageMiB << 20}
+}
+
 // UploadLimitsFromEnv reads MEDIA_UPLOAD_RATE_MAX, MEDIA_UPLOAD_RATE_WINDOW
 // and MEDIA_UPLOAD_DAILY_MAX_MIB; each one unset keeps its default.
 func UploadLimitsFromEnv(getenv func(string) string) (UploadLimits, error) {

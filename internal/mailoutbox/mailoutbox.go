@@ -46,7 +46,16 @@ const (
 	// (docs/problem-reports.md); the row's ref is the report. The answer is
 	// read when it is sent; a changed answer replaces the row (Replace).
 	KindProblemAnswered Kind = "problem_answered"
+	// KindProblemReported tells an app's owner team leaders how many new
+	// problem reports came in; the row's ref is a problem_report_team_notices
+	// row. It is written due when the notice may go (EnqueueAt).
+	KindProblemReported Kind = "problem_reported"
 )
+
+// ProblemReportedSpacing is the least time between two team notices of the
+// same app and team (problemreport.TeamNoticeInterval). Purge keeps a tried
+// notice this long so that the next one can be timed after it.
+const ProblemReportedSpacing = time.Hour
 
 // Outcome is how a row ended.
 type Outcome string
@@ -162,6 +171,18 @@ func Replace(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID) error {
 	return err
 }
 
+// EnqueueAt is Enqueue with the row due at due instead of now. Pass a time
+// read from the database, so the application's clock never moves it.
+func EnqueueAt(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID, due time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO mail_outbox (id, kind, ref_id, next_attempt_at) VALUES ($1, $2, $3, $4)
+		ON CONFLICT DO NOTHING`, uuid.New(), string(kind), ref, due)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 // Row is a claimed row.
 type Row struct {
 	ID           uuid.UUID
@@ -191,8 +212,8 @@ type Store interface {
 	// is still claimed under token, ErrSuperseded when it was replaced.
 	Finish(ctx context.Context, id, token uuid.UUID, outcome Outcome, code string, retryIn time.Duration) error
 	// Purge deletes the rows settled longer than olderThan ago, once it has
-	// settled the problem report answers that can no longer go: expired is
-	// how many of those had waited too long.
+	// settled the problem report answers and team notices that can no longer
+	// go: expired is how many of those had waited too long.
 	Purge(ctx context.Context, olderThan time.Duration) (expired, deleted int64, err error)
 }
 
@@ -212,7 +233,7 @@ type Worker struct {
 // takes a line with no address, name or variable.
 func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
 	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
-	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered} {
+	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported} {
 		if d, ok := deliverers[kind]; ok && d != nil {
 			w.deliverers[kind] = d
 			w.kinds = append(w.kinds, kind)
@@ -382,7 +403,7 @@ func (w *Worker) purge(ctx context.Context) {
 	expired, _, err := w.store.Purge(ctx, Retention)
 	if expired > 0 {
 		gaveUp(Expired, int(expired))
-		w.logf("WARN mail outbox %s: %d expired before they went, settled by the clean-up", KindProblemAnswered, expired)
+		w.logf("WARN mail outbox: %d expired before they went, settled by the clean-up", expired)
 	}
 	if err != nil {
 		w.logf("ERROR mail outbox: settled rows not purged (%s)", errorClass(err))

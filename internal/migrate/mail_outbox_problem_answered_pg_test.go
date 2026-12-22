@@ -31,11 +31,12 @@ func TestMailOutboxProblemAnsweredMigration(t *testing.T) {
 		return id, err
 	}
 	check(0)
-	// The queue points at the report. Nothing it could keep a text in exists.
+	// The queue points at the report. Nothing it could keep a text in exists:
+	// a team notice counts reports.
 	var columns, tables int
 	if err := pool.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='mail_outbox'),
-		(SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name LIKE 'problem_report%notice%')`).Scan(&columns, &tables); err != nil || columns != 12 || tables != 0 {
+		(SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name LIKE 'problem_report%notice%' AND table_name <> 'problem_report_team_notices')`).Scan(&columns, &tables); err != nil || columns != 12 || tables != 0 {
 		t.Fatalf("mail_outbox has %d columns, %d notice tables: %v", columns, tables, err)
 	}
 	// A check that lost the kind is rebuilt before the version is recorded.
