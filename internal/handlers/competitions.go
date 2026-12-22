@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -61,6 +62,10 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemWithFields(c, fiber.StatusConflict, "Conflict", "the score changed since it was read", "score_changed", fields)
 	case errors.Is(err, competition.ErrStatus):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "the competition's status does not allow this", "competition_status")
+	case errors.Is(err, competition.ErrEntrantStatus):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Yarışmacının durumu bu işleme uygun değil. Listeyi yenileyin.", "entrant_status")
+	case errors.Is(err, competition.ErrEntrantTicket):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Yarışmacının bileti etkin değil. Bileti olmadan yarışmaya geri alınamaz.", "entrant_ticket_inactive")
 	case errors.Is(err, competition.ErrTicketTaken):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "a ticket already is an entrant of this competition", "ticket_taken")
 	case errors.Is(err, competition.ErrConflict):
@@ -278,7 +283,8 @@ func (h *CompetitionHandler) Update(c fiber.Ctx) error {
 	})
 }
 
-// reasonBody is the body of a cancellation and of a score's revocation.
+// reasonBody is the body of a cancellation, of a score's revocation and of an
+// Entrant's status change.
 type reasonBody struct {
 	Reason string `json:"reason" example:"Etkinlik ertelendi"`
 } //	@name	CompetitionReasonRequest
@@ -464,7 +470,7 @@ func (h *CompetitionHandler) Restore(c fiber.Ctx) error {
 // History is GET /v1/competitions/{id}/history.
 //
 //	@Summary		Yarışmanın geçmişini listele
-//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored. Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				listCompetitionHistory
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -537,6 +543,98 @@ func (h *CompetitionHandler) Entrants(c fiber.Ctx) error {
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		list, err := h.svc.Entrants(c.Context(), p, id)
 		return list, fiber.StatusOK, err
+	})
+}
+
+// WithdrawEntrant is POST
+// /v1/competitions/{id}/entrants/{entrantId}/withdraw.
+//
+//	@Summary		Yarışmacıyı çek
+//	@Description	Etkin bir yarışmacıyı yarışmadan çeker (withdrawn): sıralamada ve kişinin kendi yarışma listesinde görünmez, puan defteri durur, reinstate ile döner. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır. Kimse üyesi olduğu yarışmacının durumunu değiştiremez (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				withdrawCompetitionEntrant
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id			path		string						true	"Yarışma"	format(uuid)
+//	@Param			entrantId	path		string						true	"Yarışmacı"	format(uuid)
+//	@Param			body		body		CompetitionReasonRequest	true	"Çekilme nedeni"
+//	@Success		200		{object}	competition.Entrant
+//	@Failure		400		{object}	openapi.Problem	"id, entrantId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant)"
+//	@Failure		404		{object}	openapi.Problem	"Yarışma, etkinliği ya da yarışmacı yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmacının durumu izin vermiyor (entrant_status) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/competitions/{id}/entrants/{entrantId}/withdraw [post]
+func (h *CompetitionHandler) WithdrawEntrant(c fiber.Ctx) error {
+	return h.changeEntrant(c, h.svc.Withdraw)
+}
+
+// DisqualifyEntrant is POST
+// /v1/competitions/{id}/entrants/{entrantId}/disqualify.
+//
+//	@Summary		Yarışmacıyı diskalifiye et
+//	@Description	Etkin ya da çekilmiş bir yarışmacıyı diskalifiye eder (disqualified): sıralamada ve kişinin kendi yarışma listesinde görünmez, puan defteri durur, reinstate ile döner. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır. Kimse üyesi olduğu yarışmacının durumunu değiştiremez (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				disqualifyCompetitionEntrant
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id			path		string						true	"Yarışma"	format(uuid)
+//	@Param			entrantId	path		string						true	"Yarışmacı"	format(uuid)
+//	@Param			body		body		CompetitionReasonRequest	true	"Diskalifiye nedeni"
+//	@Success		200		{object}	competition.Entrant
+//	@Failure		400		{object}	openapi.Problem	"id, entrantId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant)"
+//	@Failure		404		{object}	openapi.Problem	"Yarışma, etkinliği ya da yarışmacı yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmacının durumu izin vermiyor (entrant_status) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/competitions/{id}/entrants/{entrantId}/disqualify [post]
+func (h *CompetitionHandler) DisqualifyEntrant(c fiber.Ctx) error {
+	return h.changeEntrant(c, h.svc.Disqualify)
+}
+
+// ReinstateEntrant is POST
+// /v1/competitions/{id}/entrants/{entrantId}/reinstate.
+//
+//	@Summary		Yarışmacıyı geri al
+//	@Description	Çekilmiş ya da diskalifiye edilmiş yarışmacıyı etkin yapar; puanlarıyla sıralamaya döner. Bu arada bileti iptal edilmişse 409 entrant_ticket_inactive. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır. Kimse üyesi olduğu yarışmacının durumunu değiştiremez (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				reinstateCompetitionEntrant
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id			path		string						true	"Yarışma"	format(uuid)
+//	@Param			entrantId	path		string						true	"Yarışmacı"	format(uuid)
+//	@Param			body		body		CompetitionReasonRequest	true	"Geri alma nedeni"
+//	@Success		200		{object}	competition.Entrant
+//	@Failure		400		{object}	openapi.Problem	"id, entrantId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant)"
+//	@Failure		404		{object}	openapi.Problem	"Yarışma, etkinliği ya da yarışmacı yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmacının durumu izin vermiyor (entrant_status), bileti etkin değil (entrant_ticket_inactive) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/competitions/{id}/entrants/{entrantId}/reinstate [post]
+func (h *CompetitionHandler) ReinstateEntrant(c fiber.Ctx) error {
+	return h.changeEntrant(c, h.svc.Reinstate)
+}
+
+// changeEntrant answers an Entrant's status change with the reason in the
+// body.
+func (h *CompetitionHandler) changeEntrant(c fiber.Ctx, change func(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (competition.Entrant, error)) error {
+	entrantID, ok := pathID(c, "entrantId")
+	if !ok {
+		return badID(c, "entrantId")
+	}
+	var body reasonBody
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		entrant, err := change(c.Context(), p, id, entrantID, body.Reason)
+		return entrant, fiber.StatusOK, err
 	})
 }
 
@@ -657,6 +755,50 @@ func (h *CompetitionHandler) RevokeEntry(c fiber.Ctx) error {
 	})
 }
 
+// restoreEntryBody is POST
+// /v1/competitions/{id}/entries/{entryId}/restore's body.
+type restoreEntryBody struct {
+	Reason string `json:"reason" validate:"required" example:"Yanlışlıkla geri çekildi"`
+	// ReplacesID is the live score the caller saw; left out when there is
+	// none.
+	ReplacesID *uuid.UUID `json:"replacesId"`
+} //	@name	CompetitionEntryRestoreRequest
+
+// RestoreEntry is POST /v1/competitions/{id}/entries/{entryId}/restore.
+//
+//	@Summary		Geri çekilen puanı geri getir
+//	@Description	Geri çekilmiş bir el ile puanı yeni bir satır olarak yeniden yazar; eski satır geri çekilmiş kalır, yenisi onu restoresId ile gösterir ve nedeni restoreReason'da tutar. Neden zorunlu (reason_required), en çok 1000 karakter. Yarışmacının canlı puanı varsa replacesId onu göstermeli: o satır aynı nedenle geri çekilir. replacesId yoksa ya da canlı puan o değilse hiçbir şey yazılmaz: 409 score_changed, current alanında canlı puan (yoksa null). Geri çekilmemiş satır 409 competition_conflict. Kimse üyesi olduğu katılımcının puanını geri getiremez (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				restoreCompetitionEntry
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string							true	"Yarışma"	format(uuid)
+//	@Param			entryId	path		string							true	"Geri çekilmiş defter satırı"	format(uuid)
+//	@Param			body	body		CompetitionEntryRestoreRequest	true	"Neden ve varsa değiştirilen canlı puan"
+//	@Success		201		{object}	CompetitionEntry
+//	@Failure		400		{object}	openapi.Problem	"id, entryId ya da gövde geçersiz, neden yok (reason_required), katılımcı etkin değil (unknown_entrant), satır el ile puan değil ya da neden çok uzun (competition_invalid; reason: stage_not_manual, reason_too_long)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi katılımcının üyesi (own_entrant)"
+//	@Failure		404		{object}	openapi.Problem	"Yarışma, etkinliği ya da satır yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Satır geri çekilmemiş (competition_conflict), canlı puan değişmiş (score_changed; current: canlı puan) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/competitions/{id}/entries/{entryId}/restore [post]
+func (h *CompetitionHandler) RestoreEntry(c fiber.Ctx) error {
+	entryID, ok := pathID(c, "entryId")
+	if !ok {
+		return badID(c, "entryId")
+	}
+	var body restoreEntryBody
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		entry, err := h.svc.RestoreEntry(c.Context(), p, id, entryID, body.ReplacesID, body.Reason)
+		return entry, fiber.StatusCreated, err
+	})
+}
+
 // Entries is GET /v1/competitions/{id}/entries.
 //
 //	@Summary		Puan defterini listele
@@ -760,6 +902,10 @@ type competitionEntryDoc struct {
 	RevokedBy    *uuid.UUID `json:"revokedBy,omitempty"`
 	RevokeReason string     `json:"revokeReason,omitempty"`
 	RevokedBasis string     `json:"revokedBasis,omitempty"`
+	// RestoresID is the revoked row whose score this one brings back,
+	// RestoreReason why.
+	RestoresID    *uuid.UUID `json:"restoresId,omitempty"`
+	RestoreReason string     `json:"restoreReason,omitempty"`
 } //	@name	CompetitionEntry
 
 // competitionLeaderboardDoc is competition.Leaderboard for the document.

@@ -729,6 +729,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE competitions SET archived_by = NULL WHERE archived_by = $1`,
 		`UPDATE competition_audit_events SET actor_id = NULL WHERE actor_id = $1`,
 		`UPDATE competition_entrants SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE competition_entrants SET status_changed_by = NULL WHERE status_changed_by = $1`,
 		`UPDATE competition_submissions SET recorded_by = NULL WHERE recorded_by = $1`,
 		`UPDATE competition_submissions SET revoked_by = NULL WHERE revoked_by = $1`,
 		`UPDATE competition_adjustments SET recorded_by = NULL WHERE recorded_by = $1`,

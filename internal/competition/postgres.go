@@ -32,7 +32,8 @@ const stageCols = `id, competition_id, position, name, strategy, config, config_
 	starts_at, ends_at, created_at, updated_at`
 
 const entryCols = `id, competition_id, stage_id, entrant_id, source, value, occurred_at, recorded_at,
-	recorded_by, COALESCE(actor_basis, ''), replaces_id, revoked_at, revoked_by, revoke_reason, COALESCE(revoked_basis, '')`
+	recorded_by, COALESCE(actor_basis, ''), replaces_id, revoked_at, revoked_by, revoke_reason, COALESCE(revoked_basis, ''),
+	restores_id, COALESCE(restore_reason, '')`
 
 func scanCompetition(row pgx.Row) (Competition, error) {
 	var c Competition
@@ -58,7 +59,8 @@ func scanEntry(row pgx.Row) (Entry, error) {
 	var value *int64
 	var reason *string
 	err := row.Scan(&e.ID, &e.CompetitionID, &e.StageID, &e.EntrantID, &e.Source, &value, &e.OccurredAt, &e.RecordedAt,
-		&e.RecordedBy, &e.Basis, &e.ReplacesID, &e.RevokedAt, &e.RevokedBy, &reason, &e.RevokedBasis)
+		&e.RecordedBy, &e.Basis, &e.ReplacesID, &e.RevokedAt, &e.RevokedBy, &reason, &e.RevokedBasis,
+		&e.RestoresID, &e.RestoreReason)
 	if value != nil {
 		p := scoring.Points(*value)
 		e.Points = &p
@@ -214,6 +216,38 @@ func lockCompetition(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Competition,
 	return c, err
 }
 
+// lockToWrite holds the Competition's row, shared, while a write within tx
+// adds to it, and checks that it still takes the write: its status is one of
+// in and, with entrantID, that Entrant is active. A change of the
+// Competition or of an Entrant locks the same row, so it either waits for
+// the write or is seen by it.
+func lockToWrite(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID, in []Status, entrantID *uuid.UUID) error {
+	var status Status
+	err := tx.QueryRow(ctx, `SELECT status FROM competitions WHERE id = $1 AND archived_at IS NULL FOR SHARE`,
+		competitionID).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !allowed(status, in) {
+		return ErrStatus
+	}
+	if entrantID == nil {
+		return nil
+	}
+	var active bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_entrants
+		WHERE id = $2 AND competition_id = $1 AND status = 'active')`, competitionID, *entrantID).Scan(&active); err != nil {
+		return err
+	}
+	if !active {
+		return ErrUnknownEntrant
+	}
+	return nil
+}
+
 func (s *PostgresStore) Update(ctx context.Context, c Competition, by audit.Actor) (Competition, error) {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		old, err := lockCompetition(ctx, tx, c.ID)
@@ -352,6 +386,9 @@ func (s *PostgresStore) Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketR
 func (s *PostgresStore) AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) ([]uuid.UUID, error) {
 	ids := make([]uuid.UUID, len(ticketIDs))
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockToWrite(ctx, tx, competitionID, entrantStatuses, nil); err != nil {
+			return err
+		}
 		batch := &pgx.Batch{}
 		for i, tid := range ticketIDs {
 			ids[i] = uuid.New()
@@ -370,9 +407,65 @@ func (s *PostgresStore) AddIndividuals(ctx context.Context, competitionID uuid.U
 	return ids, nil
 }
 
+func (s *PostgresStore) SetEntrantStatus(ctx context.Context, in EntrantStatusChange) error {
+	return writeErr(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		c, err := lockCompetition(ctx, tx, in.CompetitionID)
+		if err != nil {
+			return err
+		}
+		if c.ArchivedAt != nil {
+			return ErrNotFound
+		}
+		if !allowed(c.Status, scoreStatuses) {
+			return ErrStatus
+		}
+		var from string
+		err = tx.QueryRow(ctx, `SELECT status FROM competition_entrants WHERE id = $2 AND competition_id = $1 FOR NO KEY UPDATE`,
+			in.CompetitionID, in.EntrantID).Scan(&from)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(in.From, from) {
+			return ErrEntrantStatus
+		}
+		if in.To == EntrantActive {
+			// Its Ticket may have been cancelled while it was out; one being
+			// cancelled now holds the Ticket's row.
+			rows, err := tx.Query(ctx, `
+				SELECT t.status = 'active' FROM tickets t
+				JOIN competition_entrant_members m ON m.ticket_id = t.id
+				WHERE m.entrant_id = $1
+				ORDER BY t.id
+				FOR SHARE OF t`, in.EntrantID)
+			if err != nil {
+				return err
+			}
+			active, err := pgx.CollectRows(rows, pgx.RowTo[bool])
+			if err != nil {
+				return err
+			}
+			if slices.Contains(active, false) {
+				return ErrEntrantTicket
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE competition_entrants SET status = $2, status_reason = $3, status_changed_at = clock_timestamp(),
+				status_changed_by = $4, status_basis = NULLIF($5, ''), updated_at = clock_timestamp()
+			WHERE id = $1`, in.EntrantID, in.To, in.Reason, in.By.ID, in.By.Basis); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, in.CompetitionID, audit.EntrantStatus, in.By,
+			audit.Data{EntrantID: &in.EntrantID, From: from, To: in.To, Reason: in.Reason})
+	}))
+}
+
 func (s *PostgresStore) Entrants(ctx context.Context, competitionID uuid.UUID) ([]Entrant, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT e.id, e.competition_id, e.kind, e.team_name, e.status, e.status_reason, e.created_at,
+			e.status_changed_at, e.status_changed_by, COALESCE(e.status_basis, ''),
 			m.ticket_id, t.ticket_type, u.account_state, COALESCE(u.first_name, ''), COALESCE(u.last_name, ''),
 			t.guest_first_name, t.guest_last_name, t.owner_id
 		FROM competition_entrants e
@@ -394,6 +487,7 @@ func (s *PostgresStore) Entrants(ctx context.Context, competitionID uuid.UUID) (
 		var first, last string
 		var owner *uuid.UUID
 		if err := rows.Scan(&e.ID, &e.CompetitionID, &e.Kind, &e.TeamName, &e.Status, &e.StatusReason, &e.CreatedAt,
+			&e.StatusChangedAt, &e.StatusChangedBy, &e.StatusBasis,
 			&ticketID, &ticketType, &state, &first, &last, &guestFirst, &guestLast, &owner); err != nil {
 			return nil, err
 		}
@@ -501,6 +595,9 @@ func deref(s *string) string {
 func (s *PostgresStore) SetManualScore(ctx context.Context, in ManualScore) (Entry, error) {
 	var out Entry
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockToWrite(ctx, tx, in.CompetitionID, scoreStatuses, &in.EntrantID); err != nil {
+			return err
+		}
 		live, err := scanEntry(tx.QueryRow(ctx, `
 			SELECT `+entryCols+` FROM competition_submissions
 			WHERE stage_id = $1 AND entrant_id = $2 AND source = 'manual' AND revoked_at IS NULL
@@ -526,10 +623,11 @@ func (s *PostgresStore) SetManualScore(ctx context.Context, in ManualScore) (Ent
 			replaces = &live.ID
 		}
 		out, err = scanEntry(tx.QueryRow(ctx, `
-			INSERT INTO competition_submissions (id, competition_id, stage_id, entrant_id, source, value, recorded_by, replaces_id, actor_basis)
-			VALUES ($1, $2, $3, $4, 'manual', $5, $6, $7, NULLIF($8, ''))
+			INSERT INTO competition_submissions (id, competition_id, stage_id, entrant_id, source, value, recorded_by, replaces_id, actor_basis,
+				restores_id, restore_reason)
+			VALUES ($1, $2, $3, $4, 'manual', $5, $6, $7, NULLIF($8, ''), $9::uuid, CASE WHEN $9::uuid IS NULL THEN NULL ELSE $10 END)
 			RETURNING `+entryCols,
-			uuid.New(), in.CompetitionID, in.StageID, in.EntrantID, int64(in.Points), in.Actor, replaces, in.Basis))
+			uuid.New(), in.CompetitionID, in.StageID, in.EntrantID, int64(in.Points), in.Actor, replaces, in.Basis, in.RestoresID, in.Reason))
 		return err
 	})
 	if isLiveScoreRace(err) {
@@ -561,26 +659,34 @@ func (s *PostgresStore) scoreChanged(ctx context.Context, in ManualScore) error 
 }
 
 func (s *PostgresStore) Revoke(ctx context.Context, competitionID, entryID uuid.UUID, actor *uuid.UUID, basis, reason string) (Entry, error) {
-	e, err := scanEntry(s.pool.QueryRow(ctx, `
-		UPDATE competition_submissions SET revoked_at = now(), revoked_by = $3, revoke_reason = $4,
-			revoked_basis = NULLIF($5, '')
-		WHERE id = $2 AND competition_id = $1 AND revoked_at IS NULL
-		RETURNING `+entryCols, competitionID, entryID, actor, reason, basis))
-	if errors.Is(err, pgx.ErrNoRows) {
+	var out Entry
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockToWrite(ctx, tx, competitionID, scoreStatuses, nil); err != nil {
+			return err
+		}
+		var err error
+		out, err = scanEntry(tx.QueryRow(ctx, `
+			UPDATE competition_submissions SET revoked_at = now(), revoked_by = $3, revoke_reason = $4,
+				revoked_basis = NULLIF($5, '')
+			WHERE id = $2 AND competition_id = $1 AND revoked_at IS NULL
+			RETURNING `+entryCols, competitionID, entryID, actor, reason, basis))
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 		var exists bool
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_submissions WHERE id = $2 AND competition_id = $1)`,
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_submissions WHERE id = $2 AND competition_id = $1)`,
 			competitionID, entryID).Scan(&exists); err != nil {
-			return Entry{}, err
+			return err
 		}
 		if exists {
-			return Entry{}, ErrConflict
+			return ErrConflict
 		}
-		return Entry{}, ErrNotFound
-	}
+		return ErrNotFound
+	})
 	if err != nil {
 		return Entry{}, writeErr(err)
 	}
-	return e, nil
+	return out, nil
 }
 
 func (s *PostgresStore) Entries(ctx context.Context, competitionID uuid.UUID) ([]Entry, error) {

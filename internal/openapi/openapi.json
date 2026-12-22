@@ -484,6 +484,13 @@
                     "replacesId": {
                         "type": "string"
                     },
+                    "restoreReason": {
+                        "type": "string"
+                    },
+                    "restoresId": {
+                        "description": "RestoresID is the revoked row whose score this one brings back,\nRestoreReason why.",
+                        "type": "string"
+                    },
                     "revokeReason": {
                         "type": "string"
                     },
@@ -505,6 +512,22 @@
                         "type": "string"
                     }
                 },
+                "type": "object"
+            },
+            "CompetitionEntryRestoreRequest": {
+                "properties": {
+                    "reason": {
+                        "example": "Yanlışlıkla geri çekildi",
+                        "type": "string"
+                    },
+                    "replacesId": {
+                        "description": "ReplacesID is the live score the caller saw; left out when there is\nnone.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "reason"
+                ],
                 "type": "object"
             },
             "CompetitionLeaderboard": {
@@ -3584,6 +3607,10 @@
                         "description": "CompetitionID and EventID are the source of a copy (copied_from).",
                         "type": "string"
                     },
+                    "entrantId": {
+                        "description": "EntrantID is whose status changed (entrant_status).",
+                        "type": "string"
+                    },
                     "eventId": {
                         "type": "string"
                     },
@@ -3599,7 +3626,7 @@
                         "uniqueItems": false
                     },
                     "from": {
-                        "description": "From and To are the status before and after, Reason the\ncancellation's (status).",
+                        "description": "From and To are the status before and after (status,\nentrant_status), Reason the cancellation's or the Entrant change's.",
                         "example": "open",
                         "type": "string"
                     },
@@ -5127,7 +5154,18 @@
                     "status": {
                         "type": "string"
                     },
+                    "statusBasis": {
+                        "description": "StatusBasis is what the changer's right rested on, as an Entry's\nBasis.",
+                        "type": "string"
+                    },
+                    "statusChangedAt": {
+                        "type": "string"
+                    },
+                    "statusChangedBy": {
+                        "type": "string"
+                    },
                     "statusReason": {
+                        "description": "StatusReason, StatusChangedAt and StatusChangedBy are the last\nchange's; absent on an Entrant whose status never changed.",
                         "type": "string"
                     },
                     "teamName": {
@@ -18950,6 +18988,369 @@
                 ]
             }
         },
+        "/competitions/{id}/entrants/{entrantId}/disqualify": {
+            "post": {
+                "description": "Etkin ya da çekilmiş bir yarışmacıyı diskalifiye eder (disqualified): sıralamada ve kişinin kendi yarışma listesinde görünmez, puan defteri durur, reinstate ile döner. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır. Kimse üyesi olduğu yarışmacının durumunu değiştiremez (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "disqualifyCompetitionEntrant",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yarışmacı",
+                        "in": "path",
+                        "name": "entrantId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionReasonRequest",
+                                "description": "Diskalifiye nedeni"
+                            }
+                        }
+                    },
+                    "description": "Diskalifiye nedeni",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Entrant"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id, entrantId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma, etkinliği ya da yarışmacı yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmacının durumu izin vermiyor (entrant_status) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışmacıyı diskalifiye et",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/entrants/{entrantId}/reinstate": {
+            "post": {
+                "description": "Çekilmiş ya da diskalifiye edilmiş yarışmacıyı etkin yapar; puanlarıyla sıralamaya döner. Bu arada bileti iptal edilmişse 409 entrant_ticket_inactive. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır. Kimse üyesi olduğu yarışmacının durumunu değiştiremez (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "reinstateCompetitionEntrant",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yarışmacı",
+                        "in": "path",
+                        "name": "entrantId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionReasonRequest",
+                                "description": "Geri alma nedeni"
+                            }
+                        }
+                    },
+                    "description": "Geri alma nedeni",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Entrant"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id, entrantId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma, etkinliği ya da yarışmacı yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmacının durumu izin vermiyor (entrant_status), bileti etkin değil (entrant_ticket_inactive) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışmacıyı geri al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/entrants/{entrantId}/withdraw": {
+            "post": {
+                "description": "Etkin bir yarışmacıyı yarışmadan çeker (withdrawn): sıralamada ve kişinin kendi yarışma listesinde görünmez, puan defteri durur, reinstate ile döner. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır. Kimse üyesi olduğu yarışmacının durumunu değiştiremez (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "withdrawCompetitionEntrant",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yarışmacı",
+                        "in": "path",
+                        "name": "entrantId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionReasonRequest",
+                                "description": "Çekilme nedeni"
+                            }
+                        }
+                    },
+                    "description": "Çekilme nedeni",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Entrant"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id, entrantId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma, etkinliği ya da yarışmacı yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmacının durumu izin vermiyor (entrant_status) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışmacıyı çek",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
         "/competitions/{id}/entries": {
             "get": {
                 "description": "Yarışmanın defter satırları, geri çekilenler dahil, en eskisi önce: kim, hangi yetkiyle (basis), ne zaman yazdı ve geri çekti. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
@@ -19027,6 +19428,127 @@
                     }
                 ],
                 "summary": "Puan defterini listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/entries/{entryId}/restore": {
+            "post": {
+                "description": "Geri çekilmiş bir el ile puanı yeni bir satır olarak yeniden yazar; eski satır geri çekilmiş kalır, yenisi onu restoresId ile gösterir ve nedeni restoreReason'da tutar. Neden zorunlu (reason_required), en çok 1000 karakter. Yarışmacının canlı puanı varsa replacesId onu göstermeli: o satır aynı nedenle geri çekilir. replacesId yoksa ya da canlı puan o değilse hiçbir şey yazılmaz: 409 score_changed, current alanında canlı puan (yoksa null). Geri çekilmemiş satır 409 competition_conflict. Kimse üyesi olduğu katılımcının puanını geri getiremez (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "restoreCompetitionEntry",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Geri çekilmiş defter satırı",
+                        "in": "path",
+                        "name": "entryId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionEntryRestoreRequest",
+                                "description": "Neden ve varsa değiştirilen canlı puan"
+                            }
+                        }
+                    },
+                    "description": "Neden ve varsa değiştirilen canlı puan",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CompetitionEntry"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id, entryId ya da gövde geçersiz, neden yok (reason_required), katılımcı etkin değil (unknown_entrant), satır el ile puan değil ya da neden çok uzun (competition_invalid; reason: stage_not_manual, reason_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı yönetme yetkisi yok ya da kişi katılımcının üyesi (own_entrant)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma, etkinliği ya da satır yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Satır geri çekilmemiş (competition_conflict), canlı puan değişmiş (score_changed; current: canlı puan) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Geri çekilen puanı geri getir",
                 "tags": [
                     "Yarışmalar"
                 ]
@@ -19155,7 +19677,7 @@
         },
         "/competitions/{id}/history": {
             "get": {
-                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored. Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionHistory",
                 "parameters": [
                     {

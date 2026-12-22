@@ -2958,6 +2958,26 @@ $guard$)
 			WHERE tgrelid = to_regclass('public.competition_audit_events') AND NOT tgisinternal
 			  AND tgname IN ('competition_audit_events_append_only', 'competition_audit_events_require_active_actor')
 		  ) = 2`,
+	// Who changed a Competition Entrant's status, on what right and when,
+	// and the revoked score a ledger row brings back.
+	20261223120000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public'
+			  AND ((table_name = 'competition_entrants' AND column_name IN ('status_changed_by', 'status_changed_at', 'status_basis'))
+				OR (table_name = 'competition_submissions' AND column_name IN ('restores_id', 'restore_reason')))
+		  ) = 5
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE tgrelid = to_regclass('public.competition_entrants') AND NOT tgisinternal
+			  AND tgname = 'competition_entrants_require_active_status_changer'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_submissions')
+			  AND conname = 'competition_submissions_restore_has_reason'
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

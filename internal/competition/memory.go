@@ -226,8 +226,8 @@ func (s *MemoryStore) Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketRef
 func (s *MemoryStore) AddIndividuals(_ context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, _ *uuid.UUID) ([]uuid.UUID, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.competitions[competitionID]; !ok {
-		return nil, ErrNotFound
+	if err := s.takesWrite(competitionID, entrantStatuses); err != nil {
+		return nil, err
 	}
 	for _, e := range s.entrants[competitionID] {
 		for _, tid := range ticketIDs {
@@ -251,6 +251,53 @@ func (s *MemoryStore) AddIndividuals(_ context.Context, competitionID uuid.UUID,
 		out = append(out, e.ID)
 	}
 	return out, nil
+}
+
+// takesWrite is the database's check in the write's transaction; the caller
+// holds mu.
+func (s *MemoryStore) takesWrite(id uuid.UUID, in []Status) error {
+	c, ok := s.competitions[id]
+	if !ok || c.ArchivedAt != nil {
+		return ErrNotFound
+	}
+	if !allowed(c.Status, in) {
+		return ErrStatus
+	}
+	return nil
+}
+
+func (s *MemoryStore) SetEntrantStatus(ctx context.Context, in EntrantStatusChange) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.takesWrite(in.CompetitionID, scoreStatuses); err != nil {
+		return err
+	}
+	list := s.entrants[in.CompetitionID]
+	at := slices.IndexFunc(list, func(e memoryEntrant) bool { return e.ID == in.EntrantID })
+	if at < 0 {
+		return ErrNotFound
+	}
+	from := list[at].Status
+	if !slices.Contains(in.From, from) {
+		return ErrEntrantStatus
+	}
+	if in.To == EntrantActive {
+		for _, tid := range list[at].ticketIDs {
+			t, err := s.tickets.Get(ctx, tid)
+			if err != nil {
+				return err
+			}
+			if !t.Active() {
+				return ErrEntrantTicket
+			}
+		}
+	}
+	now := time.Now().UTC()
+	list[at].Status, list[at].StatusReason, list[at].StatusChangedAt = in.To, in.Reason, &now
+	list[at].StatusChangedBy, list[at].StatusBasis = in.By.ID, in.By.Basis
+	s.record(in.CompetitionID, audit.EntrantStatus, in.By,
+		audit.Data{EntrantID: &in.EntrantID, From: from, To: in.To, Reason: in.Reason})
+	return nil
 }
 
 func (s *MemoryStore) Entrants(ctx context.Context, competitionID uuid.UUID) ([]Entrant, error) {
@@ -403,6 +450,14 @@ func entrantName(e Entrant) string {
 func (s *MemoryStore) SetManualScore(_ context.Context, in ManualScore) (Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.takesWrite(in.CompetitionID, scoreStatuses); err != nil {
+		return Entry{}, err
+	}
+	if !slices.ContainsFunc(s.entrants[in.CompetitionID], func(e memoryEntrant) bool {
+		return e.ID == in.EntrantID && e.Status == EntrantActive
+	}) {
+		return Entry{}, ErrUnknownEntrant
+	}
 	rows := s.entries[in.CompetitionID]
 	live := -1
 	for i, row := range rows {
@@ -427,6 +482,9 @@ func (s *MemoryStore) SetManualScore(_ context.Context, in ManualScore) (Entry, 
 		Source: scoring.SourceManual, Points: &points, OccurredAt: now, RecordedAt: now,
 		RecordedBy: in.Actor, Basis: in.Basis, ReplacesID: replaces,
 	}
+	if in.RestoresID != nil {
+		entry.RestoresID, entry.RestoreReason = in.RestoresID, in.Reason
+	}
 	s.entries[in.CompetitionID] = append(rows, entry)
 	return entry, nil
 }
@@ -434,6 +492,9 @@ func (s *MemoryStore) SetManualScore(_ context.Context, in ManualScore) (Entry, 
 func (s *MemoryStore) Revoke(_ context.Context, competitionID, entryID uuid.UUID, actor *uuid.UUID, basis, reason string) (Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.takesWrite(competitionID, scoreStatuses); err != nil {
+		return Entry{}, err
+	}
 	rows := s.entries[competitionID]
 	for i, row := range rows {
 		if row.ID != entryID {
