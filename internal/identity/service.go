@@ -64,6 +64,9 @@ type Service interface {
 	// GroupProtected is whether the Group, or one above it, is a Protected
 	// group, read from Keycloak now.
 	GroupProtected(ctx context.Context, groupID string) (bool, error)
+	// CheckLeaderAdd is what a Leader who manages the Group would be refused
+	// with for adding userID, without a write, a denied row or their budget.
+	CheckLeaderAdd(ctx context.Context, groupID string, userID uuid.UUID) error
 	// PrincipalFor is a person's authority now, read from Keycloak instead
 	// of a token, for a decision made when they are not the caller
 	// (principal_for.go). Fail-closed: no active account is ErrForbidden, a

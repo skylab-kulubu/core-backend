@@ -111,11 +111,13 @@ type Invitation struct {
 	// Email is empty once the invitation is finished.
 	Email string
 	// InviterID is nil once the inviter's account is erased.
-	InviterID   *uuid.UUID
-	Status      Status
-	CreatedAt   time.Time
-	ExpiresAt   time.Time
-	FinishedAt  *time.Time
+	InviterID  *uuid.UUID
+	Status     Status
+	CreatedAt  time.Time
+	ExpiresAt  time.Time
+	FinishedAt *time.Time
+	// AcceptedBy is who joined, until their account is erased.
+	AcceptedBy  *uuid.UUID
 	ResendCount int
 	ResentAt    *time.Time
 	LastSentAt  *time.Time
