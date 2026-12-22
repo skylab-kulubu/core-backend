@@ -217,17 +217,21 @@ func TestCompetitionsDownRefusesWhileCompetitionsExist(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The lifecycle record came later and names competitions: it goes first.
+	if _, err := pool.Exec(ctx, readDown(t, competitionAuditDown)); err != nil {
+		t.Fatalf("down of the lifecycle record: %v", err)
+	}
 	if _, err := pool.Exec(ctx, string(down)); err != nil {
 		t.Fatalf("down on an empty module: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version = 20261012140000`); err != nil {
+	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version IN (20261012140000, 20261223100000)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
 	var n int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'competition%'`).Scan(&n); err != nil || n != 11 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'competition%'`).Scan(&n); err != nil || n != 13 {
 		t.Fatalf("triggers after up again = %d, %v", n, err)
 	}
 }

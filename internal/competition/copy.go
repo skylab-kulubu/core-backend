@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 )
 
 // CopyForEvent copies the source Event's current Competitions and their
@@ -15,7 +16,8 @@ import (
 // name, strategy, config and config version, its dates moved by shift.
 // Entrants and their members, submissions, adjustments, results, the
 // cancel reason and archived Competitions are not copied. by is who
-// copies: the copies' creator when they have an account row.
+// copies: the copies' creator when they have an account row, and the actor
+// of their lifecycle record's first row.
 func CopyForEvent(ctx context.Context, tx pgx.Tx, source, copy uuid.UUID, shift func(time.Time) time.Time, by *uuid.UUID) error {
 	rows, err := tx.Query(ctx, `
 		SELECT id, name, description, entrant_mode FROM competitions
@@ -38,6 +40,10 @@ func CopyForEvent(ctx context.Context, tx pgx.Tx, source, copy uuid.UUID, shift 
 			INSERT INTO competitions (id, event_id, name, description, entrant_mode, status, created_by)
 			VALUES ($1, $2, $3, $4, $5, 'draft', (SELECT id FROM users WHERE id = $6))`,
 			copiedID, copy, c.Name, c.Description, c.EntrantMode, by); err != nil {
+			return err
+		}
+		if err := audit.Record(ctx, tx, copiedID, audit.CopiedFrom, audit.Actor{ID: by},
+			audit.Data{CompetitionID: &c.ID, EventID: &source}); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `

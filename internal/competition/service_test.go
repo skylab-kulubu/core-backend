@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
@@ -551,7 +552,7 @@ func TestServiceScoreRefusals(t *testing.T) {
 	}
 	entrant := added[0].ID
 	foreignStage := other.Stages[0].ID
-	automatic, err := f.store.Create(ctx, competition.Competition{EventID: f.event.ID, Status: competition.StatusDraft}, competition.Stage{Strategy: "automatic"})
+	automatic, err := f.store.Create(ctx, competition.Competition{EventID: f.event.ID, Status: competition.StatusDraft}, competition.Stage{Strategy: "automatic"}, audit.Actor{})
 	if err != nil {
 		t.Fatal(err)
 	}

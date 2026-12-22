@@ -105,6 +105,7 @@ Competitions (`404`).
 | `POST /v1/competitions/{id}/open`, `/start`, `/close`, `/reopen` | | `200` |
 | `POST /v1/competitions/{id}/cancel` | `{reason}` | `200`; no reason: `400 reason_required` |
 | `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200` |
+| `GET /v1/competitions/{id}/history` | | `200` who changed the Competition, latest first. See **History** below |
 | `GET /v1/competitions/{id}/entrants` | | `200` |
 | `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. A bad `checkedIn` is `400` |
 | `POST /v1/competitions/{id}/entrants` | `{ticketIds: [..]}` (1–500) | `201` the new Entrants; all or none: a Ticket already in the Competition is `409 ticket_taken`, a Ticket of another Event `400` |
@@ -159,6 +160,38 @@ Other `400` codes of a score write: `invalid_points`, `missing_field`
 `unknown_entrant` (not an active Entrant of this Competition),
 `unknown_stage`.
 
+### History
+
+`GET /v1/competitions/{id}/history` is the Competition's lifecycle record:
+who created, edited, moved, archived or copied it, when, and on what right.
+Whoever reads the Competition reads it; an archived one is `404`, as on every
+read. Scores are not in it: `GET …/entries` is their record.
+
+`[{id, kind, at, actorId?, actorName, basis?, data}]`, latest first:
+
+| `kind` | When | `data` |
+|---|---|---|
+| `created` | the Competition was created | `{}` |
+| `copied_from` | it came with its Event's copy (in place of `created`) | `competitionId`, `eventId`: the source |
+| `updated` | `PATCH` changed something | `fields`: the names of the changed fields, never their values |
+| `status` | the status changed | `from`, `to`; `reason` of a cancellation; `withEvent: true` when the Event's cancellation, or its undoing, changed it |
+| `archived`, `restored` | | `{}` |
+
+- `actorName` is the person's name now, `Silinmiş kullanıcı` (without
+  `actorId`) once their account is being deleted or erased. `basis` is as in
+  the ledger; a change that came with the Event's has none, since its right
+  was the Event's.
+- The row is written in the transaction of the change: a change whose row
+  cannot be written does not happen. What changes nothing (a `PATCH` with the
+  same values, archiving twice) leaves no row.
+- The record starts with the release that added it; earlier changes are not
+  in it.
+- The database takes the kinds publication, staff and Series will write
+  (`published`, `staff_granted`, `staff_revoked`, `series_attached`,
+  `series_detached`, `name_hidden`) already. Code that changes a Competition
+  calls `audit.Record` (`internal/competition/audit`) in its transaction. A
+  client shows a kind it does not know without its detail.
+
 ## Storage
 
 Migration `20261012140000_competitions` adds `competitions`,
@@ -184,3 +217,8 @@ Migration `20261031120000_competition_actor_basis` adds
 `privileged`, `leader`, `member_setting`, `staff`; `NULL` on older rows) and
 lets the append-only rule write `revoked_basis` with the revocation, once.
 Its down migration takes them off and puts the rule back.
+
+Migration `20261223100000_competition_audit` adds `competition_audit_events`
+(**History**). Its rows are only added; erasing the actor's account clears
+`actor_id`, the row and its `actor_basis` stay. They are kept as long as the
+Competition. The down migration refuses while a row exists.
