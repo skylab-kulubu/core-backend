@@ -778,7 +778,7 @@ func (s *service) SetVideoPoster(ctx context.Context, p authz.Principal, id, vid
 		return s.detail(ctx, updated, err)
 	}
 	if *posterID == uuid.Nil {
-		return Event{}, ErrInvalid
+		return Event{}, fieldRequired("posterId")
 	}
 	for range posterAttempts {
 		listed, err := s.withLists(ctx, existing)

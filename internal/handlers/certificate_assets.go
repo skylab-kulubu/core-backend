@@ -73,8 +73,8 @@ func (h *CertificateHandler) AssetPreview(c fiber.Ctx) error {
 	}
 	maxPx := certificate.DefaultAssetPreviewPx
 	if raw := strings.TrimSpace(c.Query("max")); raw != "" {
-		if maxPx, err = strconv.Atoi(raw); err != nil {
-			return certError(c, certificate.ErrInvalid)
+		if maxPx, err = strconv.Atoi(raw); err != nil || maxPx < certificate.MinAssetPreviewPx || maxPx > certificate.MaxAssetPreviewPx {
+			return badQuery(c, "max")
 		}
 	}
 	preview, err := h.svc.AssetPreview(c.Context(), p, id, maxPx)
@@ -158,11 +158,12 @@ func (h *CertificateHandler) ConvertAssetText(c fiber.Ctx) error {
 		return certError(c, err)
 	}
 	if bodyLen(c) > maxTextConversionBody {
-		return problem(c, fiber.StatusRequestEntityTooLarge, "Request Entity Too Large")
+		return problemWithFields(c, fiber.StatusRequestEntityTooLarge, "Request Entity Too Large", "Request Entity Too Large",
+			"body_too_large", fiber.Map{"max": maxTextConversionBody})
 	}
 	var req certificate.TextConversionRequest
 	if err := json.Unmarshal(c.Body(), &req); err != nil {
-		return certError(c, certificate.ErrInvalid)
+		return badBody(c)
 	}
 	conversion, err := h.svc.ConvertAssetText(c.Context(), p, id, req)
 	if err != nil {

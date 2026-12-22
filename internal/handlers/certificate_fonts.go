@@ -83,7 +83,7 @@ func (h *CertificateHandler) CreateFont(c fiber.Ctx) error {
 	}
 	var input certificate.FontInput
 	if err := c.Bind().Body(&input); err != nil {
-		return certError(c, certificate.ErrInvalid)
+		return badBody(c)
 	}
 	font, err := h.svc.CreateFont(c.Context(), p, input)
 	if err != nil {

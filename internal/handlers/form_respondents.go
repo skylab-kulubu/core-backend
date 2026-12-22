@@ -265,7 +265,7 @@ func (h *FormRespondentHandler) Job(c fiber.Ctx) error {
 	}
 	jobID, err := uuid.Parse(c.Params("jobId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "jobId")
 	}
 	job, err := h.respondents.Job(c.Context(), p, eventID, jobID)
 	if err != nil {

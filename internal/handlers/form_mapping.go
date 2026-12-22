@@ -198,7 +198,7 @@ func (h *FormMappingHandler) Put(c fiber.Ctx) error {
 	}
 	var body mappingJSON
 	if err := json.Unmarshal(c.Body(), &body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	saved, created, err := h.mappings.Put(c.Context(), p, formsfeed.Mapping{
 		EventID: eventID, FormID: formID,
