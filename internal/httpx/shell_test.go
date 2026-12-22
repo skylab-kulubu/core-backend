@@ -138,12 +138,12 @@ func TestShellAnswerBytes(t *testing.T) {
 	const integrity = "sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC"
 	dir := t.TempDir()
 	pinned := filepath.Join(dir, "modules.json")
-	if err := os.WriteFile(pinned, []byte(`{"modules":[{"id":"notify","version":"1.4.0","entry":"/_mf/notify/1.4.0/remoteEntry.js","integrity":"`+integrity+`"}]}`), 0o600); err != nil {
+	if err := os.WriteFile(pinned, []byte(`{"modules":[{"id":"notify","version":"sha-1b2c3d4","entry":"/_mf/notify/sha-1b2c3d4/remoteEntry.js","integrity":"`+integrity+`"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	const (
 		notify  = `{"id":"notify","name":"Notify","description":"E-posta ve bildirim gönderimi","icon":"send","url":"https://notify.yildizskylab.com"`
-		module  = `,"module":{"prefix":"/notify","contract":1,"version":"1.4.0","entry":"/_mf/notify/1.4.0/remoteEntry.js","integrity":"` + integrity + `"}`
+		module  = `,"module":{"prefix":"/notify","contract":1,"version":"sha-1b2c3d4","entry":"/_mf/notify/sha-1b2c3d4/remoteEntry.js","integrity":"` + integrity + `"}`
 		account = `{"id":"account","name":"Hesap merkezi","description":"Profil, giriş ve güvenlik","icon":"circle-user","url":"https://my.yildizskylab.com"}`
 		before  = `{"apps":[` + notify + `},` + account + `],"profilePicture":null}`
 		nobody  = `{"apps":[` + account + `],"profilePicture":null}`

@@ -83,20 +83,20 @@ func TestModuleNeedsTheRuleAndAPin(t *testing.T) {
 	notifier := kc.person(map[string][]string{"skynotify": {"skynotify:access"}, "skymail": {"skymail:use"}})
 	other := kc.person(map[string][]string{"skynotify": {"skynotify:templates:read"}})
 	catalogue := modulesCatalogue(t)
-	want := Module{Prefix: "/notify", Contract: 1, Version: "1.4.0", Entry: "/_mf/notify/1.4.0/remoteEntry.js", Integrity: goodIntegrity}
+	want := Module{Prefix: "/notify", Contract: 1, Version: "sha-1b2c3d4", Entry: "/_mf/notify/sha-1b2c3d4/remoteEntry.js", Integrity: goodIntegrity}
 	for name, tc := range map[string]struct {
 		person uuid.UUID
 		file   string
 		apps   string
 		module *Module
 	}{
-		"rule, pinned":        {notifier, pinFile(pinRow("notify", "1.4.0")), "notify,mail,guide", &want},
+		"rule, pinned":        {notifier, pinFile(pinRow("notify", "sha-1b2c3d4")), "notify,mail,guide", &want},
 		"rule, not pinned":    {notifier, pinFile(), "notify,mail,guide", nil},
 		"rule, broken file":   {notifier, `{"modules":[`, "notify,mail,guide", nil},
-		"rule, pinned twice":  {notifier, pinFile(pinRow("notify", "1.4.0"), pinRow("notify", "1.5.0")), "notify,mail,guide", nil},
-		"no rule, pinned":     {other, pinFile(pinRow("notify", "1.4.0")), "guide", nil},
+		"rule, pinned twice":  {notifier, pinFile(pinRow("notify", "sha-1b2c3d4"), pinRow("notify", "sha-2c3d4e5")), "notify,mail,guide", nil},
+		"no rule, pinned":     {other, pinFile(pinRow("notify", "sha-1b2c3d4")), "guide", nil},
 		"no rule, not pinned": {other, pinFile(), "guide", nil},
-		"unknown person":      {uuid.New(), pinFile(pinRow("notify", "1.4.0")), "guide", nil},
+		"unknown person":      {uuid.New(), pinFile(pinRow("notify", "sha-1b2c3d4")), "guide", nil},
 	} {
 		path := filepath.Join(t.TempDir(), "modules.json")
 		replaceFile(t, path, tc.file)
@@ -114,7 +114,7 @@ func TestModuleNeedsTheRuleAndAPin(t *testing.T) {
 				t.Errorf("%s: module %+v, want %+v", name, m, tc.module)
 			}
 			raw, _ := json.Marshal(got)
-			if tc.module == nil && (strings.Contains(string(raw), "module") || strings.Contains(string(raw), "_mf") || strings.Contains(string(raw), "1.4.0")) {
+			if tc.module == nil && (strings.Contains(string(raw), "module") || strings.Contains(string(raw), "_mf") || strings.Contains(string(raw), "sha-1b2c3d4")) {
 				t.Errorf("%s: the answer tells of the module: %s", name, raw)
 			}
 		}
@@ -126,7 +126,7 @@ func TestModuleNeedsTheRuleAndAPin(t *testing.T) {
 func TestModuleWhenTheRuleCannotBeRead(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "modules.json")
-	replaceFile(t, path, pinFile(pinRow("notify", "1.4.0"), pinRow("guide", "2.0.0-rc.1")))
+	replaceFile(t, path, pinFile(pinRow("notify", "sha-1b2c3d4"), pinRow("guide", "sha-9f8e7d6")))
 	catalogue := modulesCatalogue(t)
 	pins := newModulePins(path, catalogue, Production, log.New(&bytes.Buffer{}, "", 0), time.Now)
 	kc := newFakeKeycloak()
@@ -139,7 +139,7 @@ func TestModuleWhenTheRuleCannotBeRead(t *testing.T) {
 	late := newFakeKeycloak()
 	late.delay = time.Second
 	got, _, err = New(catalogue, Production, late, nil, Options{Modules: pins, Timeout: 50 * time.Millisecond}).For(context.Background(), id)
-	if err == nil || ids(got) != "guide" || moduleOf(got, "guide") == nil || moduleOf(got, "guide").Version != "2.0.0-rc.1" {
+	if err == nil || ids(got) != "guide" || moduleOf(got, "guide") == nil || moduleOf(got, "guide").Version != "sha-9f8e7d6" {
 		t.Errorf("late: %+v %v", got, err)
 	}
 }
@@ -181,37 +181,41 @@ func TestAnswerWithoutPinsIsUnchanged(t *testing.T) {
 func TestParseModulePinsRefuses(t *testing.T) {
 	t.Parallel()
 	specs := map[string]ModuleSpec{"notify": {Prefix: "/notify", Contract: 1}, "guide": {Prefix: "/rehber", Contract: 1}}
-	good := pinRow("notify", "1.4.0")
-	guide := pinRow("guide", "0.1.0")
-	entry := `"/_mf/notify/1.4.0/remoteEntry.js"`
+	good := pinRow("notify", "sha-1b2c3d4")
+	guide := pinRow("guide", "sha-9f8e7d6")
+	entry := `"/_mf/notify/sha-1b2c3d4/remoteEntry.js"`
 	withEntry := func(e string) string { return strings.Replace(good, entry, `"`+e+`"`, 1) }
 	withIntegrity := func(i string) string { return strings.Replace(good, goodIntegrity, i, 1) }
 	for name, tc := range map[string]struct{ row, problem string }{
-		"scheme and host":     {withEntry("https://evil.example/_mf/notify/1.4.0/remoteEntry.js"), "entry"},
-		"host alone":          {withEntry("//evil.example/_mf/notify/1.4.0/remoteEntry.js"), "entry"},
-		"backslash host":      {withEntry(`/\\evil.example/_mf/notify/1.4.0/remoteEntry.js`), "entry"},
-		"dot segments":        {withEntry("/_mf/notify/1.4.0/../../../remoteEntry.js"), "entry"},
-		"escaped dots":        {withEntry("/_mf/notify/1.4.0/%2e%2e/remoteEntry.js"), "entry"},
-		"escaped slash":       {withEntry("/_mf/notify%2f1.4.0/remoteEntry.js"), "entry"},
-		"twice escaped":       {withEntry("/_mf/notify/1.4.0/%252e%252e/remoteEntry.js"), "entry"},
-		"line break":          {withEntry(`/_mf/notify/1.4.0/remoteEntry.js\n`), "entry"},
-		"leading space":       {withEntry(" /_mf/notify/1.4.0/remoteEntry.js"), "entry"},
-		"no leading slash":    {withEntry("_mf/notify/1.4.0/remoteEntry.js"), "entry"},
-		"double slash":        {withEntry("/_mf//notify/1.4.0/remoteEntry.js"), "entry"},
-		"query":               {withEntry("/_mf/notify/1.4.0/remoteEntry.js?x=1"), "entry"},
-		"fragment":            {withEntry("/_mf/notify/1.4.0/remoteEntry.js#x"), "entry"},
-		"other file":          {withEntry("/_mf/notify/1.4.0/other.js"), "entry"},
-		"other version":       {withEntry("/_mf/notify/1.3.0/remoteEntry.js"), "entry"},
-		"other module":        {withEntry("/_mf/guide/1.4.0/remoteEntry.js"), "entry"},
-		"no entry":            {`{"id":"notify","version":"1.4.0","integrity":"` + goodIntegrity + `"}`, "entry"},
+		"scheme and host":     {withEntry("https://evil.example/_mf/notify/sha-1b2c3d4/remoteEntry.js"), "entry"},
+		"host alone":          {withEntry("//evil.example/_mf/notify/sha-1b2c3d4/remoteEntry.js"), "entry"},
+		"backslash host":      {withEntry(`/\\evil.example/_mf/notify/sha-1b2c3d4/remoteEntry.js`), "entry"},
+		"dot segments":        {withEntry("/_mf/notify/sha-1b2c3d4/../../../remoteEntry.js"), "entry"},
+		"escaped dots":        {withEntry("/_mf/notify/sha-1b2c3d4/%2e%2e/remoteEntry.js"), "entry"},
+		"escaped slash":       {withEntry("/_mf/notify%2fsha-1b2c3d4/remoteEntry.js"), "entry"},
+		"twice escaped":       {withEntry("/_mf/notify/sha-1b2c3d4/%252e%252e/remoteEntry.js"), "entry"},
+		"line break":          {withEntry(`/_mf/notify/sha-1b2c3d4/remoteEntry.js\n`), "entry"},
+		"leading space":       {withEntry(" /_mf/notify/sha-1b2c3d4/remoteEntry.js"), "entry"},
+		"no leading slash":    {withEntry("_mf/notify/sha-1b2c3d4/remoteEntry.js"), "entry"},
+		"double slash":        {withEntry("/_mf//notify/sha-1b2c3d4/remoteEntry.js"), "entry"},
+		"query":               {withEntry("/_mf/notify/sha-1b2c3d4/remoteEntry.js?x=1"), "entry"},
+		"fragment":            {withEntry("/_mf/notify/sha-1b2c3d4/remoteEntry.js#x"), "entry"},
+		"other file":          {withEntry("/_mf/notify/sha-1b2c3d4/other.js"), "entry"},
+		"other version":       {withEntry("/_mf/notify/sha-0a1b2c3/remoteEntry.js"), "entry"},
+		"other module":        {withEntry("/_mf/guide/sha-1b2c3d4/remoteEntry.js"), "entry"},
+		"no entry":            {`{"id":"notify","version":"sha-1b2c3d4","integrity":"` + goodIntegrity + `"}`, "entry"},
 		"version is dots":     {pinRow("notify", ".."), "version"},
-		"version has a path":  {pinRow("notify", "1.4.0/../1.3.0"), "version"},
-		"version ends dotted": {pinRow("notify", "1.4.0-.."), "version"},
+		"version has a path":  {pinRow("notify", "sha-1b2c3d4/../sha-0a1b2c3"), "version"},
+		"version is a tag":    {pinRow("notify", "1.4.0"), "version"},
 		"version has a v":     {pinRow("notify", "v1.4.0"), "version"},
-		"version has a build": {pinRow("notify", "1.4.0+7"), "version"},
 		"version is latest":   {pinRow("notify", "latest"), "version"},
-		"version breaks line": {pinRow("notify", `1.4.0\n`), "version"},
-		"version is long":     {pinRow("notify", "1.4.0-"+strings.Repeat("a", 60)), "version"},
+		"version, no sha-":    {pinRow("notify", "1b2c3d4"), "version"},
+		"version, upper case": {pinRow("notify", "sha-1B2C3D4"), "version"},
+		"version, not hex":    {pinRow("notify", "sha-1b2c3dg"), "version"},
+		"version, 6 digits":   {pinRow("notify", "sha-1b2c3d"), "version"},
+		"version, 8 digits":   {pinRow("notify", "sha-1b2c3d4e"), "version"},
+		"version, whole sha":  {pinRow("notify", "sha-"+strings.Repeat("1b2c3d4e", 5)), "version"},
+		"version breaks line": {pinRow("notify", `sha-1b2c3d4\n`), "version"},
 		"no version":          {`{"id":"notify","entry":"/_mf/notify//remoteEntry.js","integrity":"` + goodIntegrity + `"}`, "version"},
 		"sha256":              {withIntegrity("sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="), "integrity"},
 		"sha384 of 32 bytes":  {withIntegrity("sha384-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="), "integrity"},
@@ -222,15 +226,16 @@ func TestParseModulePinsRefuses(t *testing.T) {
 		"sha384 base64url":    {withIntegrity(strings.NewReplacer("+", "-", "/", "_").Replace(goodIntegrity)), "integrity"},
 		"two values":          {withIntegrity(goodIntegrity + " " + goodIntegrity), "integrity"},
 		"upper case name":     {withIntegrity(strings.Replace(goodIntegrity, "sha384", "SHA384", 1)), "integrity"},
-		"no integrity":        {`{"id":"notify","version":"1.4.0","entry":` + entry + `}`, "integrity"},
-		"app without module":  {pinRow("mail", "1.4.0"), "id"},
+		"no integrity":        {`{"id":"notify","version":"sha-1b2c3d4","entry":` + entry + `}`, "integrity"},
+		"empty integrity":     {withIntegrity(""), "integrity"},
+		"app without module":  {pinRow("mail", "sha-1b2c3d4"), "id"},
 		"unknown member":      {strings.Replace(good, `{`, `{"prefix":"/x",`, 1), "not an id"},
 		"not an object":       {`"notify"`, "not an id"},
 		"null":                {`null`, "id"},
 		"wrong type":          {`{"id":1}`, "not an id"},
 	} {
 		modules, problems := parseModulePins([]byte(pinFile(tc.row, guide)), specs)
-		if len(modules) != 1 || modules["guide"].Version != "0.1.0" {
+		if len(modules) != 1 || modules["guide"].Version != "sha-9f8e7d6" {
 			t.Errorf("%s: %+v, want the other module alone", name, modules)
 		}
 		if len(problems) != 1 || !strings.HasPrefix(problems[0], "module 1: "+tc.problem) {
@@ -257,16 +262,14 @@ func TestParseModulePinsRefuses(t *testing.T) {
 		}
 	}
 	// An id pinned twice pins neither, whichever row is good.
-	for _, second := range []string{good, pinRow("notify", "1.5.0"), withIntegrity("x")} {
+	for _, second := range []string{good, pinRow("notify", "sha-2c3d4e5"), withIntegrity("x")} {
 		modules, problems := parseModulePins([]byte(pinFile(good, guide, second)), specs)
 		if len(modules) != 1 || modules["guide"].Version == "" || len(problems) != 2 {
 			t.Errorf("twice: %+v %q", modules, problems)
 		}
 	}
-	for _, version := range []string{"0.0.0", "1.4.0-rc.1", "0.0.0-sha.0a1b2c3"} {
-		if modules, problems := parseModulePins([]byte(`{"_comment":"x","modules":[`+pinRow("notify", version)+`]}`), specs); len(problems) != 0 || modules["notify"].Version != version {
-			t.Errorf("%s: %+v %q", version, modules, problems)
-		}
+	if modules, problems := parseModulePins([]byte(`{"_comment":"x","modules":[`+good+`]}`), specs); len(problems) != 0 || modules["notify"].Version != "sha-1b2c3d4" {
+		t.Errorf("with a comment: %+v %q", modules, problems)
 	}
 }
 
@@ -274,7 +277,7 @@ func TestParseModulePinsRefuses(t *testing.T) {
 func TestModuleIsTheDeployments(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "modules.json")
-	replaceFile(t, path, pinFile(pinRow("ledger", "1.0.0"), pinRow("notify", "1.4.0")))
+	replaceFile(t, path, pinFile(pinRow("ledger", "sha-9f8e7d6"), pinRow("notify", "sha-1b2c3d4")))
 	for env, want := range map[Environment]int{Production: 2, Sandbox: 1} {
 		pins := newModulePins(path, modulesCatalogue(t), env, log.New(&bytes.Buffer{}, "", 0), time.Now)
 		if got := pins.current(); len(got) != want || got["notify"].Version == "" {
@@ -294,7 +297,7 @@ func TestModulesFollowTheFile(t *testing.T) {
 	catalogue := modulesCatalogue(t)
 	clock := newTestClock()
 	path := filepath.Join(t.TempDir(), "modules.json")
-	replaceFile(t, path, pinFile(pinRow("notify", "1.4.0")))
+	replaceFile(t, path, pinFile(pinRow("notify", "sha-1b2c3d4")))
 	var logs bytes.Buffer
 	pins := newModulePins(path, catalogue, Production, log.New(&logs, "", 0), clock.Now)
 	// The person's answer is kept throughout: only the pins change.
@@ -319,20 +322,20 @@ func TestModulesFollowTheFile(t *testing.T) {
 			t.Errorf("%s: %d log lines, want %d: %s", step, n, lines, logs.String())
 		}
 	}
-	expect("start", "1.4.0", 1)
-	replaceFile(t, path, pinFile(pinRow("notify", "1.5.0")))
+	expect("start", "sha-1b2c3d4", 1)
+	replaceFile(t, path, pinFile(pinRow("notify", "sha-2c3d4e5")))
 	clock.advance(ModulesRereadAfter - time.Second)
-	expect("within ten seconds", "1.4.0", 1)
+	expect("within ten seconds", "sha-1b2c3d4", 1)
 	clock.advance(time.Second)
-	expect("renamed over", "1.5.0", 2)
+	expect("renamed over", "sha-2c3d4e5", 2)
 	clock.advance(ModulesRereadAfter)
-	expect("unchanged", "1.5.0", 2)
-	if err := os.WriteFile(path, []byte(pinFile(pinRow("notify", "1.6.0"))), 0o600); err != nil {
+	expect("unchanged", "sha-2c3d4e5", 2)
+	if err := os.WriteFile(path, []byte(pinFile(pinRow("notify", "sha-3d4e5f6"))), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	clock.advance(ModulesRereadAfter)
-	expect("rewritten in place", "1.6.0", 3)
-	replaceFile(t, path, strings.Replace(pinFile(pinRow("notify", "1.7.0")), "sha384-", "sha384-SECRET", 1))
+	expect("rewritten in place", "sha-3d4e5f6", 3)
+	replaceFile(t, path, strings.Replace(pinFile(pinRow("notify", "sha-4e5f607")), "sha384-", "sha384-SECRET", 1))
 	for range 3 {
 		clock.advance(ModulesRereadAfter)
 		expect("broken", "", 4)
@@ -344,13 +347,13 @@ func TestModulesFollowTheFile(t *testing.T) {
 		clock.advance(ModulesRereadAfter)
 		expect("removed", "", 5)
 	}
-	replaceFile(t, path, pinFile(pinRow("notify", "1.6.0")))
+	replaceFile(t, path, pinFile(pinRow("notify", "sha-3d4e5f6")))
 	clock.advance(ModulesRereadAfter)
-	expect("restored", "1.6.0", 6)
+	expect("restored", "sha-3d4e5f6", 6)
 	if n := strings.Count(logs.String(), "WARN: panel modules: 0 pinned"); n != 2 {
 		t.Errorf("%d warnings, want 2: %s", n, logs.String())
 	}
-	for _, held := range []string{"SECRET", "1.7.0", "_mf/notify", "sha384-"} {
+	for _, held := range []string{"SECRET", "sha-4e5f607", "_mf/notify", "sha384-"} {
 		if strings.Contains(logs.String(), held) {
 			t.Errorf("the log quotes the file (%s): %s", held, logs.String())
 		}
@@ -366,7 +369,7 @@ func TestModulesAreSafeTogether(t *testing.T) {
 	catalogue := modulesCatalogue(t)
 	clock := newTestClock()
 	path := filepath.Join(t.TempDir(), "modules.json")
-	replaceFile(t, path, pinFile(pinRow("guide", "1.0.0")))
+	replaceFile(t, path, pinFile(pinRow("guide", "sha-9f8e7d6")))
 	l := New(catalogue, Production, nil, nil, Options{Modules: newModulePins(path, catalogue, Production, log.New(&bytes.Buffer{}, "", 0), clock.Now)})
 	var wg sync.WaitGroup
 	for range 8 {
@@ -376,7 +379,7 @@ func TestModulesAreSafeTogether(t *testing.T) {
 			for range 20 {
 				clock.advance(ModulesRereadAfter)
 				got, _, _ := l.For(context.Background(), uuid.New())
-				if m := moduleOf(got, "guide"); m == nil || m.Version != "1.0.0" {
+				if m := moduleOf(got, "guide"); m == nil || m.Version != "sha-9f8e7d6" {
 					t.Errorf("%+v", got)
 				}
 			}

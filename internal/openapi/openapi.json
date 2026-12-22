@@ -2912,7 +2912,7 @@
                     },
                     "entry": {
                         "description": "Entry is the module's entry file, a path on the panel's own origin.",
-                        "example": "/_mf/notify/1.4.0/remoteEntry.js",
+                        "example": "/_mf/notify/sha-1b2c3d4/remoteEntry.js",
                         "type": "string"
                     },
                     "integrity": {
@@ -2926,8 +2926,8 @@
                         "type": "string"
                     },
                     "version": {
-                        "description": "Version is the module's version on this deployment.",
-                        "example": "1.4.0",
+                        "description": "Version is the build of the module this deployment loads.",
+                        "example": "sha-1b2c3d4",
                         "type": "string"
                     }
                 },

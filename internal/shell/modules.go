@@ -48,24 +48,20 @@ type Module struct {
 	// Contract is the major version of the panel's module contract the
 	// module is written for.
 	Contract int `json:"contract" validate:"required" example:"1"`
-	// Version is the module's version on this deployment.
-	Version string `json:"version" validate:"required" example:"1.4.0"`
+	// Version is the build of the module this deployment loads.
+	Version string `json:"version" validate:"required" example:"sha-1b2c3d4"`
 	// Entry is the module's entry file, a path on the panel's own origin.
-	Entry string `json:"entry" validate:"required" example:"/_mf/notify/1.4.0/remoteEntry.js"`
+	Entry string `json:"entry" validate:"required" example:"/_mf/notify/sha-1b2c3d4/remoteEntry.js"`
 	// Integrity is the entry file's Subresource Integrity value.
 	Integrity string `json:"integrity" validate:"required" example:"sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC"`
 } //	@name	ShellAppModule
 
 var (
 	modulePrefixPattern = regexp.MustCompile(`^/[a-z][a-z0-9-]{0,39}$`)
-	// moduleVersionPattern is SemVer without a leading v and without build
-	// metadata: nothing in it needs escaping in a path, and no part of it
-	// can be "..".
-	moduleVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+	// moduleVersionPattern is the build id of the module's main build, the
+	// same as its image tag. A release tag given later changes neither.
+	moduleVersionPattern = regexp.MustCompile(`^sha-[0-9a-f]{7}$`)
 )
-
-// maxModuleVersion bounds a version's length.
-const maxModuleVersion = 64
 
 // reservedPrefixes are the first path segments the admin panel serves itself
 // (core-frontend src/app, public and next.config.ts): a module there would
@@ -103,8 +99,8 @@ type modulePin struct {
 // another origin, "..", an escape, a query or another file never passes.
 func (p modulePin) check() error {
 	switch {
-	case len(p.Version) > maxModuleVersion || !moduleVersionPattern.MatchString(p.Version):
-		return errors.New("version is not a SemVer version")
+	case !moduleVersionPattern.MatchString(p.Version):
+		return errors.New("version is not sha- and 7 lowercase hex digits")
 	case p.Entry != "/_mf/"+p.ID+"/"+p.Version+"/remoteEntry.js":
 		return errors.New("entry is not /_mf/<id>/<version>/remoteEntry.js")
 	case !isSHA384(p.Integrity):

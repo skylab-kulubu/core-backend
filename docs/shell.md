@@ -41,8 +41,8 @@ The admin panel can load a product's admin pages at run time, as a module the pr
  "module": {
    "prefix": "/notify",
    "contract": 1,
-   "version": "1.4.0",
-   "entry": "/_mf/notify/1.4.0/remoteEntry.js",
+   "version": "sha-1b2c3d4",
+   "entry": "/_mf/notify/sha-1b2c3d4/remoteEntry.js",
    "integrity": "sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC"
  }}
 ```
@@ -51,14 +51,14 @@ The admin panel can load a product's admin pages at run time, as a module the pr
 
 It has two halves:
 
-**In the catalogue** (`config/shell-apps.json`, reviewed with core's code, the same on every deployment): `"module": {"prefix": "/notify", "contract": 1}`. `prefix` is the panel's path the module's pages live under: one segment, `/[a-z][a-z0-9-]*` of at most 40 characters after the slash, unique, and none of the panel's own first segments (`/events`, `/users`, `/api`…; `reservedPrefixes` in `internal/shell/modules.go`, to which a new page of the panel is added). `contract` is the major version of the panel's module contract. A mistake here stops core, as elsewhere in the catalogue. No app has a module yet.
+**In the catalogue** (`config/shell-apps.json`, reviewed with core's code, the same on every deployment, beside the rule that says who sees the app): `"module": {"prefix": "/notify", "contract": 1}`. `prefix` is the panel's path the module's pages live under: one segment, `/[a-z][a-z0-9-]*` of at most 40 characters after the slash, unique, and none of the panel's own first segments (`/events`, `/users`, `/api`…; `reservedPrefixes` in `internal/shell/modules.go`, to which a new page of the panel is added). `contract` is the major version of the panel's module contract. A mistake here stops core, as elsewhere in the catalogue. No app has a module yet.
 
 **In the file `MODULES_FILE` names** (one per deployment, read-only for core): the version that deployment loads.
 
 ```json
 {
   "modules": [
-    {"id": "notify", "version": "1.4.0", "entry": "/_mf/notify/1.4.0/remoteEntry.js", "integrity": "sha384-…"}
+    {"id": "notify", "version": "sha-1b2c3d4", "entry": "/_mf/notify/sha-1b2c3d4/remoteEntry.js", "integrity": "sha384-…"}
   ]
 }
 ```
@@ -66,9 +66,9 @@ It has two halves:
 | Member | Must be |
 |---|---|
 | `id` | an app of the catalogue with a `module` and an address on this deployment, once in the file |
-| `version` | SemVer without a leading `v` and without `+build`, at most 64 characters; a pre-release (`0.0.0-sha.0a1b2c3`) is fine |
+| `version` | the build id of the module's `main` build, the same as its image tag: `sha-` and 7 lowercase hex digits. A release tag given to that build later changes neither the build nor its path, so it is not used here |
 | `entry` | exactly `/_mf/<id>/<version>/remoteEntry.js`, compared character by character: a scheme, a host, `..`, an escape, a query or another file name is refused |
-| `integrity` | one `sha384-` value: the base64 of 48 bytes |
+| `integrity` | one `sha384-` value: the base64 of 48 bytes. A row without it is wrong like any other |
 
 An optional `_comment` is allowed beside `modules`; any other member is not. The file is at most 64 KiB.
 
