@@ -21,6 +21,10 @@ type Accounts interface {
 	AttributionState(ctx context.Context, id uuid.UUID) (user.AttributionState, error)
 }
 
+// serviceAccountPrefix starts the user name Keycloak gives a client's service
+// account.
+const serviceAccountPrefix = "service-account-"
+
 // DirectoryPeople reads the people of a mail when it is sent: the address is
 // Keycloak's primary e-mail, the name core's profile (Keycloak's for a person
 // core has no row for), and core's account decides whether the person may
@@ -31,17 +35,21 @@ type DirectoryPeople struct {
 }
 
 // Recipient is the person a mail goes to. Nobody erased, being erased,
-// disabled or gone gets one, nor an account without a primary e-mail.
+// disabled or gone gets one, nor an account without a primary e-mail; that
+// one's name is answered all the same, and whether it is a service account.
 func (p DirectoryPeople) Recipient(ctx context.Context, id uuid.UUID) (Recipient, SkipReason, error) {
 	person, account, skip, err := p.read(ctx, id)
 	if err != nil || skip != "" {
 		return Recipient{}, skip, err
 	}
-	email := strings.TrimSpace(person.Email)
-	if email == "" {
-		return Recipient{}, SkipNoEmail, nil
+	recipient := Recipient{
+		Email: strings.TrimSpace(person.Email), FullName: fullName(person, account), FirstName: firstName(person, account),
+		ServiceAccount: person.ServiceAccount || strings.HasPrefix(person.Username, serviceAccountPrefix),
 	}
-	return Recipient{Email: email, FullName: fullName(person, account), FirstName: firstName(person, account)}, "", nil
+	if recipient.Email == "" {
+		return recipient, SkipNoEmail, nil
+	}
+	return recipient, "", nil
 }
 
 // DisplayName is the full name of the person who made a change, or empty: a
