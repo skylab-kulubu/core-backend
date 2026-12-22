@@ -106,7 +106,7 @@ var eventNotificationKinds = map[string]string{
 	EventReminderType:                  "reminders",
 	DefaultFeedbackRequestTemplateKey:  "reminders",
 	DefaultFeedbackReminderTemplateKey: "reminders",
-	"event.message":                    "messages",
+	EventMessageType:                   "messages",
 	WaitlistJoinedType:                 "",
 	"event.registration-full":          "",
 	AttendanceWelcomeType:              "",

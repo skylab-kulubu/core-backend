@@ -45,7 +45,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v18)
+## Rules (rule set v19)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -208,7 +208,7 @@ Problem reports (rule set v18)
 |---|---|---|---|
 | `problem_reports_age` | a `problem_reports` row, open or closed | `ProblemReportPeriod`, 365 days after `created_at` | row deleted, including the description, device details, reply and request key digest |
 
-Event messages (rule set v18)
+Event messages (rule set v19)
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
