@@ -11,6 +11,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
+	"github.com/skylab-kulubu/core-backend/internal/attendancedisplay"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/consent"
@@ -176,6 +177,7 @@ func TestEveryRouteButThePublicOnesReadsTheBearer(t *testing.T) {
 	}
 	deps.MapRegions = &mapregion.Service{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
+	deps.AttendanceDisplays = &attendancedisplay.Service{}
 	deps.SelfDeletion = unusedSelfDeletion{}
 	deps.GithubActivity = unusedGithubActivity{}
 	deps.FeedbackInvites = unusedFeedbackCounter{}

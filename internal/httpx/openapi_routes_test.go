@@ -11,6 +11,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
+	"github.com/skylab-kulubu/core-backend/internal/attendancedisplay"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/handlers"
@@ -94,6 +95,7 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	deps.Media = &reportUploadService{Service: deps.Media}
 	deps.MapRegions = &mapregion.Service{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
+	deps.AttendanceDisplays = &attendancedisplay.Service{}
 	deps.SelfDeletion = unusedSelfDeletion{}
 	deps.GithubActivity = unusedGithubActivity{}
 	deps.FeedbackInvites = unusedFeedbackCounter{}
