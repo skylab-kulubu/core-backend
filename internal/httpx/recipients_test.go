@@ -38,6 +38,7 @@ func (downAddresses) IdentityProviderLinkedPage(context.Context, string, int, in
 type recipientsEnv struct {
 	app    *fiber.App
 	keys   *testauth.Bundle
+	dir    *identity.Memory
 	person uuid.UUID
 	prefs  *commpref.Service
 }
@@ -75,8 +76,8 @@ func newRecipientsEnv(t *testing.T, keyed, down bool) recipientsEnv {
 	if down {
 		addresses = downAddresses{}
 	}
-	deps.Recipients = commpref.NewRecipients(prefs, addresses, user.NewMemoryStore(), commpref.DefaultYTUIdentityProvider)
-	return recipientsEnv{app: httpx.New(deps), keys: keys, person: person, prefs: prefs}
+	deps.Recipients = commpref.NewRecipients(prefs, addresses, dir, user.NewMemoryStore(), commpref.DefaultYTUIdentityProvider)
+	return recipientsEnv{app: httpx.New(deps), keys: keys, dir: dir, person: person, prefs: prefs}
 }
 
 func (e recipientsEnv) service(t *testing.T, roles ...string) string {
@@ -108,7 +109,7 @@ func TestRecipientsResolveRoute(t *testing.T) {
 	}
 	for _, r := range answer.Results[1:] {
 		link, _ := r["unsubscribeUrl"].(string)
-		if r["matched"] != true || r["sub"] != env.person.String() || r["allowed"] != true || r["reason"] != nil ||
+		if r["matched"] != true || r["sub"] != env.person.String() || r["member"] != true || r["allowed"] != true || r["reason"] != nil ||
 			!strings.HasPrefix(link, "https://api.example.test/v1/communication-preferences/unsubscribe?t=") {
 			t.Fatalf("answer %s", got.raw)
 		}
@@ -138,6 +139,33 @@ func TestRecipientsResolveRoute(t *testing.T) {
 	// The old internal path is no route.
 	if old := audienceCall(t, env.app, env.service(t, commpref.AudienceRole), fiber.MethodPost, "/internal/v1/audiences/recipients:resolve", body); old.status != fiber.StatusNotFound {
 		t.Fatalf("old path: %d %s", old.status, old.raw)
+	}
+}
+
+// member is on every answer that names a person, false for an account in no
+// club Group, and on no other: not for an address two accounts hold, not
+// for a stranger's.
+func TestRecipientsResolveNamesMembers(t *testing.T) {
+	env := newRecipientsEnv(t, true, false)
+	env.dir.PutUser(identity.Person{ID: uuid.New(), Email: "misafir@example.test"})
+	for range 2 {
+		env.dir.PutUser(identity.Person{ID: uuid.New(), Email: "ortak@example.test"})
+	}
+	got := audienceCall(t, env.app, env.service(t, commpref.AudienceRole), fiber.MethodPost, recipientsResolvePath,
+		`{"channel":"email","category":"club:duyuru","recipients":[{"email":"uye@example.test"},{"email":"misafir@example.test"},{"email":"ortak@example.test"},{"email":"dis@example.com"}]}`)
+	var answer struct {
+		Results []map[string]any `json:"results"`
+	}
+	if err := json.Unmarshal(got.raw, &answer); err != nil || got.status != fiber.StatusOK || len(answer.Results) != 4 {
+		t.Fatalf("%d %v %s", got.status, err, got.raw)
+	}
+	for i, want := range []any{true, false, nil, nil} {
+		if have := answer.Results[i]["member"]; have != want {
+			t.Errorf("recipient %d: member %v, want %v (%s)", i, have, want, got.raw)
+		}
+	}
+	if answer.Results[2]["reason"] != "ambiguous" || len(answer.Results[3]) != 1 {
+		t.Errorf("answer %s", got.raw)
 	}
 }
 

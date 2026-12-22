@@ -119,7 +119,10 @@ type RecipientDecision struct {
 	// is left to SkyNotify's own record and link.
 	Matched bool
 	// Sub is the person's; uuid.Nil when not matched or ambiguous.
-	Sub     uuid.UUID
+	Sub uuid.UUID
+	// Member is whether Sub is a Member: directly in a Group of the /UYELER
+	// tree. It decides nothing here; false when Sub is uuid.Nil.
+	Member  bool
 	Allowed bool
 	// Reason is empty when Allowed or not Matched.
 	Reason RecipientReason
@@ -140,6 +143,9 @@ type addressIndex struct {
 	// enabled is every account read but the service accounts, with
 	// Keycloak's enabled flag.
 	enabled map[uuid.UUID]bool
+	// members are the accounts of enabled that are Members; only the
+	// recipient question reads them (Recipients.readIndex).
+	members map[uuid.UUID]bool
 }
 
 // AddressKind is which of an account's verified identifiers an address is
@@ -206,6 +212,7 @@ var noTeams = NewTree(nil, nil)
 type Recipients struct {
 	prefs    *Service
 	dir      AddressDirectory
+	groups   AudienceDirectory
 	accounts AudienceAccounts
 	ytuAlias string
 	pageSize int
@@ -227,10 +234,10 @@ type addressRead struct {
 }
 
 // NewRecipients answers over prefs' preferences and link key, reading the
-// verified addresses from dir and the School e-mail's link from the
-// identity provider ytuAlias.
-func NewRecipients(prefs *Service, dir AddressDirectory, accounts AudienceAccounts, ytuAlias string) *Recipients {
-	return &Recipients{prefs: prefs, dir: dir, accounts: accounts, ytuAlias: ytuAlias, pageSize: AddressDirectoryPage, now: time.Now, logf: log.Printf}
+// verified addresses from dir, who is a Member from groups and the School
+// e-mail's link from the identity provider ytuAlias.
+func NewRecipients(prefs *Service, dir AddressDirectory, groups AudienceDirectory, accounts AudienceAccounts, ytuAlias string) *Recipients {
+	return &Recipients{prefs: prefs, dir: dir, groups: groups, accounts: accounts, ytuAlias: ytuAlias, pageSize: AddressDirectoryPage, now: time.Now, logf: log.Printf}
 }
 
 // SetLogf replaces where a directory read is logged (tests).
@@ -250,7 +257,7 @@ func (r *Recipients) SetPageSize(n int) {
 // Enabled reports whether the question can be answered: the preferences
 // are on (every allowed person gets a signed link).
 func (r *Recipients) Enabled() bool {
-	return r != nil && r.prefs.Enabled() && r.dir != nil && r.accounts != nil
+	return r != nil && r.prefs.Enabled() && r.dir != nil && r.groups != nil && r.accounts != nil
 }
 
 // index is the directory to answer from. A fresh one answers; one older
@@ -322,10 +329,10 @@ func (r *Recipients) startRead(now time.Time) *addressRead {
 
 // addressDirectoryCounts are the counts of one directory read: the
 // accounts read (service accounts left out), the accounts linked to the YTÜ
-// identity provider, the accounts holding a School e-mail, and those whose
-// Primary e-mail is not verified (so not matched).
+// identity provider, the accounts holding a School e-mail, those whose
+// Primary e-mail is not verified (so not matched), and the Members.
 type addressDirectoryCounts struct {
-	accounts, linked, schoolEmail, primaryUnverified int
+	accounts, linked, schoolEmail, primaryUnverified, members int
 }
 
 // logRead logs one line per directory read, counts only: never an address
@@ -338,8 +345,8 @@ func (r *Recipients) logRead(c addressDirectoryCounts, took time.Duration, err e
 		r.logf(`{"event":"recipients_directory_read","level":"warn","ok":false,"ms":%d,"error":%q}`, took.Milliseconds(), err.Error())
 		return
 	}
-	r.logf(`{"event":"recipients_directory_read","ok":true,"ms":%d,"accounts":%d,"linked":%d,"school_email":%d,"primary_unverified":%d}`,
-		took.Milliseconds(), c.accounts, c.linked, c.schoolEmail, c.primaryUnverified)
+	r.logf(`{"event":"recipients_directory_read","ok":true,"ms":%d,"accounts":%d,"linked":%d,"school_email":%d,"primary_unverified":%d,"members":%d}`,
+		took.Milliseconds(), c.accounts, c.linked, c.schoolEmail, c.primaryUnverified, c.members)
 	if c.linked == 0 && c.schoolEmail > 0 {
 		r.logf(`{"event":"recipients_directory_alias_suspect","level":"warn","alias":%q,"linked":0,"school_email":%d,"hint":%q}`,
 			r.ytuAlias, c.schoolEmail, "no account is linked to the identity provider but accounts hold a School e-mail: "+YTUIdentityProviderEnv+" may be wrong")
@@ -347,10 +354,28 @@ func (r *Recipients) logRead(c addressDirectoryCounts, took time.Duration, err e
 }
 
 // readIndex reads the whole directory: the accounts linked to the YTÜ
-// identity provider, then every account page by page. Either read failing
-// fails it.
+// identity provider, every account page by page, then who is in the /UYELER
+// tree. Any read failing fails it: a directory without its Members would
+// call every one of them a guest.
 func (r *Recipients) readIndex(ctx context.Context) (*addressIndex, addressDirectoryCounts, error) {
-	return readAddressIndex(ctx, r.dir, r.ytuAlias, r.pageSize)
+	index, counts, err := readAddressIndex(ctx, r.dir, r.ytuAlias, r.pageSize)
+	if err != nil {
+		return nil, counts, err
+	}
+	groups, err := readClubGroups(ctx, r.groups)
+	if err != nil {
+		return nil, counts, err
+	}
+	index.members = map[uuid.UUID]bool{}
+	for _, people := range groups.members {
+		for _, p := range people {
+			if _, ok := index.enabled[p.ID]; ok {
+				index.members[p.ID] = true
+			}
+		}
+	}
+	counts.members = len(index.members)
+	return index, counts, nil
 }
 
 // readAddressIndex reads the whole directory from dir, the School e-mail's
@@ -499,7 +524,7 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 		case 0:
 			continue
 		case 1:
-			out[i] = RecipientDecision{Matched: true, Sub: holders[0]}
+			out[i] = RecipientDecision{Matched: true, Sub: holders[0], Member: index.members[holders[0]]}
 			if !seen[holders[0]] {
 				seen[holders[0]] = true
 				ids = append(ids, holders[0])

@@ -367,9 +367,9 @@ Answer, one result per recipient in the order asked:
 
 ```json
 {"results": [
-  {"matched": true, "sub": "…", "allowed": true, "reason": null, "unsubscribeUrl": "https://api.yildizskylab.com/v1/communication-preferences/unsubscribe?t=…"},
+  {"matched": true, "sub": "…", "member": true, "allowed": true, "reason": null, "unsubscribeUrl": "https://api.yildizskylab.com/v1/communication-preferences/unsubscribe?t=…"},
   {"matched": false},
-  {"matched": true, "sub": "…", "allowed": false, "reason": "opted_out"},
+  {"matched": true, "sub": "…", "member": false, "allowed": false, "reason": "opted_out"},
   {"matched": true, "allowed": false, "reason": "ambiguous"}
 ]}
 ```
@@ -382,7 +382,11 @@ Answer, one result per recipient in the order asked:
   this category (`Service.UnsubscribeURL(sub, email, [category])`, the
   shape the audience route answers; one-click, RFC 8058,
   [communication-preferences.md](communication-preferences.md#the-unsubscribe-link)).
-- `sub` is left out for `ambiguous`.
+- `member`: whether the person is a **Member**, directly in a Group of the
+  `/UYELER` tree (as the audience route's `members`), whatever `allowed`
+  is. It decides nothing here: SkyNotify uses it for the consent an address
+  without membership needs. As old as the directory (below).
+- `sub` and `member` are left out for `ambiguous`.
 
 ### Errors
 
@@ -448,7 +452,7 @@ a team nobody follows, and a hidden team the person is not in. O2 ("a
 hidden team reaches its own members only") decides whom a News send
 reaches by default; here it is a default like the others. An explicit
 "off" on a team above a hidden team holds for it too, as for any other
-sub-team. Membership plays no part, so no Group of the person is read.
+sub-team. Membership plays no part in the decision; `member` only says it.
 
 What differs from the audience route:
 
@@ -472,7 +476,9 @@ whole realm in bulk and keeps them in memory:
   /users?idpAlias=…&briefRepresentation=true`, their ids), then every
   account (`GET /users?briefRepresentation=false`; `enabled`, `email`,
   `emailVerified`, the three attributes, `serviceAccountClientId`), 500 a
-  page, one page at a time, one read at a time.
+  page, one page at a time, one read at a time. Last, who is a Member: the
+  Group list and the direct members of each `/UYELER` Group, the reads of
+  the audience route.
 - **A set per address.** Each address holds the set of accounts it
   belongs to: offset paging may answer an account twice when the realm
   changes during the read, and a list would then call its address
@@ -494,24 +500,25 @@ whole realm in bulk and keeps them in memory:
   that time, not one per question). A read runs on its own context (3
   minutes at most): a caller giving up does not stop it.
 - **What is fresh.** The person's preferences and core's account state
-  are read on every question. `enabled` and the address → person mapping
-  come from the directory: at most 5 minutes old (15 while Keycloak does
+  are read on every question. `enabled`, `member` and the address → person
+  mapping come from the directory: at most 5 minutes old (15 while Keycloak does
   not answer). Known lag (accepted, [ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md)): an account opened, or an
   address verified, in that window counts as no account; a person who had
   turned the category off in core and whose newly verified address is on
   an operator's list gets that mail, with SkyNotify's own link, which does
   not carry the core opt-out. A Keycloak disable lags as long.
-- **Personal data.** The directory holds addresses and subs in core's
-  memory only; it is never written or logged. One JSON line per question,
+- **Personal data.** The directory holds addresses, subs and who is a Member in
+  core's memory only; it is never written or logged. `member` goes where
+  the rest of the answer goes: to a service account with `audience:read`. One JSON line per question,
   counts only:
   `{"event":"recipients_resolve","client":"skynotify","scope":"team","kind":"duyuru","asked":1000,"matched":12,"allowed":10,"inactive":1,"opted_out":1,"ambiguous":0}`.
   No address, sub or link is logged; Keycloak errors name a status only.
 - **One line per directory read**, counts only, from the read itself (so
   a refresh that fails in the background is seen too):
-  `{"event":"recipients_directory_read","ok":true,"ms":310,"accounts":186,"linked":120,"school_email":130,"primary_unverified":4}`:
+  `{"event":"recipients_directory_read","ok":true,"ms":310,"accounts":186,"linked":120,"school_email":130,"primary_unverified":4,"members":150}`:
   the accounts read (service accounts left out), those linked to the YTÜ
-  identity provider, those holding a School e-mail, and those whose
-  Primary e-mail is unverified and so not matched. A failed read logs
+  identity provider, those holding a School e-mail, those whose
+  Primary e-mail is unverified and so not matched, and the Members. A failed read logs
   `{"event":"recipients_directory_read","level":"warn","ok":false,"ms":…,"error":"identity: address directory read failed with status 502"}`.
   Keycloak answers an unknown `idpAlias` with an empty list, so a wrong
   `KEYCLOAK_YTU_IDP_ALIAS` would silently match no School e-mail: when no

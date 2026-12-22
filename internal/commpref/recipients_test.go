@@ -110,8 +110,8 @@ type recipientsFixture struct {
 // each with the Primary e-mail <name>@example.test, verified and enabled,
 // unless said:
 //
-//	member: in WEBLAB (no Group is read by the question: membership plays
-//	  no part)
+//	member: in WEBLAB (membership is answered; it plays no part in the
+//	  decision)
 //	guest: in no Group
 //	unverified: Primary e-mail not verified
 //	ytu: School e-mail Okul.Adi@STD.Yildiz.edu.tr  , linked to YTÜ, never
@@ -138,7 +138,7 @@ func newRecipientsFixture(t *testing.T) *recipientsFixture {
 		p:        map[string]uuid.UUID{},
 	}
 	f.prefs = NewService(TestConfig(testKey(), "https://api.example.test"), f.store, f.kc, authz.DefaultPrivilegedRoots())
-	f.recipients = NewRecipients(f.prefs, f.book, f.accounts, testYTUAlias)
+	f.recipients = NewRecipients(f.prefs, f.book, f.kc, f.accounts, testYTUAlias)
 	f.prefs.SetClock(f.now)
 	f.recipients.SetClock(f.now)
 	f.recipients.SetPageSize(3)
@@ -187,6 +187,9 @@ func (f *recipientsFixture) add(name string, change func(*identity.AddressHolder
 		change(&h)
 	}
 	f.book.set(func(b *fakeAddressBook) { b.holders = append(b.holders, h) })
+	f.kc.mu.Lock()
+	defer f.kc.mu.Unlock()
+	f.kc.people[id] = identity.AudiencePerson{Person: identity.Person{ID: id}}
 	return id
 }
 
@@ -300,6 +303,71 @@ func TestRecipientsAmbiguousAddress(t *testing.T) {
 	}
 	// Each one's own address and sub still answer for them.
 	f.wantAllowed(f.one(Club(KindAnnouncement), sub(f.p["twinB"])), "twinB")
+}
+
+// member names who is in the /UYELER tree, whatever the decision is; an
+// address nobody or two accounts hold says nothing about anybody.
+func TestRecipientsSayWhoIsAMember(t *testing.T) {
+	f := newRecipientsFixture(t)
+	f.kc.members["g-uyeler"] = []uuid.UUID{f.p["ytu"], f.p["twinA"]}
+	f.kc.members["g-weblab"] = append(f.kc.members["g-weblab"], f.p["disabled"], f.p["erased"], f.p["service"])
+	club := Club(KindAnnouncement)
+	f.choose("member", club, false)
+	for _, c := range []struct {
+		q      RecipientQuery
+		name   string
+		member bool
+	}{
+		{email("member@example.test"), "member", true}, // opted out
+		{sub(f.p["ytu"]), "ytu", true},                 // in /UYELER itself
+		{email("okul.adi@std.yildiz.edu.tr"), "ytu", true},
+		{sub(f.p["disabled"]), "disabled", true},
+		{sub(f.p["erased"]), "erased", true},
+		{email("guest@example.test"), "guest", false},
+		{sub(f.p["twinB"]), "twinB", false},
+	} {
+		if d := f.one(club, c.q); d.Sub != f.p[c.name] || d.Member != c.member {
+			t.Errorf("%s: %+v, want member %v", c.name, d, c.member)
+		}
+	}
+	if d := f.one(club, email("ortak@example.test")); d.Reason != RecipientAmbiguous || d.Member {
+		t.Errorf("ambiguous: %+v", d)
+	}
+	wantUnmatched(t, "a stranger", f.one(club, email("kimse@example.com")))
+	wantUnmatched(t, "a service account", f.one(club, sub(f.p["service"])))
+
+	// Who joins or leaves is seen with the next read of the directory.
+	f.kc.mu.Lock()
+	f.kc.members["g-weblab"] = []uuid.UUID{f.p["guest"]}
+	f.kc.mu.Unlock()
+	f.advance(AddressDirectoryMaxAge)
+	if joined, left := f.one(club, sub(f.p["guest"])), f.one(club, sub(f.p["member"])); !joined.Member || left.Member {
+		t.Errorf("after the change: guest %+v, member %+v", joined, left)
+	}
+}
+
+// The Groups not read is the directory not read: the old one answers while
+// it may, then the question is refused. Nobody becomes a guest by it.
+func TestRecipientsWithoutTheGroupsKeepTheOldDirectory(t *testing.T) {
+	f := newRecipientsFixture(t)
+	club := Club(KindAnnouncement)
+	if d := f.one(club, sub(f.p["member"])); !d.Member {
+		t.Fatalf("member: %+v", d)
+	}
+	f.kc.mu.Lock()
+	f.kc.groups = slices.DeleteFunc(f.kc.groups, func(g identity.Group) bool { return g.Path == authz.MembersRoot })
+	f.kc.mu.Unlock()
+	f.advance(AddressDirectoryFresh)
+	for range 2 {
+		if d := f.one(club, sub(f.p["member"])); !d.Member {
+			t.Fatalf("on the old directory: %+v", d)
+		}
+		waitRead(f.recipients)
+	}
+	f.advance(AddressDirectoryMaxAge)
+	if _, err := f.recipients.Resolve(context.Background(), ChannelEmail, club, []RecipientQuery{sub(f.p["member"])}); !errors.Is(err, ErrAddressDirectoryUnavailable) {
+		t.Fatalf("too old: %v", err)
+	}
 }
 
 // Offset paging answering one account twice does not make its address
@@ -609,7 +677,7 @@ func TestRecipientsRefusals(t *testing.T) {
 		t.Fatalf("tree: %v", err)
 	}
 	// Without the link key: off.
-	off := NewRecipients(NewService(Config{}, f.store, f.kc, nil), f.book, f.accounts, testYTUAlias)
+	off := NewRecipients(NewService(Config{}, f.store, f.kc, nil), f.book, f.kc, f.accounts, testYTUAlias)
 	if _, err := off.Resolve(ctx, ChannelEmail, Club(KindAnnouncement), one); !errors.Is(err, ErrDisabled) || off.Enabled() {
 		t.Fatalf("off: %v", err)
 	}
@@ -666,7 +734,7 @@ func TestRecipientsDirectoryReadLogsCounts(t *testing.T) {
 	}
 	want := `{"event":"recipients_directory_read","ok":true,"ms":`
 	if !strings.HasPrefix(lines[0], want) ||
-		!strings.HasSuffix(lines[0], `,"accounts":12,"linked":1,"school_email":2,"primary_unverified":1}`) {
+		!strings.HasSuffix(lines[0], `,"accounts":12,"linked":1,"school_email":2,"primary_unverified":1,"members":1}`) {
 		t.Fatalf("line: %s", lines[0])
 	}
 	for _, name := range []string{"member", "ytu", "unlinked"} {
@@ -692,7 +760,7 @@ func TestRecipientsDirectoryReadLogsCounts(t *testing.T) {
 // School e-mail: the alias is probably wrong, and it is said.
 func TestRecipientsDirectoryWarnsOfAnUnlinkedAlias(t *testing.T) {
 	f := newRecipientsFixture(t)
-	f.recipients = NewRecipients(f.prefs, f.book, f.accounts, "OBS-typo")
+	f.recipients = NewRecipients(f.prefs, f.book, f.kc, f.accounts, "OBS-typo")
 	f.recipients.SetClock(f.now)
 	f.recipients.SetPageSize(3)
 	var logs logLines

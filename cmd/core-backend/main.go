@@ -913,8 +913,11 @@ func main() {
 		obslog.Fatal(err)
 	}
 	var recipients *commpref.Recipients
-	if addressDirectory, ok := dir.(commpref.AddressDirectory); ok {
-		recipients = commpref.NewRecipients(communicationPreferences, addressDirectory, users, ytuIdentityProvider)
+	if directory, ok := dir.(interface {
+		commpref.AddressDirectory
+		commpref.AudienceDirectory
+	}); ok {
+		recipients = commpref.NewRecipients(communicationPreferences, directory, directory, users, ytuIdentityProvider)
 	}
 	recipientsState := "off"
 	if recipients.Enabled() {
