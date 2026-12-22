@@ -206,7 +206,7 @@ func TestMaintainServingPolicyBackfillWorksThroughEveryBatch(t *testing.T) {
 		keys = append(keys, item.Key)
 	}
 
-	media.MaintainServingPolicyBackfill(ctx, store, blobs, time.Millisecond, func(err error) { t.Error(err) })
+	media.MaintainServingPolicyBackfill(ctx, nil, store, blobs, time.Millisecond, func(err error) { t.Error(err) })
 
 	deadline := time.Now().Add(5 * time.Second)
 	for _, key := range keys {
@@ -292,7 +292,7 @@ func TestMaintainServingPolicyBackfillRetriesAFailedRecordOnTheNextPass(t *testi
 	failing := &failingBlob{MemoryBlob: blobs, failKey: page.Key}
 	reported := make(chan error, 1)
 
-	media.MaintainServingPolicyBackfill(ctx, store, failing, time.Millisecond, func(err error) {
+	media.MaintainServingPolicyBackfill(ctx, nil, store, failing, time.Millisecond, func(err error) {
 		select {
 		case reported <- err:
 		default:
@@ -332,4 +332,86 @@ func TestCoverColorsInSlot_ReleasesTheSlotWhenPickingPanics(t *testing.T) {
 		t.Fatal("the slot was kept")
 	}
 	release()
+}
+
+func TestMaintainCoverColorBackfillWorksThroughEveryBatch(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	store := media.NewMemoryStore()
+	blobs := media.NewMemoryBlob()
+	image := twoTonePNG(t)
+	var ids []uuid.UUID
+	for i := range 30 {
+		item := legacyMedia(t, store, blobs, media.Media{Name: "cover.png", Type: "image/png", Kind: media.KindImage, Key: "images/cover-" + strconv.Itoa(i)})
+		if err := blobs.Put(ctx, item.Key, image, media.BlobMetadata{ContentType: "image/png"}); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, item.ID)
+	}
+
+	media.MaintainCoverColorBackfill(ctx, nil, store, blobs, media.NewDecodeBudget(media.DecodeBudgetConfig{}), time.Millisecond, func(err error) { t.Error(err) })
+
+	deadline := time.Now().Add(10 * time.Second)
+	for _, id := range ids {
+		for {
+			if item, err := store.Get(ctx, id); err == nil && len(item.CoverColors) > 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s never got its cover colours", id)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
+// brokenLock is a lock that cannot be asked for until mended.
+type brokenLock struct {
+	mu     sync.Mutex
+	mended bool
+}
+
+func (l *brokenLock) Hold(context.Context) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.mended {
+		return false, errors.New("database unavailable")
+	}
+	return true, nil
+}
+
+func (l *brokenLock) Release() {}
+
+func TestMaintainBackfillMakesNoPassUntilTheLockAnswers(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	lock := &brokenLock{}
+	passes := make(chan struct{}, 1)
+	reported := make(chan error, 1)
+	media.MaintainBackfill(ctx, lock, func(context.Context) (media.BackfillReport, error) {
+		passes <- struct{}{}
+		return media.BackfillReport{}, nil
+	}, time.Millisecond, func(err error) {
+		select {
+		case reported <- err:
+		default:
+		}
+	})
+	select {
+	case <-reported:
+	case <-passes:
+		t.Fatal("a pass was made without the lock")
+	case <-time.After(5 * time.Second):
+		t.Fatal("the lock's failure was never reported")
+	}
+	lock.mu.Lock()
+	lock.mended = true
+	lock.mu.Unlock()
+	select {
+	case <-passes:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no pass was made once the lock answered")
+	}
 }

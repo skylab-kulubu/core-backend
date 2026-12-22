@@ -71,6 +71,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/securitynotice"
+	"github.com/skylab-kulubu/core-backend/internal/sessionlock"
 	"github.com/skylab-kulubu/core-backend/internal/shell"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
@@ -536,10 +537,15 @@ func main() {
 	}
 	decodeBudget := media.NewDecodeBudget(decodeConfig)
 	log.Printf("media decode budget: %s", decodeBudget)
-	media.MaintainCoverColorBackfill(workers, mediaStore, blobs, decodeBudget, time.Minute, func(err error) {
+	// The backfills finish what an earlier release left, on one replica at a
+	// time: each makes its passes under a lock of its own.
+	backfillLock := func(name string) media.BackfillLock {
+		return sessionlock.New(pool, "core-backend backfill "+name)
+	}
+	media.MaintainCoverColorBackfill(workers, backfillLock("media cover colors"), mediaStore, blobs, decodeBudget, time.Minute, func(err error) {
 		log.Printf("media cover color backfill: %v", err)
 	})
-	media.MaintainServingPolicyBackfill(workers, mediaStore, blobs, time.Minute, func(err error) {
+	media.MaintainServingPolicyBackfill(workers, backfillLock("media serving policy"), mediaStore, blobs, time.Minute, func(err error) {
 		log.Printf("media serving policy backfill: %v", err)
 	})
 	// Video frames (MEDIA_FRAME_ADDR, docs/media-lifecycle.md): an Event
@@ -569,17 +575,17 @@ func main() {
 	} else {
 		log.Printf("media frames: off (%s is not set); videos without an uploaded poster have none", media.FrameAddrEnv)
 	}
-	rerunImageSizes := media.MaintainImageSizeBackfill(workers, mediaStore, blobs, mediaPurposes, decodeBudget, time.Minute, func(err error) {
+	rerunImageSizes := media.MaintainImageSizeBackfill(workers, backfillLock("media image sizes"), mediaStore, blobs, mediaPurposes, decodeBudget, time.Minute, func(err error) {
 		log.Printf("media image size backfill: %v", err)
 	})
-	certificate.MaintainAssetServingPolicyBackfill(workers, certs, blobs, time.Minute, func(err error) {
+	certificate.MaintainAssetServingPolicyBackfill(workers, backfillLock("certificate asset serving policy"), certs, blobs, time.Minute, func(err error) {
 		log.Printf("certificate template asset serving policy backfill: %v", err)
 	})
 	// Legacy Media core attaches get the purpose of their use (media redesign
 	// ticket 08). Only the purpose changes; the blobs stay where they are.
 	// The size backfill may have finished its pass before a Media got its
 	// purpose, so each pass that assigns one runs it again.
-	media.MaintainLegacyPurposeBackfill(workers, mediaStore, mediaPurposes, time.Minute, rerunImageSizes, func(report media.LegacyPurposeReport) {
+	media.MaintainLegacyPurposeBackfill(workers, backfillLock("media legacy purposes"), mediaStore, mediaPurposes, time.Minute, rerunImageSizes, func(report media.LegacyPurposeReport) {
 		log.Printf("media legacy purpose backfill: assigned %d, kept legacy %d (their purpose would be private) and %d (mixed uses), skipped %d, failed %d",
 			report.Assigned, report.KeptPrivate, report.KeptMixed, report.Skipped, report.Failed)
 	}, func(err error) {
@@ -984,10 +990,11 @@ func main() {
 		// The watchdog counts open, overdue (ACCOUNT_ERASURE_ALERT_AFTER) and
 		// manual-intervention requests every five minutes for /v1/metrics and
 		// writes one account_erasure_attention line per request that needs a
-		// person.
+		// person. Every replica counts; the one with the lock writes.
 		erasureGauges = account.NewErasureGauges()
 		account.MaintainWatchdog(workers, account.NewWatchdog(users, erasureGauges, account.WatchdogConfig{
-			AlertAfter: erasureConfig.AlertAfter,
+			AlertAfter:    erasureConfig.AlertAfter,
+			AttentionLock: sessionlock.New(pool, "core-backend account erasure attention"),
 		}), account.DefaultWatchdogInterval, func(err error) {
 			log.Printf("account erasure watchdog: %v", err)
 		})
