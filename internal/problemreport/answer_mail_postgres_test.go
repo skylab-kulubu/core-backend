@@ -3,11 +3,20 @@ package problemreport
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand/v2"
 	"net/http"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
@@ -22,99 +31,529 @@ func (before answerToken) Token(context.Context) (string, error) {
 	return "synthetic", nil
 }
 
-func TestPostgresAnswerMailer(t *testing.T) {
-	ctx := t.Context()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
+// answerInbox stands in for SkyNotify, which keeps one body a key: the same
+// body again gets the first answer and mails nobody, another body is refused.
+type answerInbox struct {
+	t        *testing.T
+	reporter uuid.UUID
+	// onWire runs while the request is on its way, before it is taken.
+	onWire func(text string)
+	// lose drops the answer to a request that was taken.
+	lose func(text string) bool
+
+	mu     sync.Mutex
+	bodies map[string]string
+	taken  []string
+}
+
+func (s *answerInbox) RoundTrip(req *http.Request) (*http.Response, error) {
+	defer req.Body.Close()
+	body, err := io.ReadAll(req.Body)
+	var n mail.Notification
+	if err != nil || json.Unmarshal(body, &n) != nil || len(n.Recipients) != 1 || n.Recipients[0].Sub != s.reporter {
+		s.t.Error("wrong recipient or body")
 	}
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := pool.Exec(ctx, sql, args...); err != nil {
-			t.Fatal(err)
+	text, _ := n.Variables["Answer"].(string)
+	if s.onWire != nil {
+		s.onWire(text)
+	}
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := req.Header.Get("Idempotency-Key")
+	first, known := s.bodies[key]
+	switch {
+	case !known:
+		if s.bodies == nil {
+			s.bodies = map[string]string{}
 		}
+		s.bodies[key] = string(body)
+		s.taken = append(s.taken, text)
+	case first != string(body):
+		s.t.Error("one key carried two texts")
+		return &http.Response{StatusCode: http.StatusUnprocessableEntity,
+			Body: io.NopCloser(strings.NewReader(`{"code":"notification.idempotency_key_reused"}`))}, nil
 	}
-	st := NewPostgresStore(pool)
-	actor, reporter, report := uuid.New(), uuid.New(), uuid.New()
-	for _, person := range []uuid.UUID{actor, reporter} {
-		exec(`INSERT INTO users(id,email,first_name,last_name) VALUES ($1,$2,'A','B')`, person, person.String()+"@example.test")
+	if s.lose != nil && s.lose(text) {
+		return nil, errors.New("connection reset")
 	}
-	ref := reportRef{app: "skyapp", team: uuid.New(), reporter: reporter}
-	exec(`INSERT INTO problem_reports(id,reporter_id,team_group_id,app,kind,description,created_at)
-        VALUES ($1,$2,$3,'skyapp','bug','Private description','2026-12-17 21:15:00+00')`, report, reporter, ref.team)
-	var revision time.Time
-	if err := pool.QueryRow(ctx, `SELECT updated_at FROM problem_reports WHERE id=$1`, report).Scan(&revision); err != nil {
+	return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody}, nil
+}
+
+func (s *answerInbox) got() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.taken)
+}
+
+// answerDesk is one report on a real database: a Team member who answers it,
+// SkyNotify, and as many mail workers as a test starts.
+type answerDesk struct {
+	t        *testing.T
+	pool     *pgxpool.Pool
+	store    *PostgresStore
+	sky      *mail.SkyNotify
+	inbox    *answerInbox
+	ref      reportRef
+	report   uuid.UUID
+	actor    uuid.UUID
+	revision time.Time
+
+	mu   sync.Mutex
+	logs []string
+}
+
+func newAnswerDesk(t *testing.T, pool *pgxpool.Pool) *answerDesk {
+	t.Helper()
+	d := &answerDesk{t: t, pool: pool, store: NewPostgresStore(pool), report: uuid.New(), actor: uuid.New(),
+		ref: reportRef{app: "skyapp", team: uuid.New(), reporter: uuid.New()}}
+	for _, person := range []uuid.UUID{d.actor, d.ref.reporter} {
+		d.exec(`INSERT INTO users(id,email,first_name,last_name) VALUES ($1,$2,'A','B')`, person, person.String()+"@example.test")
+	}
+	if err := pool.QueryRow(t.Context(), `INSERT INTO problem_reports(id,reporter_id,team_group_id,app,kind,description,created_at)
+        VALUES ($1,$2,$3,'skyapp','bug','Private description','2026-12-17 21:15:00+00') RETURNING updated_at`,
+		d.report, d.ref.reporter, d.ref.team).Scan(&d.revision); err != nil {
 		t.Fatal(err)
 	}
-	for _, text := range []string{"İlk yanıt", "Düzeltme", "Son yanıt"} {
-		d, err := st.teamUpdate(ctx, teamUpdate{id: report, actor: actor, ref: ref, expected: revision, answer: text})
+	d.inbox = &answerInbox{t: t, reporter: d.ref.reporter}
+	d.sky = &mail.SkyNotify{BaseURL: "https://notify.invalid", Tokens: mail.StaticToken("test"), HTTP: &http.Client{Transport: d.inbox}}
+	// Rows of the tests before this one belong to no worker started here.
+	d.exec(`DELETE FROM mail_outbox WHERE ref_id <> $1`, d.report)
+	return d
+}
+
+func (d *answerDesk) exec(sql string, args ...any) {
+	d.t.Helper()
+	if _, err := d.pool.Exec(context.Background(), sql, args...); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+// save is a PATCH once the caller is authorized.
+func (d *answerDesk) save(answer, status string) {
+	d.t.Helper()
+	detail, err := d.store.teamUpdate(context.Background(), teamUpdate{
+		id: d.report, actor: d.actor, ref: d.ref, expected: d.revision, answer: answer, status: status})
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	d.revision = detail.UpdatedAt
+}
+
+func (d *answerDesk) worker() *mailoutbox.Worker {
+	d.t.Helper()
+	m, err := NewAnswerMailer(NewPostgresStore(d.pool), d.sky, []string{"skyapp"})
+	if err != nil || m == nil {
+		d.t.Fatalf("mailer: %v", err)
+	}
+	return mailoutbox.NewWorker(mailoutbox.NewPostgresStore(d.pool),
+		map[mailoutbox.Kind]mailoutbox.Deliverer{mailoutbox.KindProblemAnswered: m}, func(format string, args ...any) {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			d.logs = append(d.logs, fmt.Sprintf(format, args...))
+		})
+}
+
+// pass runs one worker pass and wants it to claim n rows.
+func (d *answerDesk) pass(n int) {
+	d.t.Helper()
+	if got, err := d.worker().Pass(context.Background(), mailoutbox.Batch); err != nil || got != n {
+		d.t.Fatalf("claimed %d rows, want %d: %v", got, n, err)
+	}
+}
+
+func (d *answerDesk) taken(want ...string) {
+	d.t.Helper()
+	if got := d.inbox.got(); !slices.Equal(got, want) {
+		d.t.Fatalf("SkyNotify took %q, want %q", got, want)
+	}
+}
+
+// rows wants the report's outbox rows, oldest first, as outcome or
+// outcome/code, "waiting" for one still owed.
+func (d *answerDesk) rows(want ...string) {
+	d.t.Helper()
+	found, err := d.pool.Query(context.Background(), `SELECT concat_ws('/', COALESCE(outcome,'waiting'), error_code)
+        FROM mail_outbox WHERE kind='problem_answered' AND ref_id=$1 ORDER BY created_at`, d.report)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	got, err := pgx.CollectRows(found, pgx.RowTo[string])
+	if err != nil || !slices.Equal(got, want) {
+		d.t.Fatalf("rows %q, want %q: %v", got, want, err)
+	}
+}
+
+func (d *answerDesk) dueNow() {
+	d.t.Helper()
+	d.exec(`UPDATE mail_outbox SET next_attempt_at=now() WHERE ref_id=$1 AND done_at IS NULL`, d.report)
+}
+
+func (d *answerDesk) expireLease() {
+	d.t.Helper()
+	d.exec(`UPDATE mail_outbox SET claimed_until=now()-interval '1 second' WHERE ref_id=$1 AND claimed_until IS NOT NULL`, d.report)
+}
+
+const superseded = "skipped/superseded"
+
+func TestPostgresAnswerNotice(t *testing.T) {
+	pool := testpostgres.Start(t)
+	if err := migrate.Apply(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
+	run := func(name string, f func(*testing.T, *answerDesk)) {
+		t.Run(name, func(t *testing.T) { f(t, newAnswerDesk(t, pool)) })
+	}
+
+	run("corrected before it went", func(t *testing.T, d *answerDesk) {
+		d.save("İlk yanıt", "")
+		d.save("Düzeltme", "")
+		d.save("Son yanıt", "closed")
+		d.rows(superseded, superseded, "waiting")
+		d.pass(1)
+		d.taken("Son yanıt")
+		d.rows(superseded, superseded, "sent")
+		d.pass(0)
+	})
+
+	run("corrected after it went", func(t *testing.T, d *answerDesk) {
+		d.save("İlk yanıt", "")
+		d.pass(1)
+		d.save("Düzeltme", "")
+		d.pass(1)
+		d.taken("İlk yanıt", "Düzeltme")
+		d.rows("sent", "sent")
+	})
+
+	run("same text, closed and reopened", func(t *testing.T, d *answerDesk) {
+		d.save("Yanıt", "closed")
+		d.save("", "open")
+		d.save(" Yanıt\n", "")
+		d.rows("waiting")
+		d.pass(1)
+		d.save("Yanıt", "closed")
+		d.save("Yanıt", "open")
+		d.rows("sent")
+		d.pass(0)
+		d.taken("Yanıt")
+	})
+
+	// Core keeps neither a sent text nor a digest of it, so it cannot know
+	// that the reporter already has this one.
+	run("back to a text that went", func(t *testing.T, d *answerDesk) {
+		d.save("İlk yanıt", "")
+		d.pass(1)
+		d.save("Düzeltme", "")
+		d.save("İlk yanıt", "")
+		d.pass(1)
+		d.taken("İlk yanıt", "İlk yanıt")
+		d.rows("sent", superseded, "sent")
+	})
+
+	run("back to a text that never went", func(t *testing.T, d *answerDesk) {
+		d.save("İlk yanıt", "")
+		d.save("Düzeltme", "")
+		d.save("İlk yanıt", "")
+		d.pass(1)
+		d.pass(0)
+		d.taken("İlk yanıt")
+		d.rows(superseded, superseded, "sent")
+	})
+
+	// The first answer is read, then the Team corrects it while the worker
+	// asks for a token: the old text must not leave.
+	run("corrected between reading and sending", func(t *testing.T, d *answerDesk) {
+		d.save("İlk yanıt", "")
+		var once sync.Once
+		d.sky.Tokens = answerToken(func() { once.Do(func() { d.save("Düzeltme", "") }) })
+		d.pass(1)
+		d.taken()
+		d.rows(superseded, "waiting")
+		d.pass(1)
+		d.taken("Düzeltme")
+		d.rows(superseded, "sent")
+	})
+
+	// The first answer is on the wire when the correction commits. It cannot
+	// be called back; the correction waits for that send to end, whichever
+	// worker looks for it, and arrives last.
+	run("corrected on the wire", func(t *testing.T, d *answerDesk) {
+		d.save("İlk yanıt", "")
+		sending, release := make(chan struct{}), make(chan struct{})
+		d.inbox.onWire = func(text string) {
+			if text == "İlk yanıt" {
+				close(sending)
+				<-release
+			}
+		}
+		done := make(chan struct{})
+		first := d.worker()
+		go func() {
+			defer close(done)
+			if n, err := first.Pass(context.Background(), mailoutbox.Batch); err != nil || n != 1 {
+				t.Errorf("first worker: %d %v", n, err)
+			}
+		}()
+		<-sending
+		d.save("Düzeltme", "")
+		d.rows(superseded, "waiting")
+		d.pass(0)
+		d.taken()
+		close(release)
+		<-done
+		d.rows("sent", "waiting")
+		d.pass(1)
+		d.taken("İlk yanıt", "Düzeltme")
+		d.rows("sent", "sent")
+	})
+
+	// SkyNotify took the first answer and its reply was lost. The correction
+	// goes under a key of its own.
+	run("corrected after a lost reply", func(t *testing.T, d *answerDesk) {
+		d.save("İlk yanıt", "")
+		d.inbox.lose = func(text string) bool { return text == "İlk yanıt" }
+		d.pass(1)
+		d.rows("waiting/skynotify_unreachable")
+		d.save("Düzeltme", "")
+		d.pass(1)
+		d.taken("İlk yanıt", "Düzeltme")
+		d.rows(superseded, "sent")
+	})
+
+	run("lost reply without a correction", func(t *testing.T, d *answerDesk) {
+		d.save("Yanıt", "")
+		lost := true
+		d.inbox.lose = func(string) bool { was := lost; lost = false; return was }
+		d.pass(1)
+		d.pass(0)
+		d.save("", "closed")
+		d.dueNow()
+		d.pass(1)
+		d.taken("Yanıt")
+		d.rows("sent")
+	})
+
+	// A worker dies between SkyNotify's reply and its own note of it.
+	crash := func(t *testing.T, d *answerDesk) {
+		t.Helper()
+		rows, err := mailoutbox.NewPostgresStore(pool).Claim(t.Context(), []mailoutbox.Kind{mailoutbox.KindProblemAnswered}, 1, time.Minute)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("claim: %d %v", len(rows), err)
+		}
+		m, err := NewAnswerMailer(d.store, d.sky, []string{"skyapp"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		revision = d.UpdatedAt
-	}
-	outbox := mailoutbox.NewPostgresStore(pool)
-	claim := func() mailoutbox.Row {
-		t.Helper()
-		rows, err := outbox.Claim(ctx, []mailoutbox.Kind{mailoutbox.KindProblemAnswered}, 10, time.Minute)
-		if err != nil || len(rows) != 1 {
-			t.Fatalf("expected only the oldest answer, got %d: %v", len(rows), err)
-		}
-		return rows[0]
-	}
-	row := claim()
-	want := "İlk yanıt"
-	sent := 0
-	trip := answerTrip(func(req *http.Request) (*http.Response, error) {
-		sent++
-		var n mail.Notification
-		if json.NewDecoder(req.Body).Decode(&n) != nil || len(n.Recipients) != 1 || n.Recipients[0].Sub != reporter ||
-			n.Variables["Answer"] != want || n.Variables["ReportId"] != report.String() ||
-			n.Variables["ReportDate"] != "18 Aralık 2026" || req.Header.Get("Idempotency-Key") != mailoutbox.IdempotencyKey(row.Kind, row.ID) {
-			t.Fatal("wrong revision, date or recipient")
-		}
-		return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody}, nil
-	})
-	sky := &mail.SkyNotify{BaseURL: "https://notify.invalid", Tokens: mail.StaticToken("test"), HTTP: &http.Client{Transport: trip}}
-	m, err := NewAnswerMailer(st, sky, []string{"skyapp"})
-	if err != nil || m == nil {
-		t.Fatalf("mailer: %v", err)
-	}
-	send := func() error {
-		return m.DeliverMail(ctx, row.Ref, mailoutbox.IdempotencyKey(row.Kind, row.ID))
-	}
-	for i, text := range []string{"İlk yanıt", "Düzeltme"} {
-		want = text
-		if err := send(); err != nil || sent != i+1 {
-			t.Fatalf("delivery %d: %v", i, err)
-		}
-		if err := outbox.Finish(ctx, row.ID, row.ClaimToken, mailoutbox.Sent, "", 0); err != nil {
+		if err := m.DeliverMail(t.Context(), rows[0].Ref, mailoutbox.IdempotencyKey(rows[0].Kind, rows[0].ID)); err != nil {
 			t.Fatal(err)
 		}
-		row = claim()
 	}
-	// A slow token request can outlast a lease, the private copy's
-	// lifetime, or the account. No notification may leave after any of these.
-	sky.Tokens = answerToken(func() {
-		exec(`UPDATE mail_outbox SET claimed_until=now()-interval '1 second' WHERE id=$1`, row.ID)
+	run("crash after SkyNotify took it", func(t *testing.T, d *answerDesk) {
+		d.save("Yanıt", "")
+		crash(t, d)
+		d.pass(0)
+		d.expireLease()
+		d.pass(1)
+		d.taken("Yanıt")
+		d.rows("sent")
 	})
-	if err := send(); err != mailoutbox.ErrLeaseLost || sent != 2 {
-		t.Fatal("lost lease should leave the answer pending")
-	}
-	row = claim()
-	sky.Tokens = answerToken(func() {
-		exec(`UPDATE mail_outbox SET created_at=now()-interval '48 hours' WHERE id=$1`, row.ID)
+	run("corrected after a crash", func(t *testing.T, d *answerDesk) {
+		d.save("İlk yanıt", "")
+		crash(t, d)
+		d.save("Düzeltme", "")
+		d.pass(0)
+		d.expireLease()
+		d.pass(1)
+		d.taken("İlk yanıt", "Düzeltme")
+		d.rows(superseded, "sent")
 	})
-	if err := send(); err != mailoutbox.ErrNothingToSend || sent != 2 {
-		t.Fatal("sent an expired private copy")
+
+	for name, end := range map[string]func(*answerDesk){
+		"report deleted":     func(d *answerDesk) { d.exec(`DELETE FROM problem_reports WHERE id=$1`, d.report) },
+		"answer cleared":     func(d *answerDesk) { d.exec(`UPDATE problem_reports SET answer=NULL WHERE id=$1`, d.report) },
+		"deletion requested": func(d *answerDesk) { d.requestDeletion() },
+		"account erased": func(d *answerDesk) {
+			d.requestDeletion()
+			if err := user.NewPostgresStore(d.pool).AnonymizeAccount(context.Background(), d.ref.reporter, time.Now(), nil); err != nil {
+				d.t.Fatal(err)
+			}
+		},
+	} {
+		run(name+" before it went", func(t *testing.T, d *answerDesk) {
+			d.save("Yanıt", "")
+			end(d)
+			d.pass(1)
+			d.taken()
+			d.rows("skipped")
+		})
+		run(name+" while it was being sent", func(t *testing.T, d *answerDesk) {
+			d.save("Yanıt", "")
+			d.sky.Tokens = answerToken(func() { end(d) })
+			d.pass(1)
+			d.taken()
+			d.rows("skipped")
+		})
 	}
-	exec(`UPDATE mail_outbox SET created_at=now() WHERE id=$1`, row.ID)
-	sky.Tokens = answerToken(func() {
-		if _, err := user.NewPostgresStore(pool).RequestDeletion(ctx, reporter, nil); err != nil {
-			t.Fatal(err)
+
+	// Each answer has 48 hours of its own from the save that wrote it. No
+	// save moves the limit of a row already waiting.
+	run("time limit", func(t *testing.T, d *answerDesk) {
+		created := func() (at time.Time) {
+			t.Helper()
+			if err := pool.QueryRow(t.Context(), `SELECT created_at FROM mail_outbox WHERE ref_id=$1 AND done_at IS NULL`, d.report).Scan(&at); err != nil {
+				t.Fatal(err)
+			}
+			return at
+		}
+		d.save("İlk yanıt", "")
+		d.exec(`UPDATE mail_outbox SET created_at=now()-interval '47 hours' WHERE ref_id=$1`, d.report)
+		before := created()
+		d.save("", "closed")
+		d.save("İlk yanıt", "open")
+		if !created().Equal(before) {
+			t.Fatal("a save without a new text moved the limit")
+		}
+		d.save("Düzeltme", "")
+		if time.Since(created()) > time.Hour {
+			t.Fatal("a new text inherited the old one's limit")
+		}
+		d.sky.Tokens = answerToken(func() {
+			d.exec(`UPDATE mail_outbox SET created_at=now()-interval '48 hours' WHERE ref_id=$1 AND done_at IS NULL`, d.report)
+		})
+		d.pass(1)
+		d.taken()
+		d.rows("skipped", superseded)
+	})
+
+	run("lease lost while asking for a token", func(t *testing.T, d *answerDesk) {
+		d.save("Yanıt", "")
+		d.sky.Tokens = answerToken(d.expireLease)
+		d.pass(1)
+		d.taken()
+		d.rows("waiting")
+		d.sky.Tokens = mail.StaticToken("test")
+		d.pass(1)
+		d.taken("Yanıt")
+		d.rows("sent")
+	})
+
+	// The text is in the report and nowhere else, at every step.
+	run("no copy of the text", func(t *testing.T, d *answerDesk) {
+		const secret = "yalnız-kayıtta-duran-metin"
+		only := func() {
+			t.Helper()
+			names, err := pool.Query(t.Context(), `SELECT oid::regclass::text FROM pg_class
+                WHERE relkind IN ('r','p') AND relnamespace='public'::regnamespace`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tables, err := pgx.CollectRows(names, pgx.RowTo[string])
+			if err != nil || len(tables) < 50 {
+				t.Fatalf("%d tables: %v", len(tables), err)
+			}
+			for _, table := range tables {
+				var found bool
+				if err := pool.QueryRow(t.Context(), `SELECT EXISTS(SELECT 1 FROM `+table+` x WHERE x::text LIKE '%'||$1||'%')`, secret).Scan(&found); err != nil {
+					t.Fatal(err)
+				}
+				if found != (table == "problem_reports") {
+					t.Errorf("%s holds the text: %v", table, found)
+				}
+			}
+		}
+		d.save(secret, "")
+		only()
+		d.inbox.lose = func(string) bool { return true }
+		d.pass(1)
+		only()
+		d.exec(`UPDATE mail_outbox SET next_attempt_at=now(), first_tried_at=now()-interval '25 hours' WHERE ref_id=$1`, d.report)
+		d.pass(1)
+		only()
+		d.rows("expired/skynotify_unreachable")
+		if len(d.logs) != 1 || strings.Contains(strings.Join(d.logs, "\n"), secret) {
+			t.Fatalf("log lines %d, or the text in them", len(d.logs))
 		}
 	})
-	if err := send(); err != mailoutbox.ErrNothingToSend || sent != 2 {
-		t.Fatal("sent to a person awaiting erasure")
+}
+
+// Two workers send while the Team keeps correcting the answer, replies get
+// lost and every row is retried at once. Whatever interleaving comes out,
+// each text goes at most once, in the order it was saved, and the last one
+// goes last.
+func TestPostgresAnswerEditsWhileSending(t *testing.T) {
+	pool := testpostgres.Start(t)
+	if err := migrate.Apply(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
+	const saves = 40
+	d := newAnswerDesk(t, pool)
+	d.inbox.onWire = func(string) { time.Sleep(rand.N(4 * time.Millisecond)) }
+	d.inbox.lose = func(string) bool { return rand.N(3) == 0 }
+	d.sky.Tokens = answerToken(func() { time.Sleep(rand.N(2 * time.Millisecond)) })
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	var workers sync.WaitGroup
+	for range 2 {
+		w := d.worker()
+		workers.Go(func() {
+			for ctx.Err() == nil {
+				if _, err := w.Pass(context.Background(), mailoutbox.Batch); err != nil {
+					t.Errorf("pass: %v", err)
+					return
+				}
+				// The backoff is a minute; a lost reply is retried at once.
+				if _, err := pool.Exec(context.Background(), `UPDATE mail_outbox SET next_attempt_at=now() WHERE done_at IS NULL AND next_attempt_at>now()`); err != nil {
+					t.Errorf("due: %v", err)
+					return
+				}
+			}
+		})
+	}
+	var saved []string
+	for i := range saves {
+		saved = append(saved, fmt.Sprintf("Yanıt %d", i))
+		d.save(saved[i], "")
+		time.Sleep(rand.N(12 * time.Millisecond))
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		var open int
+		if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM mail_outbox WHERE done_at IS NULL OR claimed_until IS NOT NULL`).Scan(&open); err != nil {
+			t.Fatal(err)
+		}
+		if open == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d rows never settled", open)
+		}
+	}
+	stop()
+	workers.Wait()
+	got := d.inbox.got()
+	if len(got) == 0 || got[len(got)-1] != saved[saves-1] {
+		t.Fatalf("the reporter did not end up with the last answer: %q", got)
+	}
+	at := -1
+	for _, text := range got {
+		next := slices.Index(saved, text)
+		if next <= at {
+			t.Fatalf("an answer went twice or out of order: %q", got)
+		}
+		at = next
+	}
+	var sent, other int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE outcome='sent'), count(*) FILTER (WHERE outcome='skipped' AND error_code='superseded')
+        FROM mail_outbox WHERE ref_id=$1`, d.report).Scan(&sent, &other); err != nil || sent == 0 || sent > len(got) || sent+other != saves {
+		t.Fatalf("%d sent and %d superseded rows for %d mails and %d saves: %v", sent, other, len(got), saves, err)
+	}
+	t.Logf("%d saves, %d mails", saves, len(got))
+}
+
+func (d *answerDesk) requestDeletion() {
+	d.t.Helper()
+	if _, err := user.NewPostgresStore(d.pool).RequestDeletion(context.Background(), d.ref.reporter, nil); err != nil {
+		d.t.Fatal(err)
 	}
 }

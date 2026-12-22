@@ -58,9 +58,10 @@ func (p Patch) validate() error {
 // current detail without writing. Otherwise advance updated_at strictly.
 //
 // A changed answer, its author and the app.problem-answered intent for
-// ref.reporter commit together or all roll back. Persist noticeID once for
-// that revision and reuse it on every delivery attempt. A status change
-// alone must not write answered_by. No external calls belong in this transaction.
+// ref.reporter commit together or all roll back. The intent replaces the
+// one an earlier answer still has waiting, so every notice carries the text
+// it was queued for. A status change alone queues nothing and must not write
+// answered_by. No external calls belong in this transaction.
 type teamUpdateStore interface {
 	teamUpdate(context.Context, teamUpdate) (TeamDetail, error)
 }
@@ -79,9 +80,8 @@ type teamChange struct {
 }
 
 type answerChange struct {
-	text     string
-	by       uuid.UUID
-	noticeID uuid.UUID
+	text string
+	by   uuid.UUID
 }
 
 func (u teamUpdate) changes(current Report) (teamChange, error) {
@@ -100,7 +100,7 @@ func (u teamUpdate) changes(current Report) (teamChange, error) {
 		change.status = u.status
 	}
 	if different {
-		change.answer = &answerChange{text: answer, by: u.actor, noticeID: uuid.New()}
+		change.answer = &answerChange{text: answer, by: u.actor}
 	}
 	return change, nil
 }

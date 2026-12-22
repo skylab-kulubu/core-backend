@@ -26,10 +26,6 @@ func TestProblemReportsAge(t *testing.T) {
    VALUES ($1,$2,'skyapp',gen_random_uuid(),'bug','An example report',$3,$4,$5)`, id, person, status, at, now); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pool.Exec(ctx, `INSERT INTO problem_report_answer_notices(id,report_id,revision_at,answer)
-   VALUES (gen_random_uuid(),$1,$2,'A pending answer')`, id, now); err != nil {
-			t.Fatal(err)
-		}
 		return id
 	}
 	old := create("open", edge.Add(-day))
@@ -54,9 +50,6 @@ func TestProblemReportsAge(t *testing.T) {
 	for id, kept := range map[uuid.UUID]bool{old: false, closed: false, boundary: true, recent: true} {
 		if scalar[bool](t, pool, `SELECT EXISTS(SELECT 1 FROM problem_reports WHERE id=$1)`, id) != kept {
 			t.Error("wrong report kept")
-		}
-		if scalar[bool](t, pool, `SELECT EXISTS(SELECT 1 FROM problem_report_answer_notices WHERE report_id=$1)`, id) != kept {
-			t.Error("pending copy outlived its report or was removed early")
 		}
 	}
 	if r := run(retention.ModeApply); r.Matched != 0 || r.Changed != 0 {

@@ -47,7 +47,7 @@ type updateMemory struct {
 	mu         sync.Mutex
 	current    Report
 	by         uuid.UUID
-	notices    []uuid.UUID
+	notices    int
 	failNotice bool
 	writes     int
 }
@@ -67,7 +67,7 @@ func (m *updateMemory) teamUpdate(_ context.Context, u teamUpdate) (TeamDetail, 
 			return TeamDetail{}, ErrUnavailable
 		}
 		m.current.Answer, m.by = &a.text, a.by
-		m.notices = append(m.notices, a.noticeID)
+		m.notices++
 	}
 	if change.status != "" {
 		m.current.Status = change.status
@@ -104,7 +104,7 @@ func TestProblemReportPatchChanges(t *testing.T) {
 	d, err := patch(in)
 	by := m.by
 	if err != nil || d.Status != "open" || d.Answer == nil || *d.Answer != first || by.String() != dir.current.ID || d.Reporter == nil ||
-		!d.UpdatedAt.After(in.UpdatedAt) || len(m.notices) != 1 || m.notices[0] == uuid.Nil {
+		!d.UpdatedAt.After(in.UpdatedAt) || m.notices != 1 {
 		t.Fatalf("answer: %+v %v", d, err)
 	}
 	if _, err := patch(in); err != ErrChanged {
@@ -112,7 +112,7 @@ func TestProblemReportPatchChanges(t *testing.T) {
 	}
 	dir.current.ID = uuid.NewString()
 	in.UpdatedAt = d.UpdatedAt
-	if same, err := patch(in); err != nil || !same.UpdatedAt.Equal(d.UpdatedAt) || m.by != by || len(m.notices) != 1 || m.writes != 1 {
+	if same, err := patch(in); err != nil || !same.UpdatedAt.Equal(d.UpdatedAt) || m.by != by || m.notices != 1 || m.writes != 1 {
 		t.Fatal("unchanged answer")
 	}
 	in.Answer = &next
@@ -122,13 +122,13 @@ func TestProblemReportPatchChanges(t *testing.T) {
 	}
 	m.failNotice = false
 	d, err = patch(in)
-	if err != nil || d.Answer == nil || *d.Answer != next || d.Status != "open" || m.by.String() != dir.current.ID || len(m.notices) != 2 || m.notices[0] == m.notices[1] {
+	if err != nil || d.Answer == nil || *d.Answer != next || d.Status != "open" || m.by.String() != dir.current.ID || m.notices != 2 {
 		t.Fatal("correction")
 	}
 	dir.current.ID = uuid.NewString()
 	by = m.by
 	d, err = patch(Patch{UpdatedAt: d.UpdatedAt, Status: &closed})
-	if err != nil || d.Status != "closed" || d.Answer == nil || *d.Answer != next || m.by != by || len(m.notices) != 2 || m.writes != 3 {
+	if err != nil || d.Status != "closed" || d.Answer == nil || *d.Answer != next || m.by != by || m.notices != 2 || m.writes != 3 {
 		t.Fatal("status-only update")
 	}
 	if _, err := patch(Patch{UpdatedAt: d.UpdatedAt, Answer: &first}); err == nil || m.writes != 3 {
@@ -138,14 +138,14 @@ func TestProblemReportPatchChanges(t *testing.T) {
 		t.Fatal("reply changed without reopening")
 	}
 	reopened, err := patch(Patch{UpdatedAt: d.UpdatedAt, Status: &open})
-	if err != nil || reopened.Status != "open" || reopened.Answer == nil || *reopened.Answer != next || m.by != by || m.writes != 4 || len(m.notices) != 2 {
+	if err != nil || reopened.Status != "open" || reopened.Answer == nil || *reopened.Answer != next || m.by != by || m.writes != 4 || m.notices != 2 {
 		t.Fatal("reopen lost the answer or notified the reporter")
 	}
 	if _, err := patch(Patch{UpdatedAt: d.UpdatedAt, Answer: &first}); err != ErrChanged {
 		t.Fatal("old version after reopening")
 	}
 	fixed, err := patch(Patch{UpdatedAt: reopened.UpdatedAt, Answer: &first})
-	if err != nil || fixed.Answer == nil || *fixed.Answer != first || m.writes != 5 || len(m.notices) != 3 || m.notices[0] == m.notices[2] {
+	if err != nil || fixed.Answer == nil || *fixed.Answer != first || m.writes != 5 || m.notices != 3 {
 		t.Fatal("new answer after reopening")
 	}
 }
@@ -158,7 +158,7 @@ func TestProblemReportPatchAnswerWhitespace(t *testing.T) {
 	m.current.Answer, m.by = &old, by
 	p := Patch{UpdatedAt: m.current.UpdatedAt, Answer: &padded}
 	send := func() (TeamDetail, error) { return s.Patch(ctx, dir.current, m.current.ID, p) }
-	if d, err := send(); err != nil || !d.UpdatedAt.Equal(p.UpdatedAt) || m.writes != 0 || len(m.notices) != 0 || m.by != by {
+	if d, err := send(); err != nil || !d.UpdatedAt.Equal(p.UpdatedAt) || m.writes != 0 || m.notices != 0 || m.by != by {
 		t.Fatal("outer whitespace alone created a revision")
 	}
 
@@ -168,16 +168,16 @@ func TestProblemReportPatchAnswerWhitespace(t *testing.T) {
 	m.current.Status, m.current.Answer = "closed", &padded
 	p.Status, p.Answer = &open, &old
 	d, err := send()
-	if err != nil || d.Status != open || d.Answer == nil || *d.Answer != padded || m.writes != 1 || len(m.notices) != 0 || m.by != by {
+	if err != nil || d.Status != open || d.Answer == nil || *d.Answer != padded || m.writes != 1 || m.notices != 0 || m.by != by {
 		t.Fatal("reopening rewrote the answer")
 	}
-	if _, err := send(); err != ErrChanged || m.writes != 1 || len(m.notices) != 0 {
+	if _, err := send(); err != ErrChanged || m.writes != 1 || m.notices != 0 {
 		t.Fatal("equivalent answer bypassed the version check")
 	}
 	body := "\n\tİlk satır\n\n  İkinci satır.\r\n"
 	p = Patch{UpdatedAt: d.UpdatedAt, Answer: &body}
 	d, err = send()
-	if err != nil || d.Answer == nil || *d.Answer != "İlk satır\n\n  İkinci satır." || m.by.String() != dir.current.ID || m.writes != 2 || len(m.notices) != 1 {
+	if err != nil || d.Answer == nil || *d.Answer != "İlk satır\n\n  İkinci satır." || m.by.String() != dir.current.ID || m.writes != 2 || m.notices != 1 {
 		t.Fatal("new answer must keep interior formatting and notify once")
 	}
 }
@@ -202,7 +202,7 @@ func TestProblemReportPatchReopen(t *testing.T) {
 		}
 		for range 2 {
 			d, err := s.Patch(t.Context(), dir.current, m.current.ID, p)
-			if err != nil || d.Status != "open" || d.Answer == nil || *d.Answer != answer || m.writes != 1 || len(m.notices) != want || (m.by == by) != same {
+			if err != nil || d.Status != "open" || d.Answer == nil || *d.Answer != answer || m.writes != 1 || m.notices != want || (m.by == by) != same {
 				t.Fatalf("reopen with same answer=%v: %v", same, err)
 			}
 			p.UpdatedAt = d.UpdatedAt
@@ -250,7 +250,7 @@ func TestProblemReportPatchScope(t *testing.T) {
 		dir.PutGroup(group)
 		try(ErrForbidden)
 	}
-	if m.writes != 1 || len(m.notices) != 1 {
+	if m.writes != 1 || m.notices != 1 {
 		t.Fatal("narrowed access still allowed a write")
 	}
 }
@@ -261,7 +261,7 @@ func TestProblemReportPatchClose(t *testing.T) {
 	in := Patch{UpdatedAt: m.current.UpdatedAt, Status: &closed}
 	for range 2 {
 		d, err := s.Patch(t.Context(), dir.current, m.current.ID, in)
-		if err != nil || d.Status != "closed" || d.Answer != nil || m.by != uuid.Nil || len(m.notices) != 0 || m.writes != 1 {
+		if err != nil || d.Status != "closed" || d.Answer != nil || m.by != uuid.Nil || m.notices != 0 || m.writes != 1 {
 			t.Fatal("close without answering")
 		}
 		in.UpdatedAt = d.UpdatedAt
@@ -321,7 +321,7 @@ func TestProblemReportPatchConcurrent(t *testing.T) {
 		}
 		wg.Wait()
 		if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(errors.Join(errs[:]...), ErrChanged) || m.writes != 1 ||
-			len(m.notices) != 1 || m.current.Status != target || m.current.Answer == nil || *m.current.Answer != text {
+			m.notices != 1 || m.current.Status != target || m.current.Answer == nil || *m.current.Answer != text {
 			t.Fatalf("competing edits to %s: %v", target, errs)
 		}
 	}

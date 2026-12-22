@@ -60,11 +60,7 @@ func (s *PostgresStore) teamUpdate(ctx context.Context, u teamUpdate) (TeamDetai
 			return TeamDetail{}, ErrUnavailable
 		}
 		r.Answer = &a.text
-		if _, err := tx.Exec(ctx, `INSERT INTO problem_report_answer_notices(id,report_id,revision_at,answer)
-            VALUES ($1,$2,$3,$4)`, a.noticeID, r.ID, r.UpdatedAt, a.text); err != nil {
-			return TeamDetail{}, ErrUnavailable
-		}
-		if added, err := mailoutbox.Enqueue(ctx, tx, mailoutbox.KindProblemAnswered, a.noticeID); err != nil || !added {
+		if err := mailoutbox.Replace(ctx, tx, mailoutbox.KindProblemAnswered, r.ID); err != nil {
 			return TeamDetail{}, ErrUnavailable
 		}
 	} else if change.status != "" {

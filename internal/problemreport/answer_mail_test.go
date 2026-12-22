@@ -74,8 +74,9 @@ func TestAnswerMailerDelivery(t *testing.T) {
 	}
 	f.finalErr = nil
 	f.checked = false
-	if err := m.DeliverMail(t.Context(), f.ref, "wrong"); err != mailoutbox.ErrLeaseLost || calls != 0 {
-		t.Fatal("accepted another row's key or sent after a failed check")
+	// The report's waiting row is another one: this row's answer changed.
+	if err := m.DeliverMail(t.Context(), f.ref, "earlier row"); err != mailoutbox.ErrNothingToSend || f.checked || calls != 0 {
+		t.Fatal("sent a later answer under an earlier row's key")
 	}
 	if err := m.DeliverMail(t.Context(), f.ref, key); err != nil || calls != 1 {
 		t.Fatal("delivery failed")

@@ -61,12 +61,11 @@ func TestPostgresProblemReportTeamUpdate(t *testing.T) {
 	}
 	check := func(want int, by uuid.UUID) {
 		t.Helper()
-		var n, linked int
+		var n, waiting int
 		var stored uuid.UUID
-		if err := pool.QueryRow(ctx, `SELECT count(*),count(m.id) FROM problem_report_answer_notices n
-         LEFT JOIN mail_outbox m ON m.ref_id=n.id AND m.kind='problem_answered' AND m.done_at IS NULL
-         WHERE n.report_id=$1`, r.ID).Scan(&n, &linked); err != nil || n != want || linked != want {
-			t.Fatalf("notices %d linked %d: %v", n, linked, err)
+		if err := pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE done_at IS NULL) FROM mail_outbox
+         WHERE kind='problem_answered' AND ref_id=$1`, r.ID).Scan(&n, &waiting); err != nil || n != want || waiting != 1 {
+			t.Fatalf("notices %d, waiting %d: %v", n, waiting, err)
 		}
 		if err := pool.QueryRow(ctx, `SELECT answered_by FROM problem_reports WHERE id=$1`, r.ID).Scan(&stored); err != nil || stored != by {
 			t.Fatalf("responder: %v", err)
@@ -79,7 +78,7 @@ func TestPostgresProblemReportTeamUpdate(t *testing.T) {
 	}
 	check(1, actor)
 	// Simulate an enqueue that reports no insert. Neither the correction
-	// nor reopening nor a pending snapshot may survive.
+	// nor reopening may survive, and the earlier notice still waits.
 	if _, err := pool.Exec(ctx, `CREATE FUNCTION suppress_answer() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END; $$;
        CREATE TRIGGER suppress_answer BEFORE INSERT ON mail_outbox FOR EACH ROW EXECUTE FUNCTION suppress_answer()`); err != nil {
 		t.Fatal(err)
@@ -114,11 +113,6 @@ func TestPostgresProblemReportTeamUpdate(t *testing.T) {
 		t.Fatalf("correction: %v", err)
 	}
 	check(2, other)
-	var first, second string
-	if err := pool.QueryRow(ctx, `SELECT min(answer) FILTER (WHERE revision_at=$1), min(answer) FILTER (WHERE revision_at=$2)
-           FROM problem_report_answer_notices WHERE report_id=$3`, d.UpdatedAt, fixed.UpdatedAt, r.ID).Scan(&first, &second); err != nil || first != *d.Answer || second != *fixed.Answer {
-		t.Fatal("revision text changed")
-	}
 	u.actor, u.expected = reporter, fixed.UpdatedAt
 	if own, err := s.teamUpdate(ctx, u); err != nil || own.Reporter != nil {
 		t.Fatalf("own detail: %v", err)
@@ -133,8 +127,7 @@ func TestPostgresProblemReportTeamUpdate(t *testing.T) {
 	if err := users.AnonymizeAccount(ctx, reporter, time.Now(), nil); err != nil {
 		t.Fatal(err)
 	}
-	var left int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM problem_report_answer_notices WHERE report_id=$1`, r.ID).Scan(&left); err != nil || left != 0 {
-		t.Fatalf("private copies after erasure: %d %v", left, err)
+	if _, err := s.teamReference(ctx, r.ID); err != ErrNotFound {
+		t.Fatalf("report after erasure: %v", err)
 	}
 }

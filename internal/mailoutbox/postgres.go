@@ -26,28 +26,19 @@ func (s *PostgresStore) Claim(ctx context.Context, kinds []Kind, limit int, leas
 		names[i] = string(kind)
 	}
 	token := uuid.New()
-	// Count even the round trip against a private answer's remaining time.
+	// Count even the round trip against an answer's remaining time.
 	started := time.Now()
 	rows, err := s.pool.Query(ctx, `
 		WITH picked AS (
 			SELECT q.id FROM mail_outbox q
 			WHERE done_at IS NULL AND next_attempt_at <= now() AND kind = ANY($1::text[])
 			  AND (claimed_until IS NULL OR claimed_until < now())
-			  -- A retry, backoff or another replica's lease must never
-			  -- let a later answer pass an earlier pending revision.
-			  AND (q.kind <> 'problem_answered' OR (
-				q.created_at > now() - make_interval(secs => $5)
-				AND EXISTS (
-					SELECT 1 FROM problem_report_answer_notices n WHERE n.id=q.ref_id
-					  AND NOT EXISTS (
-						SELECT 1 FROM problem_report_answer_notices older
-						JOIN mail_outbox pending ON pending.kind='problem_answered' AND pending.ref_id=older.id
-						WHERE older.report_id=n.report_id AND older.revision_at<n.revision_at
-						  AND pending.done_at IS NULL
-						  AND pending.created_at > now() - make_interval(secs => $5)
-					  )
-				)
-			  ))
+			  AND (q.kind <> 'problem_answered' OR q.created_at > now() - make_interval(secs => $5))
+			  -- The row this one replaced may still be on its way (Replace).
+			  AND NOT EXISTS (
+				SELECT 1 FROM mail_outbox old
+				WHERE old.kind = q.kind AND old.ref_id = q.ref_id AND old.id <> q.id AND old.claimed_until >= now()
+			  )
 			ORDER BY next_attempt_at, created_at
 			FOR UPDATE OF q SKIP LOCKED
 			LIMIT $2
@@ -81,7 +72,9 @@ func (s *PostgresStore) Claim(ctx context.Context, kinds []Kind, limit int, leas
 	return out, rows.Err()
 }
 
-// Finish settles a claimed row, or makes it due again retryIn from now.
+// Finish settles a claimed row, or makes it due again retryIn from now. A
+// row replaced during its send is settled already: Finish lets go of the
+// claim that holds the new row back, and records the mail if it went.
 func (s *PostgresStore) Finish(ctx context.Context, id, token uuid.UUID, outcome Outcome, code string, retryIn time.Duration) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE mail_outbox
@@ -93,6 +86,15 @@ func (s *PostgresStore) Finish(ctx context.Context, id, token uuid.UUID, outcome
 		WHERE id = $1 AND claim_token = $2 AND done_at IS NULL
 		  AND (kind <> 'problem_answered' OR claimed_until > clock_timestamp())`,
 		id, token, string(outcome), code, retryIn.Seconds())
+	if err == nil && tag.RowsAffected() == 0 {
+		tag, err = s.pool.Exec(ctx, `
+			UPDATE mail_outbox
+			SET claimed_until = NULL, claim_token = NULL,
+				outcome = CASE WHEN $3 = 'sent' THEN $3 ELSE outcome END,
+				error_code = CASE WHEN $3 = 'sent' THEN NULLIF($4, '') ELSE error_code END
+			WHERE id = $1 AND claim_token = $2 AND done_at IS NOT NULL AND claimed_until > clock_timestamp()`,
+			id, token, string(outcome), code)
+	}
 	if err != nil {
 		return err
 	}
@@ -102,26 +104,17 @@ func (s *PostgresStore) Finish(ctx context.Context, id, token uuid.UUID, outcome
 	return nil
 }
 
-// Purge also runs when no problem report deliverer is registered. Settle
-// expired private answers from enqueue time, including those never claimed.
-// A report erased in the meantime has already lost its pending text by FK.
+// Purge also runs when no problem report deliverer is registered. It
+// settles the answers that waited too long, counted from enqueue and
+// including those never claimed, and those whose report or answer is gone.
 func (s *PostgresStore) Purge(ctx context.Context, olderThan time.Duration) (int64, error) {
 	if _, err := s.pool.Exec(ctx, `
 		UPDATE mail_outbox m SET done_at=now(), claimed_until=NULL, claim_token=NULL,
 			outcome=CASE WHEN created_at <= now() - make_interval(secs => $1) THEN 'expired' ELSE 'skipped' END
 		WHERE kind='problem_answered' AND done_at IS NULL AND (
 			created_at <= now() - make_interval(secs => $1)
-			OR NOT EXISTS (SELECT 1 FROM problem_report_answer_notices n WHERE n.id=m.ref_id)
+			OR NOT EXISTS (SELECT 1 FROM problem_reports r WHERE r.id=m.ref_id AND r.answer IS NOT NULL)
 		)`, MailKeyLimit.Seconds()); err != nil {
-		return 0, err
-	}
-	// Normally the settlement trigger already removed these. Recover even
-	// if it was disabled when a row was settled or removed.
-	if _, err := s.pool.Exec(ctx, `
-		DELETE FROM problem_report_answer_notices n WHERE NOT EXISTS (
-			SELECT 1 FROM mail_outbox m
-			WHERE m.kind='problem_answered' AND m.ref_id=n.id AND m.done_at IS NULL
-		)`); err != nil {
 		return 0, err
 	}
 	tag, err := s.pool.Exec(ctx, `DELETE FROM mail_outbox WHERE done_at IS NOT NULL AND done_at < now() - make_interval(secs => $1)`, olderThan.Seconds())

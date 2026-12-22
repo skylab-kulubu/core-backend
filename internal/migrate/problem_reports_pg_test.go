@@ -15,10 +15,6 @@ func TestProblemReportsMigration(t *testing.T) {
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	// Undo the pending-answer FK before testing the report table alone.
-	if _, err := pool.Exec(ctx, readDown(t, "20261219151000_problem_report_answer_notices.down.sql")); err != nil {
-		t.Fatal(err)
-	}
 	down := readDown(t, version+"_problem_reports.down.sql")
 	person := uuid.New()
 	if _, err := pool.Exec(ctx, `INSERT INTO users(id,email,first_name,last_name) VALUES ($1,'report@example.test','A','B')`, person); err != nil {

@@ -42,7 +42,9 @@ const (
 	// attendance closed by itself (docs/certificate-rule.md); the row's
 	// ref is the finalization's batch id.
 	KindCertificateAutoFinalized Kind = "certificate_auto_finalized"
-	// KindProblemAnswered references a pending answer revision, not the report.
+	// KindProblemAnswered sends a problem report's answer to its reporter
+	// (docs/problem-reports.md); the row's ref is the report. The answer is
+	// read when it is sent; a changed answer replaces the row (Replace).
 	KindProblemAnswered Kind = "problem_answered"
 )
 
@@ -53,7 +55,8 @@ const (
 	// Sent: SkyNotify took the mail (or had taken it under the same key).
 	Sent Outcome = "sent"
 	// Skipped: nothing is owed any more (the consent confirmed, ended or
-	// erased; the publisher gone), or the mail is turned off.
+	// erased; the publisher gone; the answer changed), or the mail is
+	// turned off.
 	Skipped Outcome = "skipped"
 	// Refused: SkyNotify refused the request for good (400, 422).
 	Refused Outcome = "refused"
@@ -131,6 +134,26 @@ func Enqueue(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID) (bool, er
 	return tag.RowsAffected() == 1, nil
 }
 
+// Replace is Enqueue for a ref whose mail now says something else. The row
+// still waiting is settled as skipped, code superseded, and a new one takes
+// its place. SkyNotify keeps one body a key, so a new text needs a new row:
+// the old key may already have carried the old one. A worker sending the old
+// row keeps its claim on it, and no other row of this kind and ref is
+// claimed until that send has ended. Call it in the transaction that changes
+// what the mail reads, so a row never stands for two texts.
+func Replace(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `
+		UPDATE mail_outbox SET done_at = now(), outcome = 'skipped', error_code = 'superseded'
+		WHERE kind = $1 AND ref_id = $2 AND done_at IS NULL`, string(kind), ref); err != nil {
+		return err
+	}
+	added, err := Enqueue(ctx, tx, kind, ref)
+	if err == nil && !added {
+		err = errors.New("mailoutbox: replacement not written")
+	}
+	return err
+}
+
 // Row is a claimed row.
 type Row struct {
 	ID           uuid.UUID
@@ -143,11 +166,11 @@ type Row struct {
 	// the key limit are read against it, as first_tried_at was written by
 	// it, so the application's clock never shifts them.
 	ClaimedAt time.Time
-	// Only for a private answer. The database's remaining time at Claim,
-	// carried on a monotonic clock so time spent on earlier rows counts.
+	// Only for a problem report's answer. The database's remaining time at
+	// Claim, carried on a monotonic clock so time spent on earlier rows counts.
 	answerDeadline time.Time
-	// Losing a lease leaves the revision for another worker. Only the
-	// answer deadline above expires its text permanently.
+	// Losing a lease leaves the row for another worker. Only the answer
+	// deadline above expires it.
 	answerLeaseDeadline time.Time
 }
 
