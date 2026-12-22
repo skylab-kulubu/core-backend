@@ -59,8 +59,10 @@ func (s *reportSeed) meeting(name, sub, day, status string, season any, rows map
 	s.t.Helper()
 	id := uuid.New()
 	s.meetings[name] = id
-	s.exec(`INSERT INTO team_meetings (id, team_group_id, season_id, title, starts_at, ends_at, status)
-		VALUES ($1, $2, $3, $4, $5::timestamptz, $5::timestamptz + interval '1 hour', $6)`,
+	s.exec(`INSERT INTO team_meetings (id, team_group_id, season_id, title, starts_at, ends_at, status, opened_at, code_secret, closed_at)
+		VALUES ($1, $2, $3, $4, $5::timestamptz, $5::timestamptz + interval '1 hour', $6::text,
+			CASE WHEN $6 IN ('open', 'closed') THEN $5::timestamptz END, CASE WHEN $6 IN ('open', 'closed') THEN '\x00'::bytea END,
+			CASE WHEN $6 = 'closed' THEN $5::timestamptz + interval '1 hour' END)`,
 		id, s.ids[airlab], season, strings.TrimRight(name, "0123456789"), day+"T15:00:00Z", status)
 	for _, g := range s.scope(sub) {
 		s.exec(`INSERT INTO team_meeting_scope (meeting_id, group_id) VALUES ($1, $2)`, id, g)
