@@ -10,6 +10,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
 // Kinds of an Adjustment.
@@ -57,6 +58,22 @@ type AdjustmentInput struct {
 	Kind      string
 	Points    *scoring.Points
 	Reason    string
+	// SeenAheadOf are the Entrants the caller saw tied with a tiebreak's,
+	// in any order; nil when it does not say.
+	SeenAheadOf []uuid.UUID
+	// RequestKey is the request's Idempotency-Key: the same author's second
+	// write with it in the Competition returns the first one's row.
+	RequestKey string
+}
+
+// AdjustmentWrite is a new ledger row and what its write depends on.
+type AdjustmentWrite struct {
+	Adjustment
+	// RequestHash is the digest of the request's Idempotency-Key
+	// (ticket.RequestHash), "" without one.
+	RequestHash string
+	// SeenAheadOf is AdjustmentInput's.
+	SeenAheadOf []uuid.UUID
 }
 
 // stageLedger is everything a Stage's standings are computed from.
@@ -149,10 +166,68 @@ func (l stageLedger) tiedWith(stage Stage, entrantID uuid.UUID) ([]uuid.UUID, er
 	return out, nil
 }
 
+// decideOver is whom a tiebreak for the Entrant decides over: the ones it is
+// tied with, *TieChangedError when the caller saw others.
+func (l stageLedger) decideOver(stage Stage, entrantID uuid.UUID, seen []uuid.UUID) ([]uuid.UUID, error) {
+	tied, err := l.tiedWith(stage, entrantID)
+	if err != nil || seen == nil {
+		return tied, err
+	}
+	if !sameEntrants(tied, seen) {
+		return nil, &TieChangedError{AheadOf: tied}
+	}
+	return tied, nil
+}
+
+// sameEntrants reports whether a and b name the same Entrants, in any order.
+func sameEntrants(a, b []uuid.UUID) bool {
+	return !slices.ContainsFunc(a, func(id uuid.UUID) bool { return !slices.Contains(b, id) }) &&
+		!slices.ContainsFunc(b, func(id uuid.UUID) bool { return !slices.Contains(a, id) })
+}
+
+// repeats reports whether in asks for the row a already is. A tiebreak that
+// does not say whom its caller saw is for whoever a decided over.
+func (in AdjustmentInput) repeats(c Competition, a Adjustment) bool {
+	stage, err := stageOf(c, in.StageID)
+	if err != nil {
+		return false
+	}
+	reason, err := cleanReason(in.Reason)
+	if err != nil {
+		return false
+	}
+	samePoints := (in.Points == nil) == (a.Points == nil) && (in.Points == nil || *in.Points == *a.Points)
+	sameTie := in.SeenAheadOf == nil || sameEntrants(a.AheadOf, in.SeenAheadOf)
+	return a.StageID == stage.ID && a.EntrantID == in.EntrantID && a.Kind == in.Kind && samePoints && sameTie && a.Reason == reason
+}
+
 func (s *service) Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, in AdjustmentInput) (Adjustment, error) {
 	c, basis, err := s.loadWriter(ctx, p, id)
 	if err != nil {
 		return Adjustment{}, err
+	}
+	hash, err := ticket.RequestHash(in.RequestKey)
+	if err != nil {
+		return Adjustment{}, err
+	}
+	actor := lifecycle.ActorID(p.ID)
+	if actor == nil {
+		hash = "" // a key is its author's
+	}
+	// The first answer may have been lost, and the Competition or the
+	// Entrant changed since: a repeated request gets its row before any
+	// check of them.
+	if hash != "" {
+		prior, found, err := s.store.AdjustmentByRequest(ctx, c.ID, *actor, hash)
+		if err != nil {
+			return Adjustment{}, err
+		}
+		if found {
+			if !in.repeats(c, prior) {
+				return Adjustment{}, ErrIdempotencyConflict
+			}
+			return prior, nil
+		}
 	}
 	if !allowed(c.Status, scoreStatuses) {
 		return Adjustment{}, ErrStatus
@@ -173,6 +248,9 @@ func (s *service) Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, i
 	default:
 		return Adjustment{}, ErrAdjustmentKind
 	}
+	if in.Kind != AdjustmentTiebreak && in.SeenAheadOf != nil {
+		return Adjustment{}, ErrAheadOfNotTiebreak
+	}
 	reason, err := cleanReason(in.Reason)
 	if err != nil {
 		return Adjustment{}, err
@@ -182,16 +260,30 @@ func (s *service) Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, i
 		return Adjustment{}, err
 	}
 	at := slices.IndexFunc(entrants, func(e Entrant) bool { return e.ID == in.EntrantID })
-	if at < 0 || entrants[at].Status != EntrantActive {
+	if at < 0 {
 		return Adjustment{}, ErrUnknownEntrant
+	}
+	if entrants[at].Status != EntrantActive {
+		return Adjustment{}, ErrEntrantStatus
 	}
 	if inEntrant(p, entrants[at]) {
 		return Adjustment{}, ErrOwnEntrant
 	}
-	return s.store.AddAdjustment(ctx, stage, Adjustment{
-		CompetitionID: c.ID, StageID: stage.ID, EntrantID: in.EntrantID, Kind: in.Kind, Points: in.Points,
-		Reason: reason, RecordedBy: lifecycle.ActorID(p.ID), Basis: string(basis),
+	written, err := s.store.AddAdjustment(ctx, stage, AdjustmentWrite{
+		Adjustment: Adjustment{
+			CompetitionID: c.ID, StageID: stage.ID, EntrantID: in.EntrantID, Kind: in.Kind, Points: in.Points,
+			Reason: reason, RecordedBy: actor, Basis: string(basis),
+		},
+		RequestHash: hash, SeenAheadOf: in.SeenAheadOf,
 	})
+	if err != nil {
+		return Adjustment{}, err
+	}
+	// The same key at the same time, for something else.
+	if !in.repeats(c, written) {
+		return Adjustment{}, ErrIdempotencyConflict
+	}
+	return written, nil
 }
 
 func (s *service) RevokeAdjustment(ctx context.Context, p authz.Principal, id, adjustmentID uuid.UUID, reason string) (Adjustment, error) {

@@ -159,6 +159,9 @@ type LeaderboardRow struct {
 	Members     []Member  `json:"members"`
 	// Score has the penalties and bonuses in it.
 	Score *scoring.Points `json:"score"`
+	// RawScore is the score without them: what a score form shows and
+	// corrects. Null without a score, as Score.
+	RawScore *scoring.Points `json:"rawScore"`
 	// Adjustments is what the Entrant's live penalties and bonuses add up
 	// to, negative when the penalties outweigh; absent without any. An
 	// Entrant without a score has them too, and they count once it has one.

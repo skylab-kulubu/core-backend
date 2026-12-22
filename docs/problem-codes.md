@@ -312,9 +312,12 @@ when it cannot be decoded.
 |---|---|---|---|
 | 400 | `competition_invalid` | `reason`: one of the values below | An input the organizer can correct. `detail` is a fixed Turkish sentence for `reason`; it never repeats the input. |
 | 409 | `competition_conflict` | | Another write got there first: the score row is already revoked (or, to restore one, is not), or the database refused a write that collided with a parallel one. Reload the Competition and check the latest change. |
-| 409 | `entrant_status` | | The Entrant's status does not allow the change: withdraw needs `active`, disqualify `active` or `withdrawn`, reinstate one of the two that are out. Reload the Entrants. |
+| 409 | `entrant_status` | | The Entrant's status does not allow the change: withdraw needs `active`, disqualify `active` or `withdrawn`, reinstate one of the two that are out, a penalty, bonus or tiebreak `active`. Reload the Entrants. |
 | 409 | `entrant_ticket_inactive` | | The Entrant's Ticket was cancelled while it was out; it cannot be reinstated. |
 | 409 | `not_tied` | | A tiebreak for an Entrant that shares its rank with nobody. Reload the leaderboard. |
+| 409 | `tie_changed` | `aheadOf`: the Entrant ids tied with it now | A tiebreak whose `aheadOf` is not who is tied now. Nothing is written; show the new list and ask again. |
+| 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment of the Competition. |
+| 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
 
 | `reason` | Routes | Meaning |
 |---|---|---|
@@ -333,6 +336,7 @@ when it cannot be decoded.
 | `adjustment_kind_invalid` | adjustment | `kind` is not `penalty`, `bonus` or `tiebreak`. |
 | `adjustment_points_invalid` | adjustment | A penalty or bonus without `points`, or with one that is not above zero. |
 | `tiebreak_points` | adjustment | A tiebreak with `points`. |
+| `ahead_of_not_tiebreak` | adjustment | A penalty or bonus with `aheadOf`. |
 | `candidate_query_too_long` | entrant candidates | `q` is longer than 100 characters. |
 | `invalid_input` | any | Fallback for an input error without its own reason. |
 
