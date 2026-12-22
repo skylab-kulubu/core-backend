@@ -15,7 +15,7 @@ func (s *PostgresStore) RowsOf(ctx context.Context, meetings []uuid.UUID, person
 	if len(meetings) == 0 {
 		return out, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT meeting_id, `+rowColumns+` FROM team_meeting_attendance
+	rows, err := s.pool.Query(ctx, `SELECT meeting_id, user_id, status, source, marked_by, marked_at FROM team_meeting_attendance
 		WHERE meeting_id = ANY($1::uuid[]) AND ($2::uuid IS NULL OR user_id = $2) ORDER BY meeting_id, marked_at, id`, meetings, person)
 	if err != nil {
 		return nil, err
