@@ -104,8 +104,8 @@ type extendTermBody struct {
 //	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
 //	@Router			/management-memberships/{termId}/extend [post]
 func (h *ManagementTermsHandler) Extend(c fiber.Ctx) error {
-	p, id, err := termRequest(c)
-	if err != nil {
+	p, id, ok, err := termRequest(c)
+	if !ok {
 		return err
 	}
 	var body extendTermBody
@@ -157,8 +157,8 @@ type handoverTermBody struct {
 //	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
 //	@Router			/management-memberships/{termId}/handover [post]
 func (h *ManagementTermsHandler) Handover(c fiber.Ctx) error {
-	p, id, err := termRequest(c)
-	if err != nil {
+	p, id, ok, err := termRequest(c)
+	if !ok {
 		return err
 	}
 	var body handoverTermBody
@@ -201,8 +201,8 @@ func (h *ManagementTermsHandler) Handover(c fiber.Ctx) error {
 //	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
 //	@Router			/management-memberships/{termId} [delete]
 func (h *ManagementTermsHandler) Remove(c fiber.Ctx) error {
-	p, id, err := termRequest(c)
-	if err != nil {
+	p, id, ok, err := termRequest(c)
+	if !ok {
 		return err
 	}
 	if err := h.svc.Remove(auditContext(c, p), p, id); err != nil {
@@ -211,18 +211,16 @@ func (h *ManagementTermsHandler) Remove(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-// termRequest is the caller and the route's term id; a written error
-// answer otherwise.
-func termRequest(c fiber.Ctx) (authz.Principal, uuid.UUID, error) {
-	p, err := caller(c)
-	if err != nil {
-		return p, uuid.Nil, identityError(c, err)
+// termRequest is the caller and the route's term id. When ok is false the
+// refusal is written and the route returns err, which is nil once it is.
+func termRequest(c fiber.Ctx) (p authz.Principal, id uuid.UUID, ok bool, err error) {
+	if p, err = caller(c); err != nil {
+		return p, uuid.Nil, false, identityError(c, err)
 	}
-	id, err := uuid.Parse(c.Params("termId"))
-	if err != nil {
-		return p, uuid.Nil, problem(c, fiber.StatusBadRequest, "Bad Request")
+	if id, err = uuid.Parse(c.Params("termId")); err != nil {
+		return p, uuid.Nil, false, badID(c, "termId")
 	}
-	return p, id, nil
+	return p, id, true, nil
 }
 
 func termError(c fiber.Ctx, err error) error {
