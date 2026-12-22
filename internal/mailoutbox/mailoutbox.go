@@ -57,6 +57,10 @@ const (
 	// say what holds then; a new review replaces the row.
 	KindTaskAssigned Kind = "task_assigned"
 	KindTaskReviewed Kind = "task_reviewed"
+	// KindSecurityNotice tells a person that their account changed
+	// (docs/account-security-notices.md); the row's ref is an
+	// account_security_notices row.
+	KindSecurityNotice Kind = "security_notice"
 )
 
 // ProblemReportedSpacing is the least time between two team notices of the
@@ -240,8 +244,8 @@ type Store interface {
 	// is still claimed under token, ErrSuperseded when it was replaced.
 	Finish(ctx context.Context, id, token uuid.UUID, outcome Outcome, code string, retryIn time.Duration) error
 	// Purge deletes the rows settled longer than olderThan ago, once it has
-	// settled the problem report answers and team notices that can no longer
-	// go: expired is how many of those had waited too long.
+	// settled the problem report answers, team notices and security notices
+	// that can no longer go: expired is how many of those had waited too long.
 	Purge(ctx context.Context, olderThan time.Duration) (expired, deleted int64, err error)
 }
 
@@ -261,7 +265,7 @@ type Worker struct {
 // takes a line with no address, name or variable.
 func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
 	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
-	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed} {
+	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice} {
 		if d, ok := deliverers[kind]; ok && d != nil {
 			w.deliverers[kind] = d
 			w.kinds = append(w.kinds, kind)

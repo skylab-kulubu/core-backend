@@ -251,6 +251,9 @@ type UserAccountOptions struct {
 	PrivilegedRoots []string
 	// Audit records every write and every refused one. Required.
 	Audit teamaudit.Writer
+	// Notices tells the person of a change (docs/account-security-notices.md);
+	// nil tells nobody.
+	Notices AccountNotices
 	// YTUProvider is the YTÜ Microsoft identity provider's alias
 	// (KEYCLOAK_YTU_IDP_ALIAS).
 	YTUProvider string
@@ -628,7 +631,10 @@ func (s *UserAccounts) SetEnabled(ctx context.Context, p authz.Principal, id uui
 		if err := s.o.Accounts.LogoutAllSessions(ctx, id); err != nil && !errors.Is(err, ErrNotFound) {
 			s.o.Logf("user accounts: sessions not ended after disable: %v", err)
 		}
+		s.tell(ctx, id, AccountChangeClosed)
+		return nil
 	}
+	s.tell(ctx, id, AccountChangeOpened)
 	return nil
 }
 
@@ -698,6 +704,7 @@ func (s *UserAccounts) SetTemporaryPassword(ctx context.Context, p authz.Princip
 		s.o.Logf("user accounts: sessions not ended after a password was set: %v", err)
 		result.SessionsClosed = false
 	}
+	s.tell(ctx, id, AccountChangePassword)
 	return result, nil
 }
 
@@ -852,10 +859,13 @@ func (s *UserAccounts) ChangeEmail(ctx context.Context, p authz.Principal, id uu
 		change.EmailVerified = flag(in.Verified)
 		afterKind = PrimaryPersonal
 	}
-	return s.write(ctx, id, teamaudit.ActionUserEmailChange,
-		&teamaudit.State{Primary: before.PrimaryKind, Verified: flag(before.PersonalVerified)},
-		&teamaudit.State{Primary: afterKind, Verified: flag(in.Verified), Fields: []string{"personalEmail"}},
-		func() error { return s.o.Accounts.UpdateAccount(ctx, id, change) })
+	addresses := change.addresses(u)
+	return s.writeAddresses(ctx, id, addressChange(addresses, in.Verified), addresses, func() error {
+		return s.write(ctx, id, teamaudit.ActionUserEmailChange,
+			&teamaudit.State{Primary: before.PrimaryKind, Verified: flag(before.PersonalVerified)},
+			&teamaudit.State{Primary: afterKind, Verified: flag(in.Verified), Fields: []string{"personalEmail"}},
+			func() error { return s.o.Accounts.UpdateAccount(ctx, id, change) })
+	})
 }
 
 // VerifyEmail marks an address proven, on the caller's word: the Primary
@@ -895,10 +905,12 @@ func (s *UserAccounts) VerifyEmail(ctx context.Context, p authz.Principal, id uu
 		if email.PrimaryKind == PrimaryPersonal {
 			change.EmailVerified = flag(true)
 		}
-		return s.write(ctx, id, teamaudit.ActionUserEmailVerify,
-			&teamaudit.State{Primary: PrimaryPersonal, Verified: flag(email.PersonalVerified)},
-			&teamaudit.State{Primary: PrimaryPersonal, Verified: flag(true)},
-			func() error { return s.o.Accounts.UpdateAccount(ctx, id, change) })
+		return s.writeAddresses(ctx, id, AccountChangeEmailVerified, change.addresses(u), func() error {
+			return s.write(ctx, id, teamaudit.ActionUserEmailVerify,
+				&teamaudit.State{Primary: PrimaryPersonal, Verified: flag(email.PersonalVerified)},
+				&teamaudit.State{Primary: PrimaryPersonal, Verified: flag(true)},
+				func() error { return s.o.Accounts.UpdateAccount(ctx, id, change) })
+		})
 	}
 	if u.Email == "" {
 		return accountError(409, AccountNoEmail)
@@ -931,10 +943,12 @@ func (s *UserAccounts) VerifyEmail(ctx context.Context, p authz.Principal, id uu
 	if u.EmailVerified && change.Attributes == nil {
 		return nil
 	}
-	return s.write(ctx, id, teamaudit.ActionUserEmailVerify,
-		&teamaudit.State{Primary: email.PrimaryKind, Verified: flag(u.EmailVerified)},
-		&teamaudit.State{Primary: email.PrimaryKind, Verified: flag(true)},
-		func() error { return s.o.Accounts.UpdateAccount(ctx, id, change) })
+	return s.writeAddresses(ctx, id, AccountChangeEmailVerified, change.addresses(u), func() error {
+		return s.write(ctx, id, teamaudit.ActionUserEmailVerify,
+			&teamaudit.State{Primary: email.PrimaryKind, Verified: flag(u.EmailVerified)},
+			&teamaudit.State{Primary: email.PrimaryKind, Verified: flag(true)},
+			func() error { return s.o.Accounts.UpdateAccount(ctx, id, change) })
+	})
 }
 
 // SetPrimary makes the School or the Personal e-mail the Primary e-mail.
@@ -965,11 +979,13 @@ func (s *UserAccounts) SetPrimary(ctx context.Context, p authz.Principal, id uui
 	if email.PrimaryKind == kind && u.EmailVerified {
 		return nil
 	}
-	return s.write(ctx, id, teamaudit.ActionUserEmailPrimary,
-		&teamaudit.State{Primary: email.PrimaryKind}, &teamaudit.State{Primary: kind},
-		func() error {
-			return s.o.Accounts.UpdateAccount(ctx, id, AccountUpdate{Email: &address, EmailVerified: flag(true)})
-		})
+	change := AccountUpdate{Email: &address, EmailVerified: flag(true)}
+	addresses := change.addresses(u)
+	return s.writeAddresses(ctx, id, addressChange(addresses, true), addresses, func() error {
+		return s.write(ctx, id, teamaudit.ActionUserEmailPrimary,
+			&teamaudit.State{Primary: email.PrimaryKind}, &teamaudit.State{Primary: kind},
+			func() error { return s.o.Accounts.UpdateAccount(ctx, id, change) })
+	})
 }
 
 // SetRequiredActions sets the panel's required actions to exactly actions;
@@ -1032,9 +1048,13 @@ func (s *UserAccounts) DeleteCredential(ctx context.Context, p authz.Principal, 
 	if i < 0 || !slices.Contains(removableCredentialTypes, credentials[i].Type) {
 		return accountError(404, AccountNoCredential)
 	}
-	return s.write(ctx, id, teamaudit.ActionUserCredentialRemove,
+	if err := s.write(ctx, id, teamaudit.ActionUserCredentialRemove,
 		&teamaudit.State{CredentialID: credentialID, CredentialType: credentials[i].Type}, nil,
-		func() error { return s.o.Accounts.DeleteCredential(ctx, id, credentialID) })
+		func() error { return s.o.Accounts.DeleteCredential(ctx, id, credentialID) }); err != nil {
+		return err
+	}
+	s.tell(ctx, id, removedCredentialChanges[credentials[i].Type])
+	return nil
 }
 
 // UnlinkIdentity takes the link to an identity provider off the account.
@@ -1051,8 +1071,12 @@ func (s *UserAccounts) UnlinkIdentity(ctx context.Context, p authz.Principal, id
 	if !slices.ContainsFunc(links, func(l LinkedIdentity) bool { return l.Provider == provider }) {
 		return accountError(404, AccountNoProvider)
 	}
-	return s.write(ctx, id, teamaudit.ActionUserIdentityUnlink, &teamaudit.State{Provider: provider}, nil,
-		func() error { return s.o.Accounts.UnlinkIdentity(ctx, id, provider) })
+	if err := s.write(ctx, id, teamaudit.ActionUserIdentityUnlink, &teamaudit.State{Provider: provider}, nil,
+		func() error { return s.o.Accounts.UnlinkIdentity(ctx, id, provider) }); err != nil {
+		return err
+	}
+	s.tell(ctx, id, AccountChangeIdentityRemoved)
+	return nil
 }
 
 // ClearLockout lifts the brute-force protection's temporary lock.

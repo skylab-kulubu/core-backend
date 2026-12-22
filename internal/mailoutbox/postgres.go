@@ -137,10 +137,12 @@ func (s *PostgresStore) Purge(ctx context.Context, olderThan time.Duration) (exp
 		SELECT count(*) FROM settled WHERE outcome='expired'`, MailKeyLimit.Seconds()).Scan(&expired); err != nil {
 		return 0, 0, err
 	}
-	notices, err := s.purgeTeamNotices(ctx)
-	expired += notices
-	if err != nil {
-		return expired, 0, err
+	for _, purge := range []func(context.Context) (int64, error){s.purgeTeamNotices, s.purgeSecurityNotices} {
+		notices, err := purge(ctx)
+		expired += notices
+		if err != nil {
+			return expired, 0, err
+		}
 	}
 	tag, err := s.pool.Exec(ctx, `DELETE FROM mail_outbox WHERE done_at IS NOT NULL AND done_at < now() - make_interval(secs => $1)`, olderThan.Seconds())
 	if err != nil {
@@ -177,5 +179,34 @@ func (s *PostgresStore) purgeTeamNotices(ctx context.Context) (expired int64, er
 			SELECT 1 FROM mail_outbox m
 			WHERE m.kind='problem_reported' AND m.ref_id=n.id AND m.done_at IS NULL
 		)`, ProblemReportedSpacing.Seconds())
+	return expired, err
+}
+
+// purgeSecurityNotices also runs when security notices are off. A row waits
+// at most MailKeyLimit; one whose notice is gone (its person erased) has
+// nothing to send. A notice goes, with the address it may hold, once its row
+// has settled. expired is how many waited too long.
+func (s *PostgresStore) purgeSecurityNotices(ctx context.Context) (expired int64, err error) {
+	if err := s.pool.QueryRow(ctx, `
+		WITH settled AS (
+			UPDATE mail_outbox m SET done_at=now(), claimed_until=NULL, claim_token=NULL,
+				outcome=CASE WHEN EXISTS (SELECT 1 FROM account_security_notices n WHERE n.id=m.ref_id)
+					THEN 'expired' ELSE 'skipped' END
+			WHERE kind='security_notice' AND done_at IS NULL
+			  AND (claimed_until IS NULL OR claimed_until < now()) AND (
+				created_at <= now() - make_interval(secs => $1)
+				OR NOT EXISTS (SELECT 1 FROM account_security_notices n WHERE n.id=m.ref_id)
+			)
+			RETURNING outcome
+		)
+		SELECT count(*) FROM settled WHERE outcome='expired'`, MailKeyLimit.Seconds()).Scan(&expired); err != nil {
+		return 0, err
+	}
+	_, err = s.pool.Exec(ctx, `
+		DELETE FROM account_security_notices n
+		WHERE NOT EXISTS (
+			SELECT 1 FROM mail_outbox m
+			WHERE m.kind='security_notice' AND m.ref_id=n.id AND m.done_at IS NULL
+		)`)
 	return expired, err
 }

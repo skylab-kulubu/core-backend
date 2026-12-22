@@ -34,6 +34,10 @@ The admin panel's person card reads and changes the person's Keycloak account th
 | `DELETE /v1/users/{id}/lockout` | lifts the brute-force protection's temporary lock |
 | `PATCH /v1/users/{id}` | as before, and `firstName` / `lastName` are written to Keycloak first (`user.profile` row with the field names), so tokens, mail and the Account center show them. A name that changes follows the account's rules above (not one's own account: 409 `own_account`; a privileged person's only by ADMIN: 403 `privileged_target`; refusals are denied rows); a PATCH whose names Keycloak already holds goes on as before. A name Keycloak's User Profile refuses: 422 `name_invalid` (an address: `email_invalid`, anything else: `account_invalid`). The Account center's own profile is another route and is not touched. A Verified YTÜ account keeps the name written here: the YTÜ identity provider syncs `LEGACY`, which does not write names on later logins (e-skylab-keycloak `BrokerLinkCommitGuard`); only a new YTÜ link sets Microsoft's name again |
 
+## The person is told
+
+With `SECURITY_NOTIFICATION=on` the person gets one notice for each of these writes that changed something: a temporary password; an e-mail address changed, marked verified or made the primary; a credential or an identity provider removed; sign-in turned on or off. When the Primary e-mail changes, the address it was is told too. A person whose account is closed gets the e-mail alone. A notice that cannot be queued does not undo the write. See [account-security-notices.md](account-security-notices.md).
+
 ## The user list
 
 The panel's Users page lists people a page at a time from core's own `users` rows (Panel Paket 2). `GET /v1/users` still answers the whole realm from Keycloak in one array, or a `q` search; the panel opens the full list only from this route.
