@@ -186,8 +186,8 @@ read. Scores are not in it: `GET …/entries` is their record.
   same values, archiving twice) leaves no row.
 - The record starts with the release that added it; earlier changes are not
   in it.
-- The database takes the kinds publication, staff and Series will write
-  (`published`, `staff_granted`, `staff_revoked`, `series_attached`,
+- The database takes the kinds an Entrant's withdrawal, publication, staff
+  and Series will write (`entrant_status`, `published`, `staff_granted`, `staff_revoked`, `series_attached`,
   `series_detached`, `name_hidden`) already. Code that changes a Competition
   calls `audit.Record` (`internal/competition/audit`) in its transaction. A
   client shows a kind it does not know without its detail.

@@ -3,8 +3,8 @@
 -- Scores are not in it, their ledger is their own record; the Team audit
 -- record is a Group's, not a Competition's, so this is a table of its own.
 -- actor_basis is NULL for a change that came with the Event's (its
--- cancellation, its copy). The kinds publication, staff and Series will
--- write are listed already.
+-- cancellation, its copy). The kinds an Entrant's withdrawal, publication,
+-- staff and Series will write are listed already.
 --
 -- A new table: the release before runs on the new schema and writes no row.
 SET LOCAL lock_timeout = '5s';
@@ -21,8 +21,8 @@ CREATE TABLE IF NOT EXISTS competition_audit_events (
     at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     data JSONB NOT NULL DEFAULT '{}'::jsonb,
     CONSTRAINT competition_audit_events_kind_check CHECK (kind IN (
-        'created', 'updated', 'status', 'archived', 'restored', 'published',
-        'staff_granted', 'staff_revoked', 'series_attached', 'series_detached',
+        'created', 'updated', 'status', 'archived', 'restored', 'entrant_status',
+        'published', 'staff_granted', 'staff_revoked', 'series_attached', 'series_detached',
         'name_hidden', 'copied_from')),
     CONSTRAINT competition_audit_events_actor_basis_check
         CHECK (actor_basis IN ('privileged', 'leader', 'member_setting', 'staff')),
