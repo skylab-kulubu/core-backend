@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 )
@@ -15,6 +16,19 @@ const (
 	teamLearningVersion = "20261223150000"
 	teamLearningDown    = teamLearningVersion + "_team_learning.down.sql"
 )
+
+// undoTeamLearning rolls back the courses and resources, whose triggers use
+// the Media attachments' function, so that an older down migration can run;
+// applying again brings them back.
+func undoTeamLearning(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), readDown(t, teamLearningDown)); err != nil {
+		t.Fatalf("team learning down: %v", err)
+	}
+	if _, err := pool.Exec(context.Background(), `DELETE FROM schema_migrations WHERE version = `+teamLearningVersion); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // A Team's courses and resources (docs/team-workspace.md "Learning" and
 // "Resources"): up runs again over itself; a person completes a module once,
