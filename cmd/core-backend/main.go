@@ -1710,7 +1710,7 @@ func main() {
 	// Team invitations (docs/team-invitations.md): whoever may change a
 	// Team's membership invites an e-mail address to it.
 	invitations, err := startTeamInvitations(workers, os.Getenv, teamInvitationsDeps{
-		pool: pool, dir: dir, users: users, accounts: accountDir, memberships: identityService, sky: sky, passKey: passKey,
+		pool: pool, dir: dir, users: users, accounts: accountDir, memberships: identityService, sky: sky, passKey: passKey, ytuProvider: ytuIdentityProvider,
 		rules: teaminvite.Rules{PrivilegedRoots: privilegedRoots, LeaderSubgroups: authzPolicy.LeaderSubgroups},
 	}, worker, log.Printf)
 	if err != nil {

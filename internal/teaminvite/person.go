@@ -24,6 +24,7 @@ import (
 // (identity.AccountDirectory).
 type Directory interface {
 	AccountUser(ctx context.Context, id uuid.UUID) (identity.AccountUser, error)
+	LinkedIdentities(ctx context.Context, id uuid.UUID) ([]identity.LinkedIdentity, error)
 }
 
 // ErrUnavailable: something the answer rests on could not be read or
@@ -75,6 +76,10 @@ func (s *Service) person(ctx context.Context, p authz.Principal) (uuid.UUID, []s
 		return uuid.Nil, nil, identity.ErrForbidden
 	}
 	account, err := s.config.Directory.AccountUser(ctx, id)
+	var links []identity.LinkedIdentity
+	if err == nil {
+		links, err = s.config.Directory.LinkedIdentities(ctx, id)
+	}
 	if errors.Is(err, identity.ErrNotFound) {
 		return uuid.Nil, nil, identity.ErrForbidden
 	}
@@ -89,7 +94,7 @@ func (s *Service) person(ctx context.Context, p authz.Principal) (uuid.UUID, []s
 	if !stored.Stored || stored.Blocked || stored.User.AccountState != user.AccountActive {
 		return uuid.Nil, nil, identity.ErrForbidden
 	}
-	return id, identity.ProvenAddresses(account, stored.User.YTULinked), nil
+	return id, identity.ProvenAddresses(account, links, s.config.YTUProvider), nil
 }
 
 // waitsFor reports whether i still waits for one of addresses. One finished
@@ -217,8 +222,25 @@ func (s *Service) join(ctx context.Context, i Invitation, person uuid.UUID) erro
 	if err != nil {
 		return fmt.Errorf("%w: inviter", ErrUnavailable)
 	}
-	if _, err := s.config.Memberships.MembershipWriteDecision(ctx, inviter, ref); err != nil {
+	decision, err := s.config.Memberships.MembershipWriteDecision(ctx, inviter, ref)
+	if err != nil {
 		return voided(err)
+	}
+	leader := decision.Basis == teamaudit.BasisLeader
+	if !leader {
+		// A Leader's decision has refused a protected Team already.
+		protected, err := s.config.Memberships.GroupProtected(ctx, group.ID)
+		var refused *identity.DelegationError
+		switch {
+		case errors.As(err, &refused):
+			return err
+		case errors.Is(err, identity.ErrNotFound):
+			return errTeamGone
+		case err != nil:
+			return fmt.Errorf("%w: protection", ErrUnavailable)
+		case protected:
+			return errVoid
+		}
 	}
 	groups, err := s.config.Groups.GroupsForUser(ctx, person)
 	if err != nil {
@@ -227,6 +249,11 @@ func (s *Service) join(ctx context.Context, i Invitation, person uuid.UUID) erro
 	if slices.ContainsFunc(groups, func(g identity.Group) bool { return g.ID == group.ID }) {
 		return nil
 	}
+	if leader {
+		if err := s.config.Memberships.CheckLeaderAdd(ctx, group.ID, person); err != nil {
+			return voided(err)
+		}
+	}
 	// The change is the inviter's; the request's client and id stay.
 	actor, _ := teamaudit.ActorFrom(ctx)
 	actor.ID, actor.Basis, actor.ViaGroupID = *i.InviterID, teamaudit.BasisPrivileged, ""
@@ -234,12 +261,15 @@ func (s *Service) join(ctx context.Context, i Invitation, person uuid.UUID) erro
 	return voided(s.config.Memberships.AddMember(ctx, inviter, ref, person))
 }
 
-// voided is err, or errVoid for a refusal of the inviter's rights. Any
+// voided is err, or errVoid for a refusal of the inviter's rights or of the
+// Group's own roles. Any
 // other answer (a conflict, a limit, protection that cannot be read) can
 // pass, and the invitation stays.
 func voided(err error) error {
 	var refused *identity.DelegationError
-	if errors.Is(err, identity.ErrForbidden) || errors.As(err, &refused) && refused.Status == http.StatusForbidden {
+	var rule *identity.RoleRuleError
+	if errors.Is(err, identity.ErrForbidden) || errors.As(err, &refused) && refused.Status == http.StatusForbidden ||
+		errors.As(err, &rule) && rule.Status == http.StatusForbidden {
 		return errVoid
 	}
 	return err

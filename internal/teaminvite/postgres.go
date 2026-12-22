@@ -207,6 +207,7 @@ func (s *PostgresStore) Settle(ctx context.Context, id uuid.UUID, now time.Time,
 	case <-ctx.Done():
 		return fmt.Errorf("%w: waiting for its turn", ErrUnavailable)
 	}
+	decided := false
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '5s'`); err != nil {
 			return err
@@ -219,6 +220,7 @@ func (s *PostgresStore) Settle(ctx context.Context, id uuid.UUID, now time.Time,
 		if err != nil || end.Status == "" {
 			return err
 		}
+		decided = true
 		if end.AcceptedBy == nil {
 			_, err = tx.Exec(ctx, `UPDATE team_invitations SET status = $2, finished_at = $3, `+endSQL+`
 				WHERE id = $1`, id, end.Status, now)
@@ -236,6 +238,8 @@ func (s *PostgresStore) Settle(ctx context.Context, id uuid.UUID, now time.Time,
 		return fmt.Errorf("%w: held by another", ErrUnavailable)
 	case errors.Is(err, context.DeadlineExceeded):
 		return fmt.Errorf("%w: took too long", ErrUnavailable)
+	case err != nil && decided:
+		return fmt.Errorf("%w: the ending was not written: %s", ErrUnavailable, errorCode(err))
 	}
 	return err
 }

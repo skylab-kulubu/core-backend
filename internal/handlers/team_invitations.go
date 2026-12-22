@@ -28,8 +28,11 @@ type TeamInvitations interface {
 const TeamInvitationDeclinePath = "/v1/invitations/decline"
 
 // TeamInvitationDeclinesPerClientMinute is that route's budget a minute per
-// client address.
-const TeamInvitationDeclinesPerClientMinute = 10
+// client address. It only holds back a flood, as the one of the mails'
+// unsubscribe links does: a key is 32 bytes nobody guesses, and everyone's
+// declines come from the Account center's one address, which has a budget
+// per visitor of its own.
+const TeamInvitationDeclinesPerClientMinute = 600
 
 // TeamInvitationsHandler serves the routes of those who invite and of the
 // invited.
@@ -182,7 +185,7 @@ func (h *TeamInvitationsHandler) Revoke(c fiber.Ctx) error {
 // Mine answers GET /v1/users/me/invitations.
 //
 //	@Summary		Bana gelen ekip davetleri
-//	@Description	Kişinin kanıtlanmış adreslerine gelen, hâlâ bekleyen davetler; yeniden eskiye. Kanıtlanmış adres: doğrulanmış birincil e-posta ve YTÜ hesabının okul e-postası. Birincil olmayan kişisel e-posta sayılmaz.
+//	@Description	Kişinin kanıtlanmış adreslerine gelen, hâlâ bekleyen davetler; yeniden eskiye. Kanıtlanmış adres: doğrulanmış birincil e-posta, YTÜ hesabı bağlıyken okul e-postası ve doğrulanmış kişisel e-posta.
 //	@ID				listMyTeamInvitations
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -208,7 +211,7 @@ func (h *TeamInvitationsHandler) Mine(c fiber.Ctx) error {
 // Accept answers POST /v1/users/me/invitations/{id}/accept.
 //
 //	@Summary		Ekip davetini kabul et
-//	@Description	Kişiyi ekibe sıradan üye olarak ekler ve daveti bitirir. Üyelik davet edenin adına yazılır; davet edenin yetkisi o anda yeniden okunur, kalmamışsa davet geçersiz olur (410 invitation_void). Kişi zaten doğrudan üyeyse yalnız davet biter. Kendi kabul ettiği daveti yeniden kabul etmek bir şey değiştirmez. Kanıtlanmış bir adresine gelmemiş davet, hiç yokmuş gibi 404.
+//	@Description	Kişiyi ekibe sıradan üye olarak ekler ve daveti bitirir. Üyelik davet edenin adına yazılır; davet edenin yetkisi o anda yeniden okunur; kalmamışsa ya da ekip artık korumalıysa davet geçersiz olur (410 invitation_void). Kişi zaten doğrudan üyeyse yalnız davet biter. Kendi kabul ettiği daveti yeniden kabul etmek bir şey değiştirmez. Kanıtlanmış bir adresine gelmemiş davet, hiç yokmuş gibi 404.
 //	@ID				acceptMyTeamInvitation
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -281,7 +284,7 @@ type teamInvitationDeclineBody struct {
 // holds, the answer is the same.
 //
 //	@Summary		Ekip davetini postadaki bağlantıyla reddet
-//	@Description	Giriş yok: davet postasındaki ret bağlantısının anahtarı izindir ve yalnız reddeder. Yanıt her durumda 204: anahtarın geçerli olup olmadığını söylemez. İstemci adresi başına dakikada 10 istek.
+//	@Description	Giriş yok: davet postasındaki ret bağlantısının anahtarı izindir ve yalnız reddeder. Yanıt her durumda 204: anahtarın geçerli olup olmadığını söylemez. İstemci adresi başına dakikada 600 istek.
 //	@ID				declineTeamInvitationByLink
 //	@Tags			Gruplar
 //	@Security
@@ -290,7 +293,7 @@ type teamInvitationDeclineBody struct {
 //	@Success		204		"Anahtar geçerliyse davet reddedildi"
 //	@Failure		404		{object}	openapi.Problem	"TEAM_INVITATIONS kapalı"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
-//	@Failure		429		{object}	openapi.Problem	"İstemci adresi başına dakikada 10 istek aşıldı (rate_limited; retryAfterSeconds)"
+//	@Failure		429		{object}	openapi.Problem	"İstemci adresi başına dakikada 600 istek aşıldı (rate_limited; retryAfterSeconds)"
 //	@Failure		503		{object}	openapi.Problem	"Davetlere şu an ulaşılamıyor (invitation_unavailable, Retry-After)"
 //	@Router			/invitations/decline [post]
 func (h *TeamInvitationsHandler) DeclineByLink(c fiber.Ctx) error {

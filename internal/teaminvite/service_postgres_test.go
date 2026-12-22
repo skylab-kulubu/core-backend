@@ -30,8 +30,11 @@ type allowed struct {
 	// principal and add are what PrincipalFor and AddMember fail with;
 	// adding runs in the middle of an add.
 	principal, add error
-	adding         func()
-	adds           atomic.Int32
+	// basis is the decisions'; check is what CheckLeaderAdd answers.
+	basis  teamaudit.Basis
+	check  error
+	adding func()
+	adds   atomic.Int32
 }
 
 func (a *allowed) PrincipalFor(_ context.Context, id uuid.UUID) (authz.Principal, error) {
@@ -54,12 +57,14 @@ func (a *allowed) GroupProtected(ctx context.Context, id string) (bool, error) {
 	return got.Protected, err
 }
 
+func (a *allowed) CheckLeaderAdd(context.Context, string, uuid.UUID) error { return a.check }
+
 func (a *allowed) MembershipWriteDecision(ctx context.Context, p authz.Principal, ref string) (identity.MembershipDecision, error) {
 	if p.ID == a.stranger.String() {
 		return identity.MembershipDecision{}, identity.ErrForbidden
 	}
 	g, err := a.dir.GetGroup(ctx, ref)
-	return identity.MembershipDecision{Group: g, Basis: teamaudit.BasisPrivileged}, err
+	return identity.MembershipDecision{Group: g, Basis: a.basis}, err
 }
 
 type names map[uuid.UUID]string
@@ -107,7 +112,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := migrate.Apply(ctx, f.pool); err != nil {
 		t.Fatal(err)
 	}
-	f.gate, f.accounts = &allowed{dir: f.dir, stranger: f.stranger}, identity.NewMemoryAccounts()
+	f.gate, f.accounts = &allowed{dir: f.dir, stranger: f.stranger, basis: teamaudit.BasisPrivileged}, identity.NewMemoryAccounts()
 	f.dir.PutGroup(identity.Group{ID: f.web, Name: "WEBLAB", Path: "/UYELER/ARGE/WEBLAB", Attributes: map[string]string{"display_name_tr": "Web Geliştirme"}})
 	f.dir.PutGroup(identity.Group{ID: f.mob, Name: "MOBILAB", Path: "/UYELER/ARGE/MOBILAB"})
 	users := user.NewPostgresStore(f.pool)
@@ -127,7 +132,7 @@ func newFixture(t *testing.T) *fixture {
 	f.svc, err = teaminvite.NewService(teaminvite.Config{
 		Settings: settings, Rules: teaminvite.Rules{PrivilegedRoots: []string{"/UYELER/YK"}, LeaderSubgroups: []string{"LIDERLER"}},
 		Store: teaminvite.NewPostgresStore(f.pool), Memberships: f.gate, Groups: f.dir,
-		People: names{f.inviter: "Ada Kişi"}, Accounts: users, Directory: f.accounts, Mail: f.box, DeclineKey: teaminvite.DeriveDeclineKey([]byte("a test secret")),
+		People: names{f.inviter: "Ada Kişi"}, Accounts: users, Directory: f.accounts, YTUProvider: "OBS", Mail: f.box, DeclineKey: teaminvite.DeriveDeclineKey([]byte("a test secret")),
 		Now: func() time.Time { return f.now }, Logf: log.New(f.logs, "", 0).Printf,
 	})
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"reflect"
 	"strings"
@@ -65,7 +66,7 @@ func (e *delegationEnv) withInvitations(delegated bool, now func() time.Time) (*
 		Settings: teaminvite.Settings{Enabled: true, TTL: teaminvite.DefaultTTL, AccountCenterURL: "https://my.test", NoticeURL: "https://site.test/k.pdf"},
 		Rules:    teaminvite.Rules{PrivilegedRoots: policy.PrivilegedRoots, LeaderSubgroups: policy.LeaderSubgroups},
 		Store:    teaminvite.NewPostgresStore(pool), Memberships: deps.Identity, Groups: e.dir,
-		People: teammail.DirectoryPeople{Directory: e.dir, Accounts: accounts}, Accounts: accounts, Directory: e.accounts, Mail: post, Now: now, Logf: log.New(&logs, "", 0).Printf,
+		People: teammail.DirectoryPeople{Directory: e.dir, Accounts: accounts}, Accounts: accounts, Directory: e.accounts, YTUProvider: "OBS", Mail: post, Now: now, Logf: log.New(&logs, "", 0).Printf,
 		DeclineKey: teaminvite.DeriveDeclineKey([]byte("a test secret")),
 	})
 	if err != nil {
@@ -223,6 +224,7 @@ func TestTeamInvitationsWithoutDelegationAndOff(t *testing.T) {
 // what, in whose name, and what ends an invitation.
 func TestJoiningATeamByInvitation(t *testing.T) {
 	e := newDelegationEnv(t, delegationSetup{on: true})
+	e.person("crowded", "")
 	now := time.Now()
 	svc, _, logs := e.withInvitations(true, func() time.Time { return now })
 	const web, front, mine = "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/WEBLAB/FRONT", "/v1/users/me/invitations"
@@ -293,21 +295,26 @@ func TestJoiningATeamByInvitation(t *testing.T) {
 	outsider := identity.AccountUser{ID: e.people["outsider"], Email: "outsider@example.test", Enabled: true,
 		Attributes: map[string][]string{"schoolEmail": {"yildiz@std.yildiz.edu.tr"}, "personalEmail": {"kisisel@example.test"}, "personalEmailVerifiedAt": {"2026-12-01T10:00:00Z"}}}
 	e.accounts.PutAccount(outsider)
-	wantStatus(t, "a school address without a YTÜ sign-in", answer("outsider", school, "accept"), 404, "")
+	// Core's own flag stays when the link is taken off the account.
 	if _, err := e.rows.SetYTUProfile(t.Context(), outsider.ID, ytu.Profile{University: "YTÜ", Faculty: "F", Department: "D"}); err != nil {
 		t.Fatal(err)
 	}
+	wantStatus(t, "a school address without the YTÜ link", answer("outsider", school, "accept"), 404, "")
+	e.accounts.PutLinks(outsider.ID, identity.LinkedIdentity{Provider: "OBS"})
 	wantStatus(t, "a YTÜ account", answer("outsider", school, "accept"), 200, "")
 
-	// Not proven: the Primary e-mail before its mail, the Personal e-mail's
-	// stamp.
-	for _, address := range []string{"outsider@example.test", "kisisel@example.test"} {
-		id := send("yk", web, address)
-		wantStatus(t, "an unproven address", answer("outsider", id, "accept"), 404, "")
-		if got := e.send(e.token("outsider"), fiber.MethodGet, mine, ""); string(got.body) != "[]" {
-			t.Errorf("an unproven address lists %s", got.body)
-		}
+	// Not proven: the Primary e-mail before its mail.
+	unproven := send("yk", web, "outsider@example.test")
+	wantStatus(t, "an unproven address", answer("outsider", unproven, "accept"), 404, "")
+	if got := e.send(e.token("outsider"), fiber.MethodGet, mine, ""); string(got.body) != "[]" {
+		t.Errorf("an unproven address lists %s", got.body)
 	}
+	// Proven by its stamp: the Personal e-mail, the Primary one or not.
+	personal := send("yk", web, "kisisel@example.test")
+	if got := e.send(e.token("outsider"), fiber.MethodGet, mine, ""); !strings.Contains(string(got.body), personal) {
+		t.Errorf("the Personal e-mail lists %s", got.body)
+	}
+	wantStatus(t, "the Personal e-mail", answer("outsider", personal, "accept"), 200, "")
 
 	// The inviter lost the Team meanwhile.
 	lost := send("frontLeader", front, "exleader@example.test")
@@ -320,6 +327,40 @@ func TestJoiningATeamByInvitation(t *testing.T) {
 		t.Fatal("joined by an ex-Leader's invitation")
 	}
 	wantStatus(t, "an ended one again", answer("exLeader", lost, "accept"), 404, "")
+
+	// In as many Groups as a Leader's add may leave a person in: the person
+	// may try again, at no cost to the Leader, and joins once there is room.
+	crowded := send("webLeader", web, "crowded@example.test")
+	var extra string
+	for i := range identity.DefaultDelegatedGroupLimit {
+		extra = uuid.NewString()
+		e.dir.PutGroup(identity.Group{ID: extra, Name: fmt.Sprintf("EK%d", i), Path: fmt.Sprintf("/UYELER/ARGE/EK%d", i)})
+		if err := e.dir.AddMember(t.Context(), extra, e.people["crowded"]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	audited = len(e.audit.Rows())
+	for range identity.DefaultDelegatedWrites + 1 {
+		wantStatus(t, "in too many Groups", answer("crowded", crowded, "accept"), 409, identity.CodeGroupLimit)
+	}
+	if n := len(e.audit.Rows()) - audited; n != 0 {
+		t.Errorf("%d rows for the refused tries", n)
+	}
+	if err := e.dir.RemoveMember(t.Context(), extra, e.people["crowded"]); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "in one Group fewer", answer("crowded", crowded, "accept"), 200, "")
+
+	// The Team became protected meanwhile, for a Privileged inviter too.
+	shut := send("yk", front, "crowded@example.test")
+	if err := e.dir.SetGroupClientRoles(t.Context(), e.ids[front], []identity.ClientRole{{ClientID: identity.KeycloakAdminClient, Role: "view-users"}}); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "a Team protected since", answer("crowded", shut, "accept"), 410, "invitation_void")
+	status("a Team protected since", shut, teaminvite.StatusVoid)
+	if err := e.dir.SetGroupClientRoles(t.Context(), e.ids[front], nil); err != nil {
+		t.Fatal(err)
+	}
 
 	declined := send("yk", web, "exleader@example.test")
 	wantStatus(t, "decline", answer("exLeader", declined, "decline"), 204, "")
@@ -334,7 +375,7 @@ func TestJoiningATeamByInvitation(t *testing.T) {
 	}
 
 	metrics := svc.Prometheus()
-	for _, line := range []string{`{result="accepted"} 3`, `{result="declined"} 1`, `{result="void"} 1`, `{result="expired"} 2`} {
+	for _, line := range []string{`{result="accepted"} 5`, `{result="declined"} 1`, `{result="void"} 2`, `{result="expired"} 2`} {
 		if !strings.Contains(metrics, "skylab_invitation_decisions_total"+line+"\n") {
 			t.Errorf("no %s in\n%s", line, metrics)
 		}

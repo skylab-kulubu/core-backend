@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teaminvite"
 )
 
@@ -67,6 +68,37 @@ func TestAcceptOnceWhateverComesMeanwhile(t *testing.T) {
 	}
 }
 
+// The member is in and the row could not be written: the invitation waits,
+// and the next try ends it without a second write.
+func TestAcceptWrittenInKeycloakAlone(t *testing.T) {
+	f := newFixture(t)
+	sent := f.mustInvite(f.inviter, f.web, invitedAddress)
+	f.gate.adding = func() {
+		// The connection that holds the invitation's row is lost.
+		var cut int
+		if err := f.pool.QueryRow(context.Background(), `SELECT count(*) FILTER (WHERE pg_terminate_backend(pid, 5000)) FROM pg_stat_activity
+			WHERE datname = current_database() AND state = 'idle in transaction'`).Scan(&cut); err != nil || cut != 1 {
+			t.Errorf("%d connections cut: %v", cut, err)
+		}
+	}
+	if err := f.accept(sent.ID); !errors.Is(err, teaminvite.ErrUnavailable) {
+		t.Fatalf("the row could not be written: %v", err)
+	}
+	if !f.in(f.web) {
+		t.Fatal("not a member")
+	}
+	f.wantRow("not written", sent.ID, "pending address=true key=false queued=true")
+
+	if err := f.accept(sent.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.wantRow("the next try", sent.ID, "accepted address=false key=false queued=false")
+	if n := f.gate.adds.Load(); n != 1 {
+		t.Fatalf("%d membership writes", n)
+	}
+	f.noPrivateLogs("club.test")
+}
+
 // What may pass leaves the invitation waiting; a lost right ends it.
 func TestAcceptRefusals(t *testing.T) {
 	f := newFixture(t)
@@ -97,7 +129,17 @@ func TestAcceptRefusals(t *testing.T) {
 		t.Fatalf("my invitations %+v %v", mine, err)
 	}
 
-	f.gate.add = &identity.DelegationError{Status: 403, Code: "protected_group"}
+	// A Leader's add is looked at before it is made.
+	f.gate.basis, f.gate.check, f.gate.add = teamaudit.BasisLeader, full, nil
+	tried := f.gate.adds.Load()
+	if err := f.accept(sent.ID); !errors.Is(err, full) || f.gate.adds.Load() != tried {
+		t.Fatalf("a person in too many Groups: %v, %d writes", err, f.gate.adds.Load()-tried)
+	}
+	f.wantRow("in too many Groups", sent.ID, waits)
+	f.gate.basis, f.gate.check = teamaudit.BasisPrivileged, nil
+
+	// Keycloak's administration roles, which the add itself refuses.
+	f.gate.add = &identity.RoleRuleError{Status: 403, Code: identity.CodeKeycloakAdminGroup}
 	f.refused("a Team protected since", f.accept(sent.ID), 410, teaminvite.CodeVoid)
 	f.wantRow("a lost right", sent.ID, "void address=false key=false queued=false")
 

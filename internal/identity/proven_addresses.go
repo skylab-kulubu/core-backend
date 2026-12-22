@@ -1,18 +1,16 @@
 package identity
 
-import "slices"
+import (
+	"slices"
+	"strings"
+	"time"
+)
 
 // ProvenAddresses are the addresses u has shown to be theirs, normalised:
-// the Primary e-mail with Keycloak's emailVerified, and the School e-mail of
-// a Verified YTÜ account (users.ytu_linked), which comes from the YTÜ sign-in
-// alone.
-//
-// The Personal e-mail is left out unless it is the Primary one. Its stamp
-// (personalEmailVerifiedAt) does not say how it was proven: sky-account
-// writes it after a code, but core's own console writes the same stamp on an
-// administrator's word (UserAccounts.ChangeEmail, VerifyEmail), and so did
-// the adoption of the addresses from before the two e-mails.
-func ProvenAddresses(u AccountUser, ytuLinked bool) []string {
+// the Primary e-mail with Keycloak's emailVerified, the School e-mail while
+// links has the YTÜ identity provider ytuProvider, and the proven Personal
+// e-mail. Each of them signs the person in.
+func ProvenAddresses(u AccountUser, links []LinkedIdentity, ytuProvider string) []string {
 	if !u.Enabled || u.ServiceAccount {
 		return nil
 	}
@@ -25,8 +23,20 @@ func ProvenAddresses(u AccountUser, ytuLinked bool) []string {
 	if u.EmailVerified {
 		add(u.Email)
 	}
-	if ytuLinked {
+	if slices.ContainsFunc(links, func(l LinkedIdentity) bool { return l.Provider == ytuProvider }) {
 		add(u.attribute(schoolEmailAttribute))
 	}
+	if PersonalEmailProven(u.attribute(personalEmailVerifiedAtAttribute)) {
+		add(u.attribute(personalEmailAttribute))
+	}
 	return out
+}
+
+// PersonalEmailProven reports whether the proof stamp of a Personal e-mail
+// (personalEmailVerifiedAt) reads as a moment, as sky-account reads it
+// (IdentityResource.isPersonalEmailVerified). It is enough to sign in with
+// the address and to make it the Primary one.
+func PersonalEmailProven(stamp string) bool {
+	_, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(stamp))
+	return err == nil
 }

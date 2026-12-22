@@ -56,11 +56,11 @@ and the code.
 address they have shown to be theirs:
 
 - the Primary e-mail, once Keycloak has it as verified;
-- the School e-mail of an account linked by the YTÜ sign-in.
+- the School e-mail, while Keycloak has the account linked to the YTÜ identity
+  provider (`KEYCLOAK_YTU_IDP_ALIAS`);
+- the Personal e-mail, once `personalEmailVerifiedAt` says it is proven.
 
-The Personal e-mail counts only while it is the Primary one. Its
-`personalEmailVerifiedAt` does not say how it was proven: an administrator can
-set it without a code.
+Each of them also signs the person in.
 
 An invitation to any other address is `404`, as one that does not exist, and
 so is one already finished. A disabled account has no proven address.
@@ -70,13 +70,17 @@ they have then:
 
 1. The inviter's account, Groups and roles are read anew and the
    [membership decision](team-delegation.md) is made for them. When they could
-   not add the person themselves, the invitation ends as `void` and the answer
-   is `410 invitation_void`.
+   not add the person themselves, or the Team is protected by now, the
+   invitation ends as `void` and the answer is `410 invitation_void`.
 2. The member is added in the inviter's name: the [Team audit](team-audit.md)
    row has them as the actor and `via` `invitation`, their own write limit
    counts, and the membership mail goes as for any add. A person already
    directly in the Team is not added again.
 3. The row becomes `accepted` and lets go of the address and the keys.
+
+What would refuse a Leader's add for the person's or the tree's sake
+(`group_limit`, `team_code_not_unique`) is looked at before the add, so trying
+again spends none of the inviter's writes and leaves no `denied` row.
 
 What may pass leaves the invitation waiting, and the person can try again: a
 conflict or a limit of the add (`409`, `429`), a read that failed (`503`), and
@@ -86,12 +90,16 @@ After the last day the answer is `410 invitation_expired`. Accepting again what
 one accepted is `200` and writes nothing.
 
 The row is locked while the member is added, so two accepts write once and an
-invitation cannot be taken back halfway.
+invitation cannot be taken back halfway. When the member was added and the row
+could not be written, the answer is `503` and the next try only ends the
+invitation.
 
 **The link's decline** says nothing about the key: right, wrong, used and
 unreadable are all `204`. Only `503` (the database cannot be asked), `413` and
-`429` differ. One client address has 10 requests a minute; the address is in
-the limiter's memory alone, never in a row or a log line.
+`429` differ. One client address has 600 requests a minute, against a flood:
+the Account center's server sends everyone's, from its own address, and counts
+each visitor itself. The address is in the limiter's memory alone, never in a
+row or a log line.
 
 ## The last day
 

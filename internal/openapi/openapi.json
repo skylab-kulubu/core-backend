@@ -34720,7 +34720,7 @@
         },
         "/invitations/decline": {
             "post": {
-                "description": "Giriş yok: davet postasındaki ret bağlantısının anahtarı izindir ve yalnız reddeder. Yanıt her durumda 204: anahtarın geçerli olup olmadığını söylemez. İstemci adresi başına dakikada 10 istek.",
+                "description": "Giriş yok: davet postasındaki ret bağlantısının anahtarı izindir ve yalnız reddeder. Yanıt her durumda 204: anahtarın geçerli olup olmadığını söylemez. İstemci adresi başına dakikada 600 istek.",
                 "operationId": "declineTeamInvitationByLink",
                 "requestBody": {
                     "content": {
@@ -34766,7 +34766,7 @@
                                 }
                             }
                         },
-                        "description": "İstemci adresi başına dakikada 10 istek aşıldı (rate_limited; retryAfterSeconds)"
+                        "description": "İstemci adresi başına dakikada 600 istek aşıldı (rate_limited; retryAfterSeconds)"
                     },
                     "503": {
                         "content": {
@@ -50363,7 +50363,7 @@
         },
         "/users/me/invitations": {
             "get": {
-                "description": "Kişinin kanıtlanmış adreslerine gelen, hâlâ bekleyen davetler; yeniden eskiye. Kanıtlanmış adres: doğrulanmış birincil e-posta ve YTÜ hesabının okul e-postası. Birincil olmayan kişisel e-posta sayılmaz.",
+                "description": "Kişinin kanıtlanmış adreslerine gelen, hâlâ bekleyen davetler; yeniden eskiye. Kanıtlanmış adres: doğrulanmış birincil e-posta, YTÜ hesabı bağlıyken okul e-postası ve doğrulanmış kişisel e-posta.",
                 "operationId": "listMyTeamInvitations",
                 "responses": {
                     "200": {
@@ -50433,7 +50433,7 @@
         },
         "/users/me/invitations/{id}/accept": {
             "post": {
-                "description": "Kişiyi ekibe sıradan üye olarak ekler ve daveti bitirir. Üyelik davet edenin adına yazılır; davet edenin yetkisi o anda yeniden okunur, kalmamışsa davet geçersiz olur (410 invitation_void). Kişi zaten doğrudan üyeyse yalnız davet biter. Kendi kabul ettiği daveti yeniden kabul etmek bir şey değiştirmez. Kanıtlanmış bir adresine gelmemiş davet, hiç yokmuş gibi 404.",
+                "description": "Kişiyi ekibe sıradan üye olarak ekler ve daveti bitirir. Üyelik davet edenin adına yazılır; davet edenin yetkisi o anda yeniden okunur; kalmamışsa ya da ekip artık korumalıysa davet geçersiz olur (410 invitation_void). Kişi zaten doğrudan üyeyse yalnız davet biter. Kendi kabul ettiği daveti yeniden kabul etmek bir şey değiştirmez. Kanıtlanmış bir adresine gelmemiş davet, hiç yokmuş gibi 404.",
                 "operationId": "acceptMyTeamInvitation",
                 "parameters": [
                     {
