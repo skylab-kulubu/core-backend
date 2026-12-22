@@ -1247,6 +1247,14 @@ func main() {
 	} else {
 		log.Printf("certificate mail: PDF attachment off (CERTIFICATE_PDF_ATTACHMENT is not on)")
 	}
+	// An account's certificate mail as a Notification (inbox and e-mail).
+	certificateNotification, err := certificateNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	if certificateNotification {
+		log.Printf("certificate mail: an account's goes as a Notification")
+	}
 	// pdf-tools (PDF_TOOLS_URL, pdf-tools/README.md): places a PDF
 	// background with a placement and reads and previews PDF assets. Unset,
 	// those answer 503 pdf_tools_unavailable and the rest works as before.
@@ -1283,6 +1291,7 @@ func main() {
 		PrivateArtifacts: privateArtifacts,
 		Media:            media.NewLinker(mediaStore),
 		MailPDF:          certificatePDFAttachment,
+		MailNotification: certificateNotification,
 		PDFTools:         pdfTools,
 		Uploads:          mediaSvc,
 		OwnerTeams:       ownerteam.New(teamTree, authzPolicy),

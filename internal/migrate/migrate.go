@@ -2787,6 +2787,9 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 				'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
 			  AND convalidated
 		  ) = 4`,
+	// Which way a certificate mail goes (docs/certificate-mail.md, "To the
+	// inbox").
+	20261222100000: `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'certificate_mails' AND column_name = 'via_notification'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

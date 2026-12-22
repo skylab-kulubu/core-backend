@@ -2,7 +2,9 @@
 
 Core sends two mails through SkyNotify: the welcome mail a new account receives
 and the certificate mail that follows an issued certificate. Both are posted to
-`/v1/mail_tasks/single`. The certificate mail goes through core's queue,
+`/v1/mail_tasks/single`; an account's certificate mail goes as a Notification
+once `CERTIFICATE_NOTIFICATION=on`, so it lands in the inbox too
+([certificate-mail.md](certificate-mail.md#to-the-inbox)). The certificate mail goes through core's queue,
 which reads SkyNotify's answer and tries again under one Idempotency-Key
 ([certificate-mail.md](certificate-mail.md)); it never fails the issuance
 that produced it. The welcome

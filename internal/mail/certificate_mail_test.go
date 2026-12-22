@@ -141,3 +141,67 @@ func TestCertificateMailAttachments(t *testing.T) {
 		t.Fatalf("a mail without a file sent attachments: %+v", got[2].body)
 	}
 }
+
+// The certificate mail by address and as a Notification, to the byte: the
+// first is what it was before CERTIFICATE_NOTIFICATION; the second names the
+// person by subject and the certificate by id, never by serial, as its
+// source.
+func TestCertificateMailBodies(t *testing.T) {
+	t.Parallel()
+	type request struct{ path, key, body string }
+	var got []request
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		got = append(got, request{r.URL.Path, r.Header.Get("Idempotency-Key"), string(raw)})
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(srv.Close)
+	m := &SkyNotify{BaseURL: srv.URL, CertificateTemplateKey: DefaultCertificateTemplateKey, Tokens: StaticToken(testAccessToken), HTTP: srv.Client()}
+	sub := uuid.MustParse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+	certificate := uuid.MustParse("cccccccc-cccc-cccc-cccc-cccccccccccc")
+	vars := map[string]string{"EventName": "ARTLAB", "Serial": "0A1B"}
+	file := []Attachment{{Filename: "a.pdf", ContentType: "application/pdf", ContentBase64: "eA=="}}
+	to := CertificateRecipient{Sub: sub, Email: "ada@example.com", FullName: "Ada Lovelace"}
+	for _, err := range []error{
+		m.CertificateMail(t.Context(), "k", to.Email, to.FullName, vars),
+		m.CertificateMailAttachments(t.Context(), "k", to.Email, to.FullName, vars, file),
+		m.CertificateNotification(t.Context(), "k", to, certificate, vars, nil),
+		m.CertificateNotification(t.Context(), "k", to, certificate, vars, file),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const (
+		attachments  = `"attachments":[{"filename":"a.pdf","content_type":"application/pdf","content_base64":"eA=="}]`
+		task         = `"body_variables":{"EventName":"ARTLAB","Serial":"0A1B"},"recipient_email":"ada@example.com","recipient_full_name":"Ada Lovelace","template_key":"core.certificate"}`
+		notification = `{"type":"core.certificate","recipients":[{"sub":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","email":"ada@example.com","name":"Ada Lovelace"}],"variables":{"EventName":"ARTLAB","Serial":"0A1B"},"source":{"kind":"certificate","ref":"cccccccc-cccc-cccc-cccc-cccccccccccc"}`
+	)
+	want := []request{
+		{"/v1/mail_tasks/single", "k", "{" + task},
+		{"/v1/mail_tasks/single", "k", "{" + attachments + "," + task},
+		{"/v1/notifications", "k", notification + "}"},
+		{"/v1/notifications", "k", notification + "," + attachments + "}"},
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("request %d\n got %+v\nwant %+v", i, got[i], want[i])
+		}
+	}
+}
+
+// A template addressed by id alone has no type: it stays a mail by address.
+func TestCertificateNotifiableNeedsTheKey(t *testing.T) {
+	t.Parallel()
+	var none *SkyNotify
+	byID := &SkyNotify{BaseURL: "http://skynotify.invalid", CertificateTemplateID: uuid.New()}
+	if none.CertificateNotifiable() || byID.CertificateNotifiable() || (&SkyNotify{CertificateTemplateKey: "core.certificate"}).CertificateNotifiable() {
+		t.Fatal("notifiable without an address or a key")
+	}
+	if err := byID.CertificateNotification(t.Context(), "k", CertificateRecipient{Sub: uuid.New()}, uuid.New(), nil, nil); !errors.Is(err, ErrTemplateUnconfigured) {
+		t.Fatalf("by id: %v", err)
+	}
+	if !(&SkyNotify{BaseURL: "http://skynotify.invalid", CertificateTemplateKey: "core.certificate"}).CertificateNotifiable() {
+		t.Fatal("not notifiable with a key")
+	}
+}

@@ -64,6 +64,43 @@ func (s *SkyNotify) CertificateMailAttachments(ctx context.Context, idempotencyK
 	return &SendError{Status: status, Code: code}
 }
 
+// CertificateRecipient is whom a certificate Notification goes to: the
+// account that owns the certificate, and the address and name on it.
+type CertificateRecipient struct {
+	Sub             uuid.UUID
+	Email, FullName string
+}
+
+// CertificateNotifiable reports whether the certificate mail can go as a
+// Notification: its type is the template's key, so it needs one. A template
+// addressed by id alone goes by CertificateMail.
+func (s *SkyNotify) CertificateNotifiable() bool {
+	return !s.noBaseURL() && s.certificateTemplate().key != ""
+}
+
+// CertificateNotification posts the certificate mail as a Notification of
+// its template's type (CERTIFICATE_NOTIFICATION; docs/certificate-mail.md,
+// "To the inbox"): SkyNotify sends the same mail, attachments included, and
+// writes it to the inbox. certificate is the source it names, by id and not
+// by serial. idempotencyKey and the answer are as in CertificateMail; there
+// is no fallback to the template id.
+func (s *SkyNotify) CertificateNotification(ctx context.Context, idempotencyKey string, to CertificateRecipient, certificate uuid.UUID, vars map[string]string, attachments []Attachment) error {
+	if !s.CertificateNotifiable() {
+		return ErrTemplateUnconfigured
+	}
+	variables := make(map[string]any, len(vars))
+	for name, value := range vars {
+		variables[name] = value
+	}
+	return s.notify(ctx, kindCertificate, idempotencyKey, Notification{
+		Type:        s.certificateTemplate().key,
+		Recipients:  []NotificationRecipient{{Sub: to.Sub, Email: to.Email, Name: to.FullName}},
+		Variables:   variables,
+		Source:      &NotificationSource{Kind: "certificate", Ref: certificate.String()},
+		Attachments: attachments,
+	})
+}
+
 // withAttachments puts attachments into a /mail_tasks/single body; none
 // leaves the body as it was.
 func withAttachments(task map[string]any, attachments []Attachment) map[string]any {
