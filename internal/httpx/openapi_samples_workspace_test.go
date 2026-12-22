@@ -277,7 +277,6 @@ func TestOpenAPISampleWorkspacePolls(t *testing.T) {
 	workspaceSample(t, e, "dk", fiber.MethodPost, polls, pollsPath, `{"title":"x","kind":"ideas","closesAt":"2026-12-08T18:00:00Z"}`, fiber.StatusForbidden)
 	workspaceSample(t, e, "member", fiber.MethodPost, poll+"/options", pollPath+"/options", `{"title":"Robot kol","description":"Altı eksen"}`, fiber.StatusCreated)
 	workspaceSample(t, e, "member", fiber.MethodPost, poll+"/options", pollPath+"/options", `{"title":" "}`, fiber.StatusBadRequest)
-	workspaceSample(t, e, "dk", fiber.MethodPost, poll+"/options", pollPath+"/options", `{"title":"x"}`, fiber.StatusForbidden)
 	option := e.poll("member", poll).option(t, "Robot kol").ID
 	vote := `{"optionId":"` + option + `","value":1}`
 	workspaceSample(t, e, "member", fiber.MethodPut, poll+"/vote", pollPath+"/vote", vote, fiber.StatusOK)
@@ -292,6 +291,7 @@ func TestOpenAPISampleWorkspacePolls(t *testing.T) {
 	workspaceSample(t, e, "member", fiber.MethodGet, polls+"?status=x", pollsPath, "", fiber.StatusBadRequest)
 	workspaceSample(t, e, "member", fiber.MethodGet, "/v1/users/me/work", "/users/me/work", "", fiber.StatusOK)
 	workspaceSample(t, e, "leader", fiber.MethodPatch, poll, pollPath, `{"membersMayAdd":false,"weights":{"support":5,"neutral":1,"against":-5}}`, fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodPost, poll+"/options", pollPath+"/options", `{"title":"x"}`, fiber.StatusForbidden)
 	workspaceSample(t, e, "leader", fiber.MethodPatch, poll, pollPath, `{"kind":"multi"}`, fiber.StatusBadRequest)
 	workspaceSample(t, e, "member", fiber.MethodPatch, poll, pollPath, `{"title":"x"}`, fiber.StatusForbidden)
 	workspaceSample(t, e, "leader", fiber.MethodPatch, poll, pollPath, `{"resultVisibility":"after_close"}`, fiber.StatusConflict)
