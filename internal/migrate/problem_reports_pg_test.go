@@ -50,6 +50,17 @@ func TestProblemReportsMigration(t *testing.T) {
 			t.Fatalf("wanted %d applications, error %v", want, err)
 		}
 	}
+	// A release goes on while something reads users: neither the new table
+	// nor a repair that leaves the keys alone waits for the reader. Dropping
+	// a key would, until the lock timeout fails the migration.
+	reader, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Rollback(ctx) }()
+	if _, err := reader.Exec(ctx, `SELECT count(*) FROM users`); err != nil {
+		t.Fatal(err)
+	}
 	check(1)
 	check(0)
 
@@ -68,6 +79,10 @@ func TestProblemReportsMigration(t *testing.T) {
 		}
 		check(1)
 		check(0)
+	}
+
+	if err := reader.Rollback(ctx); err != nil {
+		t.Fatal(err)
 	}
 
 	// So must a reference to users that no longer deletes or forgets as

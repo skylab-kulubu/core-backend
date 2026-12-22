@@ -24,16 +24,35 @@ CREATE TABLE IF NOT EXISTS problem_reports (
     UNIQUE (reporter_id, request_hash)
 );
 
--- An existing table gets the same deletion behaviour as a new one.
-ALTER TABLE problem_reports
-    -- squawk-ignore ban-drop-constraint -- the same statement adds it back with the deletion rule it must have
-    DROP CONSTRAINT IF EXISTS problem_reports_reporter_id_fkey,
-    -- squawk-ignore ban-drop-constraint -- the same statement adds it back with the deletion rule it must have
-    DROP CONSTRAINT IF EXISTS problem_reports_answered_by_fkey,
-    ADD CONSTRAINT problem_reports_reporter_id_fkey
-        FOREIGN KEY (reporter_id) REFERENCES users (id) ON DELETE CASCADE,
-    ADD CONSTRAINT problem_reports_answered_by_fkey
-        FOREIGN KEY (answered_by) REFERENCES users (id) ON DELETE SET NULL;
+-- The keys above are part of the new table. That is the lightest form: on
+-- users it takes SHARE ROW EXCLUSIVE for the catalog change, which its readers
+-- pass, and an empty table leaves NOT VALID nothing to spare. Dropping a key
+-- takes ACCESS EXCLUSIVE on users and would wait for every reader, holding up
+-- the ones behind it. So only a table that is there with another deletion
+-- rule, or without the key, has it rebuilt.
+DO $$
+DECLARE
+    fk RECORD;
+BEGIN
+    FOR fk IN
+        SELECT expected.name, expected.definition
+        FROM (VALUES
+            ('problem_reports_reporter_id_fkey', 'FOREIGN KEY (reporter_id) REFERENCES users(id) ON DELETE CASCADE'),
+            ('problem_reports_answered_by_fkey', 'FOREIGN KEY (answered_by) REFERENCES users(id) ON DELETE SET NULL')
+        ) expected(name, definition)
+        WHERE NOT EXISTS (
+            SELECT 1 FROM pg_constraint actual
+            WHERE actual.conrelid = to_regclass('public.problem_reports')
+              AND actual.conname = expected.name
+              AND actual.contype = 'f' AND actual.convalidated
+              AND pg_get_constraintdef(actual.oid) = expected.definition
+        )
+    LOOP
+        EXECUTE format('ALTER TABLE problem_reports DROP CONSTRAINT IF EXISTS %1$I, ADD CONSTRAINT %1$I %2$s',
+            fk.name, fk.definition);
+    END LOOP;
+END;
+$$;
 
 CREATE INDEX IF NOT EXISTS problem_reports_mine_idx ON problem_reports (reporter_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS problem_reports_age_idx ON problem_reports (created_at);
