@@ -26,6 +26,8 @@ const (
 	// Event it is reading a draft: whoever may update the Event, and
 	// Privileged readers.
 	ReadFull Action = "READ_FULL"
+	// SendMessage covers both sending and cancelling an Event message.
+	SendMessage Action = "SEND_MESSAGE"
 )
 
 type Type string
@@ -182,6 +184,8 @@ type Policy struct {
 	// (APP_ASSIGNMENTS, app_assignments.go). Off, TypeAppAssignment allows
 	// nothing.
 	AppAssignments bool
+	// EventMessages is true only while the message routes and worker are on.
+	EventMessages bool
 	// TeamWorkspace is whether a team workspace is open (TEAM_WORKSPACE
 	// pilot or on, docs/team-workspace.md). Off, nobody uploads for it
 	// (MediaUploaderTeamWorkspace).

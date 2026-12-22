@@ -53,6 +53,7 @@ first due time uses the column named.
 | `event_status_mails` | `done_at IS NULL` | `created_at` | `expired` (72 h), `refused` (per recipient) |
 | `ticket_notifications` | every row | `created_at` (written again when the Ticket's Notification is queued again) | `expired` (24 h), `refused` |
 | `event_update_notifications` | every row | `created_at` + the 15-minute gathering window | `expired` (24 h), `refused` (per recipient) |
+| `event_messages` ([Event messages](event-messages.md)) | `queued` or `sending` | `due_at` after the one-minute undo window | `expired` (2 h), `refused` (per recipient) |
 | `feedback_mails` | `done_at IS NULL` | untried: `next_attempt_at` (its planned time); failed at least once: `created_at` (an upper bound: core keeps no first due time) | `expired` (72 h), `refused` |
 | `event_reminder_mails` | `done_at IS NULL` | `created_at` (written when it is due) | `expired` (the Event's day began), `refused` |
 | `certificate_mails` | `status = 'queued'` | `created_at` | `expired` (retry window or key limit), `refused` |

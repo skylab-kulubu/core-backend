@@ -196,6 +196,8 @@ var nullableProperties = map[string][]string{
 	"ProblemReportReceipt":     {"answer"},
 	"problemreport.TeamDetail": {"answer"},
 	"problemreport.Report":     {"answer"},
+	// An erased Event message author has no subject id.
+	"eventmessage.Creator": {"id"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,

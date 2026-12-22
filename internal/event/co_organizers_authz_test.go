@@ -149,6 +149,7 @@ func TestViewerMatchesTheDecisions(t *testing.T) {
 		a   authz.Action
 	}{
 		"event.update": {authz.TypeEvent, authz.Update}, "event.delete": {authz.TypeEvent, authz.Delete},
+		"event.message": {authz.TypeEvent, authz.SendMessage},
 		"event.publish": {authz.TypeEvent, authz.Update}, "event.manageOrganizers": {authz.TypeEvent, authz.ManageOrganizers},
 		"event.assignDoorStaff": {authz.TypeEvent, authz.Assign}, "ticket.read": {authz.TypeTicket, authz.Read},
 		"ticket.assign": {authz.TypeTicket, authz.Assign}, "certificate.issue": {authz.TypeCertificate, authz.Issue},

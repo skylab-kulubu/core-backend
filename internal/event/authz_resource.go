@@ -50,6 +50,7 @@ var viewerAbilities = []struct {
 	action authz.Action
 }{
 	{"event.update", authz.TypeEvent, authz.Update},
+	{"event.message", authz.TypeEvent, authz.SendMessage},
 	{"event.delete", authz.TypeEvent, authz.Delete},
 	{"event.publish", authz.TypeEvent, authz.Update},
 	{"event.manageOrganizers", authz.TypeEvent, authz.ManageOrganizers},
@@ -75,7 +76,7 @@ func ViewerAbilities() []string {
 }
 
 // viewer is what p may do on e: each key the decision its endpoint takes.
-// Four read more than one decision: event.manageOrganizers also
+// event.message excludes archived Events. event.manageOrganizers also reads
 // EVENT_CO_ORGANIZERS_WRITE; event.delete also that only event:manage
 // archives a published or cancelled Event (Delete, ADR 0066);
 // certificate.template.assign also that who may edit the Event binds its
@@ -88,6 +89,7 @@ func (s *service) viewer(p authz.Principal, e Event) *Viewer {
 		v.Can[a.key] = s.authz.Allow(p, s.eventResource(e, a.typ), a.action)
 	}
 	v.Can["event.manageOrganizers"] = s.canManageOrganizers(p, e)
+	v.Can["event.message"] = v.Can["event.message"] && e.ArchivedAt == nil
 	v.Can["event.delete"] = v.Can["event.delete"] && (e.Status == StatusDraft || s.authz.Permitted(p, authz.RoleEventManage))
 	v.Can["certificate.template.assign"] = v.Can["certificate.template.assign"] || v.Can["event.update"]
 	if !v.Can["door.checkIn"] {

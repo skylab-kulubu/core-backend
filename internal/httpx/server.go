@@ -88,6 +88,9 @@ type Deps struct {
 	// /v1/events/{id}/respondents (docs/form-respondents.md); nil leaves
 	// them out.
 	FormRespondents handlers.FormRespondents
+	// EventMessages serves the organizer and Ticket holder views. Nil
+	// while EVENT_MESSAGES is off or the worker is unavailable.
+	EventMessages handlers.EventMessages
 	// Raffles serves an Event's raffles under /v1/events/{id}/raffles
 	// (docs/raffle.md); nil leaves them out.
 	Raffles                handlers.Raffles
@@ -1030,6 +1033,16 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/events/:id/forms/:formId/mapping", formMappings.Get)
 		app.Put("/v1/events/:id/forms/:formId/mapping", body16K, formMappings.Put)
 		app.Delete("/v1/events/:id/forms/:formId/mapping", body16K, formMappings.Delete)
+	}
+	if deps.EventMessages != nil {
+		messages := handlers.NewEventMessageHandler(deps.EventMessages)
+		noStore := func(c fiber.Ctx) error {
+			c.Set(fiber.HeaderCacheControl, "no-store")
+			return c.Next()
+		}
+		app.Get("/v1/events/:eventId/messages", messages.List)
+		app.Post("/v1/events/:eventId/messages", noStore, body16K, messages.Send)
+		app.Post("/v1/events/:eventId/messages/:messageId/cancel", noStore, body16K, messages.Cancel)
 	}
 	if deps.Raffles != nil {
 		raffles := handlers.NewRaffleHandler(deps.Raffles)
