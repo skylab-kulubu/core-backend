@@ -183,7 +183,7 @@ func TestMediaUploadWithoutPurposeKeepsTheLegacyRulesHTTP(t *testing.T) {
 	}
 
 	resp := postMedia(t, app, "", "cv.txt", []byte("%PDF-1.7\n"))
-	if resp.status != fiber.StatusBadRequest || resp.body["code"] != nil {
+	if resp.status != fiber.StatusBadRequest || resp.body["code"] != "media_invalid" {
 		t.Fatalf("PDF under a .txt name: status %d body %v", resp.status, resp.body)
 	}
 }

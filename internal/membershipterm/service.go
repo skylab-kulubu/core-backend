@@ -442,7 +442,7 @@ func (s *Service) openTerm(ctx context.Context, id uuid.UUID) (Term, error) {
 // checkEnd refuses an end that is not after now, or past latestEnd.
 func (s *Service) checkEnd(ctx context.Context, endsAt, now time.Time) error {
 	if !endsAt.After(now) {
-		return ErrInvalid
+		return ErrEndsAtInvalid
 	}
 	limit, err := s.latestEnd(ctx, now)
 	if err != nil {

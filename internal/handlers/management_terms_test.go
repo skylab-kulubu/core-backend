@@ -126,7 +126,7 @@ func TestManagementTermRoutes(t *testing.T) {
 		{&membershipterm.RefusalError{Status: http.StatusConflict, Code: membershipterm.CodeTermNotExpired}, http.StatusConflict, "term_not_expired"},
 		{membershipterm.ErrOff, http.StatusNotFound, ""},
 		{membershipterm.ErrNotFound, http.StatusNotFound, ""},
-		{membershipterm.ErrInvalid, http.StatusBadRequest, ""},
+		{membershipterm.ErrInvalid, http.StatusBadRequest, "term_invalid"},
 		{identity.ErrForbidden, http.StatusForbidden, ""},
 		{teamaudit.ErrUnavailable, http.StatusServiceUnavailable, "audit_unavailable"},
 	} {

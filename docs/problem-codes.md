@@ -271,6 +271,61 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 503 | `audit_unavailable` | The Team audit record could not be opened |
 | 503 | `event_message_directory_unavailable` | The verified address directory could not be read to decide who a message reaches. Retry-After gives 30 seconds |
 
+## Short links
+
+`/v1/urls` and `/v1/go`. `invalid_id`, `invalid_body` and
+`invalid_query` (`lifecycle`, `days`) say what the request got wrong.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `short_url_invalid` | `reason`: `alias_invalid` (a character or length an alias cannot have), `alias_reserved` (a path skyl.app keeps for itself), `url_required`, `url_other_form` (a form's link that does not lead to the form), `days_out_of_range`, `token_subject_invalid` (a service account's own list) | the link cannot be written, or read, like this |
+| 400 | `qr_content_invalid` | | the link with its tags cannot be drawn as a QR code |
+| 401 | `account_blocked` | | a signed-in click, or the caller, whose account is blocked or being deleted (`WWW-Authenticate`) |
+| 409 | `slug_taken` | | another link has, or had, the alias |
+| 503 | `attribution_unavailable` | | whether the click may be written to the person could not be read (`Retry-After`) |
+
+`managed` (409) and `event_managed` (403) are unchanged.
+
+## Days, Sessions and Seasons
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `field_required` | `field`: `eventId` of a day; `eventDayId`, `title`, `speakerName` or `sessionType` of a Session | the field is missing or empty |
+| 400 | `session_times_invalid` | | the Session ends before, or when, it starts |
+| 400 | `season_invalid` | `reason`: `name_required`, `active_null`; none when the Event refused | the Season cannot be written like this |
+
+`?at=` and `?lifecycle=` answer `invalid_query`.
+
+## SkyPass
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `skypass_invalid` | the scanned value is not a pass, a card or a Wallet code core reads; which one is wrong is not told |
+| 409 | `skypass_conflict` | the card is another person's, or the Google Wallet pass has ended |
+
+`skypass_qr_expired`, `skypass_wallet_code_used`,
+`skypass_wallet_rate_limited`, `skypass_google_wallet_off` and
+`skypass_google_wallet_unavailable` are unchanged.
+
+## Media
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `file_required` | the form has no `file` |
+| 400 | `file_unreadable` | the form's file could not be read |
+| 400 | `media_invalid` | the file or the request is refused without a more exact reason (docs/media-lifecycle.md has the exact ones) |
+| 409 | `media_purge_in_progress` | the Media is being removed for good |
+| 410 | `media_purged` | the Media was removed for good |
+
+## Management membership terms
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `invalid_query` | `param`: `season`, `role` or `status` | the list's filter has a value the route does not take |
+| 400 | `ends_at_invalid` | | `endsAt` is not a day, or not in the future |
+| 400 | `field_required` | `field`: `userId` | a handover to nobody |
+| 400 | `term_invalid` | | a handover to the person who holds the term, or in an unknown `mode` |
+
 ## Tickets and door
 
 Apply, Guest apply, the Ticket lists, Session check-ins (desk, scan, the

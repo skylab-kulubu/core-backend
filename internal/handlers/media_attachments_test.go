@@ -112,7 +112,7 @@ func TestServiceAttachRefusalsHTTP(t *testing.T) {
 		"not JSON":              `owner=cms`,
 	} {
 		resp = postAttachment(t, app, bylaws.ID.String(), body)
-		if resp.status != fiber.StatusBadRequest || resp.body["code"] != nil {
+		if resp.status != fiber.StatusBadRequest || resp.body["code"] != "media_invalid" {
 			t.Errorf("%s: status %d body %v", name, resp.status, resp.body)
 		}
 	}

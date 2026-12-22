@@ -1,6 +1,7 @@
 package membershipterm
 
 import (
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -72,7 +73,7 @@ func TestATermEndsAtTheEndOfItsIstanbulDay(t *testing.T) {
 		t.Fatalf("parsed %s %v", parsed, err)
 	}
 	for _, bad := range []string{"", "31.05.2027", "2027-05-31T00:00:00Z", "2027-02-30"} {
-		if _, err := ParseDay(bad); err != ErrInvalid {
+		if _, err := ParseDay(bad); !errors.Is(err, ErrEndsAtInvalid) || !errors.Is(err, ErrInvalid) {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}

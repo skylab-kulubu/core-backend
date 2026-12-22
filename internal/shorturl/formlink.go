@@ -93,7 +93,7 @@ func (s *service) EnsureFormLink(ctx context.Context, p authz.Principal, formID 
 		return URL{}, err
 	}
 	if !strings.Contains(strings.ToLower(target), formID.String()) {
-		return URL{}, ErrInvalid
+		return URL{}, &InvalidError{Reason: ReasonURLOtherForm}
 	}
 	alias, err := s.readableAlias(ctx, in.Alias, uuid.Nil)
 	if err != nil {

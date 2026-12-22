@@ -5,6 +5,13 @@ import (
 	"fmt"
 )
 
+// InvalidError is an ErrInvalid that says why: Reason is a constant of
+// url.go, never the value sent.
+type InvalidError struct{ Reason string }
+
+func (e *InvalidError) Error() string { return "shorturl: invalid: " + e.Reason }
+func (e *InvalidError) Unwrap() error { return ErrInvalid }
+
 var (
 	ErrNotFound  = errors.New("shorturl: not found")
 	ErrForbidden = errors.New("shorturl: forbidden")
