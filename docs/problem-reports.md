@@ -242,7 +242,11 @@ being told about them are separate.
   retry goes only to those of them who still lead the team. A notice with
   no leader left is settled as skipped.
 - The notice carries `AppName`, `Count` and `PanelUrl` only: no report
-  text, no reporter, no report ID. It goes by e-mail and inbox.
+  text, no reporter, no report ID. It goes by e-mail and inbox. Load the
+  template `app.problem-reported` into SkyNotify before turning the switch
+  on: while SkyNotify does not know the type, core tries for 24 hours and
+  then drops the notice, with a `WARN mail outbox` line and a count on
+  `skylab_outbox_given_up_total{outbox="mail_outbox",reason="expired"}`.
 - A retried report (`Idempotency-Key`), a refused one and a rate-limited
   one count nothing.
 
