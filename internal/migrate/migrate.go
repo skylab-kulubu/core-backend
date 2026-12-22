@@ -2900,6 +2900,28 @@ $guard$)
 	// Which way a certificate mail goes (docs/certificate-mail.md, "To the
 	// inbox").
 	20261222100000: `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'certificate_mails' AND column_name = 'via_notification'`,
+	// Account security notices (docs/account-security-notices.md): the
+	// notices, the addresses they are found by and their mail_outbox kind.
+	20261222110000: `
+		SELECT 1
+		WHERE to_regclass('public.account_security_notices_user_idx') IS NOT NULL
+		  AND to_regclass('public.account_security_comparison') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+			  AND table_name='account_security_addresses' AND column_name='held_until'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.mail_outbox')
+			  AND conname='mail_outbox_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''problem_reported''%'
+		  )`,
+	// The kind check 20261222110000 widened NOT VALID, validated.
+	20261222111000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

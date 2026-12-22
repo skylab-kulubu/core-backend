@@ -34,6 +34,10 @@ const keycloakAdminUpdate = `{"@class":"com.github.aznamier.keycloak.event.provi
 const keycloakGroupDelete = `{"id":"7d2f0c55-3333-4333-8333-000000000004","realmId":"5b0e2d9a-2222-4222-8222-000000000003",` +
 	`"resourceType":"GROUP","operationType":"DELETE","resourcePath":"groups/9a1c4e7b-4444-4444-8444-000000000005","time":1761213601000}`
 
+func keycloakCredential(typ, credential string) string {
+	return `{"id":"e-1","type":"` + typ + `","userId":"u-1","credentialType":` + credential + `,"details":{"credential_type":"ayse"}}`
+}
+
 func TestDecodeKeycloak(t *testing.T) {
 	for name, tc := range map[string]struct {
 		message events.Message
@@ -76,6 +80,36 @@ func TestDecodeKeycloak(t *testing.T) {
 			id:      "0b5e8f9e-1111-4111-8111-000000000002",
 			typ:     "keycloak.register",
 			want:    Event{Type: "REGISTER", RealmID: "e-skylab", Realm: "e-skylab", ClientID: "account", UserID: "5f7c2a8e-0000-4000-8000-000000000001"},
+		},
+		"a new password": {
+			message: events.Message{Body: []byte(keycloakCredential("UPDATE_CREDENTIAL", `"password"`))},
+			id:      "e-1",
+			typ:     "keycloak.update_credential",
+			want:    Event{Type: "UPDATE_CREDENTIAL", UserID: "u-1", CredentialType: CredentialPassword},
+		},
+		"a removed passkey": {
+			message: events.Message{Body: []byte(keycloakCredential("REMOVE_CREDENTIAL", `"webauthn-passwordless"`))},
+			id:      "e-1",
+			typ:     "keycloak.remove_credential",
+			want:    Event{Type: "REMOVE_CREDENTIAL", UserID: "u-1", CredentialType: CredentialPasskey},
+		},
+		"a credential type core does not know": {
+			message: events.Message{Body: []byte(keycloakCredential("UPDATE_CREDENTIAL", `"ayse's phone"`))},
+			id:      "e-1",
+			typ:     "keycloak.update_credential",
+			want:    Event{Type: "UPDATE_CREDENTIAL", UserID: "u-1", CredentialType: CredentialOther},
+		},
+		"a credential event of a provider that names no type": {
+			message: events.Message{Body: []byte(keycloakCredential("UPDATE_CREDENTIAL", "null"))},
+			id:      "e-1",
+			typ:     "keycloak.update_credential",
+			want:    Event{Type: "UPDATE_CREDENTIAL", UserID: "u-1", CredentialType: CredentialOther},
+		},
+		"a credential type on another event": {
+			message: events.Message{Body: []byte(keycloakCredential("UPDATE_PROFILE", `"password"`))},
+			id:      "e-1",
+			typ:     "keycloak.update_profile",
+			want:    Event{Type: "UPDATE_PROFILE", UserID: "u-1"},
 		},
 		"a failed event": {
 			message: events.Message{Body: []byte(`{"id":"e-1","type":"REGISTER","error":"invalid_registration"}`)},

@@ -12,6 +12,7 @@ Commands to SkyNotify stay HTTP with an `Idempotency-Key` (commands go over HTTP
 | `certificate_auto_finalized` | an Event's attendance closes by itself ([certificate-rule.md](certificate-rule.md)) | the finalization's `certificate_batches` row | the batch's transaction (`certificate.PostgresStore.CreateBatch`) | the certificate service's `DeliverMail` |
 | `problem_answered` | a problem report gets its first answer or a different one ([below](#problem-report-answers)) | the `problem_reports` row | the report update transaction | the answer deliverer when registered |
 | `problem_reported` | a new problem report while team notices are on | one `problem_report_team_notices` row, due when the notice may go | the report's transaction | the team notice deliverer when registered |
+| `security_notice` | a person's password, passkey, authenticator app or e-mail address changed while account security notices are on ([account-security-notices.md](account-security-notices.md)) | the `account_security_notices` row | the event's, the comparison's or the administrator write's transaction | `securitynotice.Notices.DeliverMail`, whenever core has Keycloak and SkyNotify |
 
 A row holds ids only: no address, name or variable. The deliverer reads them when it sends, so a row of a person erased since (their consent rows are deleted, their account gone) has nothing left to send and is settled `skipped`. One row of a kind and ref waits at a time (`mail_outbox_waiting_key`); a finalization's mail is written once ever (`mail_outbox_auto_finalized_key`).
 
@@ -50,6 +51,15 @@ even without a team notice deliverer. It deletes a
 notice once its row settled and, if it was tried, an hour after that try.
 The down migration refuses pending rows of this kind and removes the
 settled ones before restoring the previous kinds.
+
+## Security notices
+
+Migration `20261222110000` adds `account_security_notices`, one row per notice.
+The purge settles a waiting row 48 hours old as `expired`, counted as given up,
+and one whose notice is gone (its person erased) as `skipped`, also when security
+notices are off. It then deletes every notice whose row settled, with the old
+address it may hold. The down migration refuses pending rows of this kind and
+removes the settled ones before restoring the previous kinds.
 
 ## Worker
 
