@@ -50,6 +50,13 @@ const (
 	// problem reports came in; the row's ref is a problem_report_team_notices
 	// row. It is written due when the notice may go (EnqueueAt).
 	KindProblemReported Kind = "problem_reported"
+	// KindTaskAssigned tells a person of a team workspace's task assigned to
+	// them, KindTaskReviewed that their submission was returned or accepted
+	// (docs/team-workspace.md "Task notifications"); the row's ref is the
+	// assignment. Both are written due workspace.TaskNoticeDelay later and
+	// say what holds then; a new review replaces the row.
+	KindTaskAssigned Kind = "task_assigned"
+	KindTaskReviewed Kind = "task_reviewed"
 	// KindSecurityNotice tells a person that their account changed
 	// (docs/account-security-notices.md); the row's ref is an
 	// account_security_notices row.
@@ -163,16 +170,37 @@ func Enqueue(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID) (bool, er
 // answer. Call it in the transaction that changes what the mail reads, so a
 // row never stands for two texts.
 func Replace(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID) error {
+	return ReplaceAfter(ctx, tx, kind, ref, 0)
+}
+
+// ReplaceAfter is Replace with the new row due wait from the database's now.
+func ReplaceAfter(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID, wait time.Duration) error {
 	if _, err := tx.Exec(ctx, `
 		UPDATE mail_outbox SET done_at = now(), outcome = 'skipped', error_code = 'superseded'
 		WHERE kind = $1 AND ref_id = $2 AND done_at IS NULL`, string(kind), ref); err != nil {
 		return err
 	}
-	added, err := Enqueue(ctx, tx, kind, ref)
-	if err == nil && !added {
+	added, err := EnqueueAfter(ctx, tx, kind, []uuid.UUID{ref}, wait)
+	if err == nil && added != 1 {
 		err = errors.New("mailoutbox: replacement not written")
 	}
 	return err
+}
+
+// EnqueueAfter is Enqueue for each of refs in one statement, due wait from
+// the database's now. It answers how many rows it wrote.
+func EnqueueAfter(ctx context.Context, tx Execer, kind Kind, refs []uuid.UUID, wait time.Duration) (int64, error) {
+	if len(refs) == 0 {
+		return 0, nil
+	}
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO mail_outbox (id, kind, ref_id, next_attempt_at)
+		SELECT gen_random_uuid(), $1, r.id, now() + make_interval(secs => $3) FROM unnest($2::uuid[]) AS r(id)
+		ON CONFLICT DO NOTHING`, string(kind), refs, wait.Seconds())
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 // EnqueueAt is Enqueue with the row due at due instead of now. Pass a time
@@ -237,7 +265,7 @@ type Worker struct {
 // takes a line with no address, name or variable.
 func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
 	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
-	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindSecurityNotice} {
+	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice} {
 		if d, ok := deliverers[kind]; ok && d != nil {
 			w.deliverers[kind] = d
 			w.kinds = append(w.kinds, kind)

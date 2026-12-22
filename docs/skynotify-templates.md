@@ -107,6 +107,12 @@ same way, off until `CO_ORGANIZER_MAIL=on`: a person, or a team's Leaders,
 added to or removed from an Event's Co-organizers. See
 [co-organizers.md](co-organizers.md#mails).
 
+`team.task.assigned`, `team.task.returned` and `team.task.reviewed` go the
+same way, off until `TEAM_TASK_NOTIFICATION=on`: a team workspace's task
+assigned to a person, their submission returned, or accepted. They are
+optional types: every recipient carries `allowed_channels`. See
+[team-workspace.md](team-workspace.md#task-notifications).
+
 `event.reminder` too, off until `EVENT_REMINDER_NOTIFICATION=on`: at 18:00
 Istanbul time the day before a published Event starts, everyone holding an
 active Ticket of it is reminded once, one mail per address, at most

@@ -42,8 +42,9 @@ CREATE TABLE IF NOT EXISTS account_security_comparison (
 );
 
 -- Every row there is holds the wider check: it is NOT VALID (no scan under
--- the ALTER's lock) and 20261222111000 validates it.
+-- the ALTER's lock) and 20261222131000 validates it.
 -- squawk-ignore ban-drop-constraint -- the wider kind check replaces it in the same transaction; every row there is holds it
 ALTER TABLE mail_outbox DROP CONSTRAINT IF EXISTS mail_outbox_kind_check;
 ALTER TABLE mail_outbox ADD CONSTRAINT mail_outbox_kind_check
-    CHECK (kind IN ('consent_confirmation', 'certificate_auto_finalized', 'problem_answered', 'problem_reported', 'security_notice')) NOT VALID;
+    CHECK (kind IN ('consent_confirmation', 'certificate_auto_finalized', 'problem_answered', 'problem_reported',
+        'task_assigned', 'task_reviewed', 'security_notice')) NOT VALID;

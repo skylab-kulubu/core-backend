@@ -173,7 +173,7 @@ func (s *PostgresStore) PublishTask(ctx context.Context, teamID, id uuid.UUID, e
 	if tag.RowsAffected() == 0 {
 		return errConflict
 	}
-	if err := insertAssignments(ctx, tx, id, expected, now); err != nil {
+	if err := s.openAssignments(ctx, tx, id, expected, by, now); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -188,16 +188,32 @@ func eraseFreeSQL(column string) string {
 		AND NOT EXISTS (SELECT 1 FROM users du WHERE du.id = ` + column + ` AND du.account_state <> 'active')`
 }
 
-func insertAssignments(ctx context.Context, tx pgx.Tx, taskID uuid.UUID, people []uuid.UUID, now time.Time) error {
+// openAssignments opens the assignments of the people who have none and
+// queues each its notice; none for by, who made them (uuid.Nil: nobody).
+func (s *PostgresStore) openAssignments(ctx context.Context, tx pgx.Tx, taskID uuid.UUID, people []uuid.UUID, by uuid.UUID, now time.Time) error {
 	if len(people) == 0 {
 		return nil
 	}
-	_, err := tx.Exec(ctx, `
+	rows, err := tx.Query(ctx, `
 		INSERT INTO team_task_assignments (id, task_id, user_id, created_at, updated_at)
 		SELECT gen_random_uuid(), $1, p.uid, $3, $3 FROM (SELECT DISTINCT unnest($2::uuid[]) AS uid) p
 		WHERE `+eraseFreeSQL("p.uid")+`
-		ON CONFLICT (task_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`, taskID, people, now)
-	return err
+		ON CONFLICT (task_id, user_id) WHERE user_id IS NOT NULL DO NOTHING
+		RETURNING id, user_id`, taskID, people, now)
+	if err != nil {
+		return err
+	}
+	var opened []uuid.UUID
+	var id, person uuid.UUID
+	if _, err := pgx.ForEachRow(rows, []any{&id, &person}, func() error {
+		if person != by {
+			opened = append(opened, id)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	return s.queueAssigned(ctx, tx, opened)
 }
 
 // SetTaskArchived archives a task or takes the archive back: errConflict
@@ -255,7 +271,7 @@ func (s *PostgresStore) SyncAssignments(ctx context.Context, taskID uuid.UUID, e
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_task_assignments WHERE task_id = $1`, taskID).Scan(&before); err != nil {
 		return 0, err
 	}
-	if err := insertAssignments(ctx, tx, taskID, expected, now); err != nil {
+	if err := s.openAssignments(ctx, tx, taskID, expected, uuid.Nil, now); err != nil {
 		return 0, err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -274,12 +290,26 @@ func (s *PostgresStore) SyncAssignments(ctx context.Context, taskID uuid.UUID, e
 // EnsureAssignment opens the person's assignment of a published task not
 // archived whose due is still ahead, if they have none.
 func (s *PostgresStore) EnsureAssignment(ctx context.Context, taskID, userID uuid.UUID, now time.Time) error {
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO team_task_assignments (id, task_id, user_id, created_at, updated_at)
-		SELECT gen_random_uuid(), t.id, $2, $3, $3 FROM team_tasks t
-		WHERE t.id = $1 AND t.status = 'published' AND t.archived_at IS NULL AND t.due_at > $3 AND `+eraseFreeSQL("$2::uuid")+`
-		ON CONFLICT (task_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`, taskID, userID, now)
-	return err
+	// Every read of a task asks: one statement for who has theirs.
+	var missing bool
+	if err := s.pool.QueryRow(ctx, `
+		SELECT NOT EXISTS (SELECT 1 FROM team_task_assignments a WHERE a.task_id = $1 AND a.user_id = $2)`, taskID, userID).Scan(&missing); err != nil || !missing {
+		return err
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var open bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM team_tasks t
+		WHERE t.id = $1 AND t.status = 'published' AND t.archived_at IS NULL AND t.due_at > $2)`, taskID, now).Scan(&open); err != nil || !open {
+		return err
+	}
+	if err := s.openAssignments(ctx, tx, taskID, []uuid.UUID{userID}, uuid.Nil, now); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 const assignmentColumns = `a.id, a.task_id, a.user_id, a.status, a.due_at, a.out_of_scope, a.submitted_at, a.late,
@@ -480,7 +510,8 @@ var errSubmissionChanged = errors.New("workspace: a newer version came meanwhile
 // Review writes a review of an assignment's last version (version; a
 // submitted, returned or accepted assignment): its status, score and
 // reviewer, the person's own due when extension is set (a return's), and
-// the review in its conversation.
+// the review in its conversation. The person's notice is queued with it; a
+// reviewer never reviews their own (taskAccess.reviewer).
 func (s *PostgresStore) Review(ctx context.Context, assignmentID uuid.UUID, version int, decision string, score *int, comment string,
 	extension *time.Time, by uuid.UUID, now time.Time) error {
 	tx, err := s.pool.Begin(ctx)
@@ -520,6 +551,9 @@ func (s *PostgresStore) Review(ctx context.Context, assignmentID uuid.UUID, vers
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO team_task_comments (id, assignment_id, author_id, body, decision, score, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)`, uuid.New(), assignmentID, by, comment, decision, score, now); err != nil {
+		return err
+	}
+	if err := s.queueReviewed(ctx, tx, assignmentID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

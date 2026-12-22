@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,6 +14,8 @@ import (
 // PostgresStore keeps the workspace's records (migration 20261201120000).
 type PostgresStore struct {
 	pool *pgxpool.Pool
+	// notifyTasks: new assignments and reviews queue their notices.
+	notifyTasks atomic.Bool
 }
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }

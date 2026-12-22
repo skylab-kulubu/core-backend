@@ -18,4 +18,5 @@ DROP TABLE IF EXISTS account_security_notices;
 DELETE FROM mail_outbox WHERE kind = 'security_notice';
 ALTER TABLE mail_outbox DROP CONSTRAINT IF EXISTS mail_outbox_kind_check;
 ALTER TABLE mail_outbox ADD CONSTRAINT mail_outbox_kind_check
-    CHECK (kind IN ('consent_confirmation', 'certificate_auto_finalized', 'problem_answered', 'problem_reported'));
+    CHECK (kind IN ('consent_confirmation', 'certificate_auto_finalized', 'problem_answered', 'problem_reported',
+        'task_assigned', 'task_reviewed'));

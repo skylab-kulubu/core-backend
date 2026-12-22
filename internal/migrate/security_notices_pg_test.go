@@ -13,7 +13,7 @@ func TestSecurityNoticesMigration(t *testing.T) {
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	const version, validate = "20261222110000", "20261222111000"
+	const version, validate = "20261222130000", "20261222131000"
 	down := readDown(t, version+"_account_security_notices.down.sql")
 	validated := func(want bool) {
 		t.Helper()
@@ -61,7 +61,7 @@ func TestSecurityNoticesMigration(t *testing.T) {
 	if _, err := pool.Exec(ctx, insert, uuid.New()); err == nil {
 		t.Fatal("previous kind check not restored")
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO mail_outbox(id,kind,ref_id) VALUES($1,'problem_reported',gen_random_uuid())`, uuid.New()); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO mail_outbox(id,kind,ref_id) VALUES($1,'task_reviewed',gen_random_uuid())`, uuid.New()); err != nil {
 		t.Fatalf("down dropped an earlier kind: %v", err)
 	}
 	rerun(version, 1)

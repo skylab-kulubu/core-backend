@@ -56,6 +56,7 @@ type workspaceEnv struct {
 	ids        map[string]string
 	people     map[string]uuid.UUID
 	svc        *workspace.Service
+	store      *workspace.PostgresStore
 	now        time.Time
 	pool       *pgxpool.Pool
 	delegation *identity.TeamDelegation
@@ -172,8 +173,9 @@ func (e *workspaceEnv) service(mode, pilot string) *workspace.Service {
 	if err != nil {
 		e.t.Fatal(err)
 	}
+	e.store = workspace.NewPostgresStore(e.pool)
 	svc, err := workspace.NewService(workspace.Options{
-		Config: config, Store: workspace.NewPostgresStore(e.pool), Dir: e.delegation, Authz: e.az,
+		Config: config, Store: e.store, Dir: e.delegation, Authz: e.az,
 		Seasons: season.NewPostgresStore(e.pool), Now: func() time.Time { return e.now },
 		Files: &workspace.SubmissionFiles{Store: e.mediaStore, Linker: media.NewLinker(e.mediaStore), Links: e.media},
 	})
