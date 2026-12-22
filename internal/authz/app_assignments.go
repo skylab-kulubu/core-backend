@@ -50,16 +50,20 @@ type App struct {
 	// SuggestedRoles are the roles the panel's add drawer selects at
 	// first (SkyNotify's "send for approval" pair); a part of Roles.
 	SuggestedRoles []string `json:"suggestedRoles"`
+	// RoleLabels names each of Roles in a notice to a person: the
+	// catalogue's roleLabels.
+	RoleLabels map[string]string `json:"-"`
 }
 
 type appCatalogue struct {
-	Apps []App `json:"apps"`
+	Apps       []App             `json:"apps"`
+	RoleLabels map[string]string `json:"roleLabels"`
 }
 
 // LoadApps reads the app catalogue carried in the binary
 // (config/app-assignments.json) and checks it: every client once, a name,
-// at least one role, every role an app role of its client and named once,
-// the suggested roles among them. A catalogue that breaks a rule stops
+// at least one role, every role an app role of its client, named once and
+// with a label, the suggested roles among them. A catalogue that breaks a rule stops
 // startup.
 func LoadApps() ([]App, error) {
 	return ParseApps(config.AppAssignments)
@@ -95,8 +99,12 @@ func ParseApps(raw []byte) ([]App, error) {
 			if ClassifyRole(app.Client, role) != RoleClassApp {
 				return nil, fmt.Errorf("app catalogue: %s %q is no app role (internal/authz/role_classes.go)", app.Client, role)
 			}
+			if label := c.RoleLabels[role]; strings.TrimSpace(label) == "" || strings.Contains(label, ":") {
+				return nil, fmt.Errorf("app catalogue: %s %q has no label (roleLabels)", app.Client, role)
+			}
 			roles[role] = true
 		}
+		c.Apps[i].RoleLabels = c.RoleLabels
 		for _, role := range app.SuggestedRoles {
 			if !roles[role] {
 				return nil, fmt.Errorf("app catalogue: %s suggests %q, which it does not assign", app.Client, role)

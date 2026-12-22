@@ -1,16 +1,19 @@
 // Package recordnotice tells a person what others did to their own records
 // (docs/record-notices.md): guest Tickets and certificates linked to their
-// account. The change queues the notice in its own transaction (mail_outbox);
+// account, an app role given to them or taken back. The change queues the notice in its own transaction (mail_outbox);
 // a Deliverer of each kind reads here what it says when it is sent.
 package recordnotice
 
 import (
 	"context"
 	"errors"
+	"time"
+	_ "time/tzdata" // A notice's dates are Istanbul's whatever the image carries.
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 )
@@ -22,8 +25,10 @@ type Mailer interface {
 
 // Notices sends the notices of people's own records.
 type Notices struct {
-	pool *pgxpool.Pool
-	mail Mailer
+	pool     *pgxpool.Pool
+	mail     Mailer
+	apps     []authz.App
+	location *time.Location
 }
 
 // New sends the notices queued in pool through sender.
@@ -31,13 +36,22 @@ func New(pool *pgxpool.Pool, sender Mailer) (*Notices, error) {
 	if pool == nil || sender == nil {
 		return nil, errors.New("record notices need the database and SkyNotify")
 	}
-	return &Notices{pool: pool, mail: sender}, nil
+	apps, err := authz.LoadApps()
+	if err != nil {
+		return nil, err
+	}
+	location, err := time.LoadLocation("Europe/Istanbul")
+	if err != nil {
+		return nil, err
+	}
+	return &Notices{pool: pool, mail: sender, apps: apps, location: location}, nil
 }
 
 // Deliverers are the senders, by the kind each one sends.
 func (n *Notices) Deliverers() map[mailoutbox.Kind]mailoutbox.Deliverer {
 	return map[mailoutbox.Kind]mailoutbox.Deliverer{
 		mailoutbox.KindGuestItemsLinked: deliver(n.guestItemsLinked),
+		mailoutbox.KindAppRoleChanged:   deliver(n.appRoleChanged),
 	}
 }
 
@@ -69,4 +83,48 @@ func (n *Notices) guestItemsLinked(ctx context.Context, person uuid.UUID, key st
 		return err
 	}
 	return n.mail.RecordNotice(ctx, mail.GuestItemsLinkedType, key, person, map[string]any{"Count": count})
+}
+
+// appRoleChanged tells the person of audit row ref which app role they were
+// given or lost, when and by whom (no name for an account that is not
+// active). Only the last change of a role is told; a person whose account is
+// being erased is told nothing.
+func (n *Notices) appRoleChanged(ctx context.Context, ref uuid.UUID, key string) error {
+	var person uuid.UUID
+	var assigned bool
+	var client, role, actor string
+	var at time.Time
+	err := n.pool.QueryRow(ctx, `
+		SELECT r.target_user_id, r.action = 'app.assign', r.after->>'client', r.after->>'role', r.occurred_at,
+			COALESCE(btrim(concat_ws(' ', NULLIF(btrim(a.first_name), ''), NULLIF(btrim(a.last_name), ''))), '')
+		FROM team_audit_records r
+		LEFT JOIN users a ON a.id = r.actor_id AND a.account_state = 'active'
+		WHERE r.id = $1 AND r.outcome = 'ok' AND r.action IN ('app.assign', 'app.unassign') AND r.target_user_id IS NOT NULL
+		  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = r.target_user_id AND u.account_state <> 'active')
+		  AND NOT EXISTS (SELECT 1 FROM account_deletion_requests d WHERE d.subject_id = r.target_user_id)
+		  AND NOT EXISTS (
+			SELECT 1 FROM team_audit_records later
+			WHERE later.target_user_id = r.target_user_id AND later.outcome = 'ok' AND later.action IN ('app.assign', 'app.unassign')
+			  AND later.after->>'client' = r.after->>'client' AND later.after->>'role' = r.after->>'role'
+			  AND later.occurred_at > r.occurred_at)`, ref).Scan(&person, &assigned, &client, &role, &at, &actor)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return mailoutbox.ErrNothingToSend
+	}
+	if err != nil {
+		return err
+	}
+	app, _ := authz.AppOf(n.apps, client)
+	label := app.RoleLabels[role]
+	if label == "" {
+		// The catalogue has dropped the app or the role since.
+		return mailoutbox.ErrNothingToSend
+	}
+	action := "removed"
+	if assigned {
+		action = "added"
+	}
+	return n.mail.RecordNotice(ctx, mail.AppRoleType, key, person, map[string]any{
+		"AppName": app.Name, "RoleName": label, "Action": action,
+		"EffectiveAt": at.In(n.location).Format("02.01.2006"), "ActorName": actor,
+	})
 }

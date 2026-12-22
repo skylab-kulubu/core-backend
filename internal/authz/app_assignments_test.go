@@ -38,6 +38,11 @@ func TestAppCatalogueIsAppRoles(t *testing.T) {
 	}
 	for _, r := range AppRoles() {
 		roles = append(roles, r.Client+" "+r.Role)
+		app, _ := AppOf(apps, r.Client)
+		// A notice reads "<label> rolü verildi" and never shows the code.
+		if label := app.RoleLabels[r.Role]; label == "" || label == r.Role || strings.HasSuffix(label, "rolü") {
+			t.Errorf("%s %s: label %q", r.Client, r.Role, label)
+		}
 	}
 	slices.Sort(catalogue)
 	slices.Sort(roles)
@@ -71,13 +76,15 @@ func TestParseAppsRefuses(t *testing.T) {
 		"unclassified":  `{"apps": [{"client": "skycloud", "name": "A", "roles": ["skycloud:access"]}]}`,
 		"other client":  `{"apps": [{"client": "skynotify", "name": "A", "roles": ["skyforms:access"]}]}`,
 		"broker":        `{"apps": [{"client": "broker", "name": "A", "roles": ["read-token"]}]}`,
-		"suggest other": `{"apps": [{"client": "forms", "name": "A", "roles": ["skyforms:access"], "suggestedRoles": ["skyforms:form:manage"]}]}`,
+		"suggest other": `{"apps": [{"client": "forms", "name": "A", "roles": ["skyforms:access"], "suggestedRoles": ["skyforms:form:manage"]}], "roleLabels": {"skyforms:access": "Forms erişimi"}}`,
+		"no label":      `{"apps": [{"client": "forms", "name": "A", "roles": ["skyforms:access"]}]}`,
+		"code as label": `{"apps": [{"client": "forms", "name": "A", "roles": ["skyforms:access"]}], "roleLabels": {"skyforms:access": "skyforms:access"}}`,
 	} {
 		if _, err := ParseApps([]byte(raw)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	apps, err := ParseApps([]byte(`{"apps": [{"client": "forms", "name": "A", "roles": ["skyforms:access"]}]}`))
+	apps, err := ParseApps([]byte(`{"apps": [{"client": "forms", "name": "A", "roles": ["skyforms:access"]}], "roleLabels": {"skyforms:access": "Forms erişimi"}}`))
 	if err != nil || apps[0].SuggestedRoles == nil {
 		t.Errorf("%+v, %v", apps, err)
 	}

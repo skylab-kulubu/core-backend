@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 )
 
 // beginTimeout bounds opening a row: a database that does not answer turns
@@ -24,7 +26,14 @@ const finishTimeout = 5 * time.Second
 type Postgres struct {
 	pool *pgxpool.Pool
 	now  func() time.Time
+	// tell: a person's own app role change queues their notice
+	// (NotifyAppRoles).
+	tell bool
 }
+
+// NotifyAppRoles sets whether a person is told that somebody else gave them
+// an app role or took it back (docs/record-notices.md).
+func (p *Postgres) NotifyAppRoles(on bool) { p.tell = on }
 
 // NewPostgres is a writer over pool.
 func NewPostgres(pool *pgxpool.Pool) *Postgres {
@@ -129,16 +138,27 @@ func (p *Postgres) Finish(ctx context.Context, id uuid.UUID, outcome Outcome, er
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
-	tag, err := p.pool.Exec(ctx, `
-		UPDATE team_audit_records
-		SET outcome = $2, error_code = $3, after = COALESCE($4, after), group_id = COALESCE(group_id, $5)
-		WHERE id = $1 AND outcome = 'pending'`,
-		id, string(outcome), nullText(errorCode), encoded, groupID)
+	err = pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		var othersRole bool
+		if err := tx.QueryRow(ctx, `
+			UPDATE team_audit_records
+			SET outcome = $2, error_code = $3, after = COALESCE($4, after), group_id = COALESCE(group_id, $5)
+			WHERE id = $1 AND outcome = 'pending'
+			RETURNING action IN ('app.assign', 'app.unassign') AND target_user_id IS NOT NULL AND target_user_id <> actor_id`,
+			id, string(outcome), nullText(errorCode), encoded, groupID).Scan(&othersRole); err != nil {
+			return err
+		}
+		if !p.tell || !othersRole || outcome != OutcomeOK {
+			return nil
+		}
+		_, err := mailoutbox.EnqueueAfter(ctx, tx, mailoutbox.KindAppRoleChanged, []uuid.UUID{id}, mailoutbox.RecordNoticeDelay)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotPending
+	}
 	if err != nil {
 		return errors.New("teamaudit: finish: " + dbErrorCode(err))
-	}
-	if tag.RowsAffected() != 1 {
-		return ErrNotPending
 	}
 	return nil
 }

@@ -6,6 +6,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/recordnotice"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 )
 
 // recordNotificationOn reads RECORD_NOTIFICATION (docs/record-notices.md):
@@ -18,10 +19,12 @@ func recordNotificationOn(getenv func(string) string) (bool, error) {
 // recordStores are the stores whose writes queue the notices.
 type recordStores struct {
 	links *guestlink.Postgres
+	audit *teamaudit.Postgres
 }
 
 func (s recordStores) notify(on bool) {
 	s.links.NotifyLinks(on)
+	s.audit.NotifyAppRoles(on)
 }
 
 // prepareRecordNotices registers the senders of the record notices and lets

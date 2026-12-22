@@ -65,6 +65,9 @@ const (
 	// certificates were linked to their account (docs/record-notices.md);
 	// the row's ref is the account.
 	KindGuestItemsLinked Kind = "guest_items_linked"
+	// KindAppRoleChanged tells a person that somebody gave them an app role
+	// or took it back; the row's ref is the Team audit row.
+	KindAppRoleChanged Kind = "app_role_changed"
 )
 
 // RecordNoticeDelay is how long a notice of a person's own record waits
@@ -274,7 +277,7 @@ type Worker struct {
 // takes a line with no address, name or variable.
 func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
 	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
-	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice, KindGuestItemsLinked} {
+	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice, KindGuestItemsLinked, KindAppRoleChanged} {
 		if d, ok := deliverers[kind]; ok && d != nil {
 			w.deliverers[kind] = d
 			w.kinds = append(w.kinds, kind)
