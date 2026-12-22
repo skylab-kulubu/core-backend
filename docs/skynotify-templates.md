@@ -150,6 +150,13 @@ The account deletion notices, `account.deletion-requested` and
 `SKYNOTIFY_ACCOUNT_DELETION_COMPLETED_TEMPLATE_KEY`; unset: the key above;
 empty: off). See [account-lifecycle.md](account-lifecycle.md#deletion-notices).
 
+The account security notices, `account.security-alert` and
+`account.primary-email-changed`, are Notifications too, off until
+`SECURITY_NOTIFICATION=on`; a closed account's goes by the same key to
+`/v1/mail_tasks/single`. Their keys are fixed: a notice of a changed password has
+no setting of its own that turns it off. See
+[account-security-notices.md](account-security-notices.md).
+
 ## Configuration
 
 | Variable | Unset | Empty |

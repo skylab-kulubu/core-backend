@@ -2284,6 +2284,10 @@
                         "type": "array",
                         "uniqueItems": false
                     },
+                    "incomplete": {
+                        "description": "Incomplete is true when the rule of one or more apps could not be read\nnow, and absent otherwise: an app missing from this answer may still\nbe the person's. Ask again after about ten seconds.",
+                        "type": "boolean"
+                    },
                     "profilePicture": {
                         "anyOf": [
                             {
@@ -49857,7 +49861,7 @@
         },
         "/users/me/shell": {
             "get": {
-                "description": "Her ürünün üst çubuğu için: kişinin açabildiği uygulamalar (katalog sırasıyla, bu ortamın adresleriyle) ve profil fotoğrafının adresi. Kurallar core'un servis hesabıyla Keycloak'tan okunur, token'ın içeriğinden değil; bu yüzden aud içinde core olan her ürünün kişi token'ı aynı yanıtı alır. Kuralı okunamayan uygulama yanıtta yer almaz, yanıt yine 200. Fotoğraf core'daki kayıttan gelir (kart boyutu, yoksa resmin kendisi); kayıt ya da fotoğraf yoksa null. Bu uç core kaydı açmaz, token'dan kayıt eşitlemez. Yalnız ipucudur: her uygulama kendi isteğine yeniden karar verir. Kişi başına bir dakika önbelleklenebilir.",
+                "description": "Her ürünün üst çubuğu için: kişinin açabildiği uygulamalar (katalog sırasıyla, bu ortamın adresleriyle) ve profil fotoğrafının adresi. Kurallar core'un servis hesabıyla Keycloak'tan okunur, token'ın içeriğinden değil; bu yüzden aud içinde core olan her ürünün kişi token'ı aynı yanıtı alır. Kuralı okunamayan uygulama yanıtta yer almaz; yanıt yine 200 olur, incomplete: true taşır ve önbelleklenmez: listede olmayan uygulama kişiye kapalı sayılmaz, yaklaşık on saniye sonra yeniden sorulur. Fotoğraf core'daki kayıttan gelir (kart boyutu, yoksa resmin kendisi); kayıt ya da fotoğraf yoksa null. Bu uç core kaydı açmaz, token'dan kayıt eşitlemez. Yalnız ipucudur: her uygulama kendi isteğine yeniden karar verir. Tam yanıt kişi başına bir dakika önbelleklenebilir.",
                 "operationId": "getMyShell",
                 "responses": {
                     "200": {

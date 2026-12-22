@@ -70,6 +70,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 	"github.com/skylab-kulubu/core-backend/internal/season"
+	"github.com/skylab-kulubu/core-backend/internal/securitynotice"
 	"github.com/skylab-kulubu/core-backend/internal/shell"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
@@ -606,6 +607,9 @@ func main() {
 	// Keycloak's account list, which the user sync pages through; Keycloak
 	// only.
 	var userSyncDir usersync.Directory
+	// Reads the accounts whose changes are told
+	// (docs/account-security-notices.md); Keycloak only.
+	var securityDir securitynotice.Directory
 	keycloakConfigured := strings.TrimSpace(os.Getenv("KEYCLOAK_URL")) != ""
 	if keycloakConfigured {
 		keycloakConfig, missing, err := keycloakFromEnv(os.Getenv)
@@ -645,6 +649,7 @@ func main() {
 		shellDir = keycloakDirectory
 		adminGroups = keycloakDirectory
 		userSyncDir = keycloakDirectory
+		securityDir = keycloakDirectory
 	}
 	// The organizer outside the panel names a Team "WEBLAB · Web
 	// Geliştirme": the Teams' Turkish names, read from
@@ -1065,6 +1070,18 @@ func main() {
 		}
 	}
 
+	// The account security notices (docs/account-security-notices.md): a
+	// person is told that their password, a passkey, an authenticator app or
+	// an e-mail address changed, whoever changed it. Off unless
+	// SECURITY_NOTIFICATION is on. Three places queue them: Keycloak's
+	// credential events, the user sync's comparison of the e-mail addresses
+	// and the person card's administrator writes.
+	securityNotification, err := securityNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	securityNotices, tellSecurity := prepareSecurityNotices(securityNotification, pool, securityDir, sky, log.Printf)
+
 	// The user sync (docs/user-sync.md): every few minutes it pages through
 	// Keycloak's accounts, opens the core row and Sky number of anyone core
 	// has none for, fills a row's blank e-mail and names from Keycloak, and
@@ -1087,6 +1104,9 @@ func main() {
 		if guestLinker != nil {
 			syncWorker.SetGuestLinker(guestLinker)
 		}
+		if tellSecurity {
+			syncWorker.SetAddressNotices(securityNotices)
+		}
 		worker("user sync", syncWorker.Run(workers))
 		userSync = syncWorker
 		if welcomeMailer == nil {
@@ -1094,6 +1114,9 @@ func main() {
 		} else {
 			log.Printf("user sync: %s", userSyncConfig)
 		}
+	}
+	if tellSecurity && userSync == nil {
+		log.Print("account security notices: people's own e-mail changes are not told, the user sync is off")
 	}
 
 	// Membership mail (docs/team-membership-mail.md): a person added to a
@@ -1348,6 +1371,7 @@ func main() {
 	if d, ok := certSvc.(mailoutbox.Deliverer); ok {
 		mailDeliverers[mailoutbox.KindCertificateAutoFinalized] = d
 	}
+	registerSecurityNotices(securityNotices, mailDeliverers)
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	// The worker itself starts once the identity service the team notices
 	// read leaders with exists (below).
@@ -1404,6 +1428,12 @@ func main() {
 		keycloakEventHandling.requested = erasureRequested
 		keycloakEventHandling.erase = erasePreferencesIn
 		keycloakEventHandling.wakeTeams = communicationPreferences.WakeTeamCleanup
+	}
+	if tellSecurity {
+		keycloakEventHandling.credentials = securityNotices
+		if !eventsConfig.Enabled {
+			log.Print("account security notices: people's own password, passkey and authenticator changes are not told, EVENTS_ENABLED is not true")
+		}
 	}
 	// core.forms' events (docs/integration-events.md "core.forms"), with
 	// EVENTS_FORMS_ENABLED=true: the Ticket rule, the feedback invites, the
@@ -1688,10 +1718,14 @@ func main() {
 	consoleAuditMetrics, consoleAuditStopped := startConsoleAudit(workers, consoleAudit, dir, pool, teamAudit,
 		teamMembership, managementTermsNotifier(terms), groupRolesNotice, log.Printf)
 	worker("keycloak console audit", consoleAuditStopped)
+	var accountNotices identity.AccountNotices
+	if tellSecurity {
+		accountNotices = securityNotices
+	}
 	userAccounts := identity.NewUserAccounts(identity.UserAccountOptions{
 		Accounts: accountDirectory(accountDir, coreEvents, log.Printf), People: dir, Users: users, Authz: az,
 		PrivilegedRoots: privilegedRoots, Audit: teamAudit, YTUProvider: ytuIdentityProvider,
-		Logf: log.Printf,
+		Notices: accountNotices, Logf: log.Printf,
 	})
 
 	// The Co-organizer writes (EVENT_CO_ORGANIZERS_WRITE,
@@ -1772,7 +1806,7 @@ func main() {
 		AccountAccessMetrics:   accessMetrics,
 		AccountErasureMetrics:  optionalErasureMetrics(erasureGauges),
 		MediaCDNPurgeMetrics:   cdnPurgeMetrics,
-		TeamMailMetrics:        joinedMetrics{teamMembershipMetrics, consoleAuditMetrics},
+		TeamMailMetrics:        joinedMetrics{teamMembershipMetrics, consoleAuditMetrics, securityNotices},
 		ManagementTerms:        terms,
 		TeamDelegationMetrics:  delegationMetrics,
 		RetentionMetrics:       retentionMetrics,
