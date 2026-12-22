@@ -142,6 +142,12 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 				[]any{id(), id(), ago(3 * time.Hour), now.Add(30 * time.Minute)}},
 			{`INSERT INTO mail_outbox (id, kind, ref_id, created_at, next_attempt_at, attempts, first_tried_at) VALUES ($1, 'problem_reported', $2, $3, $4, 1, $5)`,
 				[]any{id(), id(), ago(5 * time.Hour), now.Add(time.Minute), ago(time.Hour)}},
+			// A task's notice waits its two minutes: written long ago or
+			// not, it is late only from when it was due.
+			{`INSERT INTO mail_outbox (id, kind, ref_id, created_at, next_attempt_at) VALUES ($1, 'task_assigned', $2, $3, $4)`,
+				[]any{id(), id(), ago(4 * time.Hour), now.Add(time.Minute)}},
+			{`INSERT INTO mail_outbox (id, kind, ref_id, created_at, next_attempt_at) VALUES ($1, 'task_reviewed', $2, $3, $4)`,
+				[]any{id(), id(), ago(4 * time.Hour), now.Add(time.Minute)}},
 			{`INSERT INTO users (id, email, welcome_tried_at) VALUES ($1, 'tried@example.com', $2)`,
 				[]any{id(), ago(2 * time.Hour)}},
 			{`INSERT INTO users (id, email, welcome_tried_at, welcome_sent_at) VALUES ($1, 'sent@example.com', NULL, $2)`,
@@ -189,7 +195,7 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 		NewsPublications:         {2, 2 * time.Hour},
 		NewsNotices:              {2, 2 * time.Hour},
 		MediaCDNPurges:           {1, 2 * time.Hour},
-		MailOutbox:               {3, 2 * time.Hour},
+		MailOutbox:               {5, 2 * time.Hour},
 		UserWelcomes:             {1, 2 * time.Hour},
 		CoreEventOutbox:          {1, 2 * time.Hour},
 		MemberStateChecks:        {1, 2 * time.Hour},

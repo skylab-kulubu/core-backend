@@ -363,7 +363,7 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `ACCOUNT_ACCESS_GATE_MODE`, `ACCOUNT_ACCESS_REDIS_*` | `off` | the account access gate | [account-access-gate](docs/account-access-gate.md) |
 | `ACCOUNT_ERASURE_*`, `ACCOUNT_DELETION_*`, `RETENTION_SWEEP_MODE`, `PERIODIC_DESTRUCTION_INTERVAL` | off | erasure and periodic destruction | [account-lifecycle](docs/account-lifecycle.md), [retention-sweep](docs/retention-sweep.md) |
 | `CONTACT_CONSENT_*`, `COMMUNICATION_*`, `APP_PREFERENCE_CLIENTS` | off while the key is unset | consents and preferences | [contact-consents](docs/contact-consents.md), [communication-preferences](docs/communication-preferences.md) |
-| `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
+| `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `TEAM_TASK_NOTIFICATION`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
 | `PROBLEM_REPORTS`, `PROBLEM_REPORT_IMAGES`, `PROBLEM_REPORT_TEAM_NOTICES` | off | Problem reports from the apps, their screenshots and the notice to the owner team | [problem-reports](docs/problem-reports.md) |
 | `TICKET_*`, `EVENT_*_NOTIFICATION`, `ATTENDANCE_MAIL`, `DOOR_STAFF_MAIL`, `CO_ORGANIZER_MAIL`, `FEEDBACK_NOTIFICATION` | `off` | Event and Ticket mails | the matching document below |
 | `MODULES_FILE` | unset | the versions of the admin panel's runtime modules on this deployment | [shell](docs/shell.md#runtime-modules) |

@@ -12,6 +12,8 @@ Commands to SkyNotify stay HTTP with an `Idempotency-Key` (commands go over HTTP
 | `certificate_auto_finalized` | an Event's attendance closes by itself ([certificate-rule.md](certificate-rule.md)) | the finalization's `certificate_batches` row | the batch's transaction (`certificate.PostgresStore.CreateBatch`) | the certificate service's `DeliverMail` |
 | `problem_answered` | a problem report gets its first answer or a different one ([below](#problem-report-answers)) | the `problem_reports` row | the report update transaction | the answer deliverer when registered |
 | `problem_reported` | a new problem report while team notices are on | one `problem_report_team_notices` row, due when the notice may go | the report's transaction | the team notice deliverer when registered |
+| `task_assigned` | an assignment of a team workspace's task is opened while task notices are on ([team-workspace.md](team-workspace.md#task-notifications)) | the `team_task_assignments` row, due two minutes later | the publish's, the job's or the read's transaction | `workspace.TaskNotices.Assigned` |
+| `task_reviewed` | a submission is returned or accepted while they are on; a new review replaces the waiting row | the same, due two minutes later | the review's transaction | `workspace.TaskNotices.Reviewed` |
 
 A row holds ids only: no address, name or variable. The deliverer reads them when it sends, so a row of a person erased since (their consent rows are deleted, their account gone) has nothing left to send and is settled `skipped`. One row of a kind and ref waits at a time (`mail_outbox_waiting_key`); a finalization's mail is written once ever (`mail_outbox_auto_finalized_key`).
 

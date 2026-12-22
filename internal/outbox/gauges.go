@@ -55,9 +55,10 @@ var sources = map[string]source{
 	NewsPublications: {where: "state = 'pending'", due: "COALESCE(first_failed_at, next_attempt_at)"},
 	NewsNotices:      {where: "done_at IS NULL", due: "due_at"},
 	MediaCDNPurges:   {due: "queued_at"},
-	// A problem report team notice is written due up to an hour later and
-	// counts from then, or from its first try.
-	MailOutbox: {where: "done_at IS NULL", due: "CASE WHEN kind = 'problem_reported' THEN COALESCE(first_tried_at, next_attempt_at) ELSE created_at END"},
+	// A problem report team notice is written due up to an hour later, a
+	// task's notice two minutes later: each counts from then, or from its
+	// first try.
+	MailOutbox: {where: "done_at IS NULL", due: "CASE WHEN kind IN ('problem_reported', 'task_assigned', 'task_reviewed') THEN COALESCE(first_tried_at, next_attempt_at) ELSE created_at END"},
 	// A Welcome mail whose try may have reached SkyNotify and is not
 	// answered for good yet; one owed and never tried is the user sync's
 	// to find, not a row's.
