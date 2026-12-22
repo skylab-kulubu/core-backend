@@ -101,7 +101,7 @@ func (h *TeamInvitationsHandler) List(c fiber.Ctx) error {
 // Resend answers POST /v1/invitations/{id}/resend.
 //
 //	@Summary		Davet postasını yeniden gönder
-//	@Description	Bekleyen davetin postasını yeniden sıraya koyar: 24 saatte en çok bir kez, toplam en çok iki kez; önceki posta hâlâ sıradaysa da 429. Davetin süresi yenilenmez. Yeni posta yeni bir ret bağlantısı taşır, eski postadaki çalışmaz olur. Yetki: ekibin üyeliğini şu an değiştirebilen.
+//	@Description	Bekleyen davetin postasını yeniden sıraya koyar: son postadan en az 24 saat sonra, toplam en çok iki kez; önceki posta hâlâ sıradaysa da 429. Davetin süresi yenilenmez. Eski postaların ret bağlantıları da çalışmaya devam eder. Yetki: ekibin üyeliğini şu an değiştirebilen.
 //	@ID				resendTeamInvitation
 //	@Tags			Gruplar
 //	@Security		keycloak

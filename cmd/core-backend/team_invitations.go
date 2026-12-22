@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ecdsa"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
@@ -20,6 +21,9 @@ type teamInvitationsDeps struct {
 	memberships identity.Service
 	sky         *mail.SkyNotify
 	rules       teaminvite.Rules
+	// passKey is the SkyPass signing key the decline links' secret is
+	// derived from, as the door QR's is (doorQRGate).
+	passKey *ecdsa.PrivateKey
 }
 
 // startTeamInvitations reads TEAM_INVITATIONS and its settings and starts
@@ -31,10 +35,14 @@ func startTeamInvitations(ctx context.Context, getenv func(string) string, deps 
 	if err != nil {
 		return nil, err
 	}
+	var declineKey []byte
+	if deps.passKey != nil {
+		declineKey = teaminvite.DeriveDeclineKey(deps.passKey.D.FillBytes(make([]byte, 32)))
+	}
 	svc, err := teaminvite.NewService(teaminvite.Config{
 		Settings: settings, Rules: deps.rules, Store: teaminvite.NewPostgresStore(deps.pool), Memberships: deps.memberships,
 		Groups: deps.dir, People: teammail.DirectoryPeople{Directory: deps.dir, Accounts: deps.users}, Accounts: deps.users,
-		Mail: deps.sky, Logf: logf,
+		Mail: deps.sky, Logf: logf, DeclineKey: declineKey,
 	})
 	if err != nil {
 		return nil, err

@@ -44,7 +44,7 @@ func TestAnonymizationErasesTeamInvitations(t *testing.T) {
 	revoked := insert(person, nil, "revoked", nil)
 	untouched := insert(other, "someone@example.test", "pending", nil)
 	if _, err := pool.Exec(ctx, `INSERT INTO team_invitation_address_counts (email_sha256, day, n)
-		SELECT sha256(convert_to(a, 'UTF8')), current_date, 1 FROM unnest($1::text[]) a`, []string{address(person), address(other)}); err != nil {
+		SELECT digest, current_date, 1 FROM unnest($1::bytea[]) digest`, [][]byte{user.InvitationCountDigest(address(person)), user.InvitationCountDigest(address(other))}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -63,7 +63,7 @@ func TestAnonymizationErasesTeamInvitations(t *testing.T) {
 	}
 	want := map[uuid.UUID]row{
 		sent:      {status: "void"},
-		received:  {status: "void", inviter: &other},
+		received:  {status: "expired", inviter: &other},
 		joined:    {status: "accepted", inviter: &other},
 		revoked:   {status: "revoked"},
 		untouched: {status: "pending", email: true, inviter: &other},
@@ -80,8 +80,23 @@ func TestAnonymizationErasesTeamInvitations(t *testing.T) {
 		}
 	}
 	var counts, others int
-	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE email_sha256 = sha256(convert_to($1, 'UTF8'))) FROM team_invitation_address_counts`, address(other)).
+	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE email_sha256 = $1) FROM team_invitation_address_counts`, user.InvitationCountDigest(address(other))).
 		Scan(&counts, &others); err != nil || counts != 1 || others != 1 {
 		t.Fatalf("%d counts, %d of the other: %v", counts, others, err)
+	}
+}
+
+// The count of an address is its mailbox's: a "+tag" is left out, nothing
+// else is folded.
+func TestInvitationCountDigest(t *testing.T) {
+	t.Parallel()
+	digest := func(address string) string { return string(user.InvitationCountDigest(address)) }
+	if digest("ada+skylab+2@example.test") != digest("ada@example.test") {
+		t.Error("a tag counts apart")
+	}
+	for _, other := range []string{"a.da@example.test", "ada@mail.example.test", "+ada@example.test", "adas@example.test"} {
+		if digest(other) == digest("ada@example.test") {
+			t.Errorf("%s counts as ada", other)
+		}
 	}
 }

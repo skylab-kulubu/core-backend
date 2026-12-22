@@ -27,14 +27,14 @@ import (
 type invitationPost struct{ to []string }
 
 func (*invitationPost) TeamInvitationConfigured() bool { return true }
-func (p *invitationPost) TeamInvitation(_ context.Context, to string, _ mail.TeamInvitation) error {
+func (p *invitationPost) TeamInvitation(_ context.Context, _, to string, _ mail.TeamInvitation) error {
 	p.to = append(p.to, to)
 	return nil
 }
 
 // withInvitations serves e with the team invitations on, over e's own
 // directory and decisions; the lines they log go to the buffer.
-func (e *delegationEnv) withInvitations(delegated bool) (*teaminvite.Service, *invitationPost, *bytes.Buffer) {
+func (e *delegationEnv) withInvitations(delegated bool, now func() time.Time) (*teaminvite.Service, *invitationPost, *bytes.Buffer) {
 	e.t.Helper()
 	pool := testpostgres.Start(e.t)
 	if err := migrate.Apply(e.t.Context(), pool); err != nil {
@@ -60,7 +60,8 @@ func (e *delegationEnv) withInvitations(delegated bool) (*teaminvite.Service, *i
 		Settings: teaminvite.Settings{Enabled: true, TTL: teaminvite.DefaultTTL, AccountCenterURL: "https://my.test", NoticeURL: "https://site.test/k.pdf"},
 		Rules:    teaminvite.Rules{PrivilegedRoots: policy.PrivilegedRoots, LeaderSubgroups: policy.LeaderSubgroups},
 		Store:    teaminvite.NewPostgresStore(pool), Memberships: deps.Identity, Groups: e.dir,
-		People: teammail.DirectoryPeople{Directory: e.dir, Accounts: accounts}, Accounts: accounts, Mail: post, Logf: log.New(&logs, "", 0).Printf,
+		People: teammail.DirectoryPeople{Directory: e.dir, Accounts: accounts}, Accounts: accounts, Mail: post, Now: now, Logf: log.New(&logs, "", 0).Printf,
+		DeclineKey: teaminvite.DeriveDeclineKey([]byte("a test secret")),
 	})
 	if err != nil {
 		e.t.Fatal(err)
@@ -94,7 +95,8 @@ func TestTeamInvitationRoutes(t *testing.T) {
 		e.dir.PutGroup(g)
 	}
 	e.person("dk", "/UYELER/DK")
-	svc, post, logs := e.withInvitations(true)
+	now := time.Now()
+	svc, post, logs := e.withInvitations(true, func() time.Time { return now })
 
 	const web = "/UYELER/ARGE/WEBLAB"
 	for _, tc := range []struct {
@@ -159,6 +161,8 @@ func TestTeamInvitationRoutes(t *testing.T) {
 
 	one := "/v1/invitations/" + id
 	wantStatus(t, "another Team's Leader resends", e.send(e.token("mobLeader"), fiber.MethodPost, one+"/resend", ""), 403, "")
+	wantStatus(t, "resend at once", e.send(e.token("webLeader"), fiber.MethodPost, one+"/resend", ""), 429, "invitation_rate")
+	now = now.Add(24 * time.Hour)
 	wantStatus(t, "resend", e.send(e.token("webLeader"), fiber.MethodPost, one+"/resend", ""), 202, "")
 	wantStatus(t, "resend again", e.send(e.token("webLeader"), fiber.MethodPost, one+"/resend", ""), 429, "invitation_rate")
 	wantStatus(t, "another Team's Leader revokes", e.send(e.token("mobLeader"), fiber.MethodDelete, one, ""), 403, "")
@@ -196,7 +200,7 @@ func TestTeamInvitationsWithoutDelegationAndOff(t *testing.T) {
 			t.Errorf("off: %s %s answers %d", r.method, r.path, got.status)
 		}
 	}
-	e.withInvitations(false)
+	e.withInvitations(false, time.Now)
 	wantStatus(t, "a Leader without delegation", e.invite("webLeader", web, "ada@example.org"), 403, "")
 	got := e.invite("yk", web, "ada@example.org")
 	wantStatus(t, "Privileged", got, 202, "")

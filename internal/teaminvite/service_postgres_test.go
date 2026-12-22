@@ -41,8 +41,8 @@ type names map[uuid.UUID]string
 func (n names) DisplayName(_ context.Context, id uuid.UUID) string { return n[id] }
 
 type sentMail struct {
-	to string
-	in mail.TeamInvitation
+	key, to string
+	in      mail.TeamInvitation
 }
 
 // postbox takes the mails, or answers err.
@@ -53,8 +53,8 @@ type postbox struct {
 
 func (*postbox) TeamInvitationConfigured() bool { return true }
 
-func (b *postbox) TeamInvitation(_ context.Context, to string, in mail.TeamInvitation) error {
-	b.sent = append(b.sent, sentMail{to, in})
+func (b *postbox) TeamInvitation(_ context.Context, key, to string, in mail.TeamInvitation) error {
+	b.sent = append(b.sent, sentMail{key, to, in})
 	return b.err
 }
 
@@ -96,7 +96,7 @@ func newFixture(t *testing.T) *fixture {
 	f.svc, err = teaminvite.NewService(teaminvite.Config{
 		Settings: settings, Rules: teaminvite.Rules{PrivilegedRoots: []string{"/UYELER/YK"}, LeaderSubgroups: []string{"LIDERLER"}},
 		Store: teaminvite.NewPostgresStore(f.pool), Memberships: allowed{dir: f.dir, stranger: f.stranger}, Groups: f.dir,
-		People: names{f.inviter: "Ada Kişi"}, Accounts: users, Mail: f.box,
+		People: names{f.inviter: "Ada Kişi"}, Accounts: users, Mail: f.box, DeclineKey: teaminvite.DeriveDeclineKey([]byte("a test secret")),
 		Now: func() time.Time { return f.now }, Logf: log.New(f.logs, "", 0).Printf,
 	})
 	if err != nil {
@@ -141,7 +141,7 @@ func (f *fixture) refused(what string, err error, status int, code string) {
 func (f *fixture) row(id uuid.UUID) string {
 	f.t.Helper()
 	var out string
-	if err := f.pool.QueryRow(f.t.Context(), `SELECT status || ' address=' || (email IS NOT NULL) || ' key=' || (decline_token_sha256 IS NOT NULL)
+	if err := f.pool.QueryRow(f.t.Context(), `SELECT status || ' address=' || (email IS NOT NULL) || ' key=' || (cardinality(decline_digests) > 0)
 		|| ' queued=' || (mail_queued_at IS NOT NULL) FROM team_invitations WHERE id = $1`, id).Scan(&out); err != nil {
 		f.t.Fatal(err)
 	}
@@ -180,9 +180,9 @@ func TestInvitationAndItsMail(t *testing.T) {
 		!ok || link != "https://my.yildizskylab.com/davet/reddet" || len(key) != 43 {
 		t.Fatalf("mail to the invited: %+v", got.in)
 	}
-	var stored []byte
-	if err := f.pool.QueryRow(t.Context(), `SELECT decline_token_sha256 FROM team_invitations WHERE id = $1`, first.ID).Scan(&stored); err != nil ||
-		!bytes.Equal(stored, teaminvite.DeclineDigest(key)) {
+	var stored [][]byte
+	if err := f.pool.QueryRow(t.Context(), `SELECT decline_digests FROM team_invitations WHERE id = $1`, first.ID).Scan(&stored); err != nil ||
+		len(stored) != 1 || !bytes.Equal(stored[0], teaminvite.DeclineDigest(key)) {
 		t.Fatalf("the key's digest is not kept: %v", err)
 	}
 	f.wantRow("sent", first.ID, "pending address=true key=true queued=false")
@@ -198,7 +198,7 @@ func TestInvitationAndItsMail(t *testing.T) {
 		t.Fatalf("list %+v %v", items, err)
 	}
 	for _, item := range items {
-		if !strings.Contains(item.Email, "***@") || item.InviterName != "Ada Kişi" || item.Mail != teaminvite.MailSent || !item.CanResend {
+		if !strings.Contains(item.Email, "***@") || item.InviterName != "Ada Kişi" || item.Mail != teaminvite.MailSent || item.CanResend {
 			t.Fatalf("item %+v", item)
 		}
 	}
@@ -314,6 +314,9 @@ func TestInvitationLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A tag is the same mailbox.
+	_, err = f.invite(f.second, f.mob, "Popular+2@example.test")
+	f.refused("the 4th to an address, tagged", err, 429, teaminvite.CodeRate)
 	_, err = f.invite(f.second, f.mob, "Popular@example.test")
 	f.refused("the 4th to an address", err, 429, teaminvite.CodeRate)
 	f.now = f.now.Add(29 * 24 * time.Hour)
@@ -322,6 +325,72 @@ func TestInvitationLimits(t *testing.T) {
 	f.now = f.now.Add(24 * time.Hour)
 	f.mustInvite(f.second, f.mob, "popular@example.test")
 	f.noPrivateLogs("popular", "guest")
+}
+
+// Creations at the same moment do not pass a limit together, and one address
+// gets one invitation.
+func TestInvitationLimitsHoldConcurrently(t *testing.T) {
+	f := newFixture(t)
+	at := func(n int, invite func(i int) (teaminvite.Receipt, error)) (ids map[uuid.UUID]int, refused int) {
+		t.Helper()
+		type answer struct {
+			teaminvite.Receipt
+			err error
+		}
+		answers := make(chan answer, n)
+		for i := range n {
+			go func() {
+				r, err := invite(i)
+				answers <- answer{r, err}
+			}()
+		}
+		ids = map[uuid.UUID]int{}
+		for range n {
+			a := <-answers
+			var why *teaminvite.RefusalError
+			switch {
+			case a.err == nil:
+				ids[a.ID]++
+			case errors.As(a.err, &why) && why.Code == teaminvite.CodeRate:
+				refused++
+			default:
+				t.Errorf("invite: %v", a.err)
+			}
+		}
+		return ids, refused
+	}
+	create := func(who uuid.UUID, group, address string) (teaminvite.Receipt, error) {
+		return f.svc.Create(context.Background(), as(who), group, address)
+	}
+	if ids, refused := at(8, func(int) (teaminvite.Receipt, error) { return create(f.second, f.web, "same@example.test") }); len(ids) != 1 || refused != 0 {
+		t.Fatalf("one address: %d invitations, %d refused", len(ids), refused)
+	}
+	if ids, refused := at(teaminvite.InvitesPerDay+5, func(i int) (teaminvite.Receipt, error) {
+		return create(f.inviter, f.web, fmt.Sprintf("guest%d@example.test", i))
+	}); len(ids) != teaminvite.InvitesPerDay || refused != 5 {
+		t.Fatalf("one inviter: %d invitations, %d refused", len(ids), refused)
+	}
+	var teams []string
+	for i := range teaminvite.PerAddress + 3 {
+		id := uuid.NewString()
+		f.dir.PutGroup(identity.Group{ID: id, Name: "T", Path: fmt.Sprintf("/UYELER/ARGE/T%d", i)})
+		teams = append(teams, id)
+	}
+	if ids, refused := at(len(teams), func(i int) (teaminvite.Receipt, error) { return create(f.second, teams[i], "popular@example.test") }); len(ids) != teaminvite.PerAddress || refused != 3 {
+		t.Fatalf("one address over Teams: %d invitations, %d refused", len(ids), refused)
+	}
+}
+
+// SkyNotify answering that the key was used for another body means an
+// earlier try went.
+func TestInvitationKeyReusedIsSent(t *testing.T) {
+	f := newFixture(t)
+	f.mustInvite(f.inviter, f.web, "someone@example.test")
+	f.box.err = &mail.SendError{Status: 422, Code: "mail_task.idempotency_key_reused"}
+	f.pass()
+	if items, err := f.svc.List(t.Context(), as(f.inviter), f.web); err != nil || items[0].Mail != teaminvite.MailSent {
+		t.Fatalf("list %+v %v", items, err)
+	}
 }
 
 func TestInvitationResend(t *testing.T) {
@@ -337,12 +406,27 @@ func TestInvitationResend(t *testing.T) {
 		}
 		return err
 	}
+	// The first mail counts: a day after it, not at once.
+	f.now = f.now.Add(24*time.Hour - time.Second)
+	f.refused("within a day of the first mail", resend(), 429, teaminvite.CodeRate)
+	f.now = f.now.Add(time.Second)
+	if items, err := f.svc.List(t.Context(), as(f.inviter), f.web); err != nil || !items[0].CanResend {
+		t.Fatalf("offers no resend after a day: %+v %v", items, err)
+	}
 	if err := resend(); err != nil {
 		t.Fatal(err)
 	}
 	f.pass()
-	if len(f.box.sent) != 2 || f.box.sent[0].in.DeclineURL == f.box.sent[1].in.DeclineURL {
-		t.Fatal("no second mail with a key of its own")
+	if len(f.box.sent) != 2 || f.box.sent[0].in.DeclineURL == f.box.sent[1].in.DeclineURL || f.box.sent[0].key == f.box.sent[1].key {
+		t.Fatal("no second mail with keys of its own")
+	}
+	// Both mails' links still decline.
+	for _, m := range f.box.sent {
+		_, key, _ := strings.Cut(m.in.DeclineURL, "#t=")
+		var kept bool
+		if err := f.pool.QueryRow(t.Context(), `SELECT $2 = ANY(decline_digests) FROM team_invitations WHERE id = $1`, sent.ID, teaminvite.DeclineDigest(key)).Scan(&kept); err != nil || !kept {
+			t.Fatalf("a mail's key is forgotten: %v", err)
+		}
 	}
 	f.now = f.now.Add(24*time.Hour - time.Second)
 	f.refused("twice within a day", resend(), 429, teaminvite.CodeRate)
@@ -406,8 +490,9 @@ func TestInvitationMailFailures(t *testing.T) {
 	f.wantRow("waits for the next try", sent.ID, "pending address=true key=true queued=true")
 	f.now = f.now.Add(time.Hour)
 	f.pass()
-	if len(f.box.sent) != 2 {
-		t.Fatalf("%d tries", len(f.box.sent))
+	// SkyNotify may have taken the first: the same mail under the same key.
+	if len(f.box.sent) != 2 || f.box.sent[0] != f.box.sent[1] || f.box.sent[0].key != "core:team-invitation:"+sent.ID.String()+":0:v1" {
+		t.Fatalf("the second try: %+v", f.box.sent)
 	}
 	f.now = f.now.Add(72 * time.Hour)
 	f.pass()
@@ -431,12 +516,18 @@ func TestInvitationMailFailures(t *testing.T) {
 	}
 	tries := len(f.box.sent)
 	f.pass()
+	f.wantRow("one 404 ends nothing", lost.ID, "pending address=true key=false queued=true")
+	f.now = f.now.Add(59 * time.Minute)
+	f.pass()
+	f.wantRow("nor does an hour of them", lost.ID, "pending address=true key=false queued=true")
+	f.now = f.now.Add(time.Hour)
+	f.pass()
 	f.wantRow("its Team is gone", lost.ID, "void address=false key=false queued=false")
 	if len(f.box.sent) != tries {
 		t.Fatal("a mail for a Team that is gone")
 	}
 	metrics := f.svc.Prometheus()
-	for _, line := range []string{`{result="failed"} 2`, `{result="rejected"} 1`, `{result="expired"} 1`, `{result="skipped_team_gone"} 1`} {
+	for _, line := range []string{`{result="failed"} 4`, `{result="rejected"} 1`, `{result="expired"} 1`, `{result="skipped_team_gone"} 1`} {
 		if !strings.Contains(metrics, "skylab_invitation_mails_total"+line+"\n") {
 			t.Errorf("no %s in\n%s", line, metrics)
 		}

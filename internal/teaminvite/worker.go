@@ -2,12 +2,16 @@ package teaminvite
 
 import (
 	"context"
-	"crypto/rand"
+	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
+	"strconv"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
@@ -29,6 +33,12 @@ const (
 	// day has passed: their addresses go within the hour.
 	ExpiryInterval = time.Hour
 	dateLayout     = "02.01.2006"
+	// groupGoneAfter is how long Keycloak must go on saying a Team is not
+	// there before its invitation ends: one 404 may be a passing fault.
+	groupGoneAfter = time.Hour
+	// declineKeyInfo and the version of the mail's Idempotency-Key change
+	// together with what they cover.
+	declineKeyInfo = "core-backend team invitation decline key v1"
 )
 
 func backoff(failures int) time.Duration {
@@ -54,7 +64,7 @@ func (s *Service) Pass(ctx context.Context) error {
 		if err != nil || m == nil {
 			return err
 		}
-		outcome := s.deliver(ctx, *m)
+		outcome := s.deliver(ctx, m)
 		if outcome == "" {
 			return ctx.Err()
 		}
@@ -84,7 +94,7 @@ func (s *Service) Pass(ctx context.Context) error {
 
 // deliver sends one mail and names the outcome; "" when the worker is
 // stopping and the lease will run out.
-func (s *Service) deliver(parent context.Context, m Mail) string {
+func (s *Service) deliver(parent context.Context, m *Mail) string {
 	ctx, cancel := context.WithTimeout(parent, sendTimeout)
 	defer cancel()
 	failed := func() string {
@@ -95,20 +105,24 @@ func (s *Service) deliver(parent context.Context, m Mail) string {
 	}
 	group, err := s.config.Groups.GetGroup(ctx, m.GroupID.String())
 	if errors.Is(err, identity.ErrNotFound) {
-		return mailSkippedTeamGone
+		now := s.now()
+		switch {
+		case m.GroupMissingAt == nil:
+			m.GroupMissingAt = &now
+		case now.Sub(*m.GroupMissingAt) >= groupGoneAfter:
+			return mailSkippedTeamGone
+		}
+		return failed()
 	}
 	if err != nil {
 		return failed()
 	}
+	m.GroupMissingAt = nil
 	name := s.config.People.DisplayName(ctx, m.InviterID)
-	key, digest, err := newDeclineKey()
-	if err != nil {
-		return failed()
-	}
+	key := s.declineKey(m.ID, m.Send)
 	// Written last, before the send: an invitation taken back meanwhile
-	// sends nothing. A try whose answer was lost may have gone; the next
-	// one's key replaces its.
-	open, err := s.config.Store.SetDeclineToken(ctx, m, digest)
+	// sends nothing.
+	open, err := s.config.Store.AddDeclineKey(ctx, *m, DeclineDigest(key))
 	if err != nil {
 		return failed()
 	}
@@ -116,7 +130,7 @@ func (s *Service) deliver(parent context.Context, m Mail) string {
 		return mailSkippedClosed
 	}
 	center := s.config.Settings.AccountCenterURL
-	err = s.config.Mail.TeamInvitation(ctx, m.Email, mail.TeamInvitation{
+	err = s.config.Mail.TeamInvitation(ctx, "core:team-invitation:"+m.ID.String()+":"+strconv.Itoa(m.Send)+":v1", m.Email, mail.TeamInvitation{
 		InviterName: name, TeamName: teammail.GroupName(group), ExpiresAt: m.ExpiresAt.In(istanbul).Format(dateLayout),
 		InvitationsURL: center + "/davetler",
 		// After the "#": no server or proxy ever logs the key.
@@ -125,7 +139,9 @@ func (s *Service) deliver(parent context.Context, m Mail) string {
 	})
 	var refused *mail.SendError
 	switch {
-	case err == nil:
+	case err == nil, errors.As(err, &refused) && refused.KeyReused():
+		// A key reused: an earlier try went, its answer was lost, and a name
+		// read since differs. The person has it.
 		return mailSent
 	case errors.As(err, &refused) && refused.Permanent():
 		return mailRejected
@@ -133,20 +149,34 @@ func (s *Service) deliver(parent context.Context, m Mail) string {
 	return failed()
 }
 
-// newDeclineKey is a decline link's key, 32 random bytes in unpadded
-// base64url, and the SHA-256 of that text, the only form core keeps
-// (DeclineDigest).
-func newDeclineKey() (string, []byte, error) {
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		return "", nil, err
+// DeriveDeclineKey derives the secret of the decline links from a
+// longer-lived one (HKDF-SHA256, RFC 5869), so the invitations need no
+// secret of their own.
+func DeriveDeclineKey(secret []byte) []byte {
+	key, err := hkdf.Key(sha256.New, secret, nil, declineKeyInfo, declineKeyBytes)
+	if err != nil {
+		// Only a length beyond 255 hash blocks fails.
+		panic(err)
 	}
-	key := base64.RawURLEncoding.EncodeToString(raw)
-	return key, DeclineDigest(key), nil
+	return key
 }
 
-// DeclineDigest is how team_invitations.decline_token_sha256 holds a decline
-// link's key.
+// declineKeyBytes is the length of the secret and of a link's key.
+const declineKeyBytes = 32
+
+// declineKey is the decline link's key of an invitation's send, unpadded
+// base64url: the same on every try of it, so the mail's body is too and
+// SkyNotify takes it once under its Idempotency-Key. Core keeps only its
+// SHA-256 (DeclineDigest).
+func (s *Service) declineKey(id uuid.UUID, send int) string {
+	mac := hmac.New(sha256.New, s.config.DeclineKey)
+	mac.Write(id[:])
+	mac.Write(binary.BigEndian.AppendUint32(nil, uint32(send)))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// DeclineDigest is how team_invitations.decline_digests holds a decline link's
+// key.
 func DeclineDigest(key string) []byte {
 	digest := sha256.Sum256([]byte(key))
 	return digest[:]

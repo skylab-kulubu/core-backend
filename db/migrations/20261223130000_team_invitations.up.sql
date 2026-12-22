@@ -15,9 +15,9 @@ CREATE TABLE IF NOT EXISTS team_invitations (
     email TEXT CHECK (char_length(email) BETWEEN 3 AND 254),
     -- NULL once the inviter's account is erased.
     inviter_id UUID,
-    -- The SHA-256 of the decline link's key, written just before the mail
-    -- that carries the key. The key itself is never stored.
-    decline_token_sha256 BYTEA CHECK (octet_length(decline_token_sha256) = 32),
+    -- The SHA-256 of each mail's decline key, one a send, written just
+    -- before the mail goes. The keys themselves are never stored.
+    decline_digests BYTEA[] NOT NULL DEFAULT '{}',
     status TEXT NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending', 'accepted', 'declined', 'expired', 'revoked', 'void')),
     created_at TIMESTAMPTZ NOT NULL,
@@ -35,9 +35,11 @@ CREATE TABLE IF NOT EXISTS team_invitations (
     mail_next_attempt_at TIMESTAMPTZ,
     mail_claimed_at TIMESTAMPTZ,
     mail_attempts INTEGER NOT NULL DEFAULT 0,
+    -- Since when Keycloak has said the Group is not there.
+    group_missing_at TIMESTAMPTZ,
     CONSTRAINT team_invitations_address_check CHECK ((status = 'pending') = (email IS NOT NULL)),
     CONSTRAINT team_invitations_open_check CHECK (status = 'pending'
-        OR (decline_token_sha256 IS NULL AND mail_queued_at IS NULL)),
+        OR (decline_digests = '{}' AND mail_queued_at IS NULL)),
     CONSTRAINT team_invitations_finished_check CHECK ((status = 'pending') = (finished_at IS NULL)),
     CONSTRAINT team_invitations_inviter_check CHECK (status <> 'pending' OR inviter_id IS NOT NULL),
     CONSTRAINT team_invitations_queue_check CHECK ((mail_queued_at IS NULL) = (mail_next_attempt_at IS NULL))
@@ -49,7 +51,7 @@ CREATE INDEX IF NOT EXISTS team_invitations_inviter_idx ON team_invitations (inv
 CREATE INDEX IF NOT EXISTS team_invitations_accepted_idx ON team_invitations (accepted_user_id) WHERE accepted_user_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS team_invitations_expiry_idx ON team_invitations (expires_at) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS team_invitations_finished_idx ON team_invitations (finished_at) WHERE finished_at IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS team_invitations_decline_idx ON team_invitations (decline_token_sha256) WHERE decline_token_sha256 IS NOT NULL;
+CREATE INDEX IF NOT EXISTS team_invitations_decline_idx ON team_invitations USING GIN (decline_digests) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS team_invitations_mail_idx ON team_invitations (mail_next_attempt_at) WHERE mail_queued_at IS NOT NULL;
 
 -- Separate guards: ending an invitation, or forgetting one of the two,
@@ -64,7 +66,7 @@ CREATE TRIGGER team_invitations_accepted
     FOR EACH ROW EXECUTE FUNCTION public.require_active_account_reference('accepted_user_id');
 
 -- How many invitations an address got on an Istanbul day, club-wide: only
--- the address's SHA-256, for 30 days.
+-- the SHA-256 of the address without its "+tag", for 30 days.
 CREATE TABLE IF NOT EXISTS team_invitation_address_counts (
     email_sha256 BYTEA NOT NULL CHECK (octet_length(email_sha256) = 32),
     day DATE NOT NULL,

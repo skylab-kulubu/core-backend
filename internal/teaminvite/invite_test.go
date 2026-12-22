@@ -74,6 +74,9 @@ func TestServiceNeedsItsMailWhenOn(t *testing.T) {
 	if err != nil || off.Enabled() || off.Prometheus() != "" {
 		t.Fatalf("off: %v", err)
 	}
+	if a, b := DeriveDeclineKey([]byte("one")), DeriveDeclineKey([]byte("two")); len(a) != declineKeyBytes || string(a) == string(b) {
+		t.Fatal("the decline key does not follow its secret")
+	}
 	var none *Service
 	if none.Enabled() || none.Prometheus() != "" {
 		t.Fatal("no service is on")

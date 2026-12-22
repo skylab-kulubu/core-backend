@@ -46,11 +46,11 @@ const (
 	// OpenPerTeam is how many may wait in one Team.
 	OpenPerTeam = 50
 	// PerAddress is how many an address may get, club-wide, in AddressWindow
-	// Istanbul days.
+	// Istanbul days, its "+tag"s together.
 	PerAddress    = 3
 	AddressWindow = 30
-	// MaxResends is how often one invitation's mail may be sent again, at
-	// most once in ResendInterval.
+	// MaxResends is how often one invitation's mail may be sent again, no
+	// sooner than ResendInterval after the last one.
 	MaxResends     = 2
 	ResendInterval = 24 * time.Hour
 	// RecentPeriod is how long a finished invitation stays listed and kept
@@ -67,8 +67,8 @@ const (
 	StatusDeclined Status = "declined"
 	StatusExpired  Status = "expired"
 	StatusRevoked  Status = "revoked"
-	// StatusVoid: it can no longer be kept: the inviter's or the invited
-	// address's account was erased, or the Team is gone.
+	// StatusVoid: it can no longer be kept: the inviter's account was erased
+	// or the Team is gone.
 	StatusVoid Status = "void"
 )
 
@@ -135,7 +135,8 @@ func (i Invitation) StatusAt(now time.Time) Status {
 // resendable reports whether Resend would queue the mail again at now.
 func (i Invitation) resendable(now time.Time) bool {
 	return i.StatusAt(now) == StatusPending && i.MailQueuedAt == nil && i.ResendCount < MaxResends &&
-		(i.ResentAt == nil || !now.Before(i.ResentAt.Add(ResendInterval)))
+		(i.ResentAt == nil || !now.Before(i.ResentAt.Add(ResendInterval))) &&
+		(i.LastSentAt == nil || !now.Before(i.LastSentAt.Add(ResendInterval)))
 }
 
 // Rules say which Groups are Teams.

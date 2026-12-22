@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"slices"
 	"strings"
@@ -797,7 +798,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		// Team invitations (docs/team-invitations.md): those the person sent
 		// and that still wait end, their addresses with them; every
 		// invitation forgets them as its inviter and as the one who joined.
-		`UPDATE team_invitations SET status = 'void', finished_at = now(), email = NULL, decline_token_sha256 = NULL,
+		`UPDATE team_invitations SET status = 'void', finished_at = now(), email = NULL, decline_digests = '{}',
 			mail_queued_at = NULL, mail_next_attempt_at = NULL, mail_claimed_at = NULL
 		WHERE inviter_id = $1 AND status = 'pending'`,
 		`UPDATE team_invitations SET inviter_id = NULL WHERE inviter_id = $1`,
@@ -918,19 +919,23 @@ func clearGuestData(ctx context.Context, tx pgx.Tx, addresses []string, at time.
 	`, emails, at); err != nil {
 		return err
 	}
-	// Team invitations waiting for one of the addresses end, and the counts
-	// kept of them go (docs/team-invitations.md).
+	// Team invitations waiting for one of the addresses end, as expired so
+	// that whoever sent them does not learn of the erasure, and the counts
+	// kept of the addresses go (docs/team-invitations.md).
 	if _, err := tx.Exec(ctx, `
-		UPDATE team_invitations SET status = 'void', finished_at = $2, email = NULL, decline_token_sha256 = NULL,
+		UPDATE team_invitations SET status = 'expired', finished_at = $2, email = NULL, decline_digests = '{}',
 			mail_queued_at = NULL, mail_next_attempt_at = NULL, mail_claimed_at = NULL
 		WHERE status = 'pending' AND email = ANY($1)
 	`, emails, at); err != nil {
 		return err
 	}
+	digests := make([][]byte, 0, len(emails))
+	for _, address := range emails {
+		digests = append(digests, InvitationCountDigest(address))
+	}
 	if _, err := tx.Exec(ctx, `
-		DELETE FROM team_invitation_address_counts
-		WHERE email_sha256 IN (SELECT sha256(convert_to(address, 'UTF8')) FROM unnest($1::text[]) AS address)
-	`, emails); err != nil {
+		DELETE FROM team_invitation_address_counts WHERE email_sha256 = ANY($1::bytea[])
+	`, digests); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `
@@ -959,6 +964,19 @@ func (s *PostgresStore) HardPurgeAccount(ctx context.Context, id uuid.UUID) erro
 		return ErrNotFound
 	}
 	return nil
+}
+
+// InvitationCountDigest is what team_invitation_address_counts keeps of a
+// normalised address: the SHA-256 of it without a "+tag", since every tag of
+// a mailbox reaches the same person. An erasure deletes by the same digest.
+func InvitationCountDigest(address string) []byte {
+	if at := strings.LastIndexByte(address, '@'); at > 0 {
+		if tag := strings.IndexByte(address[:at], '+'); tag > 0 {
+			address = address[:tag] + address[at:]
+		}
+	}
+	digest := sha256.Sum256([]byte(address))
+	return digest[:]
 }
 
 // normalizedAddresses are the addresses trimmed and in lower case, each

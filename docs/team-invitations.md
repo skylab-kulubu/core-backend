@@ -54,9 +54,9 @@ the job has run.
 |---|---|
 | `pending` | waits |
 | `accepted`, `declined` | the person's answer |
-| `expired` | its last day passed |
+| `expired` | its last day passed, or the address's account was erased |
 | `revoked` | taken back |
-| `void` | it can no longer be kept: the inviter's account or the address's was erased, or the Team is gone |
+| `void` | it can no longer be kept: the inviter's account was erased, or the Team is gone |
 
 ## Limits
 
@@ -64,8 +64,8 @@ the job has run.
 |---|---|---|
 | one person's invitations in 24 hours | 20 | `429 invitation_rate` |
 | waiting in one Team | 50 | `409 invitation_team_full` |
-| to one address in 30 Istanbul days, club-wide | 3 | `429 invitation_rate` |
-| resends of one invitation | 2, at most one in 24 hours, none while its mail still waits | `429 invitation_rate` |
+| to one address in 30 Istanbul days, club-wide, its `+tag`s together | 3 | `429 invitation_rate` |
+| resends of one invitation | 2, each at least 24 hours after the last mail, none while one still waits | `429 invitation_rate` |
 
 The `429` does not say which limit was met: the club-wide one would tell that
 someone else invited the address. Taking an invitation back gives no place in
@@ -94,24 +94,32 @@ typed.
 `mail_next_attempt_at`, `mail_claimed_at`, `mail_attempts`). The worker looks
 every 15 seconds, leases a row for 2 minutes and waits 30 seconds after a
 failed try, doubling up to 30 minutes. After 72 hours, or at SkyNotify's
-400/422, it gives up; the invitation keeps waiting and can be resent.
+400/422, it gives up; the invitation keeps waiting and can be resent. A Team
+Keycloak says is not there is asked for again; after an hour of that answer the
+invitation ends as `void`.
 
-**The decline key** is 32 random bytes made just before the send. The mail has
-the key, the row only its SHA-256. It follows a `#`, so no server or proxy
-logs it. It declines and does nothing else. Each try has a key of its own and
-the row knows only the last one: a resend, or a try repeated because its
-answer was lost, ends the older mail's link.
+Every try of a send carries the same body under the same `Idempotency-Key`
+(`core:team-invitation:<id>:<send>:v1`), so a try repeated because its answer
+was lost mails nothing twice.
+
+**The decline key** is an HMAC-SHA256 of the invitation's id and the number of
+the send. Its secret is derived from the SkyPass signing key, as the door QR's
+is, so there is no new one to keep. The mail has the key, the row only its
+SHA-256. It follows a `#`, so no server or proxy logs it. It declines and does
+nothing else. Each send has a key of its own and all of them work until the
+invitation ends.
 
 ## Data and retention
 
 - `team_invitations`: ids, the Group's path, status and times. The address and
-  the decline digest are there only while the invitation waits; the write that
+  the decline digests are there only while the invitation waits; the write that
   ends it empties both. A finished row is deleted after 90 days.
-- `team_invitation_address_counts`: an address's SHA-256, a day and a number,
-  deleted after 30 days.
-- Account erasure (`anonymize_core`) ends the person's waiting invitations and
-  those waiting for any of their addresses, removes them as inviter and as the
-  one who joined, and deletes the counts of their addresses.
+- `team_invitation_address_counts`: the SHA-256 of an address without its
+  `+tag`, a day and a number, deleted after 30 days.
+- Account erasure (`anonymize_core`) ends the person's waiting invitations as
+  `void`, and those waiting for any of their addresses as `expired`, so that
+  whoever sent one does not learn of the erasure. It removes the person as
+  inviter and as the one who joined, and deletes the counts of their addresses.
 - No log line, metric or audit row holds an address, a key or a client IP.
 
 ## Metrics

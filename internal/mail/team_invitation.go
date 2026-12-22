@@ -36,9 +36,10 @@ type TeamInvitation struct {
 
 // TeamInvitation posts the invitation to recipient by template key and
 // reports what SkyNotify answered, as ManagementTerm does: it waits in
-// core's queue until SkyNotify has taken it (internal/teaminvite). A refusal
+// core's queue until SkyNotify has taken it (internal/teaminvite), and every
+// try carries the same idempotencyKey, so SkyNotify takes it once. A refusal
 // is warned about in the log with the kind team_invitation and no recipient.
-func (s *SkyNotify) TeamInvitation(ctx context.Context, recipient string, in TeamInvitation) error {
+func (s *SkyNotify) TeamInvitation(ctx context.Context, idempotencyKey, recipient string, in TeamInvitation) error {
 	if !s.TeamInvitationConfigured() {
 		return ErrTemplateUnconfigured
 	}
@@ -51,7 +52,7 @@ func (s *SkyNotify) TeamInvitation(ctx context.Context, recipient string, in Tea
 	if in.YTULogin {
 		ytu = "yes"
 	}
-	status := s.post(ctx, kindTeamInvitation, token, map[string]any{
+	status, _, code := s.postTask(ctx, kindTeamInvitation, token, idempotencyKey, map[string]any{
 		"template_key":        strings.TrimSpace(s.TeamInvitationTemplateKey),
 		"recipient_email":     recipient,
 		"recipient_full_name": "",
@@ -64,5 +65,5 @@ func (s *SkyNotify) TeamInvitation(ctx context.Context, recipient string, in Tea
 	if succeeded(status) {
 		return nil
 	}
-	return &SendError{Status: status}
+	return &SendError{Status: status, Code: code}
 }

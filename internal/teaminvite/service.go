@@ -41,7 +41,7 @@ type Accounts interface {
 // Mailer sends the invitation (mail.SkyNotify).
 type Mailer interface {
 	TeamInvitationConfigured() bool
-	TeamInvitation(ctx context.Context, recipient string, in mail.TeamInvitation) error
+	TeamInvitation(ctx context.Context, idempotencyKey, recipient string, in mail.TeamInvitation) error
 }
 
 // Config is what a Service takes.
@@ -54,8 +54,10 @@ type Config struct {
 	People      People
 	Accounts    Accounts
 	Mail        Mailer
-	Now         func() time.Time
-	Logf        func(string, ...any)
+	// DeclineKey is the secret of the decline links (DeriveDeclineKey).
+	DeclineKey []byte
+	Now        func() time.Time
+	Logf       func(string, ...any)
 }
 
 // Service serves the invitation routes, sends the mails (Work) and ends the
@@ -79,6 +81,8 @@ func NewService(config Config) (*Service, error) {
 			return nil, fmt.Errorf("%s=on needs SkyNotify and SKYNOTIFY_TEAM_INVITATION_TEMPLATE_KEY: an invitation is its mail", ModeEnv)
 		case config.Memberships == nil || config.Groups == nil || config.People == nil || config.Accounts == nil:
 			return nil, errors.New("teaminvite: no memberships, groups, people or accounts")
+		case len(config.DeclineKey) != declineKeyBytes:
+			return nil, errors.New("teaminvite: no decline key")
 		}
 	}
 	s := &Service{config: config, now: config.Now, logf: config.Logf, counts: newCounts()}
@@ -241,8 +245,8 @@ func (s *Service) List(ctx context.Context, p authz.Principal, groupRef string) 
 }
 
 // Resend queues the invitation's mail again, for whoever may invite to its
-// Team now; its last day stays. The new mail carries a new decline key, and
-// the older mail's stops working.
+// Team now; its last day stays. The new mail carries a decline key of its
+// own, and the older mails' keep working.
 func (s *Service) Resend(ctx context.Context, p authz.Principal, id uuid.UUID) (Receipt, error) {
 	inv, err := s.config.Store.Get(ctx, id)
 	if err != nil {

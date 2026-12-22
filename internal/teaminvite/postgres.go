@@ -2,7 +2,6 @@ package teaminvite
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 // PostgresStore keeps the invitations in team_invitations and the club-wide
@@ -27,7 +27,7 @@ const columns = `id, group_id, group_path, COALESCE(email, ''), inviter_id, stat
 
 // endSQL is what every ending writes beside its status: the address, the
 // decline key and the queued mail go with it.
-const endSQL = `email = NULL, decline_token_sha256 = NULL,
+const endSQL = `email = NULL, decline_digests = '{}',
 	mail_queued_at = NULL, mail_next_attempt_at = NULL, mail_claimed_at = NULL`
 
 func scan(row pgx.Row) (Invitation, error) {
@@ -72,14 +72,14 @@ func (s *PostgresStore) Create(ctx context.Context, inv Invitation) (Invitation,
 		if !errors.Is(err, ErrNotFound) {
 			return err
 		}
-		digest := sha256.Sum256([]byte(inv.Email))
+		digest := user.InvitationCountDigest(inv.Email)
 		day := today(now)
 		var mine, team, address int
 		if err := tx.QueryRow(ctx, `SELECT
 				(SELECT count(*) FROM team_invitations WHERE inviter_id = $1 AND created_at > $2),
 				(SELECT count(*) FROM team_invitations WHERE group_id = $3 AND status = 'pending' AND expires_at >= $4),
 				(SELECT COALESCE(sum(n), 0) FROM team_invitation_address_counts WHERE email_sha256 = $5 AND day > $6)`,
-			*inv.InviterID, now.Add(-24*time.Hour), inv.GroupID, now, digest[:], day.AddDate(0, 0, -AddressWindow)).Scan(&mine, &team, &address); err != nil {
+			*inv.InviterID, now.Add(-24*time.Hour), inv.GroupID, now, digest, day.AddDate(0, 0, -AddressWindow)).Scan(&mine, &team, &address); err != nil {
 			return err
 		}
 		switch {
@@ -89,7 +89,7 @@ func (s *PostgresStore) Create(ctx context.Context, inv Invitation) (Invitation,
 			return errFull
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO team_invitation_address_counts (email_sha256, day, n) VALUES ($1, $2, 1)
-			ON CONFLICT (email_sha256, day) DO UPDATE SET n = team_invitation_address_counts.n + 1`, digest[:], day); err != nil {
+			ON CONFLICT (email_sha256, day) DO UPDATE SET n = team_invitation_address_counts.n + 1`, digest, day); err != nil {
 			return err
 		}
 		out, err = scan(tx.QueryRow(ctx, `INSERT INTO team_invitations
@@ -134,9 +134,9 @@ func (s *PostgresStore) List(ctx context.Context, groupID uuid.UUID, since time.
 func (s *PostgresStore) Resend(ctx context.Context, id uuid.UUID, now time.Time) (Invitation, error) {
 	i, err := scan(s.pool.QueryRow(ctx, `UPDATE team_invitations
 		SET resend_count = resend_count + 1, resent_at = $2,
-			mail_queued_at = $2, mail_next_attempt_at = $2, mail_claimed_at = NULL, mail_attempts = 0
+			mail_queued_at = $2, mail_next_attempt_at = $2, mail_claimed_at = NULL, mail_attempts = 0, group_missing_at = NULL
 		WHERE id = $1 AND status = 'pending' AND expires_at >= $2 AND mail_queued_at IS NULL
-		  AND resend_count < $3 AND (resent_at IS NULL OR resent_at <= $4)
+		  AND resend_count < $3 AND (resent_at IS NULL OR resent_at <= $4) AND (last_sent_at IS NULL OR last_sent_at <= $4)
 		RETURNING `+columns, id, now, MaxResends, now.Add(-ResendInterval)))
 	if !errors.Is(err, ErrNotFound) {
 		return i, err
@@ -192,8 +192,8 @@ func (s *PostgresStore) ClaimMail(ctx context.Context, now time.Time, lease time
 			ORDER BY mail_next_attempt_at, mail_queued_at, id
 			LIMIT 1
 			FOR UPDATE SKIP LOCKED)
-		RETURNING id, group_id, email, inviter_id, expires_at, mail_attempts, mail_claimed_at`, now, now.Add(lease)).
-		Scan(&m.ID, &m.GroupID, &m.Email, &m.InviterID, &m.ExpiresAt, &m.Attempts, &m.ClaimedAt)
+		RETURNING id, group_id, email, inviter_id, expires_at, resend_count, mail_attempts, group_missing_at, mail_claimed_at`, now, now.Add(lease)).
+		Scan(&m.ID, &m.GroupID, &m.Email, &m.InviterID, &m.ExpiresAt, &m.Send, &m.Attempts, &m.GroupMissingAt, &m.ClaimedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -203,16 +203,17 @@ func (s *PostgresStore) ClaimMail(ctx context.Context, now time.Time, lease time
 	return &m, nil
 }
 
-func (s *PostgresStore) SetDeclineToken(ctx context.Context, m Mail, digest []byte) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE team_invitations SET decline_token_sha256 = $3
+func (s *PostgresStore) AddDeclineKey(ctx context.Context, m Mail, digest []byte) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE team_invitations
+		SET decline_digests = CASE WHEN $3::bytea = ANY(decline_digests) THEN decline_digests ELSE decline_digests || $3::bytea END
 		WHERE id = $1 AND status = 'pending' AND mail_claimed_at = $2`, m.ID, m.ClaimedAt, digest)
 	return tag.RowsAffected() == 1, err
 }
 
 func (s *PostgresStore) RetryMail(ctx context.Context, m Mail, at time.Time) error {
 	_, err := s.pool.Exec(ctx, `UPDATE team_invitations
-		SET mail_attempts = mail_attempts + 1, mail_next_attempt_at = $3, mail_claimed_at = NULL
-		WHERE id = $1 AND mail_claimed_at = $2`, m.ID, m.ClaimedAt, at)
+		SET mail_attempts = mail_attempts + 1, mail_next_attempt_at = $3, mail_claimed_at = NULL, group_missing_at = $4
+		WHERE id = $1 AND mail_claimed_at = $2`, m.ID, m.ClaimedAt, at, m.GroupMissingAt)
 	return err
 }
 

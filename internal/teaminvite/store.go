@@ -26,11 +26,11 @@ type Store interface {
 
 	// ClaimMail leases the next due mail, nil when none is due.
 	ClaimMail(ctx context.Context, now time.Time, lease time.Duration) (*Mail, error)
-	// SetDeclineToken stores the SHA-256 of the key m is about to carry;
-	// false when the invitation ended or the lease was lost meanwhile, and
+	// AddDeclineKey keeps the SHA-256 of the key m is about to carry beside
+	// those of the earlier sends, whose links keep working; false when the invitation ended or the lease was lost meanwhile, and
 	// the mail must not go.
-	SetDeclineToken(ctx context.Context, m Mail, digest []byte) (bool, error)
-	// RetryMail gives m back for a later try.
+	AddDeclineKey(ctx context.Context, m Mail, digest []byte) (bool, error)
+	// RetryMail gives m back for a later try, with its GroupMissingAt.
 	RetryMail(ctx context.Context, m Mail, at time.Time) error
 	// CompleteMail takes m off the queue; sentAt is nil when it did not go.
 	CompleteMail(ctx context.Context, m Mail, sentAt *time.Time) error
@@ -47,7 +47,12 @@ type Mail struct {
 	Email     string
 	InviterID uuid.UUID
 	ExpiresAt time.Time
-	Attempts  int
+	// Send is how many times the mail was sent again: 0 the first.
+	Send     int
+	Attempts int
+	// GroupMissingAt is since when Keycloak has said the Group is not there;
+	// nil while it is.
+	GroupMissingAt *time.Time
 	// ClaimedAt is the lease: another worker's writes do not match it.
 	ClaimedAt time.Time
 }
