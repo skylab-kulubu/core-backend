@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 )
@@ -30,6 +31,7 @@ const (
 	// signUp: within signUpWindow of the account's opening.
 	signUp reason = "sign_up"
 	// disabled: an address of a disabled account, not changed through core.
+	// The address its Primary e-mail was is told all the same.
 	disabled reason = "disabled"
 	// noAccount: Keycloak has no such person, a service account, or an
 	// account being erased.
@@ -55,6 +57,10 @@ type counters struct {
 	mu      sync.Mutex
 	notices map[string]map[result]int64
 	untold  map[reason]int64
+	// lastComparison is when the last whole comparison of the addresses
+	// ended, by the database's clock; zero until this process has asked.
+	lastComparison     time.Time
+	comparisonFailures int64
 }
 
 func (c *counters) count(mailType string, r result) {
@@ -78,6 +84,18 @@ func (c *counters) notTold(r reason) {
 	c.untold[r]++
 }
 
+func (c *counters) comparisonEnded(at time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.lastComparison = at
+}
+
+func (c *counters) comparisonFailed() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.comparisonFailures++
+}
+
 // Prometheus is the counters in Prometheus' text format, every series from
 // the start. No label names a person or an address. Empty for a nil Notices.
 func (n *Notices) Prometheus() string {
@@ -87,6 +105,11 @@ func (n *Notices) Prometheus() string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	var out strings.Builder
+	enabled := 0
+	if n.on {
+		enabled = 1
+	}
+	fmt.Fprintf(&out, "# TYPE skylab_security_notices_enabled gauge\nskylab_security_notices_enabled %d\n", enabled)
 	out.WriteString("# TYPE skylab_security_notices_total counter\n")
 	for _, t := range mailTypes {
 		for _, r := range results {
@@ -97,5 +120,11 @@ func (n *Notices) Prometheus() string {
 	for _, r := range reasons {
 		fmt.Fprintf(&out, "skylab_security_notices_not_told_total{reason=%q} %d\n", r, n.untold[r])
 	}
+	last := int64(0)
+	if !n.lastComparison.IsZero() {
+		last = n.lastComparison.Unix()
+	}
+	fmt.Fprintf(&out, "# TYPE skylab_security_notices_last_comparison_timestamp_seconds gauge\nskylab_security_notices_last_comparison_timestamp_seconds %d\n", last)
+	fmt.Fprintf(&out, "# TYPE skylab_security_notices_comparison_failures_total counter\nskylab_security_notices_comparison_failures_total %d\n", n.comparisonFailures)
 	return out.String()
 }

@@ -65,9 +65,15 @@ func (r record) changeTo(after record) change {
 type addressChange struct {
 	person        uuid.UUID
 	before, after record
-	// quiet is why the change is recorded and not told (a sign-up, a
-	// disabled account), empty when it is.
+	// quiet is why the person is not told: a sign-up, or a disabled
+	// account, whose old address still is. Empty when they are.
 	quiet reason
+}
+
+// tells reports whether somebody is told c: the person, or the address a
+// disabled account's Primary e-mail was.
+func (c addressChange) tells() bool {
+	return c.quiet == "" || c.quiet == disabled && c.before.primary != c.after.primary
 }
 
 // TellAddressChanges compares every account's Primary and Personal e-mail
@@ -78,18 +84,19 @@ type addressChange struct {
 // tells nobody.
 func (n *Notices) TellAddressChanges(ctx context.Context) {
 	if err := n.compare(ctx); err != nil && ctx.Err() == nil {
+		n.comparisonFailed()
 		n.logf("WARN account security notices: the e-mail addresses were not compared (%s)", errorClass(err))
 	}
 }
 
 func (n *Notices) compare(ctx context.Context) error {
 	var started time.Time
-	var stale bool
-	if err := n.pool.QueryRow(ctx, `
-		SELECT now(), NOT EXISTS (
-			SELECT 1 FROM account_security_comparison WHERE finished_at > now() - make_interval(secs => $1))`,
-		maxAge.Seconds()).Scan(&started, &stale); err != nil {
+	var last *time.Time
+	if err := n.pool.QueryRow(ctx, `SELECT now(), (SELECT finished_at FROM account_security_comparison)`).Scan(&started, &last); err != nil {
 		return err
+	}
+	if last != nil {
+		n.comparisonEnded(*last)
 	}
 	var changes []addressChange
 	for first := 0; ; first += addressPage {
@@ -108,27 +115,32 @@ func (n *Notices) compare(ctx context.Context) error {
 	}
 	told := 0
 	for _, c := range changes {
-		if c.quiet == "" {
+		if c.tells() {
 			told++
 		}
 	}
 	var silent reason
 	switch {
-	case stale:
+	case last == nil || started.Sub(*last) >= maxAge:
 		silent = tooOld
 	case told > maxTold:
 		silent = massChange
 		n.logf("WARN account security notices: the addresses of %d people changed at once: recorded, nobody told", told)
 	}
 	for _, c := range changes {
-		if err := n.addressesChanged(ctx, c, cmp.Or(c.quiet, silent), started); err != nil {
+		if err := n.addressesChanged(ctx, c, silent, started); err != nil {
 			return err
 		}
 	}
-	_, err := n.pool.Exec(ctx, `
+	var ended time.Time
+	if err := n.pool.QueryRow(ctx, `
 		INSERT INTO account_security_comparison (finished_at) VALUES (now())
-		ON CONFLICT (only_row) DO UPDATE SET finished_at = EXCLUDED.finished_at`)
-	return err
+		ON CONFLICT (only_row) DO UPDATE SET finished_at = EXCLUDED.finished_at
+		RETURNING finished_at`).Scan(&ended); err != nil {
+		return err
+	}
+	n.comparisonEnded(ended)
+	return nil
 }
 
 // errKeycloak stands for Keycloak's own error, whose text may name a person.
@@ -181,10 +193,10 @@ func (n *Notices) compared(ctx context.Context, holders []identity.AddressHolder
 		case *before != after:
 			c := addressChange{person: h.ID, before: *before, after: after}
 			switch {
-			case !h.Enabled:
-				c.quiet = disabled
 			case signingUp(h.CreatedAt, n.now()):
 				c.quiet = signUp
+			case !h.Enabled:
+				c.quiet = disabled
 			}
 			changes = append(changes, c)
 		}
@@ -203,9 +215,10 @@ func (n *Notices) compared(ctx context.Context, holders []identity.AddressHolder
 }
 
 // addressesChanged records one person's new addresses and, in the same
-// transaction, queues what they are told, unless silent says why not. A
-// record written since the comparison started, or held by an administrator's
-// change, is newer than what the comparison read: the next one sees it.
+// transaction, queues what they are told, unless silent says why nobody is.
+// A record written since the comparison started, or held by an
+// administrator's change, is newer than what the comparison read: the next
+// one sees it.
 func (n *Notices) addressesChanged(ctx context.Context, c addressChange, silent reason, started time.Time) error {
 	return pgx.BeginFunc(ctx, n.pool, func(tx pgx.Tx) error {
 		// The users row first, as an erasure takes them.
@@ -221,13 +234,17 @@ func (n *Notices) addressesChanged(ctx context.Context, c addressChange, silent 
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		if silent != "" {
-			n.notTold(silent)
-			return nil
-		}
 		now := n.now()
-		if err := n.queue(ctx, tx, notice{person: c.person, change: c.before.changeTo(c.after), at: now}); err != nil {
-			return err
+		switch why := cmp.Or(silent, c.quiet); why {
+		case "":
+			if err := n.queue(ctx, tx, notice{person: c.person, change: c.before.changeTo(c.after), at: now}); err != nil {
+				return err
+			}
+		case disabled:
+			n.notTold(why)
+		default:
+			n.notTold(why)
+			return nil
 		}
 		return n.queuePrevious(ctx, tx, c.person, c.before, c.after, now)
 	})
@@ -265,6 +282,20 @@ func (n *Notices) HoldAddresses(ctx context.Context, person uuid.UUID, held iden
 		person, r.primary, r.personalDigest, holdFor.Seconds()); err != nil {
 		n.logf("WARN account security notices: an administrator's change was not held (%s)", errorClass(err))
 	}
+}
+
+// recorded answers what core has recorded of person's addresses, or otherwise
+// without a record. The row is locked until tx ends: a comparison that is
+// telling a change of them is waited for.
+func (n *Notices) recorded(ctx context.Context, tx pgx.Tx, person uuid.UUID, otherwise record) (record, error) {
+	var r record
+	err := tx.QueryRow(ctx, `
+		SELECT primary_email, personal_email_digest FROM account_security_addresses WHERE user_id = $1 FOR UPDATE`,
+		person).Scan(&r.primary, &r.personalDigest)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return otherwise, nil
+	}
+	return r, err
 }
 
 // record writes person's addresses in tx and ends the hold on them.
