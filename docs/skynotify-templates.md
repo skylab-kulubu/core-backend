@@ -64,7 +64,9 @@ that reads SkyNotify's answer and retries, so a SkyNotify outage delays it inste
 of losing it. Each is addressed by key alone,
 `SKYNOTIFY_TEAM_MEMBERSHIP_TEMPLATE_KEY`, `SKYNOTIFY_ROLE_MEMBERSHIP_TEMPLATE_KEY`
 and `SKYNOTIFY_GROUP_MEMBERSHIP_TEMPLATE_KEY` (unset: the key above; empty: that
-kind off). See [team-membership-mail.md](team-membership-mail.md).
+kind off). Each goes as a Notification once `MEMBERSHIP_NOTIFICATION=on`, so it
+lands in the inbox too. See
+[team-membership-mail.md](team-membership-mail.md#to-the-inbox).
 
 A fifth, the privilege notice `club.privilege-change`, rides the same worker
 on a queue of its own: a Group's role mapping changed tells ADMIN, and a

@@ -1084,8 +1084,13 @@ func main() {
 	// The privilege notice (docs/privilege-change-mail.md) rides the same
 	// worker: a role mapping changed tells ADMIN, a Privileged Group's
 	// membership changed tells ADMIN and that root's members.
+	// MEMBERSHIP_NOTIFICATION sends the membership mail to the inbox too.
+	membershipNotification, err := membershipNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	teamMembership, groupRolesNotice, teamMembershipMetrics, teamMembershipStopped := startTeamMembershipMail(
-		workers, teammail.NewPostgresQueue(pool), teammail.NewPostgresNoticeQueue(pool), sky, dir, users, privilegedRoots, log.Printf)
+		workers, membershipNotification, teammail.NewPostgresQueue(pool), teammail.NewPostgresNoticeQueue(pool), sky, dir, users, privilegedRoots, log.Printf)
 	worker("team membership mail", teamMembershipStopped)
 	// A member's Event status mail as a Notification (inbox and e-mail).
 	eventStatusNotification, err := eventStatusNotificationOn(os.Getenv)

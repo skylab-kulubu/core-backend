@@ -138,9 +138,10 @@ profile name as the recipient name.
   core that is merely stopping deletes the row first. If SkyNotify writes the
   mail and answers `201` but the answer does not reach core before the send
   is cancelled or its 45 s run out, core counts the send as failed (or
-  interrupted) and the mail goes a second time. SkyNotify's
-  `/v1/mail_tasks/single` takes no idempotency key today, so such a repeat
-  is a real second mail.
+  interrupted) and the mail goes a second time. Core sends
+  `/v1/mail_tasks/single` no idempotency key, so such a repeat is a real
+  second mail. [As a Notification](#to-the-inbox) it is not: SkyNotify takes
+  each change once.
 
 ## Delivery
 
@@ -150,6 +151,7 @@ membership write ──▶ Keycloak (204) ──▶ INSERT team_membership_mails
                          worker (wakes at once, polls every 15 s)
                                               │
                read person + team + actor ──▶ POST SkyNotify /v1/mail_tasks/single
+                                              (/v1/notifications, "To the inbox")
 ```
 
 - The queue is `team_membership_mails`: ids (the Group's too), the Group's path, the action,
@@ -182,6 +184,54 @@ membership write ──▶ Keycloak (204) ──▶ INSERT team_membership_mails
 - Account erasure (`anonymize_core`) deletes the person's waiting rows and
   removes them as the actor of others.
 
+## To the inbox
+
+With `MEMBERSHIP_NOTIFICATION=on` the worker sends each change as a
+Notification ([ADR 0070](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0070-communication-is-one-service-core-says-what-and-to-whom-the-service-picks-the-channel.md); SkyNotify
+`docs/notifications.md`), so it also lands in the person's inbox (Hesap
+Merkezi "Bildirimlerim", sky-app). Off, the default, everything is as above.
+
+```http
+POST /v1/notifications
+Idempotency-Key: core:club.team-membership:<team_membership_mails.id>:v1
+
+{"type": "club.team-membership",
+ "recipients": [{"sub": "<person>", "email": "<the address core read>", "name": "Ada Lovelace"}],
+ "variables": {"Action": "added", "EffectiveAt": "10.10.2026", "LeaderName": "Grace Hopper", "Role": "member", "TeamName": "WEBLAB · Web Geliştirme"},
+ "source": {"kind": "membership", "ref": "<team_membership_mails.id>"}}
+```
+
+- **The type is the template's key** (the three keys below) and the variables
+  are the mail's. SkyNotify's type is required, so no `allowed_channels` goes.
+- **Without a primary e-mail** the person is told in the inbox: `email` is
+  left out. A service account (Keycloak's
+  `serviceAccountClientId`, or a `service-account-` user name) without an
+  address is still skipped as `no_email`; an erased, disabled or gone person
+  as `inactive`.
+- **A person's own change is not told** (`skipped_self`): the one who made it
+  is the one it is about, and it is a team's or a plain Group's. A Privileged
+  Group's (YK, DK, ADMIN) goes all the same. The change is still queued, so it
+  supersedes an opposite one that waits: a person who leaves by themselves
+  while their "added" is retried is not told "added" afterwards. A change by a
+  master realm account in Keycloak's console is never one's own: that account
+  is another subject.
+- **Once per change.** The queue, the merging, the retries and the 72 hours
+  stay as above. Every try of a row carries the same key and SkyNotify writes
+  the e-mail and the inbox item together, so a lost answer or a core that dies
+  sends neither twice. If a name or the address read since differs, SkyNotify
+  answers `422 notification.idempotency_key_reused`, which counts as `sent`.
+- **Many changes.** One row is one Notification to the one person it is about,
+  as with the mail: a Leader does not hear of their members' changes. A
+  reconciler's changes stay silent ([console-audit.md](console-audit.md#reconcilers)).
+- **Turning it on:** seed the three types first (skynotify-frontend). Until
+  SkyNotify knows a type it answers `422 notification.type_unknown`; the row
+  waits, its e-mail too, and is given up after 72 hours. Nothing is sent for
+  changes already told. Rows waiting then go the new way, once each; only one
+  whose earlier try by address was taken with its answer lost is mailed again
+  (SkyNotify cannot tie the two), so turn it on, or off, while
+  `skylab_team_membership_mail_backlog` is 0. Turning it off is the way back.
+- The privilege notice is not part of this: it stays a mail by address.
+
 ## Configuration
 
 | Variable | Unset | Empty |
@@ -189,15 +239,17 @@ membership write ──▶ Keycloak (204) ──▶ INSERT team_membership_mails
 | `SKYNOTIFY_TEAM_MEMBERSHIP_TEMPLATE_KEY` | `club.team-membership` | team mail off |
 | `SKYNOTIFY_ROLE_MEMBERSHIP_TEMPLATE_KEY` | `club.role-membership` | role mail off |
 | `SKYNOTIFY_GROUP_MEMBERSHIP_TEMPLATE_KEY` | `club.group-membership` | group mail off |
+| `MEMBERSHIP_NOTIFICATION` | `off` | `off`; `on` sends to the inbox too, any other value stops core |
 
 It needs core's SkyNotify client (`KEYCLOAK_URL`, `KEYCLOAK_REALM`,
 `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET`, `SKYNOTIFY_URL`). Startup says
 which state it is in: `team membership mail: on (template club.team-membership;
 role club.role-membership; group club.group-membership)` (a kind set empty
-reads `off`), or `team membership mail: off (…)` when SkyNotify is not
-configured or all three keys are empty. Off, the membership routes read
-nothing for it. A kind that is off is neither read for nor queued. There is
-no template id fallback.
+reads `off`; with `MEMBERSHIP_NOTIFICATION=on` the line ends `; a membership
+goes as a Notification (inbox and e-mail)`), or `team membership mail: off (…)`
+when SkyNotify is not configured or all three keys are empty. Off, the
+membership routes read nothing for it. A kind that is off is neither read for
+nor queued. There is no template id fallback.
 
 Before 2026-10-12 `SKYNOTIFY_TEAM_MEMBERSHIP_TEMPLATE_KEY=` (empty) turned the
 whole mail off; now it turns the team mail off only. To turn everything off,
@@ -214,6 +266,7 @@ mailed, so existing readers go on working; they count every kind.
 - `skylab_team_membership_mail_total{outcome}` — `sent`, `failed` (retried),
   `rejected`, `expired`, `skipped_inactive`, `skipped_no_email`,
   `skipped_kind_off` (the kind was switched off after the row was queued),
+  `skipped_self` (a person's own change, [To the inbox](#to-the-inbox)),
   `skipped_not_team` (kept for its readers, always 0 since every Group is
   mailed)
 - `skylab_team_membership_mail_by_kind_total{mail_kind,outcome}` — the same

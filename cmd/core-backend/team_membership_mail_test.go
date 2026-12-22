@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -48,7 +52,7 @@ func TestStartTeamMembershipMail(t *testing.T) {
 				fmt.Fprintf(&logs, format+"\n", a...)
 			}
 			ctx, cancel := context.WithCancel(context.Background())
-			notifier, _, metrics, stopped := startTeamMembershipMail(ctx, teammail.NewMemoryQueue(), nil, test.sky, identity.NewMemory(), user.NewMemoryStore(), nil, logf)
+			notifier, _, metrics, stopped := startTeamMembershipMail(ctx, false, teammail.NewMemoryQueue(), nil, test.sky, identity.NewMemory(), user.NewMemoryStore(), nil, logf)
 			cancel()
 			select {
 			case <-stopped:
@@ -68,6 +72,103 @@ func TestStartTeamMembershipMail(t *testing.T) {
 				t.Fatalf("metrics:\n%s", metrics.Prometheus())
 			}
 		})
+	}
+}
+
+func TestMembershipNotificationOn(t *testing.T) {
+	for raw, want := range map[string]bool{"": false, "off": false, " on ": true, "on": true} {
+		got, err := membershipNotificationOn(func(name string) string {
+			if name != "MEMBERSHIP_NOTIFICATION" {
+				t.Fatalf("read %s", name)
+			}
+			return raw
+		})
+		if err != nil || got != want {
+			t.Fatalf("%q: %v, %v; want %v", raw, got, err, want)
+		}
+	}
+	if _, err := membershipNotificationOn(func(string) string { return "true" }); err == nil {
+		t.Fatal("true must be refused: the value is on or off")
+	}
+}
+
+// Wired as main wires it with MEMBERSHIP_NOTIFICATION on, a membership route's
+// change reaches SkyNotify as one Notification, and a person's own change of a
+// Privileged Group alone is told; the privilege notice stays a mail by address.
+func TestMembershipNotificationThroughTheService(t *testing.T) {
+	type call struct {
+		path, key string
+		body      map[string]any
+	}
+	var mu sync.Mutex
+	var calls []call
+	skynotify := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		mu.Lock()
+		calls = append(calls, call{r.URL.Path, r.Header.Get("Idempotency-Key"), body})
+		mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(skynotify.Close)
+	dir := identity.NewMemory()
+	dir.PutGroup(identity.Group{ID: "g-weblab", Name: "WEBLAB", Path: "/UYELER/ARGE/WEBLAB"})
+	dir.PutGroup(identity.Group{ID: "g-yk", Name: "YK", Path: "/UYELER/YK"})
+	ada, actor := uuid.New(), uuid.New()
+	dir.PutUser(identity.Person{ID: ada, Email: "ada@example.test", FirstName: "Ada", LastName: "Lovelace", Enabled: true})
+	dir.PutUser(identity.Person{ID: actor, Email: "grace@example.test", FirstName: "Grace", LastName: "Hopper", Enabled: true})
+	sky := &mail.SkyNotify{BaseURL: skynotify.URL, Tokens: mail.StaticToken("t"), HTTP: skynotify.Client()}
+	membershipTemplateKeys(sky, func(string) (string, bool) { return "", false })
+	queue := teammail.NewMemoryQueue()
+	var logs strings.Builder
+	workers, stop := context.WithCancel(t.Context())
+	notifier, _, _, stopped := startTeamMembershipMail(workers, true, queue, teammail.NewMemoryNoticeQueue(), sky, dir, user.NewMemoryStore(), []string{"/UYELER/YK"},
+		func(format string, a ...any) { fmt.Fprintf(&logs, format+"\n", a...) })
+	stop()
+	<-stopped
+	if !strings.Contains(logs.String(), "privilege notice club.privilege-change); a membership goes as a Notification (inbox and e-mail)") {
+		t.Fatalf("log %q", logs.String())
+	}
+	svc := identity.NewServiceWithOptions(dir, user.NewMemoryStore(), authz.NewAuthorizer(authz.DefaultPolicy()), identity.Options{Membership: notifier})
+	p := authz.Principal{ID: actor.String(), Groups: []string{"/UYELER/YK"}}
+	for _, add := range []struct {
+		group string
+		who   uuid.UUID
+	}{{"g-weblab", ada}, {"g-weblab", actor}, {"g-yk", actor}} {
+		if err := svc.AddMember(t.Context(), p, add.group, add.who); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := map[string]string{}
+	for _, c := range queue.Snapshot() {
+		ids[c.GroupPath+" "+c.SubjectID.String()] = c.ID.String()
+	}
+	if _, err := notifier.(*teammail.Service).Pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	var told []string
+	for _, c := range calls {
+		if c.path == "/v1/mail_tasks/single" {
+			if c.body["template_key"] != "club.privilege-change" {
+				t.Errorf("by address: %v", c.body["template_key"])
+			}
+			continue
+		}
+		to := c.body["recipients"].([]any)[0].(map[string]any)
+		told = append(told, c.key+" "+to["sub"].(string))
+	}
+	want := []string{
+		"core:club.team-membership:" + ids["/UYELER/ARGE/WEBLAB "+ada.String()] + ":v1 " + ada.String(),
+		"core:club.role-membership:" + ids["/UYELER/YK "+actor.String()] + ":v1 " + actor.String(),
+	}
+	slices.Sort(told)
+	slices.Sort(want)
+	if !slices.Equal(told, want) || len(queue.Snapshot()) != 0 {
+		t.Fatalf("told %v, want %v; left %+v", told, want, queue.Snapshot())
 	}
 }
 
@@ -127,7 +228,7 @@ func TestMembershipMailQueuesEveryGroupThroughTheService(t *testing.T) {
 	membershipTemplateKeys(sky, func(string) (string, bool) { return "", false })
 	queue := teammail.NewMemoryQueue()
 	ctx, cancel := context.WithCancel(context.Background())
-	notifier, _, _, stopped := startTeamMembershipMail(ctx, queue, nil, sky, dir, user.NewMemoryStore(), []string{"/ADMIN", "/UYELER/YK", "/UYELER/DK"}, func(string, ...any) {})
+	notifier, _, _, stopped := startTeamMembershipMail(ctx, false, queue, nil, sky, dir, user.NewMemoryStore(), []string{"/ADMIN", "/UYELER/YK", "/UYELER/DK"}, func(string, ...any) {})
 	// The worker stops first, so the queue keeps what the routes wrote.
 	cancel()
 	<-stopped

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // The SkyNotify templates of the mail a person gets when they are added to a
@@ -128,13 +130,47 @@ func (s *SkyNotify) Membership(ctx context.Context, kind MembershipKind, recipie
 	if err != nil || token == "" {
 		return &SendError{}
 	}
-	logKind := kindTeamMembership
-	if kind != MembershipTeam {
-		logKind = string(kind) + "_membership"
-	}
-	status := s.post(ctx, logKind, token, template{key: key}.task(recipient, fullName, vars))
+	status := s.post(ctx, membershipLogKind(kind), token, template{key: key}.task(recipient, fullName, vars))
 	if succeeded(status) {
 		return nil
 	}
 	return &SendError{Status: status}
+}
+
+// membershipLogKind is how a refusal of kind's mail is named in the log.
+func membershipLogKind(kind MembershipKind) string {
+	if kind == MembershipTeam {
+		return kindTeamMembership
+	}
+	return string(kind) + "_membership"
+}
+
+// MembershipRecipient is whom a membership Notification goes to: their
+// subject, and the address and name core read. Without an address the Email
+// is empty and the Notification reaches their inbox alone.
+type MembershipRecipient struct {
+	Sub             uuid.UUID
+	Email, FullName string
+}
+
+// MembershipNotification posts kind's membership mail as a Notification of
+// its template's type (MEMBERSHIP_NOTIFICATION): SkyNotify sends it by e-mail
+// and to the inbox. change is the queued change's id: the source it names, and
+// with the type its Idempotency-Key, the same on every try, so SkyNotify
+// takes a change once. It reports what SkyNotify answered as Membership does.
+func (s *SkyNotify) MembershipNotification(ctx context.Context, kind MembershipKind, change uuid.UUID, to MembershipRecipient, vars map[string]string) error {
+	key := s.MembershipTemplateKey(kind)
+	if key == "" {
+		return ErrTemplateUnconfigured
+	}
+	variables := make(map[string]any, len(vars))
+	for name, value := range vars {
+		variables[name] = value
+	}
+	return s.notify(ctx, membershipLogKind(kind), "core:"+key+":"+change.String()+":v1", Notification{
+		Type:       key,
+		Recipients: []NotificationRecipient{{Sub: to.Sub, Email: to.Email, Name: to.FullName}},
+		Variables:  variables,
+		Source:     &NotificationSource{Kind: "membership", Ref: change.String()},
+	})
 }
