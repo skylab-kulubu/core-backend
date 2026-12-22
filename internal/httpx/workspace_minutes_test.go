@@ -149,6 +149,7 @@ func TestWorkspaceMinutesAccess(t *testing.T) {
 	if err := e.dir.AddMember(context.Background(), e.ids[airlab+"/NLP"], e.people["cvMember"]); err != nil {
 		t.Fatal(err)
 	}
+	e.delegation.ForgetAll()
 	wantStatus(t, "a member who left", e.send("cvMember", fiber.MethodGet, cv+"/minutes", ""), fiber.StatusNotFound, "")
 
 	off := newWorkspaceEnv(t, "off")
@@ -163,7 +164,8 @@ func TestWorkspaceMinutesWrite(t *testing.T) {
 	t.Parallel()
 	e := newWorkspaceEnv(t, "pilot")
 	body := func(version int, notes string) string {
-		return fmt.Sprintf(`{"version":%d,"notes":%q,"decisions":[]}`, version, notes)
+		raw, _ := json.Marshal(map[string]any{"version": version, "notes": notes, "decisions": []string{}})
+		return string(raw)
 	}
 	ahead := e.send("leader", fiber.MethodPost, e.ws(airlab)+"/meetings", `{"title":"Yarın","startsAt":"2026-12-02T15:00:00Z","durationMinutes":60}`)
 	wantStatus(t, "a meeting ahead", ahead, fiber.StatusCreated, "")

@@ -1,8 +1,9 @@
 # Team workspace
 
 A Team's own working place in the panel ("Ekibim", "İşlerim"; e-skylab
-[ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)): its meeting series and meetings with their attendance, its
-tasks with their submissions and reviews, and (next) polls and reports. **A team meeting is no Event**: nothing here
+[ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)): its meeting series and meetings with their attendance and
+minutes, its tasks with their submissions and reviews, and (next) polls and
+reports. **A team meeting is no Event**: nothing here
 refers to the Event, Session, Ticket, Check-in, door or certificate tables,
 and no Event reader sees a team meeting. Its attendance is its own
 (`team_meeting_attendance`), not a Check-in. Code: `internal/workspace`, the
@@ -12,7 +13,7 @@ tests that fix it: [sky-app-team-workspace.md](sky-app-team-workspace.md).
 
 Contents: [switch](#switch-team_workspace) · [scopes](#a-workspace-and-its-scopes) ·
 [who](#who) · [Team settings](#team-settings) · [series](#meeting-series) ·
-[meetings](#meetings) · [attendance](#attendance) · [tasks](#tasks) · [routes](#routes) ·
+[meetings](#meetings) · [attendance](#attendance) · [minutes](#minutes) · [tasks](#tasks) · [routes](#routes) ·
 [capabilities](#capabilities) · [data](#data) ·
 [retention and erasure](#retention-and-erasure) · [industry practice](#industry-practice)
 
@@ -263,6 +264,80 @@ minute ago are not locked out. The job deletes the rows an hour old
 while the workspace is open; the retention sweep's
 `team_checkin_failures_age` deletes those a day old whatever
 `TEAM_WORKSPACE` says.
+
+## Minutes
+
+A meeting's minutes are its notes (Markdown without HTML, up to 20 000
+characters), its decisions (up to 50 lines of 500) and the action items made
+from them. Who came is not written again: the minutes show the meeting's
+[attendance](#attendance). Core makes no PDF; the panel prints the page.
+
+- **Who.** The meeting's managers write them. **Until they are published
+  only its managers read them**: to anyone else who reads the meeting, a
+  Privileged reader (DK) too, the answer is `404 minutes_not_published`,
+  the same with a draft as without one. Published, everyone who reads the
+  meeting reads them, and the meeting says so (`minutesPublishedAt`).
+  Whoever leaves the scope no longer reads them.
+- **When.** Once the meeting has begun, or its attendance is open; never
+  for a cancelled meeting. Published minutes can still be corrected, and
+  stay published; there is no way back to a draft.
+- **Two writers.** A write replaces the text and names the `version` it
+  read (0 for the first); if somebody wrote since, it is
+  `409 minutes_changed` and nothing is lost: read again, then write.
+- **Participants.** Counts by status for everyone who reads the minutes;
+  the names of who came (present, late) for the managers and Privileged
+  readers only, as in the attendance: a member never reads another
+  member's.
+- **Action items.** `POST …/minutes/action-items` with a title, a person
+  and a due makes one **published task** in one step: for that person
+  (`people`), in the meeting's scope, submitted with "Tamamladım"
+  (`none`), its `sourceMeeting` the meeting. The person must be in the
+  scope now, a Leader included, and is told as of any new task. From there
+  it is a task like any other, changed and archived by the
+  [task routes](#tasks). The minutes list the meeting's action items that
+  are not archived with who has each: those who read the minutes read those
+  names, not whether the work is done. Minutes need not be written first.
+- **Search.** `GET /v1/workspaces/{groupId}/minutes?q=&season=` looks in
+  the meetings' titles and agendas and in the notes and decisions, the
+  case and the Turkish letters aside ("cozum" finds "Çözüm"), latest
+  meeting first, at most 200. A person finds published minutes of the
+  scopes they read; a draft only its managers. `excerpt` is the first line
+  that holds the text.
+
+```
+GET /v1/workspaces/7d1c…/meetings/{id}/minutes
+→ {"meetingId": "…", "state": "published", "version": 3, "notes": "## Notlar\n…", "decisions": ["YOLO ile başlanacak"],
+   "createdAt": "…", "updatedAt": "…", "publishedAt": "…",
+   "author": {"userId": "…", "firstName": "Ayşe", "lastName": "Y", "erased": false},
+   "participants": {"counts": {"present": 11, "late": 2, "excused": 1, "absent": 3, "pending": 0, "notices": 1}, "people": null},
+   "actionItems": [{"taskId": "…", "title": "Sunucu fiyatı al", "dueAt": "…", "assignee": {"userId": "…", "firstName": "Ali", …}}],
+   "can": {"manage": false}}
+
+PUT /v1/workspaces/7d1c…/meetings/{id}/minutes
+{"version": 3, "notes": "…", "decisions": ["…"]}
+→ 200 {…the minutes…, "version": 4}
+
+POST /v1/workspaces/7d1c…/meetings/{id}/minutes/action-items
+{"title": "Sunucu fiyatı al", "userId": "…", "dueAt": "2026-12-08T20:59:00Z"}
+→ 201 {…the task…, "sourceMeeting": {"id": "…", "title": "Haftalık toplantı", "startsAt": "…"}}
+```
+
+**Errors** (RFC 9457 problems with `code`):
+
+| Status | `code` | Extension | When |
+|---|---|---|---|
+| 400 | `invalid_body` | | the body is not the route's JSON, or has an unknown field |
+| 400 | `field_required` | `field` | a write without `version`, `notes` or `decisions`; an action item without `title`, `userId` or `dueAt` |
+| 400 | `field_invalid` | `field` | a negative `version` |
+| 400 | `field_too_long` | `field`, `max` | `notes`, one of `decisions`, `title` or `description` is too long |
+| 400 | `too_many_decisions` | `field`, `max` | more than 50 decisions |
+| 400 | `people_invalid` | | the action item's person is not in the meeting's scope now, or their account is being erased |
+| 400 | `invalid_query` | `param` | the search's `q` is over 100 characters, or `season` is no id |
+| 404 | `minutes_not_published` | | the caller reads the meeting, and its minutes are not published |
+| 409 | `meeting_not_begun`, `meeting_cancelled` | | a write, a publication or an action item |
+| 409 | `minutes_changed` | | the write's `version` is no longer the last |
+| 409 | `minutes_empty`, `minutes_published` | | nothing to publish, or published already |
+| 409 | `task_due_passed` | | the action item's due is not ahead |
 
 ## Tasks
 
@@ -610,6 +685,9 @@ RFC 9457 problems (`code` where named). Keycloak that cannot be read is
 | `GET /v1/workspaces/{groupId}/meetings/{id}/attendance/changes` | managers and Privileged readers |
 | `PUT /v1/workspaces/{groupId}/meetings/{id}/attendance/{userId}` | managers of its scope |
 | `PUT`, `DELETE /v1/workspaces/{groupId}/meetings/{id}/absence-notice` | the person, in its scope |
+| `GET /v1/workspaces/{groupId}/meetings/{id}/minutes` | published: readers of its scope; else its managers |
+| `PUT /v1/workspaces/{groupId}/meetings/{id}/minutes`, `POST …/minutes/publish`, `POST …/minutes/action-items` | managers of its scope |
+| `GET /v1/workspaces/{groupId}/minutes?q=&season=` | readers; each as its minutes |
 | `GET /v1/workspaces/{groupId}/tasks?status=&season=&scope=&archived=` | readers; each task as [Tasks](#tasks) says |
 | `POST /v1/workspaces/{groupId}/tasks` | managers of the scope given |
 | `GET /v1/workspaces/{groupId}/tasks/{id}` | its readers |
@@ -736,7 +814,8 @@ the database can write attendance rows directly, so encrypting the secret
 would guard nothing they could not do anyway.
 
 Migration `20261202120000_team_tasks`: `team_tasks` (a draft or
-published; `module_id` and `source_meeting_id` for later tickets),
+published; `source_meeting_id` the meeting an action item came from;
+`module_id` for later),
 `team_task_scope`, `team_task_people` (named people),
 `team_task_assignments` (one named row per person and task,
 `team_task_assignments_person_idx`; rows without a person are counts),
@@ -752,6 +831,10 @@ Migration `20261222120000_team_task_notices` lets `mail_outbox` take
 `communication_preferences` the kind `calisma`; `20261222121000` validates
 both checks. The down refuses while a notice waits or a person has such a
 choice; a code rollback needs no down.
+
+Migration `20261222180000_team_meeting_minutes`: `team_meeting_minutes`, one
+row per meeting. The down refuses while minutes are kept; a code rollback
+needs no down.
 
 ## Retention and erasure
 
@@ -781,6 +864,14 @@ detached, and `erase_profile_media` purges their own uploads at once,
 assignments, every entry they wrote elsewhere and their naming in tasks
 go; their assignments stay as counts without them; every task and
 assignment they created, changed, reviewed or archived forgets them.
+
+Minutes stay with their meeting as the Team's record; no sweep rule empties
+them. Account erasure: they forget the person as who wrote, changed or
+published them, and the free text rule applies
+([account-erasure-command.md](account-erasure-command.md) §8): notes, or a
+decision, that hold the person's address or full name are deleted whole, the
+case and the Turkish letters aside; a name of one word is not looked for.
+The `version` is raised, so an editor still open cannot write the text back.
 
 ## Industry practice
 
@@ -825,3 +916,11 @@ Task notifications match Classroom's and Teams' (work assigned, returned
 and reviewed, to the student, e-mail with a switch of its own).
 Deviations: two minutes' wait, so a change of mind tells nobody; the
 notice says neither the score nor the comment, only that they are there.
+
+Minutes match Microsoft Teams' and Loop's meeting notes: an agenda, notes
+and follow-up tasks each with a person and a due that become real tasks
+(Planner), attendance taken from the meeting; and optimistic concurrency by
+version (HTTP's `If-Match`, here a body field, since the panel sends JSON
+only). Deviations: the notes are a draft of the managers until published
+(Loop's are everyone's to edit at once); no live co-editing; the text is
+Markdown, not rich text.
