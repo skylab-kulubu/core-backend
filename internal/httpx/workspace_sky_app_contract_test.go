@@ -314,7 +314,7 @@ func TestSkyAppContract(t *testing.T) {
 	// The absence notice.
 	notice := meeting + "/absence-notice"
 	wantContractAnswer(t, "notice", e.call("nlpMember", fiber.MethodPut, notice, `{"note":"Sınav haftası"}`), fiber.StatusOK, contractNotice)
-	wantContractProblem(t, "a long note", e.call("nlpMember", fiber.MethodPut, notice, `{"note":"`+longNote+`"}`), fiber.StatusBadRequest, "", nil)
+	wantContractProblem(t, "a long note", e.call("nlpMember", fiber.MethodPut, notice, `{"note":"`+longNote+`"}`), fiber.StatusBadRequest, "workspace_invalid", contractFields{"field": "string"})
 	if got := e.call("nlpMember", fiber.MethodDelete, notice, ""); got.status != fiber.StatusNoContent {
 		t.Errorf("notice taken back %d %s", got.status, got.body)
 	}
@@ -325,8 +325,8 @@ func TestSkyAppContract(t *testing.T) {
 	}
 	code := e.code(meeting)
 	wantContractProblem(t, "a wrong code", checkIn("member", `{"code":"`+otherCode(code)+`"}`), fiber.StatusUnprocessableEntity, workspace.CodeCodeInvalid, nil)
-	wantContractProblem(t, "an unknown field", checkIn("member", `{"code":"`+code+`","person":"x"}`), fiber.StatusBadRequest, "", nil)
-	wantContractProblem(t, "an unknown via", checkIn("member", `{"code":"`+code+`","via":"nfc"}`), fiber.StatusBadRequest, "", nil)
+	wantContractProblem(t, "an unknown field", checkIn("member", `{"code":"`+code+`","person":"x"}`), fiber.StatusBadRequest, "invalid_body", nil)
+	wantContractProblem(t, "an unknown via", checkIn("member", `{"code":"`+code+`","via":"nfc"}`), fiber.StatusBadRequest, "workspace_invalid", contractFields{"field": "string"})
 	in := wantContractAnswer(t, "check-in", checkIn("member", `{"code":"`+code+`","via":"qr"}`), fiber.StatusOK, contractCheckIn)
 	wantContractFields(t, "check-in.meeting.team", wantContractFields(t, "check-in.meeting", in["meeting"], contractCheckInMeeting)["team"], contractTeamRef)
 	if in["status"] != "present" || in["already"] != false {
@@ -389,7 +389,7 @@ func TestSkyAppContract(t *testing.T) {
 	}
 	file := uploaded["id"].(string)
 	submission := task + "/submission"
-	wantContractProblem(t, "another kind's content", e.call("member", fiber.MethodPost, submission, `{"links":["https://github.com/x/y"]}`), fiber.StatusBadRequest, "", nil)
+	wantContractProblem(t, "another kind's content", e.call("member", fiber.MethodPost, submission, `{"links":["https://github.com/x/y"]}`), fiber.StatusBadRequest, "workspace_invalid", contractFields{"field": "string"})
 	wantContractProblem(t, "no such file", e.call("member", fiber.MethodPost, submission, `{"files":["`+uuid.NewString()+`"]}`),
 		fiber.StatusUnprocessableEntity, workspace.CodeFileInvalid, nil)
 	sent := wantContractAnswer(t, "submission", e.call("member", fiber.MethodPost, submission, `{"files":["`+file+`"],"text":"Notebook ZIP içinde"}`), fiber.StatusCreated, contractDetail)

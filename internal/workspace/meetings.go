@@ -49,7 +49,7 @@ func (in MeetingInput) applyTo(base Meeting) (Meeting, error) {
 		out.EndsAt = in.EndsAt.UTC().Truncate(time.Minute)
 	case in.DurationMinutes != nil:
 		if *in.DurationMinutes < MinDuration || *in.DurationMinutes > MaxDuration {
-			return Meeting{}, ErrInvalid
+			return Meeting{}, invalid("durationMinutes")
 		}
 		out.EndsAt = out.StartsAt.Add(time.Duration(*in.DurationMinutes) * time.Minute)
 	case in.StartsAt != nil && duration > 0:
@@ -69,10 +69,18 @@ func (in MeetingInput) applyTo(base Meeting) (Meeting, error) {
 	}
 	length := out.EndsAt.Sub(out.StartsAt)
 	switch {
-	case !validTitle(out.Title), out.StartsAt.IsZero(), length < MinDuration*time.Minute, length > MaxDuration*time.Minute,
-		utf8.RuneCountInString(out.Location) > MaxLocation, !validOnlineURL(out.OnlineURL),
-		utf8.RuneCountInString(out.Agenda) > MaxAgenda:
-		return Meeting{}, ErrInvalid
+	case !validTitle(out.Title):
+		return Meeting{}, invalid("title")
+	case out.StartsAt.IsZero():
+		return Meeting{}, invalid("startsAt")
+	case length < MinDuration*time.Minute, length > MaxDuration*time.Minute:
+		return Meeting{}, invalid("endsAt")
+	case utf8.RuneCountInString(out.Location) > MaxLocation:
+		return Meeting{}, invalid("location")
+	case !validOnlineURL(out.OnlineURL):
+		return Meeting{}, invalid("onlineUrl")
+	case utf8.RuneCountInString(out.Agenda) > MaxAgenda:
+		return Meeting{}, invalid("agenda")
 	}
 	return out, nil
 }
@@ -185,8 +193,11 @@ func (s *Service) CreateMeeting(ctx context.Context, p authz.Principal, groupID 
 	if !a.Manage {
 		return MeetingView{}, ErrForbidden
 	}
-	if in.StartsAt == nil || in.EndsAt == nil && in.DurationMinutes == nil {
-		return MeetingView{}, ErrInvalid
+	if in.StartsAt == nil {
+		return MeetingView{}, invalid("startsAt")
+	}
+	if in.EndsAt == nil && in.DurationMinutes == nil {
+		return MeetingView{}, invalid("endsAt")
 	}
 	now := s.now().UTC()
 	m, err := in.applyTo(Meeting{
