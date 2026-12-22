@@ -109,7 +109,7 @@ hours after creation. No work is claimed while off. Turning it back on
 within that window can resume pending deliveries.
 
 Before enabling delivery, install the `event.message` templates in SkyNotify,
-apply the database migration and configure SkyNotify, the verified address
+apply the database migrations and configure SkyNotify, the verified address
 directory, communication preferences, Account Center and the Ticket page.
 An incomplete enabled configuration prevents startup. The worker reads
 current Tickets, ownership and preferences. Members get the inbox message

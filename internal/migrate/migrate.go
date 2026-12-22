@@ -2774,8 +2774,18 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			WHERE conrelid = to_regclass('public.team_audit_records')
 			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_actor_basis_check',
 				'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
-			  AND convalidated AND pg_get_constraintdef(oid) LIKE '%event.message.send%'
+			  AND pg_get_constraintdef(oid) LIKE '%event.message.send%'
 			  AND pg_get_constraintdef(oid) LIKE '%event.message.cancel%'
+		  ) = 4`,
+	// The four checks 20261219160000 widened NOT VALID, validated.
+	20261219161000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.team_audit_records')
+			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_actor_basis_check',
+				'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+			  AND convalidated
 		  ) = 4`,
 }
 
