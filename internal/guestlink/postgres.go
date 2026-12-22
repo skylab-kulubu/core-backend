@@ -3,6 +3,7 @@ package guestlink
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,14 +17,15 @@ import (
 // Postgres is Store on core's database.
 type Postgres struct {
 	pool *pgxpool.Pool
-	// notify: what the user sync's pass links is told (NotifyLinks).
-	notify bool
+	// notify: what the user sync's pass links is told (NotifyLinks). The sync
+	// may run already when it is set.
+	notify atomic.Bool
 }
 
 // NotifyLinks sets whether the person is told of what the user sync's pass
 // links (docs/record-notices.md). The one-time command's links and a Ticket
 // written linked never are.
-func (p *Postgres) NotifyLinks(on bool) { p.notify = on }
+func (p *Postgres) NotifyLinks(on bool) { p.notify.Store(on) }
 
 // NewPostgres builds the store on pool.
 func NewPostgres(pool *pgxpool.Pool) *Postgres {
@@ -212,7 +214,7 @@ func (p *Postgres) link(ctx context.Context, l Link, source ticket.LinkSource, u
 			return err
 		}
 		linked = tag.RowsAffected()
-		if linked == 0 || !p.notify || source != ticket.LinkSync {
+		if linked == 0 || !p.notify.Load() || source != ticket.LinkSync {
 			return nil
 		}
 		_, err = mailoutbox.EnqueueAfter(ctx, tx, mailoutbox.KindGuestItemsLinked, []uuid.UUID{l.Owner}, mailoutbox.RecordNoticeDelay)
