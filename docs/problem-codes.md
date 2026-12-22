@@ -237,7 +237,7 @@ are answered as on the member routes.
 
 | Status | `code` | Extension | Meaning |
 |---|---|---|---|
-| 400 | `invitation_target` | | The Group is no Team or Sub-team: a Leader group, a Privileged root, an area, a permission package. |
+| 400 | `invitation_target` | | The Group is no Team or Sub-team: a Leader group, a Privileged root, an area, a permission package; or a protected Group, which takes no invitation. |
 | 400 | `invitation_email` | | Not an address core takes, or one on the club's own domain. |
 | 409 | `invitation_team_full` | | 50 invitations already wait in the Team. |
 | 409 | `invitation_closed` | | The invitation is finished. |

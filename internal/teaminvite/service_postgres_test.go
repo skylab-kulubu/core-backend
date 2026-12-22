@@ -28,6 +28,11 @@ type allowed struct {
 	stranger uuid.UUID
 }
 
+func (a allowed) GroupProtected(ctx context.Context, id string) (bool, error) {
+	got, err := a.dir.GroupProtection(ctx, id)
+	return got.Protected, err
+}
+
 func (a allowed) MembershipWriteDecision(ctx context.Context, p authz.Principal, ref string) (identity.MembershipDecision, error) {
 	if p.ID == a.stranger.String() {
 		return identity.MembershipDecision{}, identity.ErrForbidden
@@ -281,6 +286,29 @@ func TestInvitationRefusals(t *testing.T) {
 		t.Errorf("the refusal is not logged:\n%s", f.logs)
 	}
 	f.noPrivateLogs()
+}
+
+// A protected Team takes no invitation, a Privileged writer's neither; those
+// it already has are listed and taken back, not resent.
+func TestInvitationToAProtectedTeam(t *testing.T) {
+	f := newFixture(t)
+	sent := f.mustInvite(f.inviter, f.web, "someone@example.test")
+	f.pass()
+	f.now = f.now.Add(teaminvite.ResendInterval)
+	if err := f.dir.SetGroupClientRoles(t.Context(), f.web, []identity.ClientRole{{ClientID: "realm-management", Role: "view-users"}}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.invite(f.inviter, f.web, "other@example.test")
+	f.refused("inviting", err, 400, teaminvite.CodeTarget)
+	_, err = f.svc.Resend(t.Context(), as(f.inviter), sent.ID)
+	f.refused("resending", err, 400, teaminvite.CodeTarget)
+	if items, err := f.svc.List(t.Context(), as(f.second), f.web); err != nil || len(items) != 1 {
+		t.Fatalf("list %+v %v", items, err)
+	}
+	if err := f.svc.Revoke(t.Context(), as(f.second), sent.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.noPrivateLogs("other")
 }
 
 func TestInvitationLimits(t *testing.T) {

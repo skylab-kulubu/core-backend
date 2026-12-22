@@ -40,6 +40,10 @@ func TestAnonymizationErasesTeamInvitations(t *testing.T) {
 	}
 	sent := insert(person, "someone@example.test", "pending", nil)
 	received := insert(other, address(person), "pending", nil)
+	late := insert(other, address(person), "pending", nil)
+	if _, err := pool.Exec(ctx, `UPDATE team_invitations SET created_at = now() - interval '15 days', expires_at = now() - interval '1 minute' WHERE id = $1`, late); err != nil {
+		t.Fatal(err)
+	}
 	joined := insert(other, nil, "accepted", person)
 	revoked := insert(person, nil, "revoked", nil)
 	untouched := insert(other, "someone@example.test", "pending", nil)
@@ -63,7 +67,8 @@ func TestAnonymizationErasesTeamInvitations(t *testing.T) {
 	}
 	want := map[uuid.UUID]row{
 		sent:      {status: "void"},
-		received:  {status: "expired", inviter: &other},
+		received:  {status: "declined", inviter: &other},
+		late:      {status: "expired", inviter: &other},
 		joined:    {status: "accepted", inviter: &other},
 		revoked:   {status: "revoked"},
 		untouched: {status: "pending", email: true, inviter: &other},

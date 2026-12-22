@@ -44,7 +44,7 @@ type teamInvitationBody struct {
 //	@Param			groupId	path		string					true	"Ekibin grup kimliği"
 //	@Param			body	body		TeamInvitationRequest	true	"Davet edilecek adres"
 //	@Success		202		{object}	teaminvite.Receipt
-//	@Failure		400		{object}	openapi.Problem	"Gövde ya da adres geçersiz (invalid_body, invitation_email) ya da grup bir ekip değil (invitation_target)"
+//	@Failure		400		{object}	openapi.Problem	"Gövde ya da adres geçersiz (invalid_body, invitation_email) ya da grup bir ekip değil ya da korumalı (invitation_target)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Grubun üyeliğini değiştirme yetkisi yok ya da korumalı grup"
 //	@Failure		404		{object}	openapi.Problem	"Grup yok ya da TEAM_INVITATIONS kapalı"
@@ -108,7 +108,7 @@ func (h *TeamInvitationsHandler) List(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			id	path		string	true	"Davet kimliği"	format(uuid)
 //	@Success		202	{object}	teaminvite.Receipt
-//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id, param) ya da grup artık bir ekip değil (invitation_target)"
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id, param) ya da grup artık bir ekip değil ya da korumalı (invitation_target)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Grubun üyeliğini değiştirme yetkisi yok ya da korumalı grup"
 //	@Failure		404	{object}	openapi.Problem	"Davet ya da grup yok, ya da TEAM_INVITATIONS kapalı"

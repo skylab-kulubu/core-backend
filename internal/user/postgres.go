@@ -919,11 +919,12 @@ func clearGuestData(ctx context.Context, tx pgx.Tx, addresses []string, at time.
 	`, emails, at); err != nil {
 		return err
 	}
-	// Team invitations waiting for one of the addresses end, as expired so
-	// that whoever sent them does not learn of the erasure, and the counts
+	// Team invitations waiting for one of the addresses end, as declined so
+	// that whoever sent them does not learn of the erasure (one past its last
+	// day has already read as expired), and the counts
 	// kept of the addresses go (docs/team-invitations.md).
 	if _, err := tx.Exec(ctx, `
-		UPDATE team_invitations SET status = 'expired', finished_at = $2, email = NULL, decline_digests = '{}',
+		UPDATE team_invitations SET status = CASE WHEN expires_at < $2 THEN 'expired' ELSE 'declined' END, finished_at = $2, email = NULL, decline_digests = '{}',
 			mail_queued_at = NULL, mail_next_attempt_at = NULL, mail_claimed_at = NULL
 		WHERE status = 'pending' AND email = ANY($1)
 	`, emails, at); err != nil {

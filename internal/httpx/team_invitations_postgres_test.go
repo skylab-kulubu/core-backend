@@ -109,6 +109,7 @@ func TestTeamInvitationRoutes(t *testing.T) {
 		{"Privileged to an area", "yk", "/UYELER/ARGE", 400, "invitation_target"},
 		{"Privileged to a permission package", "yk", "/ROLLER/EDITOR", 400, "invitation_target"},
 		{"a Leader to a Sub-team's Leader group", "webLeader", web + "/FRONT/LIDERLER", 400, "invitation_target"},
+		{"Privileged to a protected Team", "yk", web + "/SECURE", 400, "invitation_target"},
 		{"a Leader to a protected Team", "webLeader", web + "/SECURE", 403, "protected_group"},
 		{"a Leader to another Team", "mobLeader", web, 403, ""},
 		{"a Privileged reader", "dk", web, 403, ""},
