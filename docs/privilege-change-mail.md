@@ -105,7 +105,8 @@ a mail by address.
   is still skipped as `no_email`.
 - Seed the type first (skynotify-frontend). Until SkyNotify knows it (`422
   notification.type_unknown`) the row waits, its e-mail too, and is given up
-  after 72 hours.
+  after 72 hours. Turn the switch only while the three queues are empty
+  ([team-membership-mail.md](team-membership-mail.md#to-the-inbox)).
 
 ## Configuration
 

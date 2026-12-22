@@ -225,6 +225,11 @@ Every key is always sent; no e-mail address is in the variables.
 | `Count` | | terms listed | expired terms still open |
 | `Items` | | one line per term: `Name · Group · dd.MM.yyyy` | one line per Group: `Group: N` |
 
+`TeamName` is empty in the warnings of YK and DK and in both lists, so a
+template that uses it writes that part conditionally, with `GroupName` for the
+rest, and goes out after the core that sends the variable: an older one leaves
+it unset.
+
 A Group is named as `GroupName` is, in the lists too. An expired list
 whose every term was erased with its holder before it went lists nobody:
 it does not go (`skipped_erased`); the marks' audit records stay.
@@ -254,7 +259,8 @@ it is a mail by address.
   is still skipped as `no_email`.
 - Seed the type first (skynotify-frontend). Until SkyNotify knows it (`422
   notification.type_unknown`) the row waits, its e-mail too, and is given up
-  after 72 hours.
+  after 72 hours. Turn the switch only while the three queues are empty
+  ([team-membership-mail.md](team-membership-mail.md#to-the-inbox)).
 
 ## Configuration
 

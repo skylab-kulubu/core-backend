@@ -283,6 +283,8 @@ type mailSpy struct {
 	mu   sync.Mutex
 	on   bool
 	sent []sentMail
+	// notified is what went as a Notification instead of by address.
+	notified []sentMail
 }
 
 func (m *mailSpy) ManagementTermConfigured() bool { return m.on }
@@ -294,6 +296,9 @@ func (m *mailSpy) ManagementTerm(_ context.Context, recipient, _ string, vars ma
 	return nil
 }
 
-func (m *mailSpy) ManagementTermNotification(ctx context.Context, _ uuid.UUID, to mail.MembershipRecipient, vars map[string]string) error {
-	return m.ManagementTerm(ctx, to.Email, to.FullName, vars)
+func (m *mailSpy) ManagementTermNotification(_ context.Context, _ uuid.UUID, to mail.MembershipRecipient, vars map[string]string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.notified = append(m.notified, sentMail{recipient: to.Email, vars: vars})
+	return nil
 }

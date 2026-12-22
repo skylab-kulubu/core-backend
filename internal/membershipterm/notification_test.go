@@ -185,3 +185,19 @@ func TestATermNotificationWithoutAnAddress(t *testing.T) {
 		}
 	}
 }
+
+// The switch alone decides the way a mail goes: off, by address and nothing to
+// the inbox.
+func TestATermMailGoesOneWay(t *testing.T) {
+	t.Parallel()
+	for on, want := range map[bool]string{false: "/v1/mail_tasks/single", true: "/v1/notifications"} {
+		queue := &keepingQueue{mailQueue: mailQueue{waiting: []Mail{{ID: uuid.New(), RecipientID: uuid.New(), Notice: NoticeWarning14d, GroupPath: "/UYELER/YK"}}}}
+		svc, calls := notifying(t, queue, ada, on)
+		if _, err := svc.Pass(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if len(*calls) != 1 || (*calls)[0].path != want {
+			t.Errorf("switch %t: %+v, want one %s", on, *calls, want)
+		}
+	}
+}
