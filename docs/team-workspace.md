@@ -856,7 +856,8 @@ GET /v1/users/me/work
    "meetings": [{…a meeting as above…, "mine": {"status": "pending", "notice": null, "awaitingCode": true},
                  "team": {"id": "7d1c…", "code": "AIRLAB", "path": "…", "displayName": {…}}}],
    "attendanceRates": [{"teamId": "7d1c…", "seasonId": "…", "present": 7, "late": 2, "excused": 1, "absent": 1, "rate": 0.818, "current": true}],
-   "tasks": [{…an open assignment, [Task requests](#task-requests)…}]}
+   "tasks": [{…an open assignment, [Task requests](#task-requests)…}],
+   "polls": [{"id": "…", "title": "Sıradaki proje", "kind": "ideas", "closesAt": "…", "voted": false, "team": {…}}]}
 ```
 
 `teams` are the open workspaces of the Teams the person is in or leads,
@@ -1027,7 +1028,6 @@ Markdown, not rich text.
 Polls match Microsoft Forms' and Teams' polls: one or several choices,
 results shared at once or kept, an end date, votes changed while open, an
 anonymous mode in which nobody reads who voted; and idea boards that take
-votes for and against (Google Moderator's, UserVoice's) and turn an idea
-into work. Deviations: votes are always secret, with no named mode; hidden
+votes for and against (as Google Moderator did) and turn an idea into work. Deviations: votes are always secret, with no named mode; hidden
 results are hidden from the poll's owner too; a closed poll does not
 reopen; the weights are the Team's own habit, not a known scoring.
