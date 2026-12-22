@@ -147,7 +147,10 @@ A report takes up to three screenshots, in the order the person chose.
    to 10 MiB are accepted. Core re-encodes the image, which drops location
    and device metadata, scales it to at most 2560 pixels on the longer side
    and replaces the file name. It keeps it encrypted and private, and scans
-   it for malware. The `201` answer carries the Media `id`.
+   it for malware. The `201` answer carries the Media `id`. One person may
+   upload 30 screenshots in a rolling 24 hours on each server instance,
+   besides the [general upload budget](media-lifecycle.md#upload-limits);
+   beyond that the answer is `429 media_rate_limited` with `Retry-After`.
 2. Poll `GET /v1/problem-reports/images/{mediaId}/status` until it answers
    `{"status":"ready"}`, at most every three seconds for each screenshot.
    Each answer reads the person from Keycloak, so one person may ask 60

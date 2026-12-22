@@ -307,6 +307,8 @@ type reportUploadService struct {
 	disabled     bool
 	// delegate lets the wrapped service decide a purpose upload.
 	delegate bool
+	// fail is what a purpose upload answers.
+	fail error
 }
 
 func (s *reportUploadService) ProblemReportImagesEnabled() bool { return !s.disabled }
@@ -325,6 +327,9 @@ func (s *reportUploadService) UploadForPurpose(ctx context.Context, p authz.Prin
 	s.purpose, s.app = purpose, file.ProblemReportApp
 	if s.delegate {
 		return s.Service.UploadForPurpose(ctx, p, purpose, file)
+	}
+	if s.fail != nil {
+		return media.Media{}, s.fail
 	}
 	return media.Media{ID: uuid.New()}, nil
 }
@@ -376,6 +381,38 @@ func uploadReportImageBody(t *testing.T, app *fiber.App, purposes, apps []string
 		t.Fatalf("got %d want %d: %s", resp.StatusCode, status, data)
 	}
 	return data
+}
+
+// Screenshots have a small daily budget of their own. An upload core failed
+// to store is given back, and no other upload counts toward it.
+func TestProblemReportImageUploadLimit(t *testing.T) {
+	d, _ := reportImageDeps(t)
+	uploads := d.Media.(*reportUploadService)
+	app := httpx.New(d)
+	screenshot := func(status int) []byte {
+		t.Helper()
+		return uploadReportImageBody(t, app, []string{media.PurposeProblemReportImage}, []string{"skyapp"}, "", status)
+	}
+	uploads.fail = errors.New("storage failed")
+	screenshot(500)
+	uploads.fail = nil
+	most := media.ProblemReportImageLimits().Count
+	for range most {
+		screenshot(201)
+	}
+	var refused struct {
+		Code       string `json:"code"`
+		Limit      string `json:"limit"`
+		MaxUploads int    `json:"maxUploads"`
+		Window     int    `json:"uploadWindowSeconds"`
+		Retry      int    `json:"retryAfterSeconds"`
+	}
+	calls := uploads.calls
+	if err := json.Unmarshal(screenshot(429), &refused); err != nil || refused.Code != "media_rate_limited" || refused.Limit != "uploads" ||
+		refused.MaxUploads != most || refused.Window != 86400 || refused.Retry < 1 || uploads.calls != calls {
+		t.Fatalf("refusal %+v, %d calls: %v", refused, uploads.calls-calls, err)
+	}
+	uploadReportImage(t, app, []string{"cms_image"}, nil, "", 201)
 }
 
 func TestProblemReportImageUploadApp(t *testing.T) {
