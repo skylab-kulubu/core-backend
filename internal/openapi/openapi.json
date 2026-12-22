@@ -3223,6 +3223,9 @@
                         "minimum": 0,
                         "type": "integer"
                     },
+                    "memberResources": {
+                        "type": "boolean"
+                    },
                     "newsMemberAuthoring": {
                         "enum": [
                             "leaders",
@@ -3474,9 +3477,75 @@
                 },
                 "type": "object"
             },
+            "WorkspaceModuleBody": {
+                "properties": {
+                    "archived": {
+                        "type": "boolean"
+                    },
+                    "completion": {
+                        "$ref": "#/components/schemas/workspace.ModuleCompletion"
+                    },
+                    "position": {
+                        "type": "integer"
+                    },
+                    "startsOn": {
+                        "description": "StartsOn is a day (\"2026-10-05\"); null clears it.",
+                        "type": "string"
+                    },
+                    "summary": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "WorkspaceNoticeBody": {
                 "properties": {
                     "note": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "WorkspaceResourceBody": {
+                "properties": {
+                    "archived": {
+                        "type": "boolean"
+                    },
+                    "kind": {
+                        "$ref": "#/components/schemas/workspace.ResourceKind",
+                        "description": "Kind and MediaID are a new resource's only."
+                    },
+                    "mediaId": {
+                        "type": "string"
+                    },
+                    "moduleId": {
+                        "description": "ModuleID null unlinks the module.",
+                        "type": "string"
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "scope": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "tags": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "url": {
                         "type": "string"
                     }
                 },
@@ -3500,6 +3569,10 @@
                     "maxScore": {
                         "description": "MaxScore is 1–1000; null is no score.",
                         "type": "integer"
+                    },
+                    "moduleId": {
+                        "description": "ModuleID links the task to a course module; null unlinks.",
+                        "type": "string"
                     },
                     "people": {
                         "items": {
@@ -8383,8 +8456,12 @@
                         "type": "string"
                     },
                     "meetingLateMinutes": {
-                        "description": "MeetingLateMinutes is how many minutes after a team meeting's start\na check-in counts as Late (TeamAttrMeetingLateMinutes,\ndocs/team-workspace.md): 0 to 240, 10 by default. It and\nAbsenceNoticeExcused are a workspace's: nil (left out) for a Team\nwhose team workspace is not open (Options.TeamWorkspace) and for a\nSub-team, which has none of its own.",
+                        "description": "MeetingLateMinutes is how many minutes after a team meeting's start\na check-in counts as Late (TeamAttrMeetingLateMinutes,\ndocs/team-workspace.md): 0 to 240, 10 by default. It,\nAbsenceNoticeExcused and MemberResources are a workspace's: nil (left out) for a Team\nwhose team workspace is not open (Options.TeamWorkspace) and for a\nSub-team, which has none of its own.",
                         "type": "integer"
+                    },
+                    "memberResources": {
+                        "description": "MemberResources is whether the Team's members add to its resource\nlibrary too (TeamAttrMemberResources): on by default; off, its\nmanagers alone.",
+                        "type": "boolean"
                     },
                     "newsMemberAuthoring": {
                         "description": "NewsMemberAuthoring is who writes the Team's News (\"Haber\nyazabilenler\", TeamAttrNewsMemberAuthoring; docs/news-workflow.md,\nADR 0099 karar 6): NewsAuthoringLeaders, the default, or\nNewsAuthoringMembers. nil (left out) while NEWS_WORKFLOW is off\n(Options.NewsWorkflow), as the workspace's settings are.",
@@ -8828,6 +8905,7 @@
                     "event_ticket_image",
                     "certificate_font",
                     "team_submission",
+                    "team_resource",
                     "problem_report_image",
                     "news_cover",
                     "news_gallery",
@@ -8852,6 +8930,7 @@
                     "RoleEventTicketImage",
                     "RoleCertificateFont",
                     "RoleTeamSubmission",
+                    "RoleTeamResource",
                     "RoleProblemReportImage",
                     "RoleNewsCover",
                     "RoleNewsGallery",
@@ -13521,6 +13600,110 @@
                 },
                 "type": "object"
             },
+            "workspace.CourseInput": {
+                "properties": {
+                    "archived": {
+                        "description": "Archived archives a stored course or takes the archive back.",
+                        "type": "boolean"
+                    },
+                    "scope": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "summary": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.CourseProgress": {
+                "properties": {
+                    "courseId": {
+                        "type": "string"
+                    },
+                    "modules": {
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.ProgressModule"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "people": {
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.LearnerLine"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "scope": {
+                        "$ref": "#/components/schemas/workspace.TeamRef",
+                        "description": "Scope is the Sub-team the matrix is of; null for the course's whole\nscope."
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.CourseView": {
+                "properties": {
+                    "archivedAt": {
+                        "type": "string"
+                    },
+                    "can": {
+                        "additionalProperties": {
+                            "type": "boolean"
+                        },
+                        "type": "object"
+                    },
+                    "completed": {
+                        "description": "Completed is how many of the modules the caller completed.",
+                        "type": "integer"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "createdBy": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "modules": {
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.ModuleView"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "scope": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "summary": {
+                        "type": "string"
+                    },
+                    "teamId": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.ExtensionInput": {
                 "properties": {
                     "dueAt": {
@@ -13570,6 +13753,58 @@
                     },
                     "title": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.LearnerLine": {
+                "properties": {
+                    "completed": {
+                        "type": "integer"
+                    },
+                    "expected": {
+                        "description": "Expected: a member of the course's scope now. A Leader who completed\na module has a line without being expected to.",
+                        "type": "boolean"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "former": {
+                        "description": "Former: they are no longer in the scope.",
+                        "type": "boolean"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "modules": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/workspace.ModuleDone"
+                        },
+                        "description": "Modules is what they completed, by module id.",
+                        "type": "object"
+                    },
+                    "rate": {
+                        "type": "number"
+                    },
+                    "total": {
+                        "type": "integer"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.LearningTally": {
+                "properties": {
+                    "completed": {
+                        "type": "integer"
+                    },
+                    "rate": {
+                        "type": "number"
+                    },
+                    "total": {
+                        "type": "integer"
                     }
                 },
                 "type": "object"
@@ -13819,6 +14054,69 @@
                     "ModePilot",
                     "ModeOn"
                 ]
+            },
+            "workspace.ModuleCompletion": {
+                "enum": [
+                    "manual",
+                    "task"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "CompletionManual",
+                    "CompletionTask"
+                ]
+            },
+            "workspace.ModuleDone": {
+                "properties": {
+                    "completedAt": {
+                        "type": "string"
+                    },
+                    "source": {
+                        "$ref": "#/components/schemas/workspace.ProgressSource"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ModuleView": {
+                "properties": {
+                    "archivedAt": {
+                        "type": "string"
+                    },
+                    "completion": {
+                        "$ref": "#/components/schemas/workspace.ModuleCompletion"
+                    },
+                    "courseId": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "mine": {
+                        "$ref": "#/components/schemas/workspace.ModuleDone",
+                        "description": "Mine is null while the caller has not completed it."
+                    },
+                    "position": {
+                        "description": "Position is its place in the course, from 1.",
+                        "type": "integer"
+                    },
+                    "startsOn": {
+                        "description": "StartsOn is the day it is planned for (\"2026-10-05\"); null for none.\nIt locks nothing.",
+                        "type": "string"
+                    },
+                    "summary": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
             },
             "workspace.MyAttendance": {
                 "properties": {
@@ -14157,6 +14455,9 @@
                         "$ref": "#/components/schemas/workspace.AttendanceTrend",
                         "description": "Attendance and Meetings are of the closed meetings they have a row\nof, by start; Tasks and Assignments of the published tasks, by due."
                     },
+                    "learning": {
+                        "$ref": "#/components/schemas/workspace.ProgressLearning"
+                    },
                     "meetings": {
                         "items": {
                             "$ref": "#/components/schemas/workspace.ProgressMeeting"
@@ -14212,6 +14513,53 @@
                 },
                 "type": "object"
             },
+            "workspace.ProgressLearned": {
+                "properties": {
+                    "course": {
+                        "type": "string"
+                    },
+                    "courseId": {
+                        "type": "string"
+                    },
+                    "done": {
+                        "$ref": "#/components/schemas/workspace.ModuleDone"
+                    },
+                    "expected": {
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "startsOn": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ProgressLearning": {
+                "properties": {
+                    "completed": {
+                        "type": "integer"
+                    },
+                    "modules": {
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.ProgressLearned"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "rate": {
+                        "type": "number"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.ProgressMeeting": {
                 "properties": {
                     "id": {
@@ -14225,6 +14573,38 @@
                     },
                     "title": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ProgressModule": {
+                "properties": {
+                    "completed": {
+                        "type": "integer"
+                    },
+                    "completion": {
+                        "$ref": "#/components/schemas/workspace.ModuleCompletion"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "others": {
+                        "type": "integer"
+                    },
+                    "position": {
+                        "type": "integer"
+                    },
+                    "rate": {
+                        "type": "number"
+                    },
+                    "startsOn": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "total": {
+                        "type": "integer"
                     }
                 },
                 "type": "object"
@@ -14248,6 +14628,19 @@
                     }
                 },
                 "type": "object"
+            },
+            "workspace.ProgressSource": {
+                "enum": [
+                    "manual",
+                    "task",
+                    "import"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "ProgressManual",
+                    "ProgressTask",
+                    "ProgressImport"
+                ]
             },
             "workspace.PublishInput": {
                 "properties": {
@@ -14291,6 +14684,9 @@
                 "properties": {
                     "attendance": {
                         "$ref": "#/components/schemas/workspace.ReportAttendance"
+                    },
+                    "learning": {
+                        "$ref": "#/components/schemas/workspace.ReportLearning"
                     },
                     "meetings": {
                         "description": "Meetings are the closed meetings counted, by start: the matrix's\ncolumns.",
@@ -14363,6 +14759,27 @@
                 },
                 "type": "object"
             },
+            "workspace.ReportLearning": {
+                "properties": {
+                    "completed": {
+                        "type": "integer"
+                    },
+                    "modules": {
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.ReportModule"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "rate": {
+                        "type": "number"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.ReportMeeting": {
                 "properties": {
                     "absent": {
@@ -14413,6 +14830,35 @@
                 },
                 "type": "object"
             },
+            "workspace.ReportModule": {
+                "properties": {
+                    "completed": {
+                        "type": "integer"
+                    },
+                    "course": {
+                        "type": "string"
+                    },
+                    "courseId": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "rate": {
+                        "type": "number"
+                    },
+                    "startsOn": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.ReportPeriod": {
                 "properties": {
                     "asOf": {
@@ -14455,6 +14901,10 @@
                     },
                     "lastName": {
                         "type": "string"
+                    },
+                    "learning": {
+                        "$ref": "#/components/schemas/workspace.LearningTally",
+                        "description": "Learning is of the modules they are expected to complete; empty for a\nformer member."
                     },
                     "meetings": {
                         "additionalProperties": {
@@ -14574,6 +15024,93 @@
                         "type": "number"
                     },
                     "week": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ResourceKind": {
+                "enum": [
+                    "link",
+                    "file",
+                    "note"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "ResourceLink",
+                    "ResourceFile",
+                    "ResourceNote"
+                ]
+            },
+            "workspace.ResourceView": {
+                "properties": {
+                    "addedBy": {
+                        "$ref": "#/components/schemas/workspace.PersonName"
+                    },
+                    "archivedAt": {
+                        "type": "string"
+                    },
+                    "can": {
+                        "additionalProperties": {
+                            "type": "boolean"
+                        },
+                        "type": "object"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "excerpt": {
+                        "type": "string"
+                    },
+                    "file": {
+                        "$ref": "#/components/schemas/workspace.SubmissionFile",
+                        "description": "File is a file resource's; null for the others and once FileRemoved."
+                    },
+                    "fileRemoved": {
+                        "description": "FileRemoved: the retention sweep removed the file a year after the\nresource's Season.",
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "$ref": "#/components/schemas/workspace.ResourceKind"
+                    },
+                    "moduleId": {
+                        "type": "string"
+                    },
+                    "note": {
+                        "description": "Note is a note's text, on the resource alone; null in a list, which\nhas its beginning in Excerpt.",
+                        "type": "string"
+                    },
+                    "scope": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "seasonId": {
+                        "type": "string"
+                    },
+                    "tags": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "teamId": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    },
+                    "url": {
+                        "description": "URL is a link's address, \"\" for the others.",
                         "type": "string"
                     }
                 },
@@ -14713,6 +15250,10 @@
                     },
                     "lateAfterMinutes": {
                         "type": "integer"
+                    },
+                    "memberResources": {
+                        "description": "MemberResources: the members add to the resource library too, not its\nmanagers alone.",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -14975,6 +15516,10 @@
                     "mine": {
                         "$ref": "#/components/schemas/workspace.Assignment",
                         "description": "Mine is the caller's own assignment; nil without one."
+                    },
+                    "moduleId": {
+                        "description": "ModuleID is the course module the task belongs to; null for none.",
+                        "type": "string"
                     },
                     "people": {
                         "items": {
@@ -35265,7 +35810,7 @@
         },
         "/groups/{groupId}/settings": {
             "put": {
-                "description": "Ekibin kendi ayarlarını grubun özniteliklerine yazar. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. problemReportAccess yalnız PROBLEM_REPORTS açıkken uygulamanın sahibi ekipte alınır. İstekte verilmezse kayıtlı seçim korunur ve bu alan yanıtta yer almaz. leaders (varsayılan) lider ve koordinatörlere, members tüm ekibe sorun bildirimlerini okuma, yanıtlama ve kapatma yetkisi verir. Başka bir ekip veya kapalı özellik için bu alanı içeren istek 400 döner. Sahip ekip o an okunamazsa hiçbir şey yazılmaz ve 503 problem_report_unavailable döner. meetingLateMinutes (0–240) ve absenceNoticeExcused ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "description": "Ekibin kendi ayarlarını grubun özniteliklerine yazar. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. problemReportAccess yalnız PROBLEM_REPORTS açıkken uygulamanın sahibi ekipte alınır. İstekte verilmezse kayıtlı seçim korunur ve bu alan yanıtta yer almaz. leaders (varsayılan) lider ve koordinatörlere, members tüm ekibe sorun bildirimlerini okuma, yanıtlama ve kapatma yetkisi verir. Başka bir ekip veya kapalı özellik için bu alanı içeren istek 400 döner. Sahip ekip o an okunamazsa hiçbir şey yazılmaz ve 503 problem_report_unavailable döner. meetingLateMinutes (0–240), absenceNoticeExcused ve memberResources (üyeler kaynak ekleyebilir mi) ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
                 "operationId": "setTeamSettings",
                 "parameters": [
                     {
@@ -36282,7 +36827,7 @@
                 ]
             },
             "post": {
-                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı; problem_report_image (PNG, JPEG; 10 MiB; yalnız PROBLEM_REPORT_IMAGES açıkken, kişi) sorun bildirimi ekran görüntüsüdür, özel ve taramalıdır, yeniden kodlanır ve konum ile cihaz bilgisi silinir; bir kişi her sunucu kopyasında 24 saatte en çok 30 ekran görüntüsü yükler, aşınca 429 media_rate_limited döner. Bu amaçta app alanı uygulama adını (skyapp) taşır; purpose ve app form gövdesinde birer kez gelir, sorgu dizesindeki ya da farklı yazılmış bir purpose isteği 400 ile reddettirir. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
+                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) ve team_resource (PDF, JPEG, PNG, DOCX, PPTX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı; problem_report_image (PNG, JPEG; 10 MiB; yalnız PROBLEM_REPORT_IMAGES açıkken, kişi) sorun bildirimi ekran görüntüsüdür, özel ve taramalıdır, yeniden kodlanır ve konum ile cihaz bilgisi silinir; bir kişi her sunucu kopyasında 24 saatte en çok 30 ekran görüntüsü yükler, aşınca 429 media_rate_limited döner. Bu amaçta app alanı uygulama adını (skyapp) taşır; purpose ve app form gövdesinde birer kez gelir, sorgu dizesindeki ya da farklı yazılmış bir purpose isteği 400 ile reddettirir. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
                 "operationId": "uploadMedia",
                 "requestBody": {
                     "content": {
@@ -36887,6 +37432,12 @@
                                 }
                             },
                             "application/pdf": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            },
+                            "application/vnd.openxmlformats-officedocument.presentationml.presentation": {
                                 "schema": {
                                     "format": "binary",
                                     "type": "string"
@@ -53265,7 +53816,7 @@
         },
         "/workspaces/{groupId}": {
             "get": {
-                "description": "Ekibin çalışma alanı özeti: ekip (team), çağıranın rolü (role: leader bütün ekibi yönetir; privileged ADMIN, YK; subteam_leader bir alt ekibi yönetir; member; reader DK ya da global:read, üye değilse), can (read; manage bütün ekip için; manageSome en az bir alt ekip için), alt ekipler (subTeams, kapsam seçicisi için; canManage her birinin) ve ekip ayarları (settings: lateAfterMinutes, absenceNoticeExcused; PUT /v1/groups/{id}/settings yazar). Yetki: çalışma alanını okuyan kişi: ekipte ya da altındaki bir grupta üye, ekibi ya da bir alt ekibini yöneten Lider, Privileged (ADMIN, YK: workspace:manage), Privileged okuyucu (DK, global:read); öteki kişiler ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Ekibin çalışma alanı özeti: ekip (team), çağıranın rolü (role: leader bütün ekibi yönetir; privileged ADMIN, YK; subteam_leader bir alt ekibi yönetir; member; reader DK ya da global:read, üye değilse), can (read; manage bütün ekip için; manageSome en az bir alt ekip için), alt ekipler (subTeams, kapsam seçicisi için; canManage her birinin) ve ekip ayarları (settings: lateAfterMinutes, absenceNoticeExcused, memberResources; PUT /v1/groups/{id}/settings yazar). Yetki: çalışma alanını okuyan kişi: ekipte ya da altındaki bir grupta üye, ekibi ya da bir alt ekibini yöneten Lider, Privileged (ADMIN, YK: workspace:manage), Privileged okuyucu (DK, global:read); öteki kişiler ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "getWorkspace",
                 "parameters": [
                     {
@@ -53336,6 +53887,580 @@
                     }
                 ],
                 "summary": "Çalışma alanı özetini getir",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/courses": {
+            "get": {
+                "description": "Çağıranın okuduğu kurslar, eskisi önce; modules sıralı modüllerdir (position 1'den); her birinde mine çağıranın kendi tamamlaması (completedAt, source: manual, task ya da import; yoksa null), completed kaçını tamamladığıdır. Başkasının ilerlemesi burada görünmez. can: manage, complete. archived=true arşivdeki kurs ve modülleri de (yalnız onları yönetene ve Privileged okuyucuya). Yetki: çalışma alanını okuyan kişi; her kurs kendi kapsamını okuyana. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "listWorkspaceCourses",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Arşivdekiler de",
+                        "in": "query",
+                        "name": "archived",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/workspace.CourseView"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kursları listele",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            },
+            "post": {
+                "description": "title (1–120) zorunlu; summary Markdown (en çok 5000), scope ekibin alt ekipleri (en çok 20; boş bütün ekip; geçersiz 400 scope_invalid). Bir ekibin en çok 100 kursu olur (409 too_many_courses); arşivdekiler sayılmaz. Yetki: verilen kapsamı yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "createWorkspaceCourse",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/workspace.CourseInput",
+                                "description": "Kurs"
+                            }
+                        }
+                    },
+                    "description": "Kurs",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.CourseView"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı (invalid_body), alan eksik (field_required), geçersiz (field_invalid) ya da uzun (field_too_long, max), kapsam geçersiz (scope_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekipte 100 kurs var (too_many_courses, max)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kurs aç",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/courses/{courseId}": {
+            "patch": {
+                "description": "Gönderilen alanları yazar, gönderilmeyen kalır: title, summary, scope, archived (true arşivler, false geri getirir). Arşivdeki kurs yalnız geri getirilerek değişir (409 course_archived). Yanıtta arşivdeki modüller yoktur. Yetki: kursun kapsamını (ve yeni kapsamı) yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "updateWorkspaceCourse",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kurs kimliği",
+                        "in": "path",
+                        "name": "courseId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/workspace.CourseInput",
+                                "description": "Değişecek alanlar"
+                            }
+                        }
+                    },
+                    "description": "Değişecek alanlar",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.CourseView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı (invalid_body), alan eksik (field_required), geçersiz (field_invalid) ya da uzun (field_too_long, max), kapsam geçersiz (scope_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kursu ya da yeni kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kurs yok, kimlik geçersiz ya da çağıran okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kurs arşivde (course_archived) ya da ekipte 100 kurs var (too_many_courses, max)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kursu değiştir ya da arşivle",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/courses/{courseId}/modules": {
+            "post": {
+                "description": "Alanlar: title 1–120, summary Markdown (en çok 5000), startsOn planlanan gün (2026-10-05 ya da null; hiçbir şeyi kilitlemez), completion manual (kişi 'Tamamladım' der) ya da task (modüle bağlı görev kabul edilince), position kurstaki yeri (1'den; sondan büyüğü son). title zorunlu; completion verilmezse manual, position verilmezse sona. Bir kursun en çok 100 modülü olur (409 too_many_modules). Yanıt kursun yeni hâlidir. Yetki: kursun kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "createWorkspaceModule",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kurs kimliği",
+                        "in": "path",
+                        "name": "courseId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WorkspaceModuleBody",
+                                "description": "Modül"
+                            }
+                        }
+                    },
+                    "description": "Modül",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.CourseView"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı (invalid_body), alan eksik (field_required), geçersiz (field_invalid) ya da uzun (field_too_long, max)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kursu yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kurs yok, kimlik geçersiz ya da çağıran okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kurs arşivde (course_archived) ya da 100 modülü var (too_many_modules, max)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kursa modül ekle",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/courses/{courseId}/progress": {
+            "get": {
+                "description": "Üye × modül tablosu. modules sütunlardır: kapsamın üyelerinden (Lider grupları hariç) kaçının tamamladığı (completed, total, rate) ve onların dışında tamamlayanların sayısı (others: Liderler, ayrılanlar, hesabı silinenler). people satırlardır: expected kurs beklenen üye, former artık kapsamda olmayan; modules tamamladıkları, modül kimliğine göre (completedAt, source). Arşivdeki modüller yoktur. scope bir alt ekibin kişilerini verir (kurs o alt ekip için değilse ya da grup ekibin değilse 400 scope_invalid). Yetki: Kursu yöneten Lider, Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read); alt ekip Lideri yalnız kendi alt ekibini, scope ile; üye 403, kursu okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "getWorkspaceCourseProgress",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kurs kimliği",
+                        "in": "path",
+                        "name": "courseId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yalnız bu alt ekibin kişileri",
+                        "in": "query",
+                        "name": "scope",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.CourseProgress"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sorgu değeri (invalid_query, param) ya da kapsam (scope_invalid) geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kurs yok, kimlik geçersiz ya da çağıran okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kursun ilerleme tablosunu getir",
                 "tags": [
                     "Çalışma alanı"
                 ]
@@ -55946,7 +57071,7 @@
         },
         "/workspaces/{groupId}/members/{userId}/progress": {
             "get": {
-                "description": "Bir kişinin ekipteki kartı: kapanmış toplantılardaki yoklaması (attendance: sayılar, oran, son dört hafta, önceki dört hafta ve fark; meetings tek tek) ve yayımlanmış görevlerdeki atamaları (tasks: sayılar ve zamanında teslim oranı; assignments tek tek: durum, geç mi, puan). person'da former (artık ekipte değil) ve active (son 28 günde bir toplantıya gelmiş ya da görev teslim etmiş; oy vermek sayılmaz). Süre: season dönem kimliği; from (dahil) ve to (hariç) RFC 3339 zaman, toplantının başlangıcına ve görevin teslim tarihine göre; hiçbiri yoksa bugünün dönemi; birlikte verilirse ikisi de uygulanır. Geçersiz süzgeç 400 (invalid_query, param). Yetki: kişinin kendisi; bütün ekibi yöneten Lider, Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read) herkesinkini; alt ekip Lideri şimdi kendi alt ekibinde olanlarınkini, yalnız o alt ekibi de kapsayan toplantı ve görevlerle. Başkasınınki, ekipte hiç kaydı olmayan ve hesabı silinen kişininki 404; çalışma alanını okuyamayan kişi ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Bir kişinin ekipteki kartı: kapanmış toplantılardaki yoklaması (attendance: sayılar, oran, son dört hafta, önceki dört hafta ve fark; meetings tek tek) ve yayımlanmış görevlerdeki atamaları (tasks: sayılar ve zamanında teslim oranı; assignments tek tek: durum, geç mi, puan) ve kurs modüllerindeki ilerlemesi (learning: kendisinden beklenen, başlamış modüllerin tamamlananı; modules tek tek, done tamamlama tarihi ve kaynağı ya da null). person'da former (artık ekipte değil) ve active (son 28 günde bir toplantıya gelmiş görev teslim etmiş ya da bir modülü kendisi tamamlamış; oy vermek sayılmaz). Süre: season dönem kimliği; from (dahil) ve to (hariç) RFC 3339 zaman, toplantının başlangıcına ve görevin teslim tarihine göre; hiçbiri yoksa bugünün dönemi; birlikte verilirse ikisi de uygulanır. Geçersiz süzgeç 400 (invalid_query, param). Yetki: kişinin kendisi; bütün ekibi yöneten Lider, Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read) herkesinkini; alt ekip Lideri şimdi kendi alt ekibinde olanlarınkini, yalnız o alt ekibi de kapsayan toplantı ve görevlerle. Başkasınınki, ekipte hiç kaydı olmayan ve hesabı silinen kişininki 404; çalışma alanını okuyamayan kişi ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "getWorkspaceMemberProgress",
                 "parameters": [
                     {
@@ -56172,6 +57297,343 @@
                     }
                 ],
                 "summary": "Tutanaklarda ara",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/modules/{moduleId}": {
+            "patch": {
+                "description": "Gönderilen alanları yazar, gönderilmeyen kalır. Alanlar: title 1–120, summary Markdown (en çok 5000), startsOn planlanan gün (2026-10-05 ya da null; hiçbir şeyi kilitlemez), completion manual (kişi 'Tamamladım' der) ya da task (modüle bağlı görev kabul edilince), position kurstaki yeri (1'den; sondan büyüğü son). position verilince öteki modüller yeniden sıralanır; archived true arşivler, false geri getirir. completion değişince verilmiş tamamlamalar kalır; task olunca bağlı görevi önceden kabul edilenler de tamamlamış sayılır. Yanıt kursun yeni hâlidir. Yetki: kursun kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "updateWorkspaceModule",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Modül kimliği",
+                        "in": "path",
+                        "name": "moduleId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WorkspaceModuleBody",
+                                "description": "Değişecek alanlar"
+                            }
+                        }
+                    },
+                    "description": "Değişecek alanlar",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.CourseView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı (invalid_body), alan eksik (field_required), geçersiz (field_invalid) ya da uzun (field_too_long, max)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kursu yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Modül yok, kimlik geçersiz ya da çağıran okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kurs (course_archived) ya da modül (module_archived) arşivde, ya da kursun 100 modülü var (too_many_modules, max)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Modülü değiştir, taşı ya da arşivle",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/modules/{moduleId}/progress": {
+            "delete": {
+                "description": "Çağıranın kendi elle verdiği tamamlamayı siler; yoksa da 204. Kabul edilmiş görevin verdiği tamamlama geri alınmaz (409 module_by_task). Yetki: yalnız kursun kapsamındaki kişi, yalnız kendisi için; kapsam dışındaki yönetici ve Privileged 403 not_in_scope, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "reopenWorkspaceModule",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Modül kimliği",
+                        "in": "path",
+                        "name": "moduleId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Yapıldı; gövde yok"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kursun kapsamında değil (not_in_scope), çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Modül yok, kimlik geçersiz ya da çağıran okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Modül göreviyle tamamlanır (module_by_task), modül (module_archived) ya da kurs (course_archived) arşivde"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Tamamladım işaretini geri al",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            },
+            "put": {
+                "description": "Çağıranın kendi tamamlamasını yazar (source manual); gövde yoktur, yinelemek ilk tarihi değiştirmez. Görevle tamamlanan modülde elle işaretlenmez (409 module_by_task). Yetki: yalnız kursun kapsamındaki kişi, yalnız kendisi için; kapsam dışındaki yönetici ve Privileged 403 not_in_scope, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "completeWorkspaceModule",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Modül kimliği",
+                        "in": "path",
+                        "name": "moduleId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.ModuleView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kursun kapsamında değil (not_in_scope), çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Modül yok, kimlik geçersiz ya da çağıran okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Modül göreviyle tamamlanır (module_by_task), modül (module_archived) ya da kurs (course_archived) arşivde"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Modülü tamamladım de",
                 "tags": [
                     "Çalışma alanı"
                 ]
@@ -57489,7 +58951,7 @@
         },
         "/workspaces/{groupId}/report": {
             "get": {
-                "description": "Ekibin ya da bir alt ekibinin (scope) toplantı ve görev raporu. members: şimdiki kişi sayısı ve etkin olanlar (son 28 günde en az bir toplantıda Var ya da Geç, ya da en az bir görev teslim etmiş; oylamada oy vermek sayılmaz, çünkü oyu ele verirdi). attendance: kapanmış, arşivde olmayan toplantıların Var, Geç, Mazeretli, Yok sayıları ve oranı (rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null), son dört hafta (recent), önceki dört hafta (previous), aradaki fark (change) ve hafta hafta seri (weeks; haftanın pazartesisi, İstanbul). tasks: yayımlanmış görevlerin (arşivdekiler de) zamanında, geç, eksik, bekleyen, muaf ve kapsam dışı atama sayıları, zamanında teslim oranı ve açık görev sayısı; items görev başına. meetings toplantı başına sayılar. people üye × toplantı tablosunun satırları: kişinin sayıları, meetings'te toplantı kimliğine göre durumu, attention'da ilgi bekleme nedenleri (absent_in_a_row: son 3 ya da daha çok toplantısında üst üste Yok; missing_tasks: son dört haftada 2 ya da daha çok eksik görev). Artık kapsamda olmayanlar former true ile sonda, ilgi listesine girmez; hesabı silinenler yalnız sayılarda. Alt ekip raporu o ekibin kişilerini bütün toplantı ve görevleriyle sayar; ayrılanları ve anonim satırları yalnız o alt ekibe özel kayıtlardan alır. Süre: season dönem kimliği; from (dahil) ve to (hariç) RFC 3339 zaman, toplantının başlangıcına ve görevin teslim tarihine göre; hiçbiri yoksa bugünün dönemi; birlikte verilirse ikisi de uygulanır. Geçersiz süzgeç 400 (invalid_query, param); ekibin alt ekibi olmayan scope 400 scope_invalid. Yetki: kapsamı yöneten Lider (alt ekip Lideri yalnız kendi alt ekibini, scope ile), Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read); üye, ekipte olmayan ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Ekibin ya da bir alt ekibinin (scope) toplantı ve görev raporu. members: şimdiki kişi sayısı ve etkin olanlar (son 28 günde en az bir toplantıda Var ya da Geç, en az bir görev teslim etmiş ya da bir modülü kendisi tamamlamış; oylamada oy vermek sayılmaz, çünkü oyu ele verirdi). attendance: kapanmış, arşivde olmayan toplantıların Var, Geç, Mazeretli, Yok sayıları ve oranı (rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null), son dört hafta (recent), önceki dört hafta (previous), aradaki fark (change) ve hafta hafta seri (weeks; haftanın pazartesisi, İstanbul). tasks: yayımlanmış görevlerin (arşivdekiler de) zamanında, geç, eksik, bekleyen, muaf ve kapsam dışı atama sayıları, zamanında teslim oranı ve açık görev sayısı; items görev başına. learning: arşivde olmayan kursların, süre sonuna (asOf) dek başlamış modüllerinden, kursun kapsamındaki şimdiki üyelerin (Liderler hariç) tamamladıkları (completed, total, rate); modules modül başına, people[].learning kişi başına; dönem ve from bunu daraltmaz. meetings toplantı başına sayılar. people üye × toplantı tablosunun satırları: kişinin sayıları, meetings'te toplantı kimliğine göre durumu, attention'da ilgi bekleme nedenleri (absent_in_a_row: son 3 ya da daha çok toplantısında üst üste Yok; missing_tasks: son dört haftada 2 ya da daha çok eksik görev). Artık kapsamda olmayanlar former true ile sonda, ilgi listesine girmez; hesabı silinenler yalnız sayılarda. Alt ekip raporu o ekibin kişilerini bütün toplantı ve görevleriyle sayar; ayrılanları ve anonim satırları yalnız o alt ekibe özel kayıtlardan alır. Süre: season dönem kimliği; from (dahil) ve to (hariç) RFC 3339 zaman, toplantının başlangıcına ve görevin teslim tarihine göre; hiçbiri yoksa bugünün dönemi; birlikte verilirse ikisi de uygulanır. Geçersiz süzgeç 400 (invalid_query, param); ekibin alt ekibi olmayan scope 400 scope_invalid. Yetki: kapsamı yöneten Lider (alt ekip Lideri yalnız kendi alt ekibini, scope ile), Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read); üye, ekipte olmayan ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "getWorkspaceReport",
                 "parameters": [
                     {
@@ -57606,6 +59068,704 @@
                     }
                 ],
                 "summary": "Ekip raporunu getir",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/resources": {
+            "get": {
+                "description": "Çağıranın okuduğu bağlantılar, dosyalar ve notlar, yenisi önce. q başlıkta, adreste, notta ve etikette arar (Türkçe harf ve büyük küçük harf ayırmadan, en çok 100 karakter); tag tek etiket, module modül kimliği, kind link, file ya da note, archived=true arşivdekiler de (yalnız onları geri getirebilene ve Privileged okuyucuya). Listede note null'dır, excerpt notun başıdır (en çok 300 karakter); tamamı GET {resourceId} ile. file: ad, tür, boyut ve tarama durumu (scan: pending, clean, rejected); fileRemoved dosyanın saklama süresi dolduğu için silindiğini söyler. addedBy ekleyen; hesabı silindiyse erased true. can.edit değiştirebilir mi. Yetki: çalışma alanını okuyan kişi; her kaynak kendi kapsamını okuyana. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "listWorkspaceResources",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aranan metin",
+                        "in": "query",
+                        "name": "q",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Etiket",
+                        "in": "query",
+                        "name": "tag",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Modül kimliği",
+                        "in": "query",
+                        "name": "module",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Tür",
+                        "in": "query",
+                        "name": "kind",
+                        "schema": {
+                            "enum": [
+                                "link",
+                                "file",
+                                "note"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Arşivdekiler de",
+                        "in": "query",
+                        "name": "archived",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/workspace.ResourceView"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sorgu değeri geçersiz (invalid_query, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kaynakları listele",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            },
+            "post": {
+                "description": "kind ve title zorunlu. kind link (url http(s), en çok 500), file (mediaId: çağıranın team_resource amaçlı, başka yere bağlanmamış kendi yüklemesi; değilse 422 file_invalid) ya da note (note Markdown, en çok 10 000). title 1–120, tags en çok 10 (her biri en çok 30 karakter), moduleId ekibin okuduğu bir modülü (geçersiz 400 module_invalid) ya da null, scope ekibin alt ekipleri (en çok 20; boş bütün ekip; geçersiz 400 scope_invalid). Dosya önce POST /v1/media?purpose=team_resource ile yüklenir. Bir ekibin en çok 500 (409 too_many_resources), yönetici olmayan bir kişinin en çok 100 kaynağı olur (409 too_many_own_resources); arşivdekiler sayılmaz. Yetki: Kapsamı yöneten Lider ve Privileged (ADMIN, YK) her zaman; memberResources ayarı açıkken (varsayılan) kapsamdaki her grubun üyesi olan kişi de. Ayar kapalıysa üyeye 403 resources_closed. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "createWorkspaceResource",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WorkspaceResourceBody",
+                                "description": "Kaynak"
+                            }
+                        }
+                    },
+                    "description": "Kaynak",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.ResourceView"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı (invalid_body), alan eksik (field_required), geçersiz (field_invalid) ya da uzun (field_too_long, max), modül (module_invalid) ya da kapsam (scope_invalid) geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üyeler kaynak ekleyemiyor (resources_closed), kapsamda değil, çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekibin 500 (too_many_resources, max) ya da kişinin 100 (too_many_own_resources, max) kaynağı var"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya çağıranın bu iş için yüklediği dosya değil (file_invalid)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kaynak ekle",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/resources/{resourceId}": {
+            "delete": {
+                "description": "Kaynağı listeden kaldırır; silmez, PATCH archived false geri getirir. Zaten arşivdeyse de 204. Yetki: kapsamını yöneten Lider, Privileged (ADMIN, YK) ve ayar açıkken, kapsamda kaldıkça, ekleyen kişi kendi kaynağını; ötekilere 403, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "archiveWorkspaceResource",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kaynak kimliği",
+                        "in": "path",
+                        "name": "resourceId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Yapıldı; gövde yok"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kaynağı değiştiremez (ayar kapalıysa resources_closed), çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kaynak yok, kimlik geçersiz ya da çağıran okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kaynağı arşivle",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            },
+            "get": {
+                "description": "Tek kaynak, notun tamamıyla (note; HTML ayıklanmaz, istemci onu Markdown olarak ayıklayıp gösterir). Yetki: kaynağın kapsamını okuyan kişi; arşivdekini yalnız geri getirebilen ve Privileged okuyucu; okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "getWorkspaceResource",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kaynak kimliği",
+                        "in": "path",
+                        "name": "resourceId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.ResourceView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kaynak yok, kimlik geçersiz ya da çağıran okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kaynağı getir",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            },
+            "patch": {
+                "description": "Gönderilen alanları yazar, gönderilmeyen kalır: title, url (bağlantıda), note (notta), tags, moduleId (null bağı kaldırır), scope, archived. kind ve mediaId değişmez (400 field_invalid). Arşivdeki kaynak yalnız archived false ile değişir (409 resource_archived). Yetki: kapsamını yöneten Lider, Privileged (ADMIN, YK) ve ayar açıkken, kapsamda kaldıkça, ekleyen kişi kendi kaynağını; ötekilere 403, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "updateWorkspaceResource",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kaynak kimliği",
+                        "in": "path",
+                        "name": "resourceId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WorkspaceResourceBody",
+                                "description": "Değişecek alanlar"
+                            }
+                        }
+                    },
+                    "description": "Değişecek alanlar",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.ResourceView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı (invalid_body), alan eksik (field_required), geçersiz (field_invalid) ya da uzun (field_too_long, max), modül (module_invalid) ya da kapsam (scope_invalid) geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kaynağı değiştiremez (ayar kapalıysa resources_closed), çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kaynak yok, kimlik geçersiz ya da çağıran okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kaynak arşivde (resource_archived) ya da ekibin 500 kaynağı var (too_many_resources, max)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kaynağı değiştir ya da arşivden çıkar",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/resources/{resourceId}/link": {
+            "post": {
+                "description": "Dosya için beş dakikalık, token'sız açılan okuma bağlantısı (url, expiresAt); her bağlantı ve her açılış erişim günlüğüne yazılır. Dosyası olmayan ya da dosyası silinmiş kaynakta 404. Tarama sürüyorsa 409 media_scanning (retryAfterSeconds, Retry-After); tarama reddettiyse dosya silinmiştir, 410 media_rejected (scanResult). Özel Media kapalıysa 422 private_media_disabled. Yetki: kaynağı okuyan kişi; başkasına 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "createWorkspaceResourceLink",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kaynak kimliği",
+                        "in": "path",
+                        "name": "resourceId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/media.ReadLink"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kaynak yok, kimlik geçersiz ya da çağıran okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya taranıyor (media_scanning; retryAfterSeconds)"
+                    },
+                    "410": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Tarama dosyayı reddetti, silindi (media_rejected; scanResult)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Media kapalı (private_media_disabled)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kaynak dosyasına okuma bağlantısı al",
                 "tags": [
                     "Çalışma alanı"
                 ]
@@ -57739,7 +59899,7 @@
                 ]
             },
             "post": {
-                "description": "Taslak görev açar (status draft); title, dueAt ve submissionType zorunlu. Alanlar: title 1–120, description HTML'siz Markdown (en çok 10 000), dueAt RFC 3339 (dakika), closeAt (dueAt'ten önce olamaz; null temizler), submissionType (file, link, text, none: Tamamladım), maxScore 1–1000 (null puan yok), leadersIncluded (yalnız Lider grubunda olanlar atama alır mı; varsayılan false), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), people (kapsamdaki adı geçen kişiler, en çok 200; kapsam dışı ya da fazlası 400 people_invalid). Dönemi teslim tarihinin düştüğü dönem, yoksa etkin dönem. Kural dışı ya da bilinmeyen alan 400. Yetki: verilen kapsamı yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); üye ve Privileged okuyucu (DK, global:read) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Taslak görev açar (status draft); title, dueAt ve submissionType zorunlu. Alanlar: title 1–120, description HTML'siz Markdown (en çok 10 000), dueAt RFC 3339 (dakika), closeAt (dueAt'ten önce olamaz; null temizler), submissionType (file, link, text, none: Tamamladım), maxScore 1–1000 (null puan yok), leadersIncluded (yalnız Lider grubunda olanlar atama alır mı; varsayılan false), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), people (kapsamdaki adı geçen kişiler, en çok 200; kapsam dışı ya da fazlası 400 people_invalid), moduleId (görevin ait olduğu kurs modülü; görevle tamamlanan modül, görev kabul edilince tamamlanır; okunmayan ya da arşivdeki modül 400 module_invalid). Dönemi teslim tarihinin düştüğü dönem, yoksa etkin dönem. Kural dışı ya da bilinmeyen alan 400. Yetki: verilen kapsamı yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); üye ve Privileged okuyucu (DK, global:read) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "createWorkspaceTask",
                 "parameters": [
                     {
@@ -57783,7 +59943,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde okunamadı, alan kuralı bozuk, zorunlu alan yok, kapsam (scope_invalid) ya da kişiler (people_invalid) geçersiz"
+                        "description": "Gövde okunamadı, alan kuralı bozuk, zorunlu alan yok, kapsam (scope_invalid), kişiler (people_invalid) ya da modül (module_invalid) geçersiz"
                     },
                     "401": {
                         "content": {
@@ -57935,7 +60095,7 @@
                 ]
             },
             "patch": {
-                "description": "Gövdede gönderilen alanları yazar; gönderilmeyen kalır. Alanlar POST'takiyle aynı: title 1–120, description HTML'siz Markdown (en çok 10 000), dueAt RFC 3339 (dakika), closeAt (dueAt'ten önce olamaz; null temizler), submissionType (file, link, text, none: Tamamladım), maxScore 1–1000 (null puan yok), leadersIncluded (yalnız Lider grubunda olanlar atama alır mı; varsayılan false), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), people (kapsamdaki adı geçen kişiler, en çok 200; kapsam dışı ya da fazlası 400 people_invalid). Taslakta her alan değişir; yayımlanmış görevde yalnız title, description, dueAt ve closeAt (öteki alanlar 409 task_not_editable); arşivlenmiş görev değişmez (409 task_not_editable). Teslim tarihi değişince dönem yeniden belirlenir. Yetki: görevin kapsamını (ve yeni kapsamı) yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Gövdede gönderilen alanları yazar; gönderilmeyen kalır. Alanlar POST'takiyle aynı: title 1–120, description HTML'siz Markdown (en çok 10 000), dueAt RFC 3339 (dakika), closeAt (dueAt'ten önce olamaz; null temizler), submissionType (file, link, text, none: Tamamladım), maxScore 1–1000 (null puan yok), leadersIncluded (yalnız Lider grubunda olanlar atama alır mı; varsayılan false), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), people (kapsamdaki adı geçen kişiler, en çok 200; kapsam dışı ya da fazlası 400 people_invalid), moduleId (görevin ait olduğu kurs modülü; görevle tamamlanan modül, görev kabul edilince tamamlanır; okunmayan ya da arşivdeki modül 400 module_invalid). Taslakta her alan değişir; yayımlanmış görevde yalnız title, description, dueAt, closeAt ve moduleId (değişince görevin verdiği modül tamamlamaları da yeni modüle göre düzelir) (öteki alanlar 409 task_not_editable); arşivlenmiş görev değişmez (409 task_not_editable). Teslim tarihi değişince dönem yeniden belirlenir. Yetki: görevin kapsamını (ve yeni kapsamı) yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "updateWorkspaceTask",
                 "parameters": [
                     {
@@ -57989,7 +60149,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde okunamadı, alan kuralı bozuk, kapsam (scope_invalid) ya da kişiler (people_invalid) geçersiz"
+                        "description": "Gövde okunamadı, alan kuralı bozuk, kapsam (scope_invalid), kişiler (people_invalid) ya da modül (module_invalid) geçersiz"
                     },
                     "401": {
                         "content": {
