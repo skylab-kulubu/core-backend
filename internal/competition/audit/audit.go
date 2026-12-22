@@ -25,6 +25,9 @@ const (
 	Status   Kind = "status"
 	Archived Kind = "archived"
 	Restored Kind = "restored"
+	// EntrantStatus is an Entrant's withdrawal, disqualification or
+	// reinstatement.
+	EntrantStatus Kind = "entrant_status"
 	// CopiedFrom is the first row of a copy, in place of Created.
 	CopiedFrom Kind = "copied_from"
 )
@@ -42,8 +45,10 @@ type Data struct {
 	// Fields are the names of the fields an edit changed, never their
 	// values (updated).
 	Fields []string `json:"fields,omitempty" example:"name"`
-	// From and To are the status before and after, Reason the
-	// cancellation's (status).
+	// EntrantID is whose status changed (entrant_status).
+	EntrantID *uuid.UUID `json:"entrantId,omitempty"`
+	// From and To are the status before and after (status,
+	// entrant_status), Reason the cancellation's or the Entrant change's.
 	From   string `json:"from,omitempty" example:"open"`
 	To     string `json:"to,omitempty" example:"cancelled"`
 	Reason string `json:"reason,omitempty"`

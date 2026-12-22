@@ -93,6 +93,37 @@ Adding Entrants no longer depends on the Event being active. A wrong status is
 `409` with `code: competition_status`. An archived Event hides its
 Competitions (`404`).
 
+**A write and a cancellation at once:** adding Entrants, changing an
+Entrant's status, writing, revoking or restoring a score and writing or
+revoking an adjustment read the Competition's status again in their own transaction, holding its row. Once a
+cancellation (its own or the Event's) is in, no row lands after it: the write
+that waited is `409 competition_status`.
+
+## Entrants
+
+An Entrant is never deleted. An organizer takes it out and brings it back,
+each time with a reason (1–1000 characters):
+
+| Route | From | To |
+|---|---|---|
+| `withdraw` | `active` | `withdrawn` |
+| `disqualify` | `active`, `withdrawn` | `disqualified` |
+| `reinstate` | `withdrawn`, `disqualified` | `active` |
+
+- Any other change is `409 entrant_status`. A cancelled Competition takes
+  none (`409 competition_status`); a closed one does.
+- One that is out is not on the leaderboard nor in the person's own list, and
+  takes no score or adjustment (`400 unknown_entrant`). Its ledger rows stay as they are:
+  reinstated, it is back with its scores.
+- Its Ticket stays the Entrant's (adding it again is `409 ticket_taken`:
+  reinstate instead), but it may be cancelled
+  ([ticket-cancellation.md](ticket-cancellation.md)). Then the Entrant does
+  not come back: `409 entrant_ticket_inactive`.
+- Nobody changes the status of an Entrant they are in (`403 own_entrant`).
+- `GET …/entrants` answers the last change: `statusReason`,
+  `statusChangedAt`, `statusChangedBy`, `statusBasis`. Every change is in the
+  **History**.
+
 ## Routes
 
 | Route | Body | Answer |
@@ -109,8 +140,10 @@ Competitions (`404`).
 | `GET /v1/competitions/{id}/entrants` | | `200` |
 | `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. A bad `checkedIn` is `400` |
 | `POST /v1/competitions/{id}/entrants` | `{ticketIds: [..]}` (1–500) | `201` the new Entrants; all or none: a Ticket already in the Competition is `409 ticket_taken`, a Ticket of another Event `400` |
+| `POST /v1/competitions/{id}/entrants/{entrantId}/withdraw`, `/disqualify`, `/reinstate` | `{reason}` | `200` the Entrant; not from its status: `409 entrant_status`. See **Entrants** below |
 | `POST /v1/competitions/{id}/scores` | `{entrantId, points, replacesId?, reason?, stageId?}` | `201` the new Entry. See **Writing a score** below |
 | `POST /v1/competitions/{id}/entries/{entryId}/revoke` | `{reason}` | `200`; already revoked: `409` |
+| `POST /v1/competitions/{id}/entries/{entryId}/restore` | `{reason, replacesId?}` | `201` the new Entry; the row is not revoked: `409`. See **Bringing a score back** below |
 | `GET /v1/competitions/{id}/entries` | | `200` every row, revoked ones included, oldest first: why a score changed |
 | `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first |
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?}` | `201` the new adjustment. See **Penalties, bonuses and ties** below |
@@ -156,12 +189,29 @@ overwrite each other unseen.
 Two first writes at once: one lands, the other gets `409 score_changed`. The
 panel shows `current` and lets the organizer decide. Revoking a correction
 does not bring the earlier score back: the Entrant has no score until one is
-written again (with its reason).
+written again, or restored.
 
 Other `400` codes of a score write: `invalid_points`, `missing_field`
 (`entrantId` or `points`), `invalid_body` (not JSON, a bad UUID),
 `unknown_entrant` (not an active Entrant of this Competition),
 `unknown_stage`.
+
+### Bringing a score back
+
+`POST …/entries/{entryId}/restore` writes a revoked row's score again, as a
+new row: `restoresId` names the revoked row, `restoreReason` says why. The
+revoked row stays revoked. It is a score write, with its rules for
+`replacesId` and one difference: a live score is never replaced unseen.
+
+| Live score now | Body | Answer |
+|---|---|---|
+| none | `reason` | `201` |
+| some | `reason`, no `replacesId` | `409 score_changed` with `current` |
+| some | `reason`, `replacesId` = its id | `201`; the live row is revoked with the same reason |
+
+A row that is not revoked is `409 competition_conflict`, one of the caller's
+own Entrant `403 own_entrant`, one of an Entrant that is out
+`400 unknown_entrant`.
 
 ### History
 
@@ -179,6 +229,7 @@ read. Scores are not in it: `GET …/entries` is their record.
 | `updated` | `PATCH` changed something | `fields`: the names of the changed fields, never their values |
 | `status` | the status changed | `from`, `to`; `reason` of a cancellation; `withEvent: true` when the Event's cancellation, or its undoing, changed it |
 | `archived`, `restored` | | `{}` |
+| `entrant_status` | an Entrant was withdrawn, disqualified or reinstated | `entrantId`, `from`, `to`, `reason` |
 
 - `actorName` is the person's name now, `Silinmiş kullanıcı` (without
   `actorId`) once their account is being deleted or erased. `basis` is as in
@@ -189,8 +240,8 @@ read. Scores are not in it: `GET …/entries` is their record.
   same values, archiving twice) leaves no row.
 - The record starts with the release that added it; earlier changes are not
   in it.
-- The database takes the kinds an Entrant's withdrawal, publication, staff
-  and Series will write (`entrant_status`, `published`, `staff_granted`, `staff_revoked`, `series_attached`,
+- The database takes the kinds publication, staff and Series will write
+  (`published`, `staff_granted`, `staff_revoked`, `series_attached`,
   `series_detached`, `name_hidden`) already. Code that changes a Competition
   calls `audit.Record` (`internal/competition/audit`) in its transaction. A
   client shows a kind it does not know without its detail.
@@ -270,3 +321,10 @@ Migration `20261223110000_competition_adjustment_writes` adds the same two
 columns to `competition_adjustments`, and `ahead_of`, whom a tiebreak decides
 over. Nothing wrote the table before. The down migration refuses while an
 adjustment exists.
+
+Migration `20261223120000_competition_entrant_status` adds
+`status_changed_by`, `status_changed_at` and `status_basis` to
+`competition_entrants`, and `restores_id` and `restore_reason` to
+`competition_submissions`; all `NULL` on older rows. Its constraints come
+`NOT VALID`; `20261223121000_competition_entrant_status_validate` validates
+them. The down migration refuses while one of the columns holds something.

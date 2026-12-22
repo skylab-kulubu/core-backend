@@ -1329,6 +1329,9 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/competitions/:id/history", comps.History)
 		app.Get("/v1/competitions/:id/entrants", comps.Entrants)
 		app.Post("/v1/competitions/:id/entrants", body256K, comps.AddEntrants)
+		app.Post("/v1/competitions/:id/entrants/:entrantId/withdraw", body16K, comps.WithdrawEntrant)
+		app.Post("/v1/competitions/:id/entrants/:entrantId/disqualify", body16K, comps.DisqualifyEntrant)
+		app.Post("/v1/competitions/:id/entrants/:entrantId/reinstate", body16K, comps.ReinstateEntrant)
 		app.Get("/v1/competitions/:id/entrant-candidates", comps.EntrantCandidates)
 		app.Post("/v1/competitions/:id/scores", body16K, comps.SetScore)
 		app.Get("/v1/competitions/:id/entries", comps.Entries)
@@ -1336,6 +1339,7 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/competitions/:id/adjustments", comps.Adjustments)
 		app.Post("/v1/competitions/:id/adjustments", body16K, comps.Adjust)
 		app.Post("/v1/competitions/:id/adjustments/:adjustmentId/revoke", body16K, comps.RevokeAdjustment)
+		app.Post("/v1/competitions/:id/entries/:entryId/restore", body16K, comps.RestoreEntry)
 		app.Get("/v1/competitions/:id/leaderboard", comps.Leaderboard)
 	}
 
