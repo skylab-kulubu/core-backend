@@ -341,7 +341,8 @@ site when targeted and it has News pages, else the main site when
 targeted, else none. The roots are production's; `NEWS_SURFACE_ROOTS`
 (`key=https://root,…`) moves those with pages for another environment (the
 sandbox's sites); a key that is no surface with pages, or a root that is
-not an https root, stops startup.
+not an https root, stops startup. A surface may also have a
+`revalidateUrl`, under its root ([Site revalidation](#site-revalidation)).
 
 ## Capabilities
 
@@ -597,6 +598,86 @@ narrowed to the publisher (`azp = core-news-publisher`) comes
 before the publisher is turned on, so that no one else writes what core
 publishes; drift is the alarm if it ever happens.
 
+## Site revalidation
+
+A site that caches its News pages (Next.js' static pages) learns of a change
+from core instead of waiting for its cache time. Once inscribed has the
+News's new state (written, restored or taken off; not when nothing changed),
+core sends one signed `POST` to each of its surfaces' sites:
+
+```http
+POST /api/revalidate HTTP/1.1
+Content-Type: application/json
+webhook-id: 0b8f…
+webhook-timestamp: 1798000000
+webhook-signature: v1,<base64>
+
+{"surface":"ana-site","slug":"yapay-zeka-atolyesi","kind":"haber","event":"published","path":"/haberler/yapay-zeka-atolyesi"}
+```
+
+`event` is `published` (new or changed; the News is on the surface now) or
+`removed` (unpublished, expired, archived, or narrowed off this surface).
+Both mean the same to the site: read it again. The body carries no content;
+the site reads inscribed as before. A surface the News once was on is told
+of its later changes too. `path` is the register's; a site also drops its
+list pages.
+
+**Turning it on for a site**, in this order:
+
+1. The site serves the address and checks the signature (below).
+2. Its surface in `config/news-surfaces.json` gets
+   `"revalidateUrl": "https://yildizskylab.com/api/revalidate"`: an address
+   under the surface's `url`, no query. `NEWS_SURFACE_ROOTS` moves it with
+   the root, so a sandbox tells the sandbox's site.
+3. The same secret at both ends: core's `NEWS_REVALIDATE_SECRET_<KEY>`
+   (`NEWS_REVALIDATE_SECRET_ANA_SITE`), `whsec_` and 24 to 64 random bytes in
+   base64, an OpenBao reference; one per site, so one site cannot sign for
+   another. Startup says which surface has an address and no secret (it is
+   not told); a malformed secret stops startup, naming the variable only. The
+   secret is in no log and no answer.
+
+No surface has a `revalidateUrl` yet: nothing is sent.
+
+**The signature** is [Standard Webhooks](https://www.standardwebhooks.com/)':
+`v1,` and the base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`
+with the secret's bytes. Its libraries check it, and refuse a timestamp more
+than five minutes off. In a Next.js route handler
+(`app/api/revalidate/route.ts`):
+
+```ts
+import { revalidatePath } from "next/cache";
+import { Webhook } from "standardwebhooks";
+
+export async function POST(request: Request) {
+  const body = await request.text(); // the raw body: it is what was signed
+  try {
+    new Webhook(process.env.NEWS_REVALIDATE_SECRET!).verify(body, Object.fromEntries(request.headers));
+  } catch {
+    return new Response(null, { status: 401 });
+  }
+  const { kind, path } = JSON.parse(body);
+  revalidatePath(path);
+  revalidatePath(kind === "haber" ? "/haberler" : "/duyurular");
+  revalidatePath("/");
+  return new Response(null, { status: 204 });
+}
+```
+
+**Delivery.** The messages wait in `news_revalidations` (migration
+`20261223142000`), written in the transaction that records inscribed's
+answer; a worker of its own sends them every 10 seconds, so a site that does
+not answer never delays a publication. One message per News and surface
+waits: a later change replaces it. The site has 5 seconds; anything but a
+`2xx` (a redirect too, not followed) is tried again after a minute and after
+two more, with the same `webhook-id`; after the third core gives up, with a
+log line and `skylab_outbox_given_up_total{outbox="news_revalidations",reason="expired"}`,
+and the page refreshes with the site's own cache time. A site that fails
+does not hold up the others. `skylab_news_revalidations_total{outcome}`
+counts `sent`, `retried` and `given_up`.
+
+A message may arrive twice, or late: the site only drops its cache, so
+neither does harm.
+
 ## Consistency
 
 `POST /v1/news/consistency-check` (`{reapply?}`; `news:manage`) and every
@@ -691,7 +772,8 @@ an hour) and given up after a day (`failed`).
   `news_media_removals.removed_by`/`reason` to `NULL` ("Silinmiş
   kullanıcı"), deletes the person's never-submitted drafts and their
   `news_notices`, and leaves inscribed alone (no person there).
-  `news_publications` and `news_consistency_checks` hold no person. A
+  `news_publications`, `news_revalidations` and `news_consistency_checks`
+  hold no person. A
   restrictive version names the one it narrowed
   (`restricted_from_version_id`, no `ON DELETE`): a sweep deletes the
   narrowing with it or first. Done notices are deleted after 30 days by

@@ -128,6 +128,8 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 				[]any{id(), id(), ago(3 * time.Hour), now.Add(time.Hour)}},
 			{`INSERT INTO news_notices (id, kind, news_id, audience, created_at, due_at, done_at, outcome) VALUES ($1, 'reminder', $2, 'approvers', $3, $3, $4, 'failed')`,
 				[]any{id(), id(), ago(30 * time.Hour), ago(6 * time.Hour)}},
+			{`INSERT INTO news_revalidations (id, news_id, surface, slug, kind, event, created_at, next_attempt_at, attempts) VALUES ($1, $2, 'ana-site', 'a', 'haber', 'published', $3, $4, 2)`,
+				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Minute)}},
 			{`INSERT INTO media_cdn_purges (url, queued_at, next_attempt_at, attempts) VALUES ('https://cdn.example/a.webp', $1, $2, 5)`,
 				[]any{ago(2 * time.Hour), now.Add(time.Hour)}},
 			// A mail waiting since it was written (retried); one sent.
@@ -194,6 +196,7 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 		CoOrganizerNotifications: {1, 2*time.Hour - 2*time.Minute},
 		NewsPublications:         {2, 2 * time.Hour},
 		NewsNotices:              {2, 2 * time.Hour},
+		NewsRevalidations:        {1, 2 * time.Hour},
 		MediaCDNPurges:           {1, 2 * time.Hour},
 		MailOutbox:               {5, 2 * time.Hour},
 		UserWelcomes:             {1, 2 * time.Hour},

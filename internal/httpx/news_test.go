@@ -88,6 +88,8 @@ type newsEnv struct {
 	scans      *media.ScanWorker
 	// inscribed is the publisher's: nil, no publisher.
 	inscribed news.Inscribed
+	// hooks are the sites the next service made tells about a change.
+	hooks map[string]news.RevalidateHook
 	// logf takes the lines of the next service made (nil: t.Logf).
 	logf func(string, ...any)
 	// pub is the core whose publisher passes the tests run (publish).

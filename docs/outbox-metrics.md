@@ -62,6 +62,7 @@ first due time uses the column named.
 | `co_organizer_notifications` | every row | `created_at` + the 2-minute delay | `expired` (7 days), `refused` |
 | `news_publications` | `state = 'pending'` | `first_failed_at`, or `next_attempt_at` while it has not failed (a job may be written for later) | `refused` (the job stopped) |
 | `news_notices` | `done_at IS NULL` | `due_at` | `expired` (a day) |
+| `news_revalidations` | every row | `created_at` | `expired` (3 attempts; the site's own cache time refreshes the page) |
 | `media_cdn_purges` | every row | `queued_at` | `expired` (48 h), `refused` |
 | `mail_outbox` ([mail-outbox.md](mail-outbox.md)) | `done_at IS NULL` | `created_at`; a notice written for later (`problem_reported`, `task_assigned`, `task_reviewed`): its first try, before it `next_attempt_at` | `expired` (24 h retry window or the 48 h key limit), `refused` |
 | `users` (the Welcome mail, [user-sync.md](user-sync.md)) | `welcome_tried_at IS NOT NULL AND welcome_sent_at IS NULL`: a try that may have reached SkyNotify, not answered for good yet | `welcome_tried_at` | `expired` (48 h from that try, every pass, whatever became of the person), `refused` |
