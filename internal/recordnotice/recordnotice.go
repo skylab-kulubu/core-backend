@@ -122,9 +122,9 @@ func (n *Notices) appRoleChanged(ctx context.Context, ref uuid.UUID, key string)
 		return err
 	}
 	app, _ := authz.AppOf(n.apps, client)
-	label := app.RoleLabels[role]
+	label := app.RoleLabel(role)
 	if label == "" {
-		// The catalogue has dropped the app or the role since.
+		// No label, or the catalogue has dropped the app or the role since.
 		return mailoutbox.ErrNothingToSend
 	}
 	action := "removed"

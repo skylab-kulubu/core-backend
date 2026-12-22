@@ -35,11 +35,12 @@ command `guest-account-link -apply` queues nothing.
 
 `AppName`, `RoleName`, `Action` (`added` or `removed`), `EffectiveAt`
 (`22.12.2026`, Istanbul) and `ActorName` (empty when the account that made the
-change is not active) always go. Only the last change of a role is told: one
-given and taken back within the two minutes is told as taken back.
+change is not active) always go. A role given and taken back within the two
+minutes, or taken and given back, is told as neither.
 
 `RoleName` is the role's label in `config/app-assignments.json` (`roleLabels`),
-never its code. A role added to the catalogue without a label stops startup.
+never its code. A test refuses a role without a label; should one get through,
+core says so at startup and that role's changes are not told.
 
 A role given to a Group is not told here: its members are told of their
 membership, and ADMIN of the Group's roles
@@ -59,6 +60,11 @@ certificate.
 
 1. SkyNotify has the types of the table above: skynotify-frontend's seed writes
    them. Without its type a notice is tried for 24 hours, then given up.
-2. `RECORD_NOTIFICATION=on`.
+2. The inbox opens an item without a link (account-center #207):
+   `core.guest-items-linked` has none.
+3. `RECORD_NOTIFICATION=on`.
 
 To take it back: `RECORD_NOTIFICATION=off`. What still waits is settled unsent.
+To go back to a core without these notices, turn it off first and wait until
+`mail_outbox` holds no waiting row of their kinds: an older core sends none of
+them, and the migration's down refuses while one waits.

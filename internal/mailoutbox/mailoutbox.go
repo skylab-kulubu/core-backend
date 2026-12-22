@@ -202,6 +202,19 @@ func ReplaceAfter(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID, wait
 	return err
 }
 
+// Cancel settles the waiting row of kind for ref as skipped, code superseded,
+// and answers whether there was one. A row tried before may have been sent
+// and is left as it is.
+func Cancel(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE mail_outbox SET done_at = now(), outcome = 'skipped', error_code = 'superseded'
+		WHERE kind = $1 AND ref_id = $2 AND done_at IS NULL AND attempts = 0`, string(kind), ref)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // EnqueueAfter is Enqueue for each of refs in one statement, due wait from
 // the database's now. It answers how many rows it wrote.
 func EnqueueAfter(ctx context.Context, tx Execer, kind Kind, refs []uuid.UUID, wait time.Duration) (int64, error) {

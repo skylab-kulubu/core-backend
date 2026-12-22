@@ -51,7 +51,8 @@ type App struct {
 	// first (SkyNotify's "send for approval" pair); a part of Roles.
 	SuggestedRoles []string `json:"suggestedRoles"`
 	// RoleLabels names each of Roles in a notice to a person: the
-	// catalogue's roleLabels.
+	// catalogue's roleLabels. A role without one (UnlabelledRoles) has no
+	// notice.
 	RoleLabels map[string]string `json:"-"`
 }
 
@@ -62,8 +63,8 @@ type appCatalogue struct {
 
 // LoadApps reads the app catalogue carried in the binary
 // (config/app-assignments.json) and checks it: every client once, a name,
-// at least one role, every role an app role of its client, named once and
-// with a label, the suggested roles among them. A catalogue that breaks a rule stops
+// at least one role, every role an app role of its client and named once,
+// the suggested roles among them. A catalogue that breaks a rule stops
 // startup.
 func LoadApps() ([]App, error) {
 	return ParseApps(config.AppAssignments)
@@ -99,9 +100,6 @@ func ParseApps(raw []byte) ([]App, error) {
 			if ClassifyRole(app.Client, role) != RoleClassApp {
 				return nil, fmt.Errorf("app catalogue: %s %q is no app role (internal/authz/role_classes.go)", app.Client, role)
 			}
-			if label := c.RoleLabels[role]; strings.TrimSpace(label) == "" || strings.Contains(label, ":") {
-				return nil, fmt.Errorf("app catalogue: %s %q has no label (roleLabels)", app.Client, role)
-			}
 			roles[role] = true
 		}
 		c.Apps[i].RoleLabels = c.RoleLabels
@@ -115,6 +113,28 @@ func ParseApps(raw []byte) ([]App, error) {
 		}
 	}
 	return c.Apps, nil
+}
+
+// UnlabelledRoles are the roles of apps without a label, or with a code for
+// one, as "client role".
+func UnlabelledRoles(apps []App) []string {
+	var out []string
+	for _, app := range apps {
+		for _, role := range app.Roles {
+			if app.RoleLabel(role) == "" {
+				out = append(out, app.Client+" "+role)
+			}
+		}
+	}
+	return out
+}
+
+// RoleLabel is role's label, "" without one: a code is none.
+func (a App) RoleLabel(role string) string {
+	if label := strings.TrimSpace(a.RoleLabels[role]); !strings.Contains(label, ":") {
+		return label
+	}
+	return ""
 }
 
 // AppOf is the app of apps whose client is client.
