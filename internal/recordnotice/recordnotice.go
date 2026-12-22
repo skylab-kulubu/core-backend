@@ -189,7 +189,8 @@ func (n *Notices) tell(ctx context.Context, typ, key string, owner *uuid.UUID, g
 }
 
 // competitionEntry tells the person of competitor ref of their entry in a
-// published Event while it still stands as typ says: withdrawn or not.
+// published Event while it still stands as typ says: withdrawn or not. An Event
+// that has ended is told to nobody: an entry then is made for its result.
 func (n *Notices) competitionEntry(typ string, withdrawn bool) deliver {
 	return func(ctx context.Context, ref uuid.UUID, key string) error {
 		var person, eventID uuid.UUID
@@ -207,7 +208,7 @@ func (n *Notices) competitionEntry(typ string, withdrawn bool) deliver {
 			return err
 		}
 		ev, err := n.events.Get(ctx, eventID)
-		if errors.Is(err, event.ErrNotFound) {
+		if errors.Is(err, event.ErrNotFound) || err == nil && ev.EndedAt(time.Now()) {
 			return mailoutbox.ErrNothingToSend
 		}
 		if err != nil {

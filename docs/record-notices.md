@@ -60,8 +60,9 @@ certificate.
 ## Competition entries
 
 `EventId`, `EventName`, `EventDate` (`22.12.2026 18:00`, Istanbul, or empty),
-`Venue`, `OwnerTeam`, `Theme` and `EventBannerUrl` always go. Only a published
-Event's entries are told. An entry made and removed within the two minutes, or
+`Venue`, `OwnerTeam`, `Theme` and `EventBannerUrl` always go. Only the
+entries of a published Event that has not ended are told; one made afterwards,
+to enter a result, is not. An entry made and removed within the two minutes, or
 removed and brought back, tells nothing.
 
 An entry given to another person, or moved to another Event, is a new entry for

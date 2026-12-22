@@ -18,7 +18,7 @@ func TestCompetitionEntries(t *testing.T) {
 	svc := competitor.NewService(store, event.NewPostgresStore(o.pool), authz.NewAuthorizer(authz.DefaultPolicy()))
 	lead := authz.Principal{ID: leader.String(), Groups: []string{"/UYELER/ARGE/WEBLAB/LIDERLER"}}
 	first, second := uuid.New(), uuid.New()
-	o.exec(`INSERT INTO events (id, name, location, owner_team, start_date) VALUES ($1, 'GECEKODU 2027', 'Davutpaşa', 'WEBLAB', '2027-04-12 07:00:00+00')`, first)
+	o.exec(`INSERT INTO events (id, name, location, owner_team, start_date) VALUES ($1, 'GECEKODU', 'Davutpaşa', 'WEBLAB', '2099-04-12 07:00:00+00')`, first)
 	o.exec(`INSERT INTO events (id, name, location, owner_team) VALUES ($1, 'ARGE Günü', '', 'WEBLAB')`, second)
 
 	enter := func(by authz.Principal, who, eventID uuid.UUID) uuid.UUID {
@@ -48,7 +48,7 @@ func TestCompetitionEntries(t *testing.T) {
 		}
 	}
 	told := func(typ string, who, eventID uuid.UUID) notice {
-		vars := map[string]any{"EventId": eventID.String(), "EventName": "GECEKODU 2027", "EventDate": "12.04.2027 10:00", "Venue": "Davutpaşa", "OwnerTeam": "WEBLAB", "Theme": "", "EventBannerUrl": ""}
+		vars := map[string]any{"EventId": eventID.String(), "EventName": "GECEKODU", "EventDate": "12.04.2099 10:00", "Venue": "Davutpaşa", "OwnerTeam": "WEBLAB", "Theme": "", "EventBannerUrl": ""}
 		if eventID == second {
 			vars["EventName"], vars["EventDate"], vars["Venue"] = "ARGE Günü", "", ""
 		}
@@ -95,6 +95,13 @@ func TestCompetitionEntries(t *testing.T) {
 	remove(lead, own)
 	o.exec(`UPDATE events SET status = 'cancelled' WHERE id = $1`, first)
 	o.told("cancelled meanwhile")
+
+	over := uuid.New()
+	o.exec(`INSERT INTO events (id, name, location, owner_team, start_date) VALUES ($1, 'Geçen yıl', '', 'WEBLAB', now() - interval '1 year')`, over)
+	past := enter(lead, ada, over)
+	o.told("entered for a result")
+	remove(lead, past)
+	o.told("removed from an Event that has ended")
 
 	enter(lead, ada, second)
 	if _, err := user.NewPostgresStore(o.pool).RequestDeletion(t.Context(), ada, nil); err != nil {
