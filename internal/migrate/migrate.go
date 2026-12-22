@@ -3003,6 +3003,17 @@ $guard$)
 				OR (conrelid = to_regclass('public.competition_submissions')
 					AND conname IN ('competition_submissions_restores_id_fkey', 'competition_submissions_restore_has_reason')))
 		  ) = 3`,
+	// One adjustment per author and Idempotency-Key of a Competition.
+	20261223140000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_adjustments') AND convalidated
+			  AND conname = 'competition_adjustments_request_hash_check')
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competition_adjustments_request_key') AND indisunique AND indisvalid
+			  AND pg_get_indexdef(indexrelid) LIKE '%(competition_id, recorded_by, request_hash) WHERE (request_hash IS NOT NULL)')`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

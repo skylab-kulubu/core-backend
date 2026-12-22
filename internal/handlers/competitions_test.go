@@ -80,6 +80,17 @@ type competitionAnswer struct {
 
 func competitionCall(t *testing.T, app *fiber.App, method, path, body string) competitionAnswer {
 	t.Helper()
+	return competitionSend(t, app, method, path, body, "")
+}
+
+// competitionCallWithKey is a POST with an Idempotency-Key.
+func competitionCallWithKey(t *testing.T, app *fiber.App, path, body, key string) competitionAnswer {
+	t.Helper()
+	return competitionSend(t, app, fiber.MethodPost, path, body, key)
+}
+
+func competitionSend(t *testing.T, app *fiber.App, method, path, body, key string) competitionAnswer {
+	t.Helper()
 	var reader io.Reader
 	if body != "" {
 		reader = strings.NewReader(body)
@@ -87,6 +98,9 @@ func competitionCall(t *testing.T, app *fiber.App, method, path, body string) co
 	req := httptest.NewRequest(method, path, reader)
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if key != "" {
+		req.Header.Set("Idempotency-Key", key)
 	}
 	resp, err := app.Test(req)
 	if err != nil {
@@ -131,6 +145,21 @@ func TestCompetitionInvalidReasons(t *testing.T) {
 			got.body["reason"] != tc.reason || !strings.Contains(detail, tc.hint) || strings.Contains(got.raw, "private-value") {
 			t.Fatalf("%s: %d %s", tc.reason, got.status, got.raw)
 		}
+	}
+}
+
+// A changed tie answers with who is tied now.
+func TestCompetitionTieChangedAnswer(t *testing.T) {
+	t.Parallel()
+	id := uuid.New()
+	app := fiber.New()
+	app.Get("/", func(c fiber.Ctx) error {
+		return competitionError(c, fmt.Errorf("private-value: %w", &competition.TieChangedError{AheadOf: []uuid.UUID{id}}))
+	})
+	got := competitionCall(t, app, fiber.MethodGet, "/", "")
+	list, _ := got.body["aheadOf"].([]any)
+	if got.status != fiber.StatusConflict || got.body["code"] != "tie_changed" || len(list) != 1 || list[0] != id.String() || strings.Contains(got.raw, "private-value") {
+		t.Fatalf("%d %s", got.status, got.raw)
 	}
 }
 
@@ -263,7 +292,7 @@ func TestCompetitionHTTPFlow(t *testing.T) {
 	if board.status != fiber.StatusOK || len(rows) != 1 {
 		t.Fatalf("leaderboard %d %s", board.status, board.raw)
 	}
-	if row := rows[0].(map[string]any); row["rank"] != 1.0 || row["score"] != 50.0 || row["displayName"] != "Ada Lovelace" || row["entryId"] == nil {
+	if row := rows[0].(map[string]any); row["rank"] != 1.0 || row["score"] != 50.0 || row["rawScore"] != 50.0 || row["displayName"] != "Ada Lovelace" || row["entryId"] == nil {
 		t.Fatalf("row %v", row)
 	}
 	// A row without adjustments does not have the field: older clients see
@@ -275,27 +304,42 @@ func TestCompetitionHTTPFlow(t *testing.T) {
 		status       int
 		code, reason string
 	}{
-		`{"entrantId":"` + entrantID + `","kind":"tiebreak","reason":"Ani ölüm"}`:         {fiber.StatusConflict, "not_tied", ""},
-		`{"entrantId":"` + entrantID + `","kind":"hint","points":1,"reason":"x"}`:         {fiber.StatusBadRequest, "competition_invalid", "adjustment_kind_invalid"},
-		`{"entrantId":"` + entrantID + `","kind":"bonus","points":-1,"reason":"x"}`:       {fiber.StatusBadRequest, "competition_invalid", "adjustment_points_invalid"},
-		`{"entrantId":"` + entrantID + `","kind":"tiebreak","points":1,"reason":"x"}`:     {fiber.StatusBadRequest, "competition_invalid", "tiebreak_points"},
-		`{"entrantId":"` + entrantID + `","kind":"penalty","points":"1","reason":"x"}`:    {fiber.StatusBadRequest, "invalid_points", ""},
-		`{"entrantId":"` + entrantID + `","kind":"penalty","points":1}`:                   {fiber.StatusBadRequest, "reason_required", ""},
-		`{"kind":"penalty","points":1,"reason":"x"}`:                                      {fiber.StatusBadRequest, "missing_field", ""},
-		`{"entrantId":"` + uuid.NewString() + `","kind":"bonus","points":1,"reason":"x"}`: {fiber.StatusBadRequest, "unknown_entrant", ""},
+		`{"entrantId":"` + entrantID + `","kind":"tiebreak","reason":"Ani ölüm"}`:               {fiber.StatusConflict, "not_tied", ""},
+		`{"entrantId":"` + entrantID + `","kind":"hint","points":1,"reason":"x"}`:               {fiber.StatusBadRequest, "competition_invalid", "adjustment_kind_invalid"},
+		`{"entrantId":"` + entrantID + `","kind":"bonus","points":-1,"reason":"x"}`:             {fiber.StatusBadRequest, "competition_invalid", "adjustment_points_invalid"},
+		`{"entrantId":"` + entrantID + `","kind":"tiebreak","points":1,"reason":"x"}`:           {fiber.StatusBadRequest, "competition_invalid", "tiebreak_points"},
+		`{"entrantId":"` + entrantID + `","kind":"penalty","points":"1","reason":"x"}`:          {fiber.StatusBadRequest, "invalid_points", ""},
+		`{"entrantId":"` + entrantID + `","kind":"penalty","points":1}`:                         {fiber.StatusBadRequest, "reason_required", ""},
+		`{"entrantId":"` + entrantID + `","kind":"bonus","points":1,"reason":"x","aheadOf":[]}`: {fiber.StatusBadRequest, "competition_invalid", "ahead_of_not_tiebreak"},
+		`{"kind":"penalty","points":1,"reason":"x"}`:                                            {fiber.StatusBadRequest, "missing_field", ""},
+		`{"entrantId":"` + uuid.NewString() + `","kind":"bonus","points":1,"reason":"x"}`:       {fiber.StatusBadRequest, "unknown_entrant", ""},
 	} {
 		got := competitionCall(t, app, fiber.MethodPost, base+"/adjustments", body)
 		if reason, _ := got.body["reason"].(string); got.status != want.status || got.body["code"] != want.code || reason != want.reason {
 			t.Errorf("adjust %s: %d %s", body, got.status, got.raw)
 		}
 	}
-	penalty := competitionCall(t, app, fiber.MethodPost, base+"/adjustments", `{"entrantId":"`+entrantID+`","kind":"penalty","points":7.5,"reason":"Geç teslim"}`)
+	const key = "3f0e8e0a-0f3c-4a52-9a0e-2f8f6a7f4f11"
+	fine := `{"entrantId":"` + entrantID + `","kind":"penalty","points":7.5,"reason":"Geç teslim"}`
+	penalty := competitionCallWithKey(t, app, base+"/adjustments", fine, key)
 	if penalty.status != fiber.StatusCreated || penalty.body["points"] != 7.5 || penalty.body["kind"] != "penalty" {
 		t.Fatalf("penalty %d %s", penalty.status, penalty.raw)
 	}
 	board = competitionCall(t, app, fiber.MethodGet, base+"/leaderboard", "")
-	if row := board.body["rows"].([]any)[0].(map[string]any); row["score"] != 42.5 || row["adjustments"] != -7.5 {
+	if row := board.body["rows"].([]any)[0].(map[string]any); row["score"] != 42.5 || row["rawScore"] != 50.0 || row["adjustments"] != -7.5 {
 		t.Errorf("row after the penalty %v", row)
+	}
+	if got := competitionCallWithKey(t, app, base+"/adjustments", fine, " "+key+" "); got.status != fiber.StatusCreated || got.body["id"] != penalty.body["id"] {
+		t.Errorf("the same request again %d %s", got.status, got.raw)
+	}
+	if got := competitionCallWithKey(t, app, base+"/adjustments", strings.Replace(fine, "7.5", "8", 1), key); got.status != fiber.StatusConflict || got.body["code"] != "idempotency_conflict" {
+		t.Errorf("the key for another penalty %d %s", got.status, got.raw)
+	}
+	if got := competitionCallWithKey(t, app, base+"/adjustments", fine, strings.Repeat("k", 129)); got.status != fiber.StatusBadRequest || got.body["code"] != "request_key_too_long" {
+		t.Errorf("too long a key %d %s", got.status, got.raw)
+	}
+	if got := competitionCall(t, app, fiber.MethodGet, base+"/adjustments", ""); len(got.list) != 1 {
+		t.Errorf("adjustments %s", got.raw)
 	}
 	undo := base + "/adjustments/" + penalty.body["id"].(string) + "/revoke"
 	if got := competitionCall(t, app, fiber.MethodPost, undo, `{"reason":"İtiraz"}`); got.status != fiber.StatusOK || got.body["revokeReason"] != "İtiraz" {
