@@ -337,6 +337,9 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	want["management_terms_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["event_change_notices_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["event_messages_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	// The team invitations have their own test (team_invitations_postgres_test.go).
+	want["team_invitations_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	want["team_invitation_address_counts_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["co_organizer_people"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	// form_respondents has its own test (form_respondents_postgres_test.go).
 	want["form_respondents"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
@@ -377,6 +380,8 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	applied["management_terms_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["event_change_notices_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["event_messages_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["team_invitations_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["team_invitation_address_counts_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["co_organizer_people"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["form_respondents"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["linked_guest_details"] = counts{0, 0, 0, 0, 0, retention.RuleOK}

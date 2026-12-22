@@ -3043,6 +3043,18 @@ $guard$)
 				OR (conrelid = to_regclass('public.competition_submissions')
 					AND conname IN ('competition_submissions_restores_id_fkey', 'competition_submissions_restore_has_reason')))
 		  ) = 3`,
+	// Team invitations (docs/team-invitations.md): the invitations, their two
+	// account guards and the club-wide count of an address.
+	20261223130000: `
+		SELECT 1
+		WHERE to_regclass('public.team_invitations_mail_idx') IS NOT NULL
+		  AND to_regclass('public.team_invitations_open_idx') IS NOT NULL
+		  AND to_regclass('public.team_invitations_decline_idx') IS NOT NULL
+		  AND to_regclass('public.team_invitation_address_counts_day_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger WHERE tgrelid = to_regclass('public.team_invitations')
+			  AND tgname IN ('team_invitations_inviter', 'team_invitations_accepted')
+		  ) = 2`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

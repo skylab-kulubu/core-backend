@@ -42,6 +42,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
 	"github.com/skylab-kulubu/core-backend/internal/subjectrequest"
+	"github.com/skylab-kulubu/core-backend/internal/teaminvite"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/ticketimage"
 	"github.com/skylab-kulubu/core-backend/internal/ticketpage"
@@ -149,6 +150,9 @@ type Deps struct {
 	// the capabilities' expiredManagementMemberships and, in apply mode,
 	// the /v1/management-memberships routes. Nil serves none of them.
 	ManagementTerms *membershipterm.Service
+	// TeamInvitations serves the team invitations while TEAM_INVITATIONS is
+	// on (docs/team-invitations.md).
+	TeamInvitations *teaminvite.Service
 
 	// TeamDelegationMetrics count the client roles nobody has classified
 	// that team delegation's protection reads found
@@ -521,7 +525,7 @@ func New(deps Deps) *fiber.App {
 		deps.GuestCheckInMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil ||
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
 		deps.TeamDelegationMetrics != nil || deps.TrackingWithdrawalMetrics != nil || deps.UserSync != nil || deps.Readiness != nil ||
-		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
+		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.TeamInvitations.Enabled() || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
 		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.OutboxMetrics != nil || deps.News != nil && deps.News.Enabled() {
 		// Internal only: the edge answers it 404, and so does core to a request
 		// that came through it or from another host (middlewares.InternalOnly).
@@ -572,6 +576,7 @@ func New(deps Deps) *fiber.App {
 			if deps.ManagementTerms != nil {
 				text += deps.ManagementTerms.Prometheus()
 			}
+			text += deps.TeamInvitations.Prometheus()
 			if deps.TeamDelegationMetrics != nil {
 				text += deps.TeamDelegationMetrics.Prometheus()
 			}
@@ -1031,6 +1036,20 @@ func New(deps Deps) *fiber.App {
 	app.Delete("/v1/groups/:groupId/members/:userId", body16K, ident.RemoveMember)
 	app.Get("/v1/groups/:groupId/client-roles", ident.GroupClientRoles)
 	app.Put("/v1/groups/:groupId/client-roles", body16K, ident.SetGroupClientRoles)
+
+	// Team invitations (docs/team-invitations.md): served only while they
+	// are on (TEAM_INVITATIONS).
+	if deps.TeamInvitations.Enabled() {
+		invitations := handlers.NewTeamInvitationsHandler(deps.TeamInvitations)
+		noStore := func(c fiber.Ctx) error {
+			c.Set(fiber.HeaderCacheControl, "no-store")
+			return c.Next()
+		}
+		app.Post("/v1/groups/:groupId/invitations", noStore, body16K, invitations.Create)
+		app.Get("/v1/groups/:groupId/invitations", noStore, invitations.List)
+		app.Post("/v1/invitations/:id/resend", noStore, body16K, invitations.Resend)
+		app.Delete("/v1/invitations/:id", noStore, body16K, invitations.Revoke)
+	}
 
 	// Management membership terms (docs/management-membership-terms.md):
 	// served only while they are kept (MANAGEMENT_TERMS_MODE=apply).

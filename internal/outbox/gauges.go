@@ -33,6 +33,7 @@ var sources = map[string]source{
 	TeamMembershipMails:  {due: "occurred_at"},
 	PrivilegeNoticeMails: {due: "occurred_at"},
 	ManagementTermMails:  {due: "occurred_at"},
+	TeamInvitations:      {where: "mail_queued_at IS NOT NULL", due: "mail_queued_at"},
 	EventStatusMails:     {where: "done_at IS NULL", due: "created_at"},
 	// A Ticket's new Notification (a resend, a change of kind) writes
 	// created_at again.

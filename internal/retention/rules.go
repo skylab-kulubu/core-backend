@@ -114,6 +114,15 @@ const (
 	ProblemReportPeriod = 365 * day
 	// EventMessagePeriod runs from submission, including withdrawn messages.
 	EventMessagePeriod = 365 * day
+	// TeamInvitationPeriod: a team invitation (team_invitations,
+	// docs/team-invitations.md), 90 days after it was accepted, declined,
+	// revoked, voided or its last day passed. Its address went with that
+	// ending; a waiting one stays until its last day.
+	TeamInvitationPeriod = 90 * day
+	// TeamInvitationCountPeriod: how many invitations an address got on a
+	// day (team_invitation_address_counts, its SHA-256), 30 days after it:
+	// the limit looks no further back.
+	TeamInvitationCountPeriod = 30 * day
 )
 
 // Schema is what a run reads from the database before it builds the rules.
@@ -148,6 +157,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, teamPollRules()...)
 	rules = append(rules, problemReportRules()...)
 	rules = append(rules, eventMessageRules()...)
+	rules = append(rules, teamInvitationRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -604,6 +614,20 @@ func eventMessageRules() []Rule {
 		Name: "event_messages_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "event_messages", alias: "em", key: "id", Period: EventMessagePeriod,
 		where: `em.created_at < $1`,
+	}}
+}
+
+// Finished team invitations and the counts of the addresses they went to,
+// whatever TEAM_INVITATIONS says.
+func teamInvitationRules() []Rule {
+	return []Rule{{
+		Name: "team_invitations_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_invitations", alias: "ti", key: "id", Period: TeamInvitationPeriod,
+		where: `ti.finished_at < $1`,
+	}, {
+		Name: "team_invitation_address_counts_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_invitation_address_counts", alias: "tc", key: "ctid", Period: TeamInvitationCountPeriod,
+		where: `tc.day < ($1::timestamptz AT TIME ZONE 'Europe/Istanbul')::date`,
 	}}
 }
 
