@@ -17,9 +17,9 @@ import (
 func (s *PostgresStore) Minutes(ctx context.Context, meetingID uuid.UUID) (Minutes, error) {
 	out := Minutes{MeetingID: meetingID, State: MinutesDraft}
 	var created, updated time.Time
-	err := s.pool.QueryRow(ctx, `SELECT version, notes, decisions, created_by, created_at, updated_at, published_at
+	err := s.pool.QueryRow(ctx, `SELECT version, notes, decisions, created_by, created_at, updated_at, published_at, corrected_at, corrected_by, chair_id
 		FROM team_meeting_minutes WHERE meeting_id = $1`, meetingID).
-		Scan(&out.Version, &out.Notes, &out.Decisions, &out.createdBy, &created, &updated, &out.PublishedAt)
+		Scan(&out.Version, &out.Notes, &out.Decisions, &out.createdBy, &created, &updated, &out.PublishedAt, &out.CorrectedAt, &out.correctedBy, &out.chair)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Minutes{}, ErrNotFound
 	}
@@ -31,6 +31,10 @@ func (s *PostgresStore) Minutes(ctx context.Context, meetingID uuid.UUID) (Minut
 	if out.PublishedAt != nil {
 		at := out.PublishedAt.UTC()
 		out.PublishedAt, out.State = &at, MinutesPublished
+	}
+	if out.CorrectedAt != nil {
+		at := out.CorrectedAt.UTC()
+		out.CorrectedAt = &at
 	}
 	return out, nil
 }
@@ -51,9 +55,16 @@ func lockHeld(ctx context.Context, tx pgx.Tx, meetingID uuid.UUID, now time.Time
 	return minutesRefusal(status, startsAt, now)
 }
 
+// minutesChanged refuses a version that is no longer the last.
+func minutesChanged() error {
+	return problem(http.StatusConflict, CodeMinutesChanged, "the minutes changed since; read them again")
+}
+
 // WriteMinutes writes the text over version, or the first text when version
-// is 0; errConflict when it is no longer the last.
-func (s *PostgresStore) WriteMinutes(ctx context.Context, meetingID uuid.UUID, version int, notes string, decisions []string, by uuid.UUID, now time.Time) error {
+// is 0; 409 minutes_changed when it is no longer the last, errErased when the
+// chair newly named is being erased or is erased. A text changed after its
+// publication keeps who corrected it and when.
+func (s *PostgresStore) WriteMinutes(ctx context.Context, meetingID uuid.UUID, version int, notes string, decisions []string, chair *uuid.UUID, by uuid.UUID, now time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -62,24 +73,41 @@ func (s *PostgresStore) WriteMinutes(ctx context.Context, meetingID uuid.UUID, v
 	if err := lockHeld(ctx, tx, meetingID, now); err != nil {
 		return err
 	}
-	sql := `UPDATE team_meeting_minutes SET notes = $3, decisions = $4, version = version + 1, updated_by = $5, updated_at = $6
+	var last int
+	var named *uuid.UUID
+	err = tx.QueryRow(ctx, `SELECT version, chair_id FROM team_meeting_minutes WHERE meeting_id = $1 FOR UPDATE`, meetingID).Scan(&last, &named)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if last != version {
+		return minutesChanged()
+	}
+	if chair != nil && (named == nil || *named != *chair) {
+		if err := eraseFree(ctx, tx, *chair); err != nil {
+			return err
+		}
+	}
+	sql := `UPDATE team_meeting_minutes SET notes = $3, decisions = $4, chair_id = $5, version = version + 1, updated_by = $6, updated_at = $7,
+			corrected_at = CASE WHEN published_at IS NOT NULL AND (notes, decisions, chair_id) IS DISTINCT FROM ($3, $4, $5) THEN $7 ELSE corrected_at END,
+			corrected_by = CASE WHEN published_at IS NOT NULL AND (notes, decisions, chair_id) IS DISTINCT FROM ($3, $4, $5) THEN $6 ELSE corrected_by END
 		WHERE meeting_id = $1 AND version = $2`
 	if version == 0 {
-		sql = `INSERT INTO team_meeting_minutes (meeting_id, version, notes, decisions, created_by, created_at, updated_by, updated_at)
-			VALUES ($1, $2::int + 1, $3, $4, $5, $6, $5, $6) ON CONFLICT (meeting_id) DO NOTHING`
+		sql = `INSERT INTO team_meeting_minutes (meeting_id, version, notes, decisions, chair_id, created_by, created_at, updated_by, updated_at)
+			VALUES ($1, $2::int + 1, $3, $4, $5, $6, $7, $6, $7) ON CONFLICT (meeting_id) DO NOTHING`
 	}
-	tag, err := tx.Exec(ctx, sql, meetingID, version, notes, decisions, by, now)
+	tag, err := tx.Exec(ctx, sql, meetingID, version, notes, decisions, chair, by, now)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return errConflict
+		return minutesChanged()
 	}
 	return tx.Commit(ctx)
 }
 
-// PublishMinutes publishes a draft that says something.
-func (s *PostgresStore) PublishMinutes(ctx context.Context, meetingID, by uuid.UUID, now time.Time) error {
+// PublishMinutes publishes version of a draft that says something, and raises
+// it; 409 minutes_changed when it is no longer the last.
+func (s *PostgresStore) PublishMinutes(ctx context.Context, meetingID uuid.UUID, version int, by uuid.UUID, now time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -88,27 +116,46 @@ func (s *PostgresStore) PublishMinutes(ctx context.Context, meetingID, by uuid.U
 	if err := lockHeld(ctx, tx, meetingID, now); err != nil {
 		return err
 	}
+	var last int
 	var published, empty bool
-	err = tx.QueryRow(ctx, `SELECT published_at IS NOT NULL, notes = '' AND cardinality(decisions) = 0
-		FROM team_meeting_minutes WHERE meeting_id = $1 FOR UPDATE`, meetingID).Scan(&published, &empty)
+	err = tx.QueryRow(ctx, `SELECT version, published_at IS NOT NULL, notes = '' AND cardinality(decisions) = 0
+		FROM team_meeting_minutes WHERE meeting_id = $1 FOR UPDATE`, meetingID).Scan(&last, &published, &empty)
+	if errors.Is(err, pgx.ErrNoRows) {
+		empty, err = true, nil
+	}
 	switch {
-	case errors.Is(err, pgx.ErrNoRows), err == nil && empty:
-		return problem(http.StatusConflict, CodeMinutesEmpty, "the minutes hold no notes and no decisions")
 	case err != nil:
 		return err
 	case published:
 		return problem(http.StatusConflict, CodeMinutesPublished, "the minutes are published already")
+	case last != version:
+		return minutesChanged()
+	case empty:
+		return problem(http.StatusConflict, CodeMinutesEmpty, "the minutes hold no notes and no decisions")
 	}
-	if _, err := tx.Exec(ctx, `UPDATE team_meeting_minutes SET published_at = $2, published_by = $3 WHERE meeting_id = $1`, meetingID, now, by); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE team_meeting_minutes SET published_at = $2, published_by = $3, version = version + 1 WHERE meeting_id = $1`, meetingID, now, by); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
+// ActionItemOf is the task the request of hash by by made from the meeting's
+// minutes; ErrNotFound for none.
+func (s *PostgresStore) ActionItemOf(ctx context.Context, meetingID, by uuid.UUID, hash string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := s.pool.QueryRow(ctx, `SELECT task_id FROM team_action_item_requests WHERE meeting_id = $1 AND user_id = $2 AND request_hash = $3`,
+		meetingID, by, hash).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, ErrNotFound
+	}
+	return id, err
+}
+
 // CreateActionItem writes t, published, with person's assignment and its
-// notice; errErased, and nothing written, when person's account is being
-// erased or is erased.
-func (s *PostgresStore) CreateActionItem(ctx context.Context, meetingID uuid.UUID, t Task, person, by uuid.UUID, now time.Time) error {
+// notice, once for hash (no hash: every time). Nothing is written with
+// errErased, when person's account is being erased or is erased, or with
+// errConflict, when a request of the same hash made one.
+func (s *PostgresStore) CreateActionItem(ctx context.Context, meetingID uuid.UUID, t Task, person, by uuid.UUID, hash string, now time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -119,6 +166,16 @@ func (s *PostgresStore) CreateActionItem(ctx context.Context, meetingID uuid.UUI
 	}
 	if err := insertTask(ctx, tx, t); err != nil {
 		return err
+	}
+	if hash != "" {
+		tag, err := tx.Exec(ctx, `INSERT INTO team_action_item_requests (meeting_id, user_id, request_hash, task_id, created_at)
+			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, meetingID, by, hash, t.ID, now)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errConflict
+		}
 	}
 	if err := s.openAssignments(ctx, tx, t.ID, []uuid.UUID{person}, by, now); err != nil {
 		return err
@@ -133,20 +190,26 @@ func (s *PostgresStore) CreateActionItem(ctx context.Context, meetingID uuid.UUI
 	return tx.Commit(ctx)
 }
 
-// ActionItems are the meeting's action items: its published tasks, not
-// archived, by due. The person is the assignment's, gone with their account.
+// ActionItems are the meeting's action items: its published tasks, by due.
+// One archived stays only in minutes that were published by then. The person
+// is the assignment's, gone with their account or once it no longer names one.
 func (s *PostgresStore) ActionItems(ctx context.Context, teamID, meetingID uuid.UUID) ([]ActionItem, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT t.id, t.title, t.due_at, (SELECT a.user_id FROM team_task_assignments a WHERE a.task_id = t.id ORDER BY a.created_at, a.id LIMIT 1)
+		SELECT t.id, t.title, t.due_at, t.archived_at IS NOT NULL, a.user_id, COALESCE(a.person_removed_at IS NOT NULL, false)
 		FROM team_tasks t
-		WHERE t.team_group_id = $1 AND t.source_meeting_id = $2 AND t.status = 'published' AND t.archived_at IS NULL
+		LEFT JOIN team_meeting_minutes mn ON mn.meeting_id = t.source_meeting_id
+		LEFT JOIN LATERAL (
+			SELECT user_id, person_removed_at FROM team_task_assignments WHERE task_id = t.id ORDER BY created_at, id LIMIT 1
+		) a ON true
+		WHERE t.team_group_id = $1 AND t.source_meeting_id = $2 AND t.status = 'published'
+		  AND (t.archived_at IS NULL OR t.archived_at >= mn.published_at)
 		ORDER BY t.due_at, t.created_at, t.id`, teamID, meetingID)
 	if err != nil {
 		return nil, err
 	}
 	return collect(rows, func(row pgx.Row) (ActionItem, error) {
 		var item ActionItem
-		err := row.Scan(&item.TaskID, &item.Title, &item.DueAt, &item.Assignee.UserID)
+		err := row.Scan(&item.TaskID, &item.Title, &item.DueAt, &item.Archived, &item.Assignee.UserID, &item.Assignee.Removed)
 		item.DueAt = item.DueAt.UTC()
 		return item, err
 	})

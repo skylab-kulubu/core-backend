@@ -631,3 +631,33 @@ func TestWorkspacePollWorkAndErasure(t *testing.T) {
 		t.Errorf("%d votes left: %v", left, err)
 	}
 }
+
+// A poll is reached only through its own Team, and a Team outside the pilot
+// has none.
+func TestWorkspacePollOfAnotherTeam(t *testing.T) {
+	t.Parallel()
+	const web = "/UYELER/ARGE/WEBLAB"
+	on := newWorkspaceEnv(t, "on")
+	route := on.pollOf("leader", map[string]any{"options": pollOptions("A")})
+	option := on.poll("leader", route).Options[0].ID
+	try := func(e *workspaceEnv, poll string) {
+		t.Helper()
+		yes := workspace.VoteSupport
+		for _, as := range []string{"webLeader", "yk"} {
+			for _, c := range [][3]string{
+				{fiber.MethodGet, "", ""}, {fiber.MethodPatch, "", `{"title":"x"}`}, {fiber.MethodPut, "/vote", ballot(option, &yes)},
+				{fiber.MethodPost, "/options", `{"title":"x"}`}, {fiber.MethodDelete, "/options/" + option, ""}, {fiber.MethodPost, "/close", `{}`},
+				{fiber.MethodPost, "/archive", ""}, {fiber.MethodPost, "/options/" + option + "/to-task", `{"dueAt":"2026-12-20T18:00:00Z"}`},
+			} {
+				wantStatus(t, as+" "+c[0]+c[1], e.send(as, c[0], poll+c[1], c[2]), fiber.StatusNotFound, "")
+			}
+		}
+	}
+	try(on, on.ws(web)+route[strings.Index(route, "/polls/"):])
+	if p := on.poll("leader", route); p.Status != "open" || p.Voters != 0 || len(p.Options) != 1 {
+		t.Fatalf("another Team changed it: %+v", p)
+	}
+	pilot := newWorkspaceEnv(t, "pilot")
+	try(pilot, pilot.ws(web)+"/polls/"+uuid.NewString())
+	wantStatus(t, "outside the pilot", pilot.send("webLeader", fiber.MethodGet, pilot.ws(web)+"/polls", ""), fiber.StatusNotFound, "")
+}

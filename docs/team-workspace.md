@@ -267,10 +267,12 @@ while the workspace is open; the retention sweep's
 
 ## Minutes
 
-A meeting's minutes are its notes (Markdown without HTML, up to 20 000
-characters), its decisions (up to 50 lines of 500) and the action items made
-from them. Who came is not written again: the minutes show the meeting's
-[attendance](#attendance). Core makes no PDF; the panel prints the page.
+A meeting's minutes are its notes (Markdown, up to 20 000 characters), its
+decisions (up to 50 lines of 500), who chaired it when said, and the action
+items made from them. Who came is not written again: the minutes show the
+meeting's [attendance](#attendance). Core makes no PDF; the panel prints the
+page. **Core does not strip HTML from the text**: a client draws it as plain
+text (the panel's `TaskText`) and never renders HTML in it.
 
 - **Who.** The meeting's managers write them. **Until they are published
   only its managers read them**: to anyone else who reads the meeting, a
@@ -280,10 +282,18 @@ from them. Who came is not written again: the minutes show the meeting's
   Whoever leaves the scope no longer reads them.
 - **When.** Once the meeting has begun, or its attendance is open; never
   for a cancelled meeting. Published minutes can still be corrected, and
-  stay published; there is no way back to a draft.
+  stay published; there is no way back to a draft. A correction shows:
+  `correctedAt` and `correctedBy` are the last change of the text (or of the
+  chair) after the publication. Older texts are not kept.
 - **Two writers.** A write replaces the text and names the `version` it
   read (0 for the first); if somebody wrote since, it is
   `409 minutes_changed` and nothing is lost: read again, then write.
+  `POST …/minutes/publish` names it too, and raises it: nobody publishes a
+  text they have not read, and a save begun on the draft is refused after
+  the publication instead of going public.
+- **The chair.** `chairId` in a write (left out: nobody) is a person of the
+  Team, its Leaders too, or the writer; else `400 people_invalid`. Everyone
+  who reads the minutes reads the `chair`'s name.
 - **Participants.** Counts by status for everyone who reads the minutes;
   the names of who came (present, late) for the managers and Privileged
   readers only, as in the attendance: a member never reads another
@@ -292,10 +302,15 @@ from them. Who came is not written again: the minutes show the meeting's
   and a due makes one **published task** in one step: for that person
   (`people`), in the meeting's scope, submitted with "Tamamladım"
   (`none`), its `sourceMeeting` the meeting. The person must be in the
-  scope now, a Leader included, and is told as of any new task. From there
+  scope now, a Leader included, and is told as of any new task. With an
+  `Idempotency-Key` (up to 128 characters, a new one for each item) a
+  request repeated by the same person for the meeting makes no second task
+  and no second notice: it answers the first one's task, whatever its body.
+  Core keeps the key's digest only. From there
   it is a task like any other, changed and archived by the
-  [task routes](#tasks). The minutes list the meeting's action items that
-  are not archived with who has each: those who read the minutes read those
+  [task routes](#tasks). The minutes list the meeting's action items; one
+  archived after the publication stays with `archived` true, one archived
+  before it is left out. Each names who has it: those who read the minutes read those
   names, not whether the work is done. Minutes need not be written first.
 - **Search.** `GET /v1/workspaces/{groupId}/minutes?q=&season=` looks in
   the meetings' titles and agendas and in the notes and decisions, the
@@ -307,15 +322,19 @@ from them. Who came is not written again: the minutes show the meeting's
 ```
 GET /v1/workspaces/7d1c…/meetings/{id}/minutes
 → {"meetingId": "…", "state": "published", "version": 3, "notes": "## Notlar\n…", "decisions": ["YOLO ile başlanacak"],
-   "createdAt": "…", "updatedAt": "…", "publishedAt": "…",
-   "author": {"userId": "…", "firstName": "Ayşe", "lastName": "Y", "erased": false},
+   "createdAt": "…", "updatedAt": "…", "publishedAt": "…", "correctedAt": null, "correctedBy": null,
+   "author": {"userId": "…", "firstName": "Ayşe", "lastName": "Y", "erased": false, "removed": false}, "chair": null,
    "participants": {"counts": {"present": 11, "late": 2, "excused": 1, "absent": 3, "pending": 0, "notices": 1}, "people": null},
-   "actionItems": [{"taskId": "…", "title": "Sunucu fiyatı al", "dueAt": "…", "assignee": {"userId": "…", "firstName": "Ali", …}}],
+   "actionItems": [{"taskId": "…", "title": "Sunucu fiyatı al", "dueAt": "…", "assignee": {"userId": "…", "firstName": "Ali", …}, "archived": false}],
    "can": {"manage": false}}
 
 PUT /v1/workspaces/7d1c…/meetings/{id}/minutes
-{"version": 3, "notes": "…", "decisions": ["…"]}
+{"version": 3, "notes": "…", "decisions": ["…"], "chairId": "…"}
 → 200 {…the minutes…, "version": 4}
+
+POST /v1/workspaces/7d1c…/meetings/{id}/minutes/publish
+{"version": 4}
+→ 200 {…the minutes…, "state": "published", "version": 5}
 
 POST /v1/workspaces/7d1c…/meetings/{id}/minutes/action-items
 {"title": "Sunucu fiyatı al", "userId": "…", "dueAt": "2026-12-08T20:59:00Z"}
@@ -327,15 +346,16 @@ POST /v1/workspaces/7d1c…/meetings/{id}/minutes/action-items
 | Status | `code` | Extension | When |
 |---|---|---|---|
 | 400 | `invalid_body` | | the body is not the route's JSON, or has an unknown field |
-| 400 | `field_required` | `field` | a write without `version`, `notes` or `decisions`; an action item without `title`, `userId` or `dueAt` |
+| 400 | `field_required` | `field` | a write without `version`, `notes` or `decisions`; a publication without `version`; an action item without `title`, `userId` or `dueAt` |
 | 400 | `field_invalid` | `field` | a negative `version` |
 | 400 | `field_too_long` | `field`, `max` | `notes`, one of `decisions`, `title` or `description` is too long |
 | 400 | `too_many_decisions` | `field`, `max` | more than 50 decisions |
-| 400 | `people_invalid` | | the action item's person is not in the meeting's scope now, or their account is being erased |
+| 400 | `people_invalid` | (`field`: `chairId`) | the action item's person is not in the meeting's scope now, or the chair not in the Team; or their account is being erased |
+| 400 | `request_key_too_long` | | the `Idempotency-Key` is longer than 128 characters |
 | 400 | `invalid_query` | `param` | the search's `q` is over 100 characters, or `season` is no id |
 | 404 | `minutes_not_published` | | the caller reads the meeting, and its minutes are not published |
 | 409 | `meeting_not_begun`, `meeting_cancelled` | | a write, a publication or an action item |
-| 409 | `minutes_changed` | | the write's `version` is no longer the last |
+| 409 | `minutes_changed` | | the write's or the publication's `version` is no longer the last |
 | 409 | `minutes_empty`, `minutes_published` | | nothing to publish, or published already |
 | 409 | `task_due_passed` | | the action item's due is not ahead |
 
@@ -687,8 +707,7 @@ several options (`multi`).
 - **When the results show.** `live`: at once. `after_close`: until the close
   only `voters`, to its managers too (`resultsVisible` false, `result`
   null). It cannot change once somebody voted.
-- **The close.** By hand, with what was decided (`outcome`, Markdown without
-  HTML), or at `closesAt` (within 366 days; votes stop at once, the job writes
+- **The close.** By hand, with what was decided (`outcome`, Markdown), or at `closesAt` (within 366 days; votes stop at once, the job writes
   the close within 15 minutes). It is final. The counts are written then, and
   the votes go 30 days later: `mine` is null from there. `outcome` can still
   be written.
@@ -699,6 +718,9 @@ several options (`multi`).
   readers' to see.
 - **Removing.** A manager takes an option out of an open poll, its votes with
   it. An archived poll takes nothing until restored.
+
+Core does not strip HTML from a poll's texts: a client draws them as plain
+text (the panel's `TaskText`).
 
 **İşlerim** answers `polls`: the open polls the person may vote in, the
 first to close first, and whether they voted.
@@ -920,8 +942,11 @@ both checks. The down refuses while a notice waits or a person has such a
 choice; a code rollback needs no down.
 
 Migration `20261222180000_team_meeting_minutes`: `team_meeting_minutes`, one
-row per meeting. The down refuses while minutes are kept; a code rollback
-needs no down.
+row per meeting, and `team_action_item_requests`, the digest of the
+`Idempotency-Key` an action item was made with. The down refuses while
+minutes are kept; a code rollback needs no down. `20261222181000` adds
+`person_removed_at` to `team_meeting_attendance` and `team_task_assignments`:
+when the retention sweep took the person off the row.
 
 Migration `20261222190000_team_polls`: `team_polls`, `team_poll_scope`,
 `team_poll_options`, `team_poll_votes` (who gave which vote: read only to
@@ -958,15 +983,20 @@ assignments, every entry they wrote elsewhere and their naming in tasks
 go; their assignments stay as counts without them; every task and
 assignment they created, changed, reviewed or archived forgets them.
 
+A row without its person says why, wherever a list names people
+(attendance, assignments, the minutes): `erased` is an erased account
+("Silinmiş kullanıcı"), `removed` a record past the time it names a person.
+
 Minutes stay with their meeting as the Team's record; no sweep rule empties
-them. Account erasure: they forget the person as who wrote, changed or
-published them, and the free text rule applies
+them. Account erasure: they forget the person as who wrote, changed,
+published, corrected or chaired them (a chair is then not shown), the digests
+of their requests go, and the free text rule applies
 ([account-erasure-command.md](account-erasure-command.md) §8): notes, or a
 decision, that hold the person's address or full name are deleted whole, the
 case and the Turkish letters aside; a name of one word is not looked for.
 The `version` is raised, so an editor still open cannot write the text back.
 
-Polls (rule set v21): `team_poll_votes` (who gave which vote, 30 days after
+Polls (rule set v22): `team_poll_votes` (who gave which vote, 30 days after
 the close); the poll, its options and counts stay as the Team's record.
 Account erasure: the person's votes go, and with them their part in the
 counts of a poll still open; a closed poll keeps its counts, which name
@@ -1021,13 +1051,15 @@ Minutes match Microsoft Teams' and Loop's meeting notes: an agenda, notes
 and follow-up tasks each with a person and a due that become real tasks
 (Planner), attendance taken from the meeting; and optimistic concurrency by
 version (HTTP's `If-Match`, here a body field, since the panel sends JSON
-only). Deviations: the notes are a draft of the managers until published
-(Loop's are everyone's to edit at once); no live co-editing; the text is
-Markdown, not rich text.
+only), a repeated request answered once (`Idempotency-Key`, as in Stripe's
+API and the IETF draft). Deviations: the notes are a draft of the managers
+until published (Loop's are everyone's to edit at once); no live co-editing; no version
+history, only who corrected the published text last; the text is Markdown,
+not rich text.
 
 Polls match Microsoft Forms' and Teams' polls: one or several choices,
 results shared at once or kept, an end date, votes changed while open, an
 anonymous mode in which nobody reads who voted; and idea boards that take
-votes for and against (as Google Moderator did) and turn an idea into work. Deviations: votes are always secret, with no named mode; hidden
-results are hidden from the poll's owner too; a closed poll does not
-reopen; the weights are the Team's own habit, not a known scoring.
+votes for and against (as Google Moderator did) and turn an idea into work.
+Deviations: votes are always secret, with no named mode; hidden results are
+hidden from the poll's owner too; a closed poll does not reopen; the weights are the Team's own habit, not a known scoring.

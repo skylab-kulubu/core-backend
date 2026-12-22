@@ -13,4 +13,5 @@ BEGIN
 END
 $$;
 
+DROP TABLE IF EXISTS team_action_item_requests;
 DROP TABLE IF EXISTS team_meeting_minutes;

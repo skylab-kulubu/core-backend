@@ -179,11 +179,11 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 		"door_undos_age":               {3 * 365 * day, ActionDelete, "door_undos", "", 1},
 		"team_absence_notes":           {30 * day, ActionDelete, "team_absence_notices", "", 1},
 		"team_attendance_changes_age":  {365 * day, ActionDelete, "team_meeting_attendance_changes", "", 1},
-		"team_attendance_people":       {day, ActionScrub, "team_meeting_attendance", "", 1},
+		"team_attendance_people":       {day, ActionScrub, "team_meeting_attendance", "", 2},
 		"team_checkin_failures_age":    {day, ActionDelete, "team_checkin_failures", "", 1},
 		"team_task_files":              {365 * day, ActionDelete, "team_task_submission_files", "", 1},
 		"team_task_submission_content": {365 * day, ActionScrub, "team_task_submissions", "", 1},
-		"team_task_people":             {day, ActionScrub, "team_task_assignments", "", 1},
+		"team_task_people":             {day, ActionScrub, "team_task_assignments", "", 2},
 		"team_task_comments":           {day, ActionDelete, "team_task_comments", "", 1},
 		"team_task_named_people":       {day, ActionDelete, "team_task_people", "", 1},
 		"team_poll_votes":              {30 * day, ActionDelete, "team_poll_votes", "", 1},
@@ -201,7 +201,7 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 			t.Fatalf("%s: %s %s %s %s v%d", rule.Name, rule.Period, rule.Action, rule.Table, rule.RelatedTable, rule.Version)
 		}
 	}
-	if sweeps != len(want) || RuleSetVersion != 21 {
+	if sweeps != len(want) || RuleSetVersion != 22 {
 		t.Fatalf("%d sweep rules, set v%d", sweeps, RuleSetVersion)
 	}
 }

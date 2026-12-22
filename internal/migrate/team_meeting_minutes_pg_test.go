@@ -11,6 +11,7 @@ import (
 const (
 	teamMeetingMinutesVersion = "20261222180000"
 	teamMeetingMinutesDown    = teamMeetingMinutesVersion + "_team_meeting_minutes.down.sql"
+	teamPersonRemovedVersion  = "20261222181000"
 )
 
 // A team meeting's minutes (docs/team-workspace.md "Minutes"): the up
@@ -25,7 +26,7 @@ func TestTeamMeetingMinutesMigration(t *testing.T) {
 	again := func(present bool) {
 		t.Helper()
 		var got bool
-		if err := pool.QueryRow(ctx, `SELECT to_regclass('public.team_meeting_minutes') IS NOT NULL`).Scan(&got); err != nil || got != present {
+		if err := pool.QueryRow(ctx, `SELECT to_regclass('public.team_meeting_minutes') IS NOT NULL AND to_regclass('public.team_action_item_requests') IS NOT NULL`).Scan(&got); err != nil || got != present {
 			t.Fatalf("the table is there: %v (%v), want %v", got, err, present)
 		}
 		if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version = `+teamMeetingMinutesVersion); err != nil {
@@ -55,6 +56,9 @@ func TestTeamMeetingMinutesMigration(t *testing.T) {
 	if _, err := pool.Exec(ctx, insert, "not", []string{"karar"}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.Exec(ctx, `UPDATE team_meeting_minutes SET corrected_at = now()`); err == nil || !strings.Contains(err.Error(), "team_meeting_minutes_corrected_check") {
+		t.Fatalf("a draft corrected: %v", err)
+	}
 	if _, err := pool.Exec(ctx, readDown(t, teamMeetingMinutesDown)); err == nil || !strings.Contains(err.Error(), "refusing") {
 		t.Fatalf("down with minutes kept: %v", err)
 	}
@@ -65,4 +69,34 @@ func TestTeamMeetingMinutesMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	again(false)
+}
+
+// When the sweep took the person off a row: the columns come and go, and come
+// again.
+func TestTeamRowsPersonRemovedMigration(t *testing.T) {
+	pool := postgresPool(t)
+	ctx := context.Background()
+	columns := func(want int) {
+		t.Helper()
+		var got int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'person_removed_at'`).Scan(&got); err != nil || got != want {
+			t.Fatalf("%d columns (%v), want %d", got, err, want)
+		}
+	}
+	for range 2 {
+		if err := migrate.Apply(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
+		if !recorded(t, pool, teamPersonRemovedVersion) {
+			t.Fatal("not recorded")
+		}
+		columns(2)
+		if _, err := pool.Exec(ctx, readDown(t, teamPersonRemovedVersion+"_team_rows_person_removed.down.sql")); err != nil {
+			t.Fatal(err)
+		}
+		columns(0)
+		if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version = `+teamPersonRemovedVersion); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

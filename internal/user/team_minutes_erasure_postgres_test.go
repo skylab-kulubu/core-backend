@@ -52,8 +52,9 @@ func TestAnonymizationClearsTheMinutesThatNameThePerson(t *testing.T) {
 			VALUES ($1, gen_random_uuid(), 'Haftalık', now(), now() + interval '1 hour')`, ids[i]); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pool.Exec(ctx, `INSERT INTO team_meeting_minutes (meeting_id, notes, decisions, created_by, updated_by, published_at, published_by)
-			VALUES ($1, $2, $3, $4, $4, now(), $4)`, ids[i], b.notes, b.decisions, person); err != nil {
+		if _, err := pool.Exec(ctx, `INSERT INTO team_meeting_minutes (meeting_id, notes, decisions, created_by, updated_by, published_at, published_by,
+				corrected_at, corrected_by, chair_id)
+			VALUES ($1, $2, $3, $4, $4, now(), $4, now(), $4, $4)`, ids[i], b.notes, b.decisions, person); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -69,7 +70,8 @@ func TestAnonymizationClearsTheMinutesThatNameThePerson(t *testing.T) {
 		var got text
 		var version int
 		var named, published bool
-		if err := pool.QueryRow(ctx, `SELECT notes, decisions, version, created_by IS NOT NULL OR updated_by IS NOT NULL OR published_by IS NOT NULL,
+		if err := pool.QueryRow(ctx, `SELECT notes, decisions, version,
+			COALESCE(created_by, updated_by, published_by, corrected_by, chair_id) IS NOT NULL,
 			published_at IS NOT NULL FROM team_meeting_minutes WHERE meeting_id = $1`, ids[i]).
 			Scan(&got.notes, &got.decisions, &version, &named, &published); err != nil {
 			t.Fatal(err)

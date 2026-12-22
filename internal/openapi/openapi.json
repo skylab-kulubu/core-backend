@@ -12904,6 +12904,10 @@
             },
             "workspace.ActionItem": {
                 "properties": {
+                    "archived": {
+                        "description": "Archived: the task was archived after the minutes were published.",
+                        "type": "boolean"
+                    },
                     "assignee": {
                         "$ref": "#/components/schemas/workspace.PersonName"
                     },
@@ -13031,7 +13035,7 @@
                         "type": "string"
                     },
                     "erased": {
-                        "description": "Erased: the person's account is erased; the line stays as a count.",
+                        "description": "Erased: the person's account is erased. Removed: the line is past\nthe time it names a person. Either way it stays as a count.",
                         "type": "boolean"
                     },
                     "extendedDueAt": {
@@ -13052,6 +13056,9 @@
                         "type": "boolean"
                     },
                     "outOfScope": {
+                        "type": "boolean"
+                    },
+                    "removed": {
                         "type": "boolean"
                     },
                     "reviewedAt": {
@@ -13119,7 +13126,7 @@
                         "type": "string"
                     },
                     "erased": {
-                        "description": "Erased: the person's account is erased; the line stays as a count.",
+                        "description": "Erased: the person's account is erased. Removed: the line is past\nthe time it names a person. Either way it stays as a count.",
                         "type": "boolean"
                     },
                     "extendedDueAt": {
@@ -13140,6 +13147,9 @@
                         "type": "boolean"
                     },
                     "outOfScope": {
+                        "type": "boolean"
+                    },
+                    "removed": {
                         "type": "boolean"
                     },
                     "reviewedAt": {
@@ -13199,6 +13209,7 @@
             "workspace.AttendanceLine": {
                 "properties": {
                     "erased": {
+                        "description": "Erased: the person's account is erased. Removed: the row is kept as\na count past the time it names a person.",
                         "type": "boolean"
                     },
                     "firstName": {
@@ -13212,6 +13223,9 @@
                     },
                     "notice": {
                         "$ref": "#/components/schemas/workspace.Notice"
+                    },
+                    "removed": {
+                        "type": "boolean"
                     },
                     "source": {
                         "type": "string"
@@ -13634,6 +13648,10 @@
             },
             "workspace.MinutesInput": {
                 "properties": {
+                    "chairId": {
+                        "description": "ChairID is who chaired the meeting; left out or null, nobody is named.",
+                        "type": "string"
+                    },
                     "decisions": {
                         "items": {
                             "type": "string"
@@ -13682,6 +13700,18 @@
                         },
                         "type": "object"
                     },
+                    "chair": {
+                        "$ref": "#/components/schemas/workspace.PersonName",
+                        "description": "Chair is who chaired the meeting; null when not said."
+                    },
+                    "correctedAt": {
+                        "description": "CorrectedAt is when the text last changed after its publication; null\nwhen it did not.",
+                        "type": "string"
+                    },
+                    "correctedBy": {
+                        "$ref": "#/components/schemas/workspace.PersonName",
+                        "description": "CorrectedBy is who changed them last after the publication; null with\nCorrectedAt."
+                    },
                     "createdAt": {
                         "type": "string"
                     },
@@ -13711,7 +13741,7 @@
                         "type": "string"
                     },
                     "version": {
-                        "description": "Version is what a write names as the version it read; 0 while there\nare none.",
+                        "description": "Version is what a write and the publication name as the version they\nread; 0 while there are none.",
                         "type": "integer"
                     }
                 },
@@ -13799,6 +13829,9 @@
                     "lastName": {
                         "type": "string"
                     },
+                    "removed": {
+                        "type": "boolean"
+                    },
                     "status": {
                         "$ref": "#/components/schemas/workspace.AttendanceStatus"
                     },
@@ -13838,6 +13871,9 @@
                     },
                     "lastName": {
                         "type": "string"
+                    },
+                    "removed": {
+                        "type": "boolean"
                     },
                     "userId": {
                         "type": "string"
@@ -14044,6 +14080,14 @@
                     "weights": {
                         "$ref": "#/components/schemas/workspace.Weights",
                         "description": "Weights are an idea board's; null for a choice, whose score is its\ncount."
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.PublishInput": {
+                "properties": {
+                    "version": {
+                        "type": "integer"
                     }
                 },
                 "type": "object"
@@ -54551,7 +54595,7 @@
         },
         "/workspaces/{groupId}/meetings/{meetingId}/minutes": {
             "get": {
-                "description": "Tutanak: state (none, draft, published), version (yazarken gönderilir; tutanak yokken 0), notes (HTML'siz Markdown), decisions, author (ilk yazan; hesabı silinmişse erased), actionItems (tutanaktan doğan, arşivlenmemiş görevler: taskId, title, dueAt, assignee) ve yoklamadan gelen participants (counts duruma göre sayılar; people Var ve Geç olanlar). Yayımlanmış tutanağı toplantının kapsamını okuyan herkes okur; participants.people yalnız yöneticiye ve Privileged okuyucuya, ötekilere null. Yayımlanmadan yalnız toplantıyı yönetenler okur (tutanak yoksa state none); toplantıyı okuyan başka herkese, Privileged okuyucuya da, taslak olsun olmasın aynı 404 minutes_not_published. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Tutanak: state (none, draft, published), version (yazarken ve yayımlarken gönderilir; tutanak yokken 0), notes (Markdown) ve decisions, yazıldığı gibi: içindeki HTML ayıklanmaz, istemci onu düz metin olarak gösterir. author ilk yazan, chair toplantıyı yöneten (belirtilmemişse null), correctedAt ve correctedBy yayından sonraki son düzeltme (yoksa null), actionItems tutanaktan doğan görevler (taskId, title, dueAt, assignee; archived: yayından sonra arşivlendi, yayından önce arşivlenen listede yok) ve yoklamadan gelen participants (counts duruma göre sayılar; people Var ve Geç olanlar). Yayımlanmış tutanağı toplantının kapsamını okuyan herkes okur; participants.people yalnız yöneticiye ve Privileged okuyucuya, ötekilere null. Bir kişinin userId'si null ise erased hesabının silindiğini, removed kaydın kişiyi tuttuğu sürenin dolduğunu söyler. Yayımlanmadan yalnız toplantıyı yönetenler okur (tutanak yoksa state none); toplantıyı okuyan başka herkese, Privileged okuyucuya da, taslak olsun olmasın aynı 404 minutes_not_published. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "getWorkspaceMeetingMinutes",
                 "parameters": [
                     {
@@ -54637,7 +54681,7 @@
                 ]
             },
             "put": {
-                "description": "Tutanağın metnini bütünüyle değiştirir; üç alan da zorunlu: version okunan son sürüm (ilk yazışta 0), notes HTML'siz Markdown (en çok 20 000 karakter), decisions en çok 50 karar (her biri tek satır, en çok 500; boşlar atılır). Arada başkası yazdıysa 409 minutes_changed: yeniden okunur. Toplantı başladıktan (ya da yoklama açıldıktan) sonra yazılır (409 meeting_not_begun); iptal edilmiş toplantıya yazılmaz (409 meeting_cancelled). Yayımlanmış tutanak da değişir ve yayında kalır. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Tutanağı bütünüyle değiştirir. Zorunlu: version okunan son sürüm (ilk yazışta 0), notes Markdown (en çok 20 000 karakter), decisions en çok 50 karar (her biri tek satır, en çok 500; boşlar atılır). HTML ayıklanmaz; istemci metni düz metin olarak gösterir. İsteğe bağlı chairId toplantıyı yöneten kişi: ekipteki biri, isteği yapanın kendisi ya da zaten yazılı olan (değilse 400 people_invalid); gönderilmezse kimse yazılmaz. Arada başkası yazdıysa 409 minutes_changed: yeniden okunur. Toplantı başladıktan (ya da yoklama açıldıktan) sonra yazılır (409 meeting_not_begun); iptal edilmiş toplantıya yazılmaz (409 meeting_cancelled). Yayımlanmış tutanak da değişir ve yayında kalır; metin değiştiyse correctedAt ve correctedBy yazılır. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "writeWorkspaceMeetingMinutes",
                 "parameters": [
                     {
@@ -54691,7 +54735,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde okunamadı (invalid_body), alan eksik (field_required), geçersiz (field_invalid) ya da uzun (field_too_long, max), karar fazla (too_many_decisions)"
+                        "description": "Gövde okunamadı (invalid_body), alan eksik (field_required), geçersiz (field_invalid) ya da uzun (field_too_long, max), karar fazla (too_many_decisions), yöneten ekipte değil (people_invalid)"
                     },
                     "401": {
                         "content": {
@@ -54767,7 +54811,7 @@
         },
         "/workspaces/{groupId}/meetings/{meetingId}/minutes/action-items": {
             "post": {
-                "description": "Aksiyon maddesinden tek adımda yayımlanmış bir görev açar: title (1–120), userId (toplantının kapsamında şimdi olan kişi, Liderler dahil; değilse 400 people_invalid), dueAt (RFC 3339, ileride; geçmişse 409 task_due_passed), isteğe bağlı description (HTML'siz Markdown, en çok 10 000). Görevin kapsamı toplantınınki, teslim türü none (Tamamladım), sourceMeeting'i bu toplantıdır; kişi görev bildirimini alır. Görev bundan sonra görev uçlarıyla değişir ve arşivlenir. Toplantı başladıktan sonra (409 meeting_not_begun), iptal edilmemişse (409 meeting_cancelled); tutanağın yazılmış ya da yayımlanmış olması gerekmez. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Aksiyon maddesinden tek adımda yayımlanmış bir görev açar: title (1–120), userId (toplantının kapsamında şimdi olan kişi, Liderler dahil; değilse 400 people_invalid), dueAt (RFC 3339, ileride; geçmişse 409 task_due_passed), isteğe bağlı description (Markdown, en çok 10 000). Görevin kapsamı toplantınınki, teslim türü none (Tamamladım), sourceMeeting'i bu toplantıdır; kişi görev bildirimini alır. Görev bundan sonra görev uçlarıyla değişir ve arşivlenir. Toplantı başladıktan sonra (409 meeting_not_begun), iptal edilmemişse (409 meeting_cancelled); tutanağın yazılmış ya da yayımlanmış olması gerekmez. Idempotency-Key gönderilirse aynı kişinin bu toplantıda aynı anahtarla yinelediği istek ikinci görev açmaz, ilkini döner; her yeni madde yeni anahtar ister. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "createWorkspaceMeetingActionItem",
                 "parameters": [
                     {
@@ -54786,6 +54830,14 @@
                         "required": true,
                         "schema": {
                             "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "İsteğin tekrar anahtarı, en çok 128 karakter",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "schema": {
                             "type": "string"
                         }
                     }
@@ -54821,7 +54873,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde okunamadı (invalid_body), alan eksik (field_required) ya da uzun (field_too_long, max), kişi kapsamda değil (people_invalid)"
+                        "description": "Gövde okunamadı (invalid_body), alan eksik (field_required) ya da uzun (field_too_long, max), kişi kapsamda değil (people_invalid), Idempotency-Key 128 karakterden uzun (request_key_too_long)"
                     },
                     "401": {
                         "content": {
@@ -54897,7 +54949,7 @@
         },
         "/workspaces/{groupId}/meetings/{meetingId}/minutes/publish": {
             "post": {
-                "description": "Tutanağı toplantının kapsamına açar. Notu ve kararı olmayan tutanak yayımlanmaz (409 minutes_empty); yayımlanmış tutanak yeniden yayımlanmaz (409 minutes_published) ve yayından kalkmaz. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Tutanağın okunan sürümünü (version, zorunlu) toplantının kapsamına açar ve sürümü artırır; arada başkası yazdıysa yayımlanmaz (409 minutes_changed), yeniden okunur. Notu ve kararı olmayan tutanak yayımlanmaz (409 minutes_empty); yayımlanmış tutanak yeniden yayımlanmaz (409 minutes_published) ve yayından kalkmaz. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "publishWorkspaceMeetingMinutes",
                 "parameters": [
                     {
@@ -54920,6 +54972,18 @@
                         }
                     }
                 ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/workspace.PublishInput",
+                                "description": "Yayımlanan sürüm"
+                            }
+                        }
+                    },
+                    "description": "Yayımlanan sürüm",
+                    "required": true
+                },
                 "responses": {
                     "200": {
                         "content": {
@@ -54930,6 +54994,16 @@
                             }
                         },
                         "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı (invalid_body), sürüm eksik (field_required) ya da geçersiz (field_invalid)"
                     },
                     "401": {
                         "content": {
@@ -54969,7 +55043,7 @@
                                 }
                             }
                         },
-                        "description": "Tutanak boş (minutes_empty), yayımlanmış (minutes_published), toplantı başlamadı (meeting_not_begun) ya da iptal (meeting_cancelled)"
+                        "description": "Tutanak arada değişti (minutes_changed), boş (minutes_empty), yayımlanmış (minutes_published), toplantı başlamadı (meeting_not_begun) ya da iptal (meeting_cancelled)"
                     },
                     "413": {
                         "content": {
@@ -55456,7 +55530,7 @@
                 ]
             },
             "post": {
-                "description": "Oylamayı hemen açar; kind (ideas: her fikre Destek, Nötr ya da Karşı; single, multi: tek ya da çoklu seçim), title ve closesAt zorunlu. Alanlar: title 1–120, description HTML'siz Markdown (en çok 10 000), closesAt RFC 3339 (ileride, en çok 366 gün), membersMayAdd (kapsamın üyeleri seçenek ekleyebilir mi), resultVisibility live (sayılar hemen) ya da after_close (kapanışa dek yalnız voters), weights support, neutral, against (−100–100; yalnız ideas), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), options (title 1–120, description en çok 2000, link http(s); en çok 100). Varsayılanlar: weights 10, 2, −5; resultVisibility live; membersMayAdd ideas'ta true, seçimde false. Üyelerin ekleyemediği seçimde en az iki seçenek gerekir (400 too_few_options). Yetki: verilen kapsamı yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage). groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Oylamayı hemen açar; kind (ideas: her fikre Destek, Nötr ya da Karşı; single, multi: tek ya da çoklu seçim), title ve closesAt zorunlu. Alanlar: title 1–120, description Markdown (en çok 10 000), closesAt RFC 3339 (ileride, en çok 366 gün), membersMayAdd (kapsamın üyeleri seçenek ekleyebilir mi), resultVisibility live (sayılar hemen) ya da after_close (kapanışa dek yalnız voters), weights support, neutral, against (−100–100; yalnız ideas), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), options (title 1–120, description en çok 2000, link http(s); en çok 100). Varsayılanlar: weights 10, 2, −5; resultVisibility live; membersMayAdd ideas'ta true, seçimde false. Üyelerin ekleyemediği seçimde en az iki seçenek gerekir (400 too_few_options). Yetki: verilen kapsamı yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage). groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "createWorkspacePoll",
                 "parameters": [
                     {
@@ -55566,7 +55640,7 @@
         },
         "/workspaces/{groupId}/polls/{pollId}": {
             "get": {
-                "description": "Oylama: voters oy veren kişi sayısı, options puanla sıralı (eşitlikte destek sayısı, sonra eklenme sırası); her birinde result (support, neutral, against ve weights ile hesaplanan score; seçimde yalnız support sayılır ve puan odur), proposedBy (öneren) ve mine (çağıranın kendi oyu: 1, 0, −1 ya da null). resultVisibility after_close iken kapanışa dek resultsVisible false ve result null, yöneticiye de. can: manage, vote, addOption. Kapanıştan 30 gün sonra kişi başına oylar silinir; sayılar kalır, mine null olur. options[].taskId (seçenekten açılan görev) yalnız yöneticiye ve Privileged okuyucuya. Oylar gizlidir: hiçbir yanıt, yöneticiye de, kimin oy verdiğini ya da ne verdiğini söylemez; kişi yalnız kendi oyunu (options[].mine) görür. Yetki: oylamanın kapsamını okuyan kişi; okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Metinlerdeki HTML ayıklanmaz, istemci onları düz metin olarak gösterir. voters oy veren kişi sayısı, options puanla sıralı (eşitlikte destek sayısı, sonra eklenme sırası); her birinde result (support, neutral, against ve weights ile hesaplanan score; seçimde yalnız support sayılır ve puan odur), proposedBy (öneren) ve mine (çağıranın kendi oyu: 1, 0, −1 ya da null). resultVisibility after_close iken kapanışa dek resultsVisible false ve result null, yöneticiye de. can: manage, vote, addOption. Kapanıştan 30 gün sonra kişi başına oylar silinir; sayılar kalır, mine null olur. options[].taskId (seçenekten açılan görev) yalnız yöneticiye ve Privileged okuyucuya. Oylar gizlidir: hiçbir yanıt, yöneticiye de, kimin oy verdiğini ya da ne verdiğini söylemez; kişi yalnız kendi oyunu (options[].mine) görür. Yetki: oylamanın kapsamını okuyan kişi; okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "getWorkspacePoll",
                 "parameters": [
                     {
@@ -55652,7 +55726,7 @@
                 ]
             },
             "patch": {
-                "description": "Açık oylamada gönderilen ayarları yazar, gönderilmeyen kalır: title 1–120, description HTML'siz Markdown (en çok 10 000), closesAt RFC 3339 (ileride, en çok 366 gün), membersMayAdd (kapsamın üyeleri seçenek ekleyebilir mi), resultVisibility live (sayılar hemen) ya da after_close (kapanışa dek yalnız voters), weights support, neutral, against (−100–100; yalnız ideas). resultVisibility ilk oydan sonra değişmez (409 poll_has_votes); kind, scope ve options burada değişmez (400 field_invalid). Kapanmış oylamada yalnız outcome (karar metni, en çok 5000) yazılır, tek başına gönderilir (açıkken 409 poll_not_closed; öteki alanlar 409 poll_closed). Yetki: oylamanın kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); oylamayı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Açık oylamada gönderilen ayarları yazar, gönderilmeyen kalır: title 1–120, description Markdown (en çok 10 000), closesAt RFC 3339 (ileride, en çok 366 gün), membersMayAdd (kapsamın üyeleri seçenek ekleyebilir mi), resultVisibility live (sayılar hemen) ya da after_close (kapanışa dek yalnız voters), weights support, neutral, against (−100–100; yalnız ideas). resultVisibility ilk oydan sonra değişmez (409 poll_has_votes); kind, scope ve options burada değişmez (400 field_invalid). Kapanmış oylamada yalnız outcome (karar metni, en çok 5000) yazılır, tek başına gönderilir (açıkken 409 poll_not_closed; öteki alanlar 409 poll_closed). Yetki: oylamanın kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); oylamayı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "updateWorkspacePoll",
                 "parameters": [
                     {
@@ -55890,7 +55964,7 @@
         },
         "/workspaces/{groupId}/polls/{pollId}/close": {
             "post": {
-                "description": "Açık oylamayı tarihinden önce kapatır: sayılar yazılır, oy alınmaz, sonuçlar görünür. outcome karar metnidir (HTML'siz Markdown, en çok 5000; boş olabilir, sonra PATCH ile yazılır). Yeniden açılmaz. Tarihi gelen oylama kendiliğinden kapanır (409 poll_closed). Yetki: oylamanın kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); oylamayı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Açık oylamayı tarihinden önce kapatır: sayılar yazılır, oy alınmaz, sonuçlar görünür. outcome karar metnidir (Markdown, en çok 5000; boş olabilir, sonra PATCH ile yazılır). Yeniden açılmaz. Tarihi gelen oylama kendiliğinden kapanır (409 poll_closed). Yetki: oylamanın kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); oylamayı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "closeWorkspacePoll",
                 "parameters": [
                     {
@@ -56020,7 +56094,7 @@
         },
         "/workspaces/{groupId}/polls/{pollId}/options": {
             "post": {
-                "description": "Açık oylamaya fikir ya da seçenek ekler: title 1–120, description HTML'siz Markdown (en çok 2000), link http(s) adresi (en çok 500). Öneren görünür. En çok 100 seçenek (409 too_many_options). Yetki: oylamayı yöneten; membersMayAdd iken kapsamdaki kişi de (değilse 403 options_closed). Okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Açık oylamaya fikir ya da seçenek ekler: title 1–120, description Markdown (en çok 2000), link http(s) adresi (en çok 500). Öneren görünür. En çok 100 seçenek (409 too_many_options). Yetki: oylamayı yöneten; membersMayAdd iken kapsamdaki kişi de (değilse 403 options_closed). Okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "addWorkspacePollOption",
                 "parameters": [
                     {

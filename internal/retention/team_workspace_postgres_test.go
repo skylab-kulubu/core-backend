@@ -86,7 +86,7 @@ func TestTeamWorkspaceRules(t *testing.T) {
 		}
 	}
 	for id, want := range map[uuid.UUID]bool{oldRow: false, noSeasonRow: true, recentRow: true} {
-		if named := scalar[bool](t, pool, `SELECT user_id IS NOT NULL FROM team_meeting_attendance WHERE id = $1`, id); named != want {
+		if named := scalar[bool](t, pool, `SELECT user_id IS NOT NULL AND person_removed_at IS NULL FROM team_meeting_attendance WHERE id = $1 AND (user_id IS NULL) = (person_removed_at IS NOT NULL)`, id); named != want {
 			t.Errorf("row %s named %v, want %v", id, named, want)
 		}
 	}

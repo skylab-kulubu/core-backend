@@ -333,12 +333,12 @@ func (s *PostgresStore) EnsureAssignment(ctx context.Context, taskID, userID uui
 
 const assignmentColumns = `a.id, a.task_id, a.user_id, a.status, a.due_at, a.out_of_scope, a.submitted_at, a.late,
 	(SELECT count(*) FROM team_task_submissions s WHERE s.assignment_id = a.id), a.score, a.reviewed_by, a.reviewed_at,
-	a.created_at, a.updated_at`
+	a.created_at, a.updated_at, a.person_removed_at IS NOT NULL`
 
 func scanAssignment(row pgx.Row) (Assignment, error) {
 	var a Assignment
 	err := row.Scan(&a.ID, &a.TaskID, &a.UserID, &a.Status, &a.extendedTo, &a.OutOfScope, &a.SubmittedAt, &a.Late,
-		&a.Versions, &a.Score, &a.ReviewedBy, &a.ReviewedAt, &a.CreatedAt, &a.UpdatedAt)
+		&a.Versions, &a.Score, &a.ReviewedBy, &a.ReviewedAt, &a.CreatedAt, &a.UpdatedAt, &a.removed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Assignment{}, ErrNotFound
 	}

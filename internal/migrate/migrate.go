@@ -2943,7 +2943,14 @@ $guard$)
 		  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'`,
 	// A team meeting's minutes (docs/team-workspace.md "Minutes").
 	20261222180000: `
-		SELECT 1 WHERE to_regclass('public.team_meeting_minutes') IS NOT NULL`,
+		SELECT 1 WHERE to_regclass('public.team_meeting_minutes') IS NOT NULL
+		  AND to_regclass('public.team_action_item_requests') IS NOT NULL`,
+	// When the retention sweep took the person off a row.
+	20261222181000: `
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'public' AND column_name = 'person_removed_at'
+		  AND table_name IN ('team_meeting_attendance', 'team_task_assignments')
+		HAVING count(*) = 2`,
 	// A Team's polls (docs/team-workspace.md "Polls").
 	20261222190000: `
 		SELECT 1 WHERE to_regclass('public.team_polls_open_idx') IS NOT NULL
