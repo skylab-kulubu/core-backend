@@ -15246,7 +15246,7 @@
         },
         "/attendance-displays/{displayKey}/current": {
             "get": {
-                "description": "Ekran sayfasının okuduğu JSON. Giriş yok: yoldaki anahtar okuma hakkıdır. state active ise o oturumun yeni basılmış yoklama QR'ı (url ve çizimi svg: siyah beyaz, dört modül boşluklu) gelir; öteki durumlarda QR gelmez: between_sessions (sıradaki oturum sessionTitle ve startsAt ile), overlap_pick_needed (aynı anda birden çok oturum: oturuma sabit bağlantı gerekir), not_started, ended, revoked. Ekran refreshAfterSeconds sonra yeniden sorar, durum ne olursa olsun. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). Bağlantı başına dakikada 10 istek (attendance_display_rate_limited), istemci adresi başına 120 (rate_limited); aşılınca 429, Retry-After.",
+                "description": "Ekran sayfasının okuduğu JSON. Giriş yok: yoldaki anahtar okuma hakkıdır. state active ise o oturumun yeni basılmış yoklama QR'ı (url ve çizimi svg: siyah beyaz, dört modül boşluklu) gelir; öteki durumlarda QR gelmez: between_sessions (sıradaki oturum sessionTitle ve startsAt ile), overlap_pick_needed (aynı anda birden çok oturum: oturuma sabit bağlantı gerekir), not_started, ended, revoked. Ekran refreshAfterSeconds sonra yeniden sorar, durum ne olursa olsun. Yanıt önbelleğe alınmaz (no-store, no-referrer, noindex). Bağlantı başına dakikada 20 istek (attendance_display_rate_limited), istemci adresi başına 120 (rate_limited); aşılınca 429, Retry-After.",
                 "operationId": "getAttendanceDisplayCurrent",
                 "parameters": [
                     {
@@ -27564,7 +27564,7 @@
         },
         "/events/{id}/attendance-displays": {
             "get": {
-                "description": "Etkinliğin yoklama ekranı bağlantıları, en yenisi önce, iptal edilenler dahil: ad, sabitlendiği oturum, kim açtı, ekranı en son ne zaman sordu (lastSeenAt, dakika hassasiyetinde) ve ekranın şu an gösterdiği durum (state). Bağlantının adresi gelmez. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri. Etkinliğin biletlerini okuyabilen de okur (DK grubu, global:read).",
+                "description": "Etkinliğin yoklama ekranı bağlantıları, en yenisi önce, iptal edilenler dahil: ad, sabitlendiği oturum, açan kişi (createdBy, createdByName), ekranı en son ne zaman sordu (lastSeenAt, dakika hassasiyetinde) ve ekranın şu an gösterdiği durum (state). Bağlantının adresi gelmez. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri. Etkinliğin biletlerini okuyabilen de okur (DK grubu, global:read).",
                 "operationId": "listAttendanceDisplays",
                 "parameters": [
                     {
@@ -27641,7 +27641,7 @@
                 ]
             },
             "post": {
-                "description": "Projeksiyonda ya da OBS'de giriş yapmadan açılan, dönen yoklama QR'ını gösteren bir bağlantı oluşturur. url yalnız bu yanıtta gelir; core anahtarın yalnız özetini saklar, kaybolan bağlantı iptal edilip yenisi açılır. sessionId verilirse ekran o oturumun QR'ını oturum penceresi boyunca (başlangıçtan 12 saat önce, bitişten 12 saat sonra) gösterir; verilmezse o anda süren oturumu saatten bulur. ttlSeconds her QR'ın ömrüdür (60–180, varsayılan 60); görüntü salona gecikmeli ulaşıyorsa uzatılır. Bağlantı etkinliğin bitişinden 12 saat sonra ölür. Bağlantıyı açan herkes yoklama QR'ını görür: canlı yayına konmaz. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
+                "description": "Projeksiyonda ya da OBS'de giriş yapmadan açılan, dönen yoklama QR'ını gösteren bir bağlantı oluşturur. url yalnız bu yanıtta gelir; core anahtarın yalnız özetini saklar, kaybolan bağlantı iptal edilip yenisi açılır. sessionId verilirse ekran o oturumun QR'ını oturum penceresi boyunca (başlangıçtan 12 saat önce, bitişten 12 saat sonra) gösterir; verilmezse o anda süren oturumu saatten bulur. Oturumun başlangıç ve bitiş saati olmalıdır. ttlSeconds her QR'ın ömrüdür (60–180, varsayılan 60); görüntü salona gecikmeli ulaşıyorsa uzatılır. Bağlantı etkinliğin bitişinden 12 saat sonra ölür. Bağlantıyı açan herkes yoklama QR'ını görür: canlı yayına konmaz. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
                 "operationId": "createAttendanceDisplay",
                 "parameters": [
                     {
@@ -27686,7 +27686,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, alan geçersiz (attendance_display_invalid; fields: label, ttlSeconds, sessionId: oturum bu etkinlikte yok, arşivde ya da iptal) ya da etkinliğin tarihi yok (event_dates_required)"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, alan geçersiz (attendance_display_invalid; fields: label, ttlSeconds, sessionId: oturum bu etkinlikte yok, arşivde ya da iptal), oturumun saatleri yok (session_times_required) ya da etkinliğin tarihi yok (event_dates_required)"
                     },
                     "401": {
                         "content": {
@@ -27742,7 +27742,7 @@
         },
         "/events/{id}/attendance-displays/{displayId}": {
             "delete": {
-                "description": "Bağlantıyı iptal eder; ekranı bir sonraki sorusunda revoked alır ve QR göstermez. O ana kadar gösterdiği son QR kendi ömrü bitene kadar (en çok 180 saniye) geçer. Zaten iptal edilmiş bağlantı için de 204. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
+                "description": "Bağlantıyı iptal eder; ekranı bir sonraki sorusunda revoked alır ve QR göstermez. O ana kadar gösterdiği son QR kendi ömrü bitene kadar (en çok 180 saniye) geçer. Zaten iptal edilmiş bağlantı için de 204. Etkinlik taslak, iptal, arşivde ya da bitmiş olsa da iptal edilir. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
                 "operationId": "revokeAttendanceDisplay",
                 "parameters": [
                     {
@@ -27798,7 +27798,7 @@
                                 }
                             }
                         },
-                        "description": "Kapıda yoklama yetkisi yok ya da etkinlik açık değil (event_closed; bağlantı zaten QR vermiyor)"
+                        "description": "Kapıda yoklama yetkisi yok"
                     },
                     "404": {
                         "content": {

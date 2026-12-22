@@ -28,6 +28,9 @@ type displayEnv struct {
 	path           string
 	eventID, dayID string
 	sessionID      string
+	staffID        uuid.UUID
+	events         *event.MemoryStore
+	store          attendancedisplay.Store
 }
 
 // newDisplayEnv is an Event under way with one Session on now, its door
@@ -39,8 +42,9 @@ func newDisplayEnv(t *testing.T) displayEnv {
 	events, users := event.NewMemoryStore(), user.NewMemoryStore()
 	gate := doorqr.NewGate([]byte("assembled door qr key, assembled"), doorqr.Config{Mode: doorqr.ModeQR, DisplayMaxUses: 2})
 	tickets := ticket.NewService(ticket.NewMemoryStore(), events, az, gate)
+	store := attendancedisplay.NewMemoryStore()
 	displays := &attendancedisplay.Service{
-		Store: attendancedisplay.NewMemoryStore(), Events: events, Door: tickets.(ticket.DoorEvents), Gate: gate,
+		Store: store, Events: events, Door: tickets.(ticket.DoorEvents), Gate: gate,
 		People: users.Accounts, URL: "https://yildizskylab.com/ekran/{key}", Metrics: &attendancedisplay.Metrics{},
 	}
 	deps := memoryDeps()
@@ -48,10 +52,13 @@ func newDisplayEnv(t *testing.T) displayEnv {
 	deps.Events = event.NewService(events, az)
 	deps.Tickets = tickets
 	deps.AttendanceDisplays, deps.AttendanceDisplayMetrics = displays, displays.Metrics
-	e := displayEnv{app: httpx.New(deps), keys: keys, yk: groupToken(t, keys, ykSub, "/UYELER/YK")}
+	e := displayEnv{app: httpx.New(deps), keys: keys, yk: groupToken(t, keys, ykSub, "/UYELER/YK"), events: events, store: store}
 
 	now := time.Now().UTC().Truncate(time.Second)
 	staffID := uuid.New()
+	if _, _, err := users.Upsert(t.Context(), user.User{ID: staffID, FirstName: "Ada", LastName: "Lovelace", Email: "ada@example.com"}); err != nil {
+		t.Fatal(err)
+	}
 	ev, err := events.Create(t.Context(), event.Event{
 		Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB", Status: event.StatusPublished, DoorStaffIDs: []uuid.UUID{staffID},
 		StartDate: new(now.Add(-time.Hour)), EndDate: new(now.Add(3 * time.Hour)),
@@ -64,6 +71,7 @@ func newDisplayEnv(t *testing.T) displayEnv {
 		t.Fatal(err)
 	}
 	e.staff = groupToken(t, keys, staffID.String(), "/UYELER/ARGE/GAMELAB")
+	e.staffID = staffID
 	e.eventID, e.dayID = ev.ID.String(), day.ID.String()
 	e.path = "/v1/events/" + e.eventID + "/attendance-displays"
 	e.sessionID = e.session(t, "Açılış", now.Add(-time.Hour), now.Add(time.Hour))
@@ -139,14 +147,15 @@ func TestAttendanceDisplayShowsAQRThatChecksIn(t *testing.T) {
 		t.Fatalf("past the attendance cap: %d %s", status, code)
 	}
 
-	// The list tells whose it is and that a screen asked; never the address.
+	// The list tells who made it and that a screen asked; never the address.
 	listed := sendJSON(t, e.app, e.staff, fiber.MethodGet, e.path, "")
 	items, _ := listed.body["items"].([]any)
 	if listed.status != fiber.StatusOK || len(items) != 1 {
 		t.Fatalf("list %d %v", listed.status, listed.body)
 	}
 	item := items[0].(map[string]any)
-	if item["id"] != id || item["label"] != "Perde" || item["lastSeenAt"] == nil || item["expiresAt"] == nil || item["url"] != nil {
+	if item["id"] != id || item["label"] != "Perde" || item["lastSeenAt"] == nil || item["expiresAt"] == nil || item["url"] != nil ||
+		item["createdBy"] != e.staffID.String() || item["createdByName"] != "Ada Lovelace" {
 		t.Fatalf("listed %v", item)
 	}
 
@@ -224,23 +233,99 @@ func TestAttendanceDisplayOverlapNeedsAPinnedLink(t *testing.T) {
 	}
 }
 
-// One link, one screen: the eleventh ask in a minute is refused, another
-// link's screen is not.
+// The projector, OBS and a preview share a link: twenty asks a minute, the
+// next one refused, another link's screen not.
 func TestAttendanceDisplayIsBudgetedPerLink(t *testing.T) {
 	t.Parallel()
 	e := newDisplayEnv(t)
 	_, first := e.open(t, `{"label":"Bir"}`)
 	_, second := e.open(t, `{"label":"İki"}`)
-	for i := range 10 {
+	for i := range 20 {
 		if got := sendJSON(t, e.app, "", fiber.MethodGet, first, ""); got.status != fiber.StatusOK {
 			t.Fatalf("ask %d: %d", i+1, got.status)
 		}
 	}
 	if got := sendJSON(t, e.app, "", fiber.MethodGet, first, ""); got.status != fiber.StatusTooManyRequests || got.body["code"] != "attendance_display_rate_limited" {
-		t.Fatalf("eleventh %d %v", got.status, got.body)
+		t.Fatalf("past the budget %d %v", got.status, got.body)
 	}
 	if got := sendJSON(t, e.app, "", fiber.MethodGet, second, ""); got.status != fiber.StatusOK {
 		t.Fatalf("another link %d", got.status)
+	}
+}
+
+// A link is taken back whatever became of its Event, by who may work the
+// door; no new one is made there.
+func TestAttendanceDisplayIsRevokedInAClosedEvent(t *testing.T) {
+	t.Parallel()
+	e := newDisplayEnv(t)
+	ctx, now := t.Context(), time.Now().UTC()
+	dk := groupToken(t, e.keys, uuid.NewString(), "/UYELER/DK")
+	for name, tc := range map[string]struct {
+		status  event.Status
+		end     time.Time
+		archive bool
+		reason  string
+	}{
+		"draft":     {event.StatusDraft, now.Add(time.Hour), false, "event_not_published"},
+		"cancelled": {event.StatusCancelled, now.Add(time.Hour), false, "event_cancelled"},
+		"ended":     {event.StatusPublished, now.Add(-72 * time.Hour), false, "event_ended"},
+		"archived":  {event.StatusPublished, now.Add(time.Hour), true, "event_archived"},
+	} {
+		ev, err := e.events.Create(ctx, event.Event{
+			Name: name, Location: "YTÜ", OwnerTeam: "WEBLAB", Status: tc.status, DoorStaffIDs: []uuid.UUID{e.staffID},
+			StartDate: new(tc.end.Add(-2 * time.Hour)), EndDate: &tc.end,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.archive {
+			if err := e.events.Archive(ctx, ev.ID, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Made while the Event was open.
+		digest := attendancedisplay.Digest(name)
+		link, err := e.store.Insert(ctx, attendancedisplay.Display{ID: uuid.New(), EventID: ev.ID, Label: "Perde", TTL: time.Minute}, digest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := "/v1/events/" + ev.ID.String() + "/attendance-displays"
+		if got := sendJSON(t, e.app, e.yk, fiber.MethodPost, path, `{"label":"Yeni"}`); got.status != fiber.StatusForbidden ||
+			got.body["code"] != "event_closed" || got.body["reason"] != tc.reason {
+			t.Errorf("%s make: %d %v", name, got.status, got.body)
+		}
+		if got := sendJSON(t, e.app, dk, fiber.MethodDelete, path+"/"+link.ID.String(), ""); got.status != fiber.StatusForbidden {
+			t.Errorf("%s revoke by DK: %d %v", name, got.status, got.body)
+		}
+		token := e.staff
+		if tc.status == event.StatusDraft {
+			token = e.yk // a draft is not there for its door staff
+		}
+		if got := sendJSON(t, e.app, token, fiber.MethodDelete, path+"/"+link.ID.String(), ""); got.status != fiber.StatusNoContent {
+			t.Errorf("%s revoke: %d %v", name, got.status, got.body)
+		}
+		if after, err := e.store.ByKey(ctx, digest); err != nil || after.RevokedAt == nil {
+			t.Errorf("%s: not revoked: %+v %v", name, after, err)
+		}
+	}
+}
+
+// A Session without both times cannot be pinned: its QR would never close.
+func TestAttendanceDisplayPinnedSessionNeedsTimes(t *testing.T) {
+	t.Parallel()
+	e := newDisplayEnv(t)
+	for name, times := range map[string]string{
+		"no times": "", "no end": `,"startTime":"` + time.Now().UTC().Format(time.RFC3339) + `"`,
+	} {
+		sess := sendJSON(t, e.app, e.yk, fiber.MethodPost, "/v1/sessions",
+			`{"eventDayId":"`+e.dayID+`","title":"Saatsiz","speakerName":"Ada","sessionType":"PRESENTATION"`+times+`}`)
+		if sess.status != fiber.StatusCreated {
+			t.Fatalf("%s: session %d %v", name, sess.status, sess.body)
+		}
+		got := sendJSON(t, e.app, e.staff, fiber.MethodPost, e.path, `{"label":"Salon","sessionId":"`+sess.body["id"].(string)+`"}`)
+		if got.status != fiber.StatusBadRequest || got.body["code"] != "session_times_required" {
+			t.Errorf("%s: %d %v", name, got.status, got.body)
+		}
 	}
 }
 

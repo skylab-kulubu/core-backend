@@ -28,25 +28,32 @@ once.
 |---|---|---|
 | `POST /v1/events/{id}/attendance-displays` `{label, sessionId?, ttlSeconds?}` | whoever may show a door QR | `201` the link, with its `url`, this once |
 | `GET /v1/events/{id}/attendance-displays` | the same, and whoever reads the Event's Tickets (DK) | `200` `{items}`, latest first, revoked ones too, never an address |
-| `DELETE /v1/events/{id}/attendance-displays/{displayId}` | whoever may show a door QR | `204`, also for one already revoked |
+| `DELETE /v1/events/{id}/attendance-displays/{displayId}` | whoever may show a door QR | `204`, also for one already revoked, and in a closed Event |
 | `GET /v1/attendance-displays/{displayKey}/current` | no sign-in: the key is the right | `200` what the screen shows now |
 
 "Whoever may show a door QR" is the door's own rule: the Event's door staff,
 a Leader of an organizing Team, Privileged people, a Co-organizer person, and
-the members of a Team whose `team_door_scan` is on. The writes need an open
-Event, as the Event's door does ([venue-entry.md](venue-entry.md)): a draft,
-a cancelled, an archived one or one that ended over a day ago is `403
-event_closed` with its `reason`.
+the members of a Team whose `team_door_scan` is on. Making a link needs an
+open Event, as the Event's door does ([venue-entry.md](venue-entry.md)): a
+draft, a cancelled, an archived one or one that ended over a day ago is `403
+event_closed` with its `reason`. Revoking does not: such an Event may open
+again, and its links with it.
 
 - `label` (1–80 characters) names it in the panel's list.
 - `sessionId` pins the link to one Session of the Event, for halls that run at
-  the same time. Without it the screen follows the clock.
+  the same time. Without it the screen follows the clock. The Session needs a
+  start and an end time (`400 session_times_required`), as for the static QR.
 - `ttlSeconds` (60–180, default 60) is how long each QR lives. Raise it when
   the room sees the screen through a stream with a delay.
 
 The key is 128 random bits. Core keeps only its SHA-256, so a lost address
 cannot be shown again: revoke the link and make another. A log line holds the
 key's first four characters at most.
+
+**When somebody leaves the door staff, revoke the links they made.** A link
+works for whoever has it, not for its maker, so taking the person off the
+list does not close it. The list says who made each link (`createdBy`,
+`createdByName`).
 
 The link dies 12 hours after its Event ends, and moves with the Event's end.
 An Event without a date takes none (`400 event_dates_required`).
@@ -96,8 +103,10 @@ The QR is the one `door-qr?use=display` mints: `check-in/me` and
 
 ## Limits
 
-- 10 requests a minute per link (`429 attendance_display_rate_limited`,
-  `Retry-After`): one link, one screen. Make a link per screen.
+- 20 requests a minute per link (`429 attendance_display_rate_limited`,
+  `Retry-After`): a screen asks four times a minute at the default lifetime,
+  so the projector, OBS and a preview share one link. The page waits the
+  `Retry-After` out and keeps its QR.
 - 120 a minute per client address, as the other public pages.
 - An unknown key is `404`, whatever its shape.
 - Revoking stops new QRs at the screen's next request. The last one it showed

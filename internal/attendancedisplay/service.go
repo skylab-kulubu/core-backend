@@ -103,11 +103,22 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, eventID uuid.UU
 	if d.TTL < doorqr.MinDisplayTTL || d.TTL > doorqr.MaxDisplayTTL {
 		fields = append(fields, "ttlSeconds")
 	}
-	if in.SessionID != nil && !slices.ContainsFunc(plan.sessions, func(sess event.Session) bool { return sess.ID == *in.SessionID }) {
-		fields = append(fields, "sessionId")
+	untimed := false
+	if in.SessionID != nil {
+		at := slices.IndexFunc(plan.sessions, func(sess event.Session) bool { return sess.ID == *in.SessionID })
+		if at < 0 {
+			fields = append(fields, "sessionId")
+		} else {
+			untimed = plan.sessions[at].StartTime == nil || plan.sessions[at].EndTime == nil
+		}
 	}
 	if len(fields) > 0 {
 		return Created{}, &InvalidError{Fields: fields}
+	}
+	if untimed {
+		// The static QR's rule: without times the QR would be there for as
+		// long as the link lives.
+		return Created{}, &ticket.InvalidError{Code: ticket.CodeSessionTimesRequired}
 	}
 	if plan.expiresAt() == nil {
 		return Created{}, ErrNoEventDates
@@ -152,9 +163,10 @@ func (s *Service) List(ctx context.Context, p authz.Principal, eventID uuid.UUID
 	return out, nil
 }
 
-// Revoke takes a link back; one already revoked stays as it was.
+// Revoke takes a link back; one already revoked stays as it was. The Event
+// need not be open: a draft, a cancelled or an archived one may open again.
 func (s *Service) Revoke(ctx context.Context, p authz.Principal, eventID, displayID uuid.UUID) error {
-	ev, err := s.Door.DoorEvent(ctx, p, eventID, true)
+	ev, err := s.Door.ClosedDoorEvent(ctx, p, eventID)
 	if err != nil {
 		return err
 	}

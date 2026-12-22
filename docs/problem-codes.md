@@ -237,8 +237,9 @@ codes (`event_closed` with `reason`, `invalid_id`, `invalid_body`).
 | Status | `code` | Extension | Meaning |
 |---|---|---|---|
 | 400 | `attendance_display_invalid` | `fields` | `label` is not 1–80 characters, `ttlSeconds` is not 60–180, or `sessionId` is not a live Session of the Event. |
+| 400 | `session_times_required` | | The Session to pin has no start or no end time. |
 | 400 | `event_dates_required` | | The Event has no date, so the link would never die. |
-| 429 | `attendance_display_rate_limited` | `retryAfterSeconds` | The link's screens asked more than 10 times this minute. |
+| 429 | `attendance_display_rate_limited` | `retryAfterSeconds` | The link's screens asked more than 20 times this minute. |
 
 ## Problem reports
 
