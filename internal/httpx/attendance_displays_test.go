@@ -177,7 +177,7 @@ func TestAttendanceDisplayAuthority(t *testing.T) {
 	t.Parallel()
 	e := newDisplayEnv(t)
 	id, _ := e.open(t, `{"label":"Perde"}`)
-	lead := groupToken(t, e.keys, uuid.NewString(), "/UYELER/ARGE/WEBLAB/Leader")
+	lead := groupToken(t, e.keys, uuid.NewString(), "/UYELER/ARGE/WEBLAB/LIDERLER")
 	dk := groupToken(t, e.keys, uuid.NewString(), "/UYELER/DK")
 	member := groupToken(t, e.keys, memberSub, "/UYELER/ARGE/WEBLAB")
 	for name, tc := range map[string]struct {
