@@ -71,6 +71,11 @@ const (
 	// KindCertificateRevoked tells a certificate's person that somebody
 	// revoked it; the row's ref is the certificate.
 	KindCertificateRevoked Kind = "certificate_revoked"
+	// KindCompetitionEntryAdded and KindCompetitionEntryRemoved tell a person
+	// that somebody entered them in a competition or took them out; the row's
+	// ref is the competitor.
+	KindCompetitionEntryAdded   Kind = "competition_entry_added"
+	KindCompetitionEntryRemoved Kind = "competition_entry_removed"
 )
 
 // RecordNoticeDelay is how long a notice of a person's own record waits
@@ -202,6 +207,19 @@ func ReplaceAfter(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID, wait
 	return err
 }
 
+// Cancel settles the waiting row of kind for ref as skipped, code superseded,
+// and answers whether there was one. A row tried before may have been sent
+// and is left as it is.
+func Cancel(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE mail_outbox SET done_at = now(), outcome = 'skipped', error_code = 'superseded'
+		WHERE kind = $1 AND ref_id = $2 AND done_at IS NULL AND attempts = 0`, string(kind), ref)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // EnqueueAfter is Enqueue for each of refs in one statement, due wait from
 // the database's now. It answers how many rows it wrote.
 func EnqueueAfter(ctx context.Context, tx Execer, kind Kind, refs []uuid.UUID, wait time.Duration) (int64, error) {
@@ -280,7 +298,7 @@ type Worker struct {
 // takes a line with no address, name or variable.
 func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
 	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
-	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice, KindGuestItemsLinked, KindAppRoleChanged, KindCertificateRevoked} {
+	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice, KindGuestItemsLinked, KindAppRoleChanged, KindCertificateRevoked, KindCompetitionEntryAdded, KindCompetitionEntryRemoved} {
 		if d, ok := deliverers[kind]; ok && d != nil {
 			w.deliverers[kind] = d
 			w.kinds = append(w.kinds, kind)

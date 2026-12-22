@@ -1375,7 +1375,7 @@ func main() {
 		mailDeliverers[mailoutbox.KindCertificateAutoFinalized] = d
 	}
 	registerSecurityNotices(securityNotices, mailDeliverers)
-	prepareRecordNotices(recordNotices, pool, recordStores{links: guestLinks, audit: teamAudit, certificates: certs}, sky, mailDeliverers, log.Printf)
+	prepareRecordNotices(recordNotices, pool, recordStores{links: guestLinks, audit: teamAudit, certificates: certs, competitors: competitors}, sky, mailDeliverers, log.Printf)
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	// The worker itself starts once the identity service the team notices
 	// read leaders with exists (below).

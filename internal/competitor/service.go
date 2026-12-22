@@ -129,6 +129,12 @@ func (s *service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Com
 	return s.withEvent(ctx, got), nil
 }
 
+// actor is p's id, uuid.Nil for a caller that is no person.
+func actor(p authz.Principal) uuid.UUID {
+	id, _ := uuid.Parse(p.ID)
+	return id
+}
+
 func (s *service) Create(ctx context.Context, p authz.Principal, in CreateInput) (Competitor, error) {
 	if in.UserID == uuid.Nil || in.EventID == uuid.Nil {
 		return Competitor{}, ErrCreateFieldsRequired
@@ -163,6 +169,7 @@ func (s *service) Create(ctx context.Context, p authz.Principal, in CreateInput)
 		EventID:  in.EventID,
 		Score:    score,
 		IsWinner: winner,
+		By:       actor(p),
 	})
 	if err != nil {
 		return Competitor{}, err
@@ -239,6 +246,7 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 	existing.EventID = in.EventID
 	existing.Score = in.Score
 	existing.IsWinner = in.IsWinner
+	existing.By = actor(p)
 	updated, err := s.competitors.Update(ctx, existing)
 	if err != nil {
 		return Competitor{}, err
@@ -292,7 +300,7 @@ func (s *service) Reinstate(ctx context.Context, p authz.Principal, id uuid.UUID
 	if err := ev.StatusError(); err != nil {
 		return Competitor{}, fmt.Errorf("%w: %w", ErrConflict, err)
 	}
-	if err := s.competitors.Reinstate(ctx, id); err != nil {
+	if err := s.competitors.Reinstate(ctx, id, lifecycle.ActorID(p.ID)); err != nil {
 		return Competitor{}, err
 	}
 	got, err := s.competitors.Get(ctx, id)

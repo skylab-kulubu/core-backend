@@ -1,7 +1,7 @@
 // Package recordnotice tells a person what others did to their own records
 // (docs/record-notices.md): guest Tickets and certificates linked to their
 // account, an app role given to them or taken back, their certificate
-// revoked. The change queues the notice in its own transaction (mail_outbox);
+// revoked, a competition entry made or removed for them. The change queues the notice in its own transaction (mail_outbox);
 // a Deliverer of each kind reads here what it says when it is sent.
 package recordnotice
 
@@ -57,9 +57,11 @@ func New(pool *pgxpool.Pool, sender Mailer) (*Notices, error) {
 // Deliverers are the senders, by the kind each one sends.
 func (n *Notices) Deliverers() map[mailoutbox.Kind]mailoutbox.Deliverer {
 	return map[mailoutbox.Kind]mailoutbox.Deliverer{
-		mailoutbox.KindGuestItemsLinked:   deliver(n.guestItemsLinked),
-		mailoutbox.KindAppRoleChanged:     deliver(n.appRoleChanged),
-		mailoutbox.KindCertificateRevoked: deliver(n.certificateRevoked),
+		mailoutbox.KindGuestItemsLinked:        deliver(n.guestItemsLinked),
+		mailoutbox.KindAppRoleChanged:          deliver(n.appRoleChanged),
+		mailoutbox.KindCertificateRevoked:      deliver(n.certificateRevoked),
+		mailoutbox.KindCompetitionEntryAdded:   deliver(n.competitionEntry(mail.CompetitionEntryAddedType, false)),
+		mailoutbox.KindCompetitionEntryRemoved: deliver(n.competitionEntry(mail.CompetitionEntryRemovedType, true)),
 	}
 }
 
@@ -184,4 +186,40 @@ func (n *Notices) tell(ctx context.Context, typ, key string, owner *uuid.UUID, g
 		variables[k] = v
 	}
 	return n.mail.RecordNotice(ctx, typ, key, *owner, variables)
+}
+
+// competitionEntry tells the person of competitor ref of their entry in a
+// published Event while it still stands as typ says: withdrawn or not.
+func (n *Notices) competitionEntry(typ string, withdrawn bool) deliver {
+	return func(ctx context.Context, ref uuid.UUID, key string) error {
+		var person, eventID uuid.UUID
+		err := n.pool.QueryRow(ctx, `
+			SELECT c.user_id, c.event_id FROM competitors c
+			JOIN events e ON e.id = c.event_id AND e.status = 'published' AND e.archived_at IS NULL
+			JOIN users u ON u.id = c.user_id AND u.account_state = 'active'
+			WHERE c.id = $1 AND (c.withdrawn_at IS NOT NULL) = $2
+			  AND NOT EXISTS (SELECT 1 FROM account_deletion_requests d WHERE d.subject_id = c.user_id)`,
+			ref, withdrawn).Scan(&person, &eventID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return mailoutbox.ErrNothingToSend
+		}
+		if err != nil {
+			return err
+		}
+		ev, err := n.events.Get(ctx, eventID)
+		if errors.Is(err, event.ErrNotFound) {
+			return mailoutbox.ErrNothingToSend
+		}
+		if err != nil {
+			return err
+		}
+		date := ""
+		if ev.StartDate != nil {
+			date = ev.StartDate.In(n.location).Format("02.01.2006 15:04")
+		}
+		vars := event.WithMailLook(map[string]string{
+			"EventId": eventID.String(), "EventName": ev.Name, "EventDate": date, "Venue": ev.Location, "OwnerTeam": organizer.Name(ev.OwnerTeam),
+		}, ev)
+		return n.tell(ctx, typ, key, &person, false, "", "", vars)
+	}
 }

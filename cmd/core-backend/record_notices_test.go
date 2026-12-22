@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
+	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/guestlink"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
@@ -42,11 +43,11 @@ func TestPrepareRecordNotices(t *testing.T) {
 	} {
 		logs := 0
 		deliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{}
-		prepareRecordNotices(tc.on, pool, recordStores{links: guestlink.NewPostgres(pool), audit: teamaudit.NewPostgres(pool), certificates: certificate.NewPostgresStore(pool)}, tc.sky, deliverers, func(string, ...any) { logs++ })
+		prepareRecordNotices(tc.on, pool, recordStores{links: guestlink.NewPostgres(pool), audit: teamaudit.NewPostgres(pool), certificates: certificate.NewPostgresStore(pool), competitors: competitor.NewPostgresStore(pool)}, tc.sky, deliverers, func(string, ...any) { logs++ })
 		if logs != tc.logs {
 			t.Errorf("%s: %d log lines", name, logs)
 		}
-		for _, kind := range []mailoutbox.Kind{mailoutbox.KindGuestItemsLinked, mailoutbox.KindAppRoleChanged, mailoutbox.KindCertificateRevoked} {
+		for _, kind := range []mailoutbox.Kind{mailoutbox.KindGuestItemsLinked, mailoutbox.KindAppRoleChanged, mailoutbox.KindCertificateRevoked, mailoutbox.KindCompetitionEntryAdded, mailoutbox.KindCompetitionEntryRemoved} {
 			d := deliverers[kind]
 			if d == nil {
 				t.Fatalf("%s: no sender of %s", name, kind)
