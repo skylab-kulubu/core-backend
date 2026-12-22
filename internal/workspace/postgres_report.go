@@ -33,8 +33,9 @@ func (s *PostgresStore) RowsOf(ctx context.Context, meetings []uuid.UUID, person
 }
 
 // ActiveSince are the people who came to a meeting of the Team (Present or
-// Late) that starts at since or later, or sent a version of a task of it
-// since then. A vote is not read: the report must not say who voted.
+// Late) that starts at since or later, sent a version of a task of it since
+// then, or marked a module of its courses completed themselves. A vote is not
+// read: the report must not say who voted.
 func (s *PostgresStore) ActiveSince(ctx context.Context, team uuid.UUID, since time.Time) (map[uuid.UUID]bool, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT a.user_id FROM team_meeting_attendance a JOIN team_meetings m ON m.id = a.meeting_id
@@ -43,7 +44,11 @@ func (s *PostgresStore) ActiveSince(ctx context.Context, team uuid.UUID, since t
 		UNION
 		SELECT a.user_id FROM team_task_submissions s JOIN team_task_assignments a ON a.id = s.assignment_id
 			JOIN team_tasks t ON t.id = a.task_id
-		WHERE t.team_group_id = $1 AND s.submitted_at >= $2 AND a.user_id IS NOT NULL`, team, since)
+		WHERE t.team_group_id = $1 AND s.submitted_at >= $2 AND a.user_id IS NOT NULL
+		UNION
+		SELECT mp.user_id FROM team_module_progress mp JOIN team_course_modules mo ON mo.id = mp.module_id
+			JOIN team_courses co ON co.id = mo.course_id
+		WHERE co.team_group_id = $1 AND mp.completed_at >= $2 AND mp.source = 'manual' AND mp.user_id IS NOT NULL`, team, since)
 	if err != nil {
 		return nil, err
 	}

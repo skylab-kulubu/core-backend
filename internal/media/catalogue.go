@@ -69,6 +69,12 @@ const (
 	// has checked the person uploaded it for that assignment, and gives a
 	// read link only to the person and those who review it.
 	PurposeTeamSubmission = "team_submission"
+	// PurposeTeamResource is a file of a Team's resource library
+	// (docs/team-workspace.md "Resources"): private, encrypted and scanned.
+	// Core links it to one resource (RoleTeamResource) once it has checked
+	// that its uploader may add to the library, and gives a read link only
+	// to those who read the resource.
+	PurposeTeamResource = "team_resource"
 	// PurposeProblemReportImage is a private screenshot, linked by core
 	// after a clean scan and opened only through its report.
 	PurposeProblemReportImage = "problem_report_image"
@@ -87,7 +93,7 @@ const (
 var requiredPurposes = []string{
 	PurposeLegacy, PurposeProfilePicture, PurposeEventCover, PurposeEventGallery, PurposeCertificateAsset,
 	PurposeCMSImage, PurposeCMSFile, PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest, PurposeClubFile,
-	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission, PurposeProblemReportImage,
+	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission, PurposeTeamResource, PurposeProblemReportImage,
 	PurposeNewsImage, PurposeNewsFile,
 }
 
@@ -227,7 +233,7 @@ var purposeName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // catalogueTypes are the content types a purpose may name: the raster
 // formats, from the one table the sanitizer and the serving policy share,
 // and the other types core knows.
-var catalogueTypes = append(rasterContentTypes(), svgType, pdfType, docxType, zipType, mp4Type, ttfType, otfType, woff2Type)
+var catalogueTypes = append(rasterContentTypes(), svgType, pdfType, docxType, pptxType, zipType, mp4Type, ttfType, otfType, woff2Type)
 
 func rasterContentTypes() []string {
 	out := make([]string, 0, len(rasterFormats))

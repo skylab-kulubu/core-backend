@@ -110,6 +110,15 @@ const (
 	// after the poll closed; the counts were written at the close
 	// and stay.
 	TeamPollVotePeriod = 30 * day
+	// TeamResourceFilePeriod: a file in a Team's resource library
+	// (team_resources), a year after the Season it was added in ended (one
+	// added outside a Season, a year after it was added); the resource stays.
+	TeamResourceFilePeriod = 365 * day
+	// TeamModuleProgressSlack: a completed course module
+	// (team_module_progress) loses the person once two Seasons that began
+	// after it have ended; the cutoff is a day past the second's last day,
+	// as for the attendance.
+	TeamModuleProgressSlack = day
 	// ProblemReportPeriod runs from submission, even for open reports.
 	ProblemReportPeriod = 365 * day
 	// EventMessagePeriod runs from submission, including withdrawn messages.
@@ -155,6 +164,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, teamWorkspaceRules()...)
 	rules = append(rules, teamTaskRules()...)
 	rules = append(rules, teamPollRules()...)
+	rules = append(rules, teamLearningRules()...)
 	rules = append(rules, problemReportRules()...)
 	rules = append(rules, eventMessageRules()...)
 	rules = append(rules, teamInvitationRules()...)
@@ -508,11 +518,21 @@ func teamTaskSeasonsEnded(task string) string {
 		) >= 2`
 }
 
-// teamTaskContentEnd is when a task's Season ended (the day after its last
-// day; a task without a Season, its due), for the assignment the column
-// names: its submissions' content goes a year on.
+// teamSeasonOver is when the content of a Team's record of the Season se
+// (left joined on season) starts to age: the day after the Season's last
+// day; for a Season without one, once it is archived, but not before without
+// (the task's due may come later), and never (NULL) while it runs. A record
+// without a Season ages from without.
+func teamSeasonOver(season, without string) string {
+	return `CASE WHEN ` + season + ` IS NULL THEN ` + without + ` ELSE COALESCE(se.end_date + interval '1 day',
+			CASE WHEN se.archived_at IS NOT NULL THEN GREATEST(se.archived_at, ` + without + `) END) END`
+}
+
+// teamTaskContentEnd is when a task's Season was over (teamSeasonOver; a
+// task without a Season, its due), for the assignment the column names: its
+// submissions' content goes a year on.
 func teamTaskContentEnd(assignment string) string {
-	return `(SELECT COALESCE(se.end_date + interval '1 day', tt.due_at) FROM team_task_assignments ta
+	return `(SELECT ` + teamSeasonOver("tt.season_id", "tt.due_at") + ` FROM team_task_assignments ta
 			JOIN team_tasks tt ON tt.id = ta.task_id LEFT JOIN seasons se ON se.id = tt.season_id
 			WHERE ta.id = ` + assignment + `)`
 }
@@ -533,11 +553,11 @@ func teamTaskContentEnd(assignment string) string {
 //   - team_task_named_people: the people a task named go then too.
 func teamTaskRules() []Rule {
 	return []Rule{{
-		Name: "team_task_files", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Name: "team_task_files", Version: 2, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_task_submission_files", alias: "tf", key: "ctid", Period: TeamTaskFilePeriod,
 		where: teamTaskContentEnd(`(SELECT ts.assignment_id FROM team_task_submissions ts WHERE ts.id = tf.submission_id)`) + ` < $1`,
 	}, {
-		Name: "team_task_submission_content", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Name: "team_task_submission_content", Version: 2, Kind: KindSweep, Action: ActionScrub,
 		Table: "team_task_submissions", alias: "ts", key: "id", Period: TeamTaskFilePeriod,
 		where: `ts.content_removed_at IS NULL AND ` + teamTaskContentEnd("ts.assignment_id") + ` < $1`,
 		set:   `links = '{}', body = '', content_removed_at = now()`,
@@ -566,6 +586,34 @@ func teamPollRules() []Rule {
 		Name: "team_poll_votes", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_poll_votes", alias: "pv", key: "ctid", Period: TeamPollVotePeriod,
 		where: `(SELECT tp.closed_at FROM team_poll_options po JOIN team_polls tp ON tp.id = po.poll_id WHERE po.id = pv.option_id) < $1`,
+	}}
+}
+
+// teamLearningRules are the learning path's and the resource library's
+// (docs/team-workspace.md "Learning", "Resources"):
+//   - team_resource_files: a resource's file goes a year after the Season it
+//     was added in ended; the resource, its title and tags stay
+//     (file_removed_at says so) and the Media is detached and purged as any
+//     detached Media.
+//   - team_module_progress_people: a completed module loses the person once
+//     two Seasons that began after it have both ended; the row stays, as a
+//     count.
+func teamLearningRules() []Rule {
+	return []Rule{{
+		Name: "team_resource_files", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "team_resources", alias: "tr", key: "id", Period: TeamResourceFilePeriod,
+		where: `tr.media_id IS NOT NULL AND (SELECT ` + teamSeasonOver("tr.season_id", "tr.created_at") + `
+			FROM (SELECT 1) one LEFT JOIN seasons se ON se.id = tr.season_id) < $1`,
+		set: `media_id = NULL, file_removed_at = now()`,
+	}, {
+		Name: "team_module_progress_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "team_module_progress", alias: "mp", key: "id", Period: TeamModuleProgressSlack,
+		where: `mp.user_id IS NOT NULL AND (
+			SELECT count(*) FROM seasons ls
+			WHERE ls.archived_at IS NULL AND ls.end_date IS NOT NULL AND ls.end_date + interval '1 day' <= $1
+			  AND ls.start_date > mp.completed_at
+		) >= 2`,
+		set: `user_id = NULL`,
 	}}
 }
 

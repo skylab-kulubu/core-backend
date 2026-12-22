@@ -197,8 +197,8 @@ Team tasks ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
-| `team_task_files` | a `team_task_submission_files` row: a file of a task submission | `TeamTaskFilePeriod`, a year after the task's Season ended (the day after its last day); a task without a Season, a year after its due | row deleted; its Media is detached and purged 30 days later as any detached Media |
-| `team_task_submission_content` | a `team_task_submissions` row not yet emptied | the same | `links` and `body` emptied, `content_removed_at` set; the version, its time and lateness stay |
+| `team_task_files` | a `team_task_submission_files` row: a file of a task submission | `TeamTaskFilePeriod`, a year after the task's Season ended (the day after its last day; for a Season with no end date, its archiving or the task's due, whichever is later, and never while it runs); a task without a Season, a year after its due | row deleted; its Media is detached and purged 30 days later as any detached Media (v2, rule set v23) |
+| `team_task_submission_content` | a `team_task_submissions` row not yet emptied | the same | `links` and `body` emptied, `content_removed_at` set; the version, its time and lateness stay (v2, rule set v23) |
 | `team_task_people` | a `team_task_assignments` row that still names a person | once two Seasons after the task's Season (its end; without one, its due) have both ended, a day after the second's last day (`TeamTaskPeopleSlack`), as `team_attendance_people` | `user_id`, `reviewed_by`, `updated_by` emptied, `person_removed_at` set (v2, rule set v21); the row, its status and score stay as counts |
 | `team_task_comments` | a `team_task_comments` row (the conversation under an assignment, reviews included) | the same | row deleted |
 | `team_task_named_people` | a `team_task_people` row: a person a task named | the same | row deleted |
@@ -208,6 +208,13 @@ Team polls ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule
 | Rule | Selects | Period | Action |
 |---|---|---|---|
 | `team_poll_votes` | a `team_poll_votes` row: who gave which vote in a Team's poll | `TeamPollVotePeriod`, 30 days after the poll's `closed_at`; an open poll's votes are never selected, and the workspace job closes every poll at its date, whatever `TEAM_WORKSPACE` says | row deleted; the counts, written at the close, stay |
+
+The learning path and the resource library ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule set v23):
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `team_resource_files` | a `team_resources` row that still has its file, archived or not | `TeamResourceFilePeriod`, a year after the Season it was added in ended (as `team_task_files`); one without a Season, a year after it was added | `media_id` emptied, `file_removed_at` set; the resource, its title and tags stay; its Media is detached and purged 30 days later as any detached Media |
+| `team_module_progress_people` | a `team_module_progress` row that still names a person | once two Seasons that began after the module was completed have both ended, a day after the second's last day (`TeamModuleProgressSlack`) | `user_id` emptied; the row stays as a count |
 
 Problem reports (rule set v18, their screenshots v20)
 

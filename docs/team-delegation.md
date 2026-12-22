@@ -207,8 +207,9 @@ nothing changes.
 `PUT /v1/groups/{id}/settings` `{"competitionManagers": "leaders" |
 "members", "newsMemberAuthoring": "leaders" | "members",
 "problemReportAccess": "leaders" | "members",
-"meetingLateMinutes": 0–240, "absenceNoticeExcused": true | false}` writes a Team's own settings as its Group's attributes and
-answers the applicable settings (the last two are the team workspace's, taken and
+"meetingLateMinutes": 0–240, "absenceNoticeExcused": true | false,
+"memberResources": true | false}` writes a Team's own settings as its Group's attributes and
+answers the applicable settings (the last three are the team workspace's, taken and
 answered only on a top Team whose workspace is open:
 [team-workspace.md](team-workspace.md#team-settings)). A field left out keeps its value; at least one is
 given; an unknown field or value is `400`, so the attributes that stay
