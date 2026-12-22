@@ -86,7 +86,8 @@ services:
       SKYNOTIFY_TEAM_MEMBERSHIP_TEMPLATE_KEY: ${SKYNOTIFY_TEAM_MEMBERSHIP_TEMPLATE_KEY-club.team-membership}
       SKYNOTIFY_ROLE_MEMBERSHIP_TEMPLATE_KEY: ${SKYNOTIFY_ROLE_MEMBERSHIP_TEMPLATE_KEY-club.role-membership}
       SKYNOTIFY_GROUP_MEMBERSHIP_TEMPLATE_KEY: ${SKYNOTIFY_GROUP_MEMBERSHIP_TEMPLATE_KEY-club.group-membership}
-      # The membership mail as a Notification (inbox and e-mail).
+      # The membership mail, the privilege notice and the management term
+      # mails as Notifications (inbox and e-mail).
       MEMBERSHIP_NOTIFICATION: ${MEMBERSHIP_NOTIFICATION:-off}
       # Privilege notice (docs/privilege-change-mail.md), the same way.
       SKYNOTIFY_PRIVILEGE_NOTICE_TEMPLATE_KEY: ${SKYNOTIFY_PRIVILEGE_NOTICE_TEMPLATE_KEY-club.privilege-change}

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
@@ -40,6 +41,9 @@ type Accounts interface {
 type Mailer interface {
 	ManagementTermConfigured() bool
 	ManagementTerm(ctx context.Context, recipient, fullName string, vars map[string]string) error
+	// ManagementTermNotification sends it as a Notification (inbox and
+	// e-mail), the same one on every try of the queued mail id.
+	ManagementTermNotification(ctx context.Context, id uuid.UUID, to mail.MembershipRecipient, vars map[string]string) error
 }
 
 // Memberships changes and decides Group memberships as the member routes
@@ -81,9 +85,12 @@ type Config struct {
 	Accounts Accounts
 	// Mail sends the mails; nil (or without a template) drops each at its
 	// turn.
-	Mail  Mailer
-	Audit teamaudit.Writer
-	Authz authz.Authorizer
+	Mail Mailer
+	// Notification sends each mail as a Notification, to the inbox and by
+	// e-mail (MEMBERSHIP_NOTIFICATION); off, by address.
+	Notification bool
+	Audit        teamaudit.Writer
+	Authz        authz.Authorizer
 	// Memberships serve the routes; nil serves none.
 	Memberships Memberships
 	Now         func() time.Time

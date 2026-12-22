@@ -31,6 +31,8 @@ type managementTermsDeps struct {
 	audit   teamaudit.Writer
 	az      authz.Authorizer
 	rules   membershipterm.Rules
+	// notify sends the mails to the inbox too (MEMBERSHIP_NOTIFICATION).
+	notify bool
 }
 
 // newManagementTerms builds the terms' service in mode, its removal in
@@ -41,7 +43,7 @@ func newManagementTerms(mode, removal membershipterm.Mode, weekly bool, deps man
 		Store: membershipterm.NewPostgresStore(deps.pool), Directory: deps.dir, Seasons: deps.seasons,
 		Rosters:  teammail.DirectoryRosters{Directory: deps.dir},
 		People:   teammail.DirectoryPeople{Directory: deps.dir, Accounts: deps.users},
-		Accounts: deps.users, Mail: deps.sky, Audit: deps.audit, Authz: deps.az, Logf: logf,
+		Accounts: deps.users, Mail: deps.sky, Notification: deps.notify, Audit: deps.audit, Authz: deps.az, Logf: logf,
 	})
 }
 

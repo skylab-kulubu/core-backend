@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
@@ -291,4 +292,8 @@ func (m *mailSpy) ManagementTerm(_ context.Context, recipient, _ string, vars ma
 	defer m.mu.Unlock()
 	m.sent = append(m.sent, sentMail{recipient: recipient, vars: vars})
 	return nil
+}
+
+func (m *mailSpy) ManagementTermNotification(ctx context.Context, _ uuid.UUID, to mail.MembershipRecipient, vars map[string]string) error {
+	return m.ManagementTerm(ctx, to.Email, to.FullName, vars)
 }

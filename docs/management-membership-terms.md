@@ -218,7 +218,8 @@ Every key is always sent; no e-mail address is in the variables.
 | `DaysLeft` | `14` or `1` | | |
 | `Self` | `yes` to the holder, `no` to the others | `no` | `no` |
 | `SubjectName` | the holder's full name | | |
-| `GroupName`, `GroupId` | the Group (code · `display_name_tr`; a Team's Leader group by its Team: `WEBLAB/LIDERLER · Web Geliştirme`) and its id, for the panel link | | |
+| `GroupName`, `GroupId` | the Group (code · `display_name_tr`; a Team's Leader group by its Team and what its members are there: `WEBLAB · Web Geliştirme (lider)`, `(koordinatör)`; never the Group's path) and its id, for the panel link | | |
+| `TeamName` | a Team's Leader group: the Team, as the team membership mail names it (`WEBLAB · Web Geliştirme`); empty for any other Group | | |
 | `Role` | `board`, `audit`, `privileged` or `team-leaders` | | |
 | `EndsAt` | the end, `dd.MM.yyyy` in Istanbul | | |
 | `Count` | | terms listed | expired terms still open |
@@ -236,6 +237,25 @@ not seeded) retries like any failure, `400`/`422` drops the row as
 `rejected`; a recipient erased, disabled or without an address is skipped.
 A table of its own: an older core never reads it.
 
+### To the inbox
+
+With `MEMBERSHIP_NOTIFICATION=on` (one switch with the membership mail,
+[team-membership-mail.md](team-membership-mail.md#to-the-inbox)) each row goes
+as a Notification of type `club.management-term` (`POST /v1/notifications`)
+to its one recipient, so it lands in their inbox too. When core warns, marks
+or removes, who is told and the variables do not change
+(`MANAGEMENT_TERMS_MODE`, `MANAGEMENT_TERMS_AUTO_REMOVE`). Off, the default,
+it is a mail by address.
+
+- `Idempotency-Key: core:management_term:<management_term_mails.id>:v1`, the
+  same on every try; `422 notification.idempotency_key_reused` counts as
+  `sent`.
+- A recipient without a primary e-mail is told in the inbox; a service account
+  is still skipped as `no_email`.
+- Seed the type first (skynotify-frontend). Until SkyNotify knows it (`422
+  notification.type_unknown`) the row waits, its e-mail too, and is given up
+  after 72 hours.
+
 ## Configuration
 
 | Variable | Values |
@@ -243,6 +263,7 @@ A table of its own: an older core never reads it.
 | `MANAGEMENT_TERMS_MODE` | `off` (or unset; default): nothing is read, written or sent, the routes are not served, the capabilities answer `[]`. `dry-run`: the daily job counts what apply would write and send (its record says so) and writes nothing else. `apply`: everything above. Any other value stops core |
 | `MANAGEMENT_TERMS_AUTO_REMOVE` | `off` (or unset; default): nobody is taken out. `dry-run`: the daily job counts the holders due to leave ([Removal](#removal)). `apply`: it takes them out, when `MANAGEMENT_TERMS_MODE` is `apply` too (otherwise it only counts, and core logs a warning at start). Any other value stops core |
 | `MANAGEMENT_TERMS_WEEKLY_SUMMARY` | `on` (or unset) or `off` |
+| `MEMBERSHIP_NOTIFICATION` | `off` (or unset; default) or `on`: the mails go to the inbox too |
 | `SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY` | the template key; empty turns the mails off (rows are still queued and dropped at their turn as `skipped_kind_off`) |
 
 ## Command

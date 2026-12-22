@@ -231,7 +231,11 @@ Idempotency-Key: core:membership:<team_membership_mails.id>:v1
   whose earlier try by address was taken with its answer lost is mailed again
   (SkyNotify cannot tie the two), so turn it on, or off, while
   `skylab_team_membership_mail_backlog` is 0. Turning it off is the way back.
-- The privilege notice is not part of this: it stays a mail by address.
+- **The same switch** sends the privilege notice
+  ([privilege-change-mail.md](privilege-change-mail.md#to-the-inbox)) and the
+  management term mails
+  ([management-membership-terms.md](management-membership-terms.md#to-the-inbox))
+  as Notifications: seed their two types too.
 
 ## Configuration
 
@@ -246,7 +250,7 @@ It needs core's SkyNotify client (`KEYCLOAK_URL`, `KEYCLOAK_REALM`,
 `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET`, `SKYNOTIFY_URL`). Startup says
 which state it is in: `team membership mail: on (template club.team-membership;
 role club.role-membership; group club.group-membership)` (a kind set empty
-reads `off`; with `MEMBERSHIP_NOTIFICATION=on` the line ends `; a membership
+reads `off`; with `MEMBERSHIP_NOTIFICATION=on` the line ends `; each
 goes as a Notification (inbox and e-mail)`), or `team membership mail: off (…)`
 when SkyNotify is not configured or all three keys are empty. Off, the
 membership routes read nothing for it. A kind that is off is neither read for
