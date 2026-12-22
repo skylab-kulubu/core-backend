@@ -176,8 +176,9 @@ type PollOption struct {
 	Mine *int `json:"mine"`
 	// Result is null while the results are not shown.
 	Result *OptionResult `json:"result"`
-	// TaskID is the task the option was made into; only the poll's
-	// managers and Privileged readers read it (null for anyone else).
+	// TaskID is the task the option was made into, null once that is
+	// archived: another can be made then. Only the poll's managers and
+	// Privileged readers read it (null for anyone else).
 	TaskID   *uuid.UUID `json:"taskId"`
 	pollID   uuid.UUID
 	position int

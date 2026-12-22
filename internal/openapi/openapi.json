@@ -14322,7 +14322,7 @@
                         "description": "Result is null while the results are not shown."
                     },
                     "taskId": {
-                        "description": "TaskID is the task the option was made into; only the poll's\nmanagers and Privileged readers read it (null for anyone else).",
+                        "description": "TaskID is the task the option was made into, null once that is\narchived: another can be made then. Only the poll's managers and\nPrivileged readers read it (null for anyone else).",
                         "type": "string"
                     },
                     "title": {
@@ -57882,7 +57882,7 @@
         },
         "/workspaces/{groupId}/polls/{pollId}": {
             "get": {
-                "description": "Metinlerdeki HTML ayıklanmaz, istemci onları düz metin olarak gösterir. voters oy veren kişi sayısı, options puanla sıralı (eşitlikte destek sayısı, sonra eklenme sırası); her birinde result (support, neutral, against ve weights ile hesaplanan score; seçimde yalnız support sayılır ve puan odur), proposedBy (öneren) ve mine (çağıranın kendi oyu: 1, 0, −1 ya da null). resultVisibility after_close iken kapanışa dek resultsVisible false ve result null, yöneticiye de. can: manage, vote, addOption. Kapanıştan 30 gün sonra kişi başına oylar silinir; sayılar kalır, mine null olur. options[].taskId (seçenekten açılan görev) yalnız yöneticiye ve Privileged okuyucuya. Oylar gizlidir: hiçbir yanıt, yöneticiye de, kimin oy verdiğini ya da ne verdiğini söylemez; kişi yalnız kendi oyunu (options[].mine) görür. Yetki: oylamanın kapsamını okuyan kişi; okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Metinlerdeki HTML ayıklanmaz, istemci onları düz metin olarak gösterir. voters oy veren kişi sayısı, options puanla sıralı (eşitlikte destek sayısı, sonra eklenme sırası); her birinde result (support, neutral, against ve weights ile hesaplanan score; seçimde yalnız support sayılır ve puan odur), proposedBy (öneren) ve mine (çağıranın kendi oyu: 1, 0, −1 ya da null). resultVisibility after_close iken kapanışa dek resultsVisible false ve result null, yöneticiye de. can: manage, vote, addOption. Kapanıştan 30 gün sonra kişi başına oylar silinir; sayılar kalır, mine null olur. options[].taskId (seçenekten açılan görev; arşivlenince null, seçenek yeniden göreve çevrilebilir) yalnız yöneticiye ve Privileged okuyucuya. Oylar gizlidir: hiçbir yanıt, yöneticiye de, kimin oy verdiğini ya da ne verdiğini söylemez; kişi yalnız kendi oyunu (options[].mine) görür. Yetki: oylamanın kapsamını okuyan kişi; okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "getWorkspacePoll",
                 "parameters": [
                     {
