@@ -498,10 +498,10 @@ func TestPostgresAnswerNotice(t *testing.T) {
 		d.pass(1)
 		only()
 		d.rows("expired/skynotify_unreachable", "refused/skynotify_400")
-		// One line each for giving up and for the refusal; the call's own
-		// warning goes to the client's log.
-		if len(d.logs) != 2 || calls.Len() == 0 || strings.Contains(strings.Join(d.logs, "\n")+calls.String(), secret) {
-			t.Fatalf("%d worker lines, %d bytes of call warnings, or the text in them", len(d.logs), calls.Len())
+		// The worker writes one line for giving up and one for the refusal;
+		// the send itself logs nothing.
+		if len(d.logs) != 2 || strings.Contains(strings.Join(d.logs, "\n"), secret) || calls.Len() != 0 {
+			t.Fatalf("%d worker lines, %d bytes logged by the send, or the text in them", len(d.logs), calls.Len())
 		}
 	})
 }
