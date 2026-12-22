@@ -21,20 +21,25 @@ type stubRespondents struct {
 	// carried one.
 	actor   teamaudit.Actor
 	actorOK bool
+	// calls counts what the routes asked.
+	calls int
 }
 
 func (s *stubRespondents) List(_ context.Context, _ authz.Principal, _ uuid.UUID, q formsfeed.RespondentQuery) (formsfeed.RespondentPage, bool, error) {
+	s.calls++
 	s.query = q
 	return formsfeed.RespondentPage{Items: []formsfeed.RespondentRow{{ID: uuid.New(), FormsStatus: "pending", Source: "new", Email: "ada@example.com"}}, Total: 1,
 		Incomplete: formsfeed.CollectCounts{MissingName: 2}}, true, s.err
 }
 
 func (s *stubRespondents) Preview(_ context.Context, _ authz.Principal, _ uuid.UUID, sel formsfeed.Selection) (formsfeed.Preview, error) {
+	s.calls++
 	s.sel = sel
 	return formsfeed.Preview{Tickets: 2, Waitlisted: 1}, s.err
 }
 
 func (s *stubRespondents) Send(ctx context.Context, _ authz.Principal, _ uuid.UUID, sel formsfeed.Selection) (formsfeed.SendResult, *uuid.UUID, error) {
+	s.calls++
 	s.sel = sel
 	s.actor, s.actorOK = teamaudit.ActorFrom(ctx)
 	if sel.All {
@@ -44,6 +49,7 @@ func (s *stubRespondents) Send(ctx context.Context, _ authz.Principal, _ uuid.UU
 }
 
 func (s *stubRespondents) Job(_ context.Context, _ authz.Principal, _, jobID uuid.UUID) (formsfeed.TicketJob, error) {
+	s.calls++
 	return formsfeed.TicketJob{ID: jobID, State: formsfeed.JobDone}, s.err
 }
 
@@ -51,10 +57,14 @@ func respondentApp(stub *stubRespondents) *fiber.App {
 	return respondentAppAs(stub, uuid.New())
 }
 
+// respondentAppAs serves the routes to caller; uuid.Nil is a request with no
+// identity.
 func respondentAppAs(stub *stubRespondents, caller uuid.UUID) *fiber.App {
 	app := fiber.New()
 	app.Use(func(c fiber.Ctx) error {
-		c.Locals(authn.LocalsIdentity, authn.Identity{ID: caller, Groups: []string{"/UYELER/YK"}})
+		if caller != uuid.Nil {
+			c.Locals(authn.LocalsIdentity, authn.Identity{ID: caller, Groups: []string{"/UYELER/YK"}})
+		}
 		return c.Next()
 	})
 	h := NewFormRespondentHandler(stub)
@@ -63,6 +73,33 @@ func respondentAppAs(stub *stubRespondents, caller uuid.UUID) *fiber.App {
 	app.Post("/v1/events/:id/respondents/tickets", h.Send)
 	app.Get("/v1/events/:id/respondents/ticket-jobs/:jobId", h.Job)
 	return app
+}
+
+// A route that refused the Event id or the caller stops there: the answer is
+// that refusal alone, and no respondent is read or sent a Ticket. The service
+// here would answer 404, as it does for an Event that is not there.
+func TestRespondentRefusalsStop(t *testing.T) {
+	for _, route := range []struct{ name, method, suffix, body string }{
+		{"list", "GET", "", ""},
+		{"preview", "POST", "/tickets/preview", `{"all":true}`},
+		{"send", "POST", "/tickets", `{"all":true}`},
+		{"job", "GET", "/ticket-jobs/" + uuid.NewString(), ""},
+	} {
+		t.Run(route.name, func(t *testing.T) {
+			stub := &stubRespondents{err: formsfeed.ErrMappingEventNotFound}
+			status, body := mappingCall(t, respondentApp(stub), route.method, "/v1/events/x/respondents"+route.suffix, route.body)
+			if status != fiber.StatusBadRequest || body["status"] != float64(fiber.StatusBadRequest) || body["code"] != "invalid_id" || body["param"] != "id" {
+				t.Errorf("a bad id: %d %v", status, body)
+			}
+			status, body = mappingCall(t, respondentAppAs(stub, uuid.Nil), route.method, "/v1/events/"+uuid.NewString()+"/respondents"+route.suffix, route.body)
+			if status != fiber.StatusUnauthorized || body["status"] != float64(fiber.StatusUnauthorized) {
+				t.Errorf("no caller: %d %v", status, body)
+			}
+			if stub.calls != 0 {
+				t.Errorf("the respondents were asked %d times", stub.calls)
+			}
+		})
+	}
 }
 
 func TestRespondentRoutesAnswerTheContract(t *testing.T) {
