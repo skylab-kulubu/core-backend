@@ -2,6 +2,9 @@ package workspace
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -31,6 +34,9 @@ const (
 	CodeMeetingNotBegun  = "meeting_not_begun"
 	CodeMeetingCancelled = "meeting_cancelled"
 	CodeTooManyDecisions = "too_many_decisions"
+	// CodeIdempotencyConflict: the caller already used the Idempotency-Key
+	// for an action item with another body.
+	CodeIdempotencyConflict = "idempotency_conflict"
 )
 
 // Limits of the minutes' fields.
@@ -92,7 +98,8 @@ type ActionItem struct {
 	Title    string     `json:"title"`
 	DueAt    time.Time  `json:"dueAt"`
 	Assignee PersonName `json:"assignee"`
-	// Archived: the task was archived after the minutes were published.
+	// Archived: the task was archived after the minutes were published and
+	// its person was told.
 	Archived bool `json:"archived"`
 }
 
@@ -185,6 +192,26 @@ type ActionItemInput struct {
 	DueAt       *time.Time `json:"dueAt"`
 }
 
+// digest is the SHA-256 of what in asks for, read as the task keeps it: a
+// request repeated with its Idempotency-Key must ask for the same.
+func (in ActionItemInput) digest() (string, error) {
+	in.Description = cleanText(in.Description, true)
+	if in.Title != nil {
+		title := cleanText(*in.Title, false)
+		in.Title = &title
+	}
+	if in.DueAt != nil {
+		due := in.DueAt.UTC().Truncate(time.Minute)
+		in.DueAt = &due
+	}
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return "", fieldInvalid("dueAt", "dueAt is no date")
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), nil
+}
+
 // Minutes answers a meeting's minutes: published ones to everyone who reads
 // the meeting; a draft, and that there are none yet, to its managers only
 // (404 minutes_not_published to anyone else, a Privileged reader too).
@@ -256,7 +283,8 @@ func (s *Service) personName(ctx context.Context, id *uuid.UUID) (PersonName, er
 }
 
 // actionItems are the tasks made from m's minutes, by due, each with whom it
-// was given to; one archived before they were published is left out.
+// was given to; one archived before they were published, or before its person
+// was told, is left out.
 func (s *Service) actionItems(ctx context.Context, m Meeting) ([]ActionItem, error) {
 	items, err := s.store.ActionItems(ctx, m.TeamGroupID, m.ID)
 	if err != nil {
@@ -387,7 +415,8 @@ func (s *Service) PublishMinutes(ctx context.Context, p authz.Principal, groupID
 // it in one step: for one person of the meeting's scope, "Tamamladım" as its
 // submission, linked to the meeting. A request repeated with the same
 // requestKey (the caller's, for this meeting) answers the task the first one
-// made, before anything of its body is looked at.
+// made, whatever happened to it since; 409 idempotency_conflict when its body
+// asks for something else.
 func (s *Service) CreateActionItem(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID, in ActionItemInput, requestKey string) (TaskView, error) {
 	c, team, m, err := s.manageMeeting(ctx, p, groupID, id)
 	if err != nil {
@@ -397,13 +426,20 @@ func (s *Service) CreateActionItem(ctx context.Context, p authz.Principal, group
 	if err != nil {
 		return TaskView{}, problem(http.StatusBadRequest, ticket.CodeRequestKeyTooLong, "the Idempotency-Key is longer than 128 characters")
 	}
+	body, err := in.digest()
+	if err != nil {
+		return TaskView{}, err
+	}
 	replay := func() (TaskView, bool, error) {
-		made, err := s.store.ActionItemOf(ctx, m.ID, c.id, hash)
+		made, asked, err := s.store.ActionItemOf(ctx, m.ID, c.id, hash)
 		if errors.Is(err, ErrNotFound) {
 			return TaskView{}, false, nil
 		}
 		if err != nil {
 			return TaskView{}, false, err
+		}
+		if asked != body {
+			return TaskView{}, false, problem(http.StatusConflict, CodeIdempotencyConflict, "the Idempotency-Key was used for another action item")
 		}
 		t, err := s.GetTask(ctx, p, groupID, made)
 		return t, true, err
@@ -448,7 +484,7 @@ func (s *Service) CreateActionItem(ctx context.Context, p authz.Principal, group
 		return TaskView{}, err
 	}
 	t.SeasonID = seasonFor(seasons, t.DueAt)
-	switch err := s.store.CreateActionItem(ctx, m.ID, t, *in.UserID, c.id, hash, now); {
+	switch err := s.store.CreateActionItem(ctx, m.ID, t, *in.UserID, c.id, hash, body, now); {
 	case errors.Is(err, errErased):
 		return TaskView{}, notInScope
 	case errors.Is(err, errConflict):

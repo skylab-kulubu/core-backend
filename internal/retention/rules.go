@@ -92,6 +92,10 @@ const (
 	// ten minutes; the workspace job deletes the rows an hour old while the
 	// workspace is open, this rule whatever TEAM_WORKSPACE says.
 	TeamCheckinFailurePeriod = day
+	// TeamActionItemRequestPeriod: the record of a request that made an
+	// action item (team_action_item_requests: digests of its Idempotency-Key
+	// and body), 30 days after it; a key sent again later makes a new item.
+	TeamActionItemRequestPeriod = 30 * day
 	// TeamTaskFilePeriod: a team task submission's files, links and text
 	// (team_task_submission_files, team_task_submissions), a year after
 	// the task's Season ended (ADR 0096; a task without a Season,
@@ -444,6 +448,8 @@ func doorUndoRules() []Rule {
 //     a Season without an end or a start, or archived, counts for nothing.
 //   - team_checkin_failures_age: a wrong code a person entered goes a day
 //     after it, whether the workspace is open or not.
+//   - team_action_item_requests_age: what tells a repeated action item
+//     request goes 30 days after it; the task it made stays.
 func teamWorkspaceRules() []Rule {
 	return []Rule{{
 		Name: "team_absence_notes", Version: 1, Kind: KindSweep, Action: ActionDelete,
@@ -467,6 +473,10 @@ func teamWorkspaceRules() []Rule {
 		Name: "team_checkin_failures_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_checkin_failures", alias: "tf", key: "ctid", Period: TeamCheckinFailurePeriod,
 		where: `tf.failed_at < $1`,
+	}, {
+		Name: "team_action_item_requests_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_action_item_requests", alias: "tr", key: "ctid", Period: TeamActionItemRequestPeriod,
+		where: `tr.created_at < $1`,
 	}}
 }
 

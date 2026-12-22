@@ -39,10 +39,11 @@ CREATE TABLE IF NOT EXISTS team_action_item_requests (
     meeting_id   UUID        NOT NULL REFERENCES team_meetings (id) ON DELETE CASCADE,
     user_id      UUID        NOT NULL,
     request_hash TEXT        NOT NULL,
+    body_hash    TEXT        NOT NULL,
     task_id      UUID        NOT NULL,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (meeting_id, user_id, request_hash),
-    CONSTRAINT team_action_item_requests_hash_check CHECK (request_hash ~ '^[0-9a-f]{64}$')
+    CONSTRAINT team_action_item_requests_hash_check CHECK (request_hash ~ '^[0-9a-f]{64}$' AND body_hash ~ '^[0-9a-f]{64}$')
 );
 COMMENT ON TABLE team_action_item_requests IS
-    'The action item a request made: the SHA-256 of its Idempotency-Key, by meeting and requester. No foreign key to team_tasks: a task is archived, never deleted.';
+    'The action item a request made: the SHA-256 of its Idempotency-Key and of its body, by meeting and requester, kept 30 days. No foreign key to team_tasks: a task is archived, never deleted.';
