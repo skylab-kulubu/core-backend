@@ -80,7 +80,7 @@ type Options struct {
 // An answer is kept a minute per person (`sub`); one with a failure is kept
 // ten seconds. Requests of one person that arrive while their apps are being
 // read share that read. An app whose rule cannot be read is left out and the
-// answer carries ErrUnavailable.
+// answer carries ErrUnavailable, a remembered one too.
 //
 // An app of the answer carries its runtime module as pinned now
 // (Options.Modules), a remembered answer too: the module is no part of what
@@ -103,7 +103,7 @@ type Launcher struct {
 }
 
 type cached struct {
-	apps    []App
+	answer
 	expires time.Time
 }
 
@@ -184,7 +184,7 @@ func (l *Launcher) appsOf(ctx context.Context, userID uuid.UUID) ([]App, bool, e
 	l.mu.Lock()
 	if e, ok := l.entries[userID]; ok && l.now().Before(e.expires) {
 		l.mu.Unlock()
-		return slices.Clone(e.apps), true, nil
+		return slices.Clone(e.apps), true, e.err
 	}
 	l.mu.Unlock()
 
@@ -266,7 +266,7 @@ func (l *Launcher) read(userID uuid.UUID) answer {
 			}
 		}
 	}
-	l.entries[userID] = cached{apps: out, expires: l.now().Add(ttl)}
+	l.entries[userID] = cached{answer: a, expires: l.now().Add(ttl)}
 	return a
 }
 

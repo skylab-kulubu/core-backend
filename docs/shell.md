@@ -15,8 +15,9 @@
 
 - **Who.** A person's token whose `aud` has `core` (any client: `azp` is not read), `401` without one, `403` for a service account. The route is ahead of JIT and the Group overage step: it neither opens nor syncs the person's core record from the token's claims, so a product token without `school_email` or `sky_number` changes nothing. A blocked account is refused by the account access gate as everywhere.
 - **apps.** The apps of the catalogue the person may open, in the catalogue's order, at this deployment's address. The ones they may not open are not listed. Only a hint for the launcher: every app decides every request from the person's token.
+- **incomplete.** `true` when the rule of one or more apps could not be read (below, "Failure"), absent otherwise. An app missing from such an answer may still be the person's: do not treat it as one they may not open, and ask again after about ten seconds.
 - **profilePicture.** The picture of the person's core record: its card size (400 px), or the picture itself when core has no card size of it; `null` when the record has no picture, there is no record, or the account is being deleted. The address is on the public CDN like everywhere the picture shows (profile pictures are public, [media-lifecycle.md](media-lifecycle.md)). A new picture gets a new key, so another product shows it within a minute at most.
-- **Cache.** `Cache-Control: private, max-age=60`, `Vary: Authorization`.
+- **Cache.** `Cache-Control: private, max-age=60`, `Vary: Authorization`; an incomplete answer is `private, no-store`.
 
 ## The catalogue
 
@@ -105,7 +106,7 @@ Core reads every rule with its own service account, never from the token, so a S
 ## Cache, failure, logs
 
 - **Cache.** One answer per person (`sub`) is kept 60 s in the core process; requests of one person that arrive together share one read; each Keycloak read is made once per answer however many apps need it. An answer with a failure is kept 10 s.
-- **Failure.** It never fails the answer. An app whose rule cannot be read (Keycloak unreachable, any status but success, or not read within 1.4 s for all apps together; a request waits 1.5 s, so the apps already decided come back inside the products' 2 s) is left out; when Keycloak is down only Hesap merkezi is left. A core record that cannot be read answers `profilePicture: null`. Without Keycloak configured only the apps everyone opens are answered.
+- **Failure.** It never fails the answer. An app whose rule cannot be read (Keycloak unreachable, any status but success, or not read within 1.4 s for all apps together; a request waits 1.5 s, so the apps already decided come back inside the products' 2 s) is left out and the answer says `"incomplete": true`, also while it is kept; when Keycloak is down only Hesap merkezi is left. A core record that cannot be read answers `profilePicture: null`. Without Keycloak configured only the apps everyone opens are answered.
 - **Logs.** Each read (not a remembered answer) writes `{"event":"shell_apps","correlation_id":…,"outcome":"fetched"|"unavailable","apps":N}`, with an `error` that names nobody when some app could not be read; a record that cannot be read writes `{"event":"shell_profile_picture",…,"outcome":"unavailable"}`. No `sub`, app list or token is logged.
 - **Keycloak permissions.** Nothing new: `view-clients`/`query-clients` and `view-users`, which `service-account-core` holds ([keycloak-admin-permissions.md](keycloak-admin-permissions.md#apps-launcher)).
 
