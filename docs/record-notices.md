@@ -32,6 +32,11 @@ command `guest-account-link -apply` queues nothing.
 
 1. SkyNotify has the type (`core.guest-items-linked`): skynotify-frontend's
    seed writes it. Without it a notice is tried for 24 hours, then given up.
-2. `RECORD_NOTIFICATION=on`.
+2. The inbox opens an item without a link (account-center #207):
+   `core.guest-items-linked` has none.
+3. `RECORD_NOTIFICATION=on`.
 
 To take it back: `RECORD_NOTIFICATION=off`. What still waits is settled unsent.
+To go back to a core without these notices, turn it off first and wait until
+`mail_outbox` holds no waiting row of their kinds: an older core sends none of
+them, and the migration's down refuses while one waits.
