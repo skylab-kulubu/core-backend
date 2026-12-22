@@ -1,4 +1,6 @@
-package attendeeexport
+// Package csvtext writes a text into a CSV cell so that a spreadsheet keeps
+// it as that text, and reads such a cell back.
+package csvtext
 
 import (
 	"regexp"
@@ -21,13 +23,13 @@ var (
 	monthDate = regexp.MustCompile(`(?i)^(\d{1,4}[\s./-]*` + month + `([\s./-]*\d{1,4})?|` + month + `[\s./-]*\d{1,4}([\s.,/-]+\d{1,4})?)$`)
 )
 
-// csvText keeps a spreadsheet from reading s as something else. A leading
+// Escape keeps a spreadsheet from reading s as something else. A leading
 // apostrophe goes before a text that starts with = + - @ (their full-width
 // forms too), after any blanks, or with a tab or a line break, a formula
 // (OWASP's CSV injection advice), and before one Excel would turn into a
 // date or a number: on a Turkish system 5.1.10 becomes 05.01.2010 and a
 // phone loses its first zero.
-func csvText(s string) string {
+func Escape(s string) string {
 	if s == "" {
 		return s
 	}
@@ -35,6 +37,15 @@ func csvText(s string) string {
 	if strings.ContainsAny(s[:1], "\t\r\n") || strings.IndexAny(bare, "=+-@＝＋－＠") == 0 ||
 		numeric.MatchString(bare) || scientific.MatchString(bare) || monthDate.MatchString(sameI.Replace(bare)) {
 		return "'" + s
+	}
+	return s
+}
+
+// Unescape takes off the apostrophe Escape put before s. Any other one stays:
+// it is the text's own ('Ali).
+func Unescape(s string) string {
+	if rest, ok := strings.CutPrefix(s, "'"); ok && Escape(rest) == s {
+		return rest
 	}
 	return s
 }

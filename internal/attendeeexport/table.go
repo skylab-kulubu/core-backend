@@ -9,7 +9,7 @@
 // values, never formulas. The CSV is UTF-8 with a byte order mark and
 // semicolons, as Excel opens it on a Turkish system; every cell is quoted,
 // and a text that a spreadsheet would read as a formula, a date or a number
-// is written so that it stays that text (csvtext.go).
+// is written so that it stays that text (package csvtext).
 package attendeeexport
 
 import (
@@ -19,6 +19,7 @@ import (
 	"time"
 	_ "time/tzdata" // Istanbul's clock whatever the image carries.
 
+	"github.com/skylab-kulubu/core-backend/internal/csvtext"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -193,7 +194,7 @@ func CSV(t Table) ([]byte, error) {
 		out.WriteString("\r\n")
 	}
 	for i, col := range t.Columns {
-		record[i] = csvText(col.Header)
+		record[i] = csvtext.Escape(col.Header)
 	}
 	write()
 	for _, row := range t.Rows {
@@ -226,7 +227,7 @@ func csvCell(kind Kind, v any) string {
 		return s
 	default:
 		s, _ := v.(string)
-		return csvText(s)
+		return csvtext.Escape(s)
 	}
 }
 

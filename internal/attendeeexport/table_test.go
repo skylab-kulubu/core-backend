@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/skylab-kulubu/core-backend/internal/csvtext"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -17,7 +18,7 @@ func TestCSVTextNeverReadsAsAFormula(t *testing.T) {
 		"\nx": "'\nx", "  =1+1": "'  =1+1", "＝1+1": "'＝1+1", "－5": "'－5",
 		"Ada": "Ada", "": "", "a=b": "a=b", "ayse+x@ornek.example": "ayse+x@ornek.example",
 	} {
-		if got := csvText(in); got != want {
+		if got := csvtext.Escape(in); got != want {
 			t.Errorf("%q: %q", in, got)
 		}
 	}
@@ -31,14 +32,14 @@ func TestCSVTextNeverReadsAsADateOrANumber(t *testing.T) {
 		"5.1.10", "3/4", "12-11", "10:30", "007", "0555 123 45 67", "1.234,5", "1E5", "2,5e+3", "%50", "50%", "₺100", "(12)", "2026",
 		"Kasım 2026", "KASIM 2026", "3 Mart", "Mar-5", "5 Mayıs 2026", "NİSAN 5", "1.Oca", "Dec 24, 2026", " 5.1.10 ",
 	} {
-		if got := csvText(in); got != "'"+in {
+		if got := csvtext.Escape(in); got != "'"+in {
 			t.Errorf("%q is written %q", in, got)
 		}
 	}
 	for _, in := range []string{
 		"3. sınıflar", "2026 Güz", "Kasım bülteni", "Mart", "ARTLAB 2026", "1. sınıf", "5.1.10 sürümü", "SKY-2026-0001",
 	} {
-		if got := csvText(in); got != in {
+		if got := csvtext.Escape(in); got != in {
 			t.Errorf("%q is written %q", in, got)
 		}
 	}

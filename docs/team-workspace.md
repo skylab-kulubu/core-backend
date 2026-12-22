@@ -601,7 +601,10 @@ whose account is being erased or erased.
 
 **Period.** `season` (an id), `from` (inclusive) and `to` (exclusive), by a
 meeting's start and a task's due; `season` with `from` or `to` means both;
-none is the Season of now. `period.asOf` is now, or the period's end once it
+none is the Season of now. When no Season holds today, `period.noSeason` is
+`true` and no meeting and no task is counted (the files then have none
+either): give a `season`, `from` or `to`. An archived Season is read by its
+id as any other. `period.asOf` is now, or the period's end once it
 is over: the "last four weeks" are the 28 days before it.
 
 **What counts.** The closed meetings that are not archived, and the
@@ -623,7 +626,7 @@ nobody of another Sub-team shows in it.
 ```
 GET /v1/workspaces/7d1c…/report?scope=1a2b…
 → {"team": {"id": "7d1c…", "code": "AIRLAB", …}, "scope": {"id": "1a2b…", "code": "CV", …},
-   "period": {"seasonId": "…", "from": null, "to": null, "asOf": "2026-12-01T09:00:00Z"},
+   "period": {"seasonId": "…", "from": null, "to": null, "asOf": "2026-12-01T09:00:00Z", "noSeason": false},
    "members": {"total": 12, "active": 9, "activeSince": "2026-11-03T09:00:00Z"},
    "attendance": {"present": 41, "late": 6, "excused": 3, "absent": 9, "rate": 0.839,
                   "recent": {…}, "previous": {…}, "change": -0.05,

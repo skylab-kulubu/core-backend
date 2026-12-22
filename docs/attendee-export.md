@@ -73,7 +73,8 @@ panel shows it (Hazırlık, 1.–4. sınıf, Yüksek lisans, Doktora, Mezun, Di�
 phone is a text cell in the XLSX; in the CSV it gets the apostrophe above,
 so Excel keeps it as text, and the apostrophe shows in the cell
 (`'+905551112233`): the XLSX is the format to read phones in (the phone is
-exported).
+exported); the attendee import takes the apostrophe off again
+([attendee-import.md](attendee-import.md)).
 
 | Report | Rows | Columns after the person |
 | --- | --- | --- |
