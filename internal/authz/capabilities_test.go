@@ -77,8 +77,8 @@ func TestCapabilities_Privileged(t *testing.T) {
 		}
 		for _, scope := range []map[string]bool{c.OtherTeams.Can, c.NoOwnerTeam.Can} {
 			for _, key := range TeamAbilities() {
-				if !scope[key] {
-					t.Errorf("%s: scope %s = false", tc.mode, key)
+				if scope[key] != (key != "event.message") {
+					t.Errorf("%s: scope %s = %t with event messages off", tc.mode, key, scope[key])
 				}
 			}
 		}

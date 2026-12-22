@@ -596,6 +596,27 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		return ErrInvalid
 	}
 	addresses := slices.Concat(emails, []string{email, schoolEmail})
+	// Detach the organizer and the key scoped to them. Keep the Event's
+	// message, status and counts. Follow delivery's message-before-Ticket
+	// lock order, before clearGuestData removes the address.
+	if _, err := tx.Exec(ctx, `UPDATE event_messages SET created_by=NULL, request_hash=NULL WHERE created_by=$1`, id); err != nil {
+		return err
+	}
+	// A reservation uses a share lock on the Ticket. Wait for it before
+	// taking the snapshot that clears its temporary recipient data.
+	var tickets []uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT ARRAY(
+        SELECT id FROM tickets WHERE owner_id=$1 OR (owner_id IS NULL AND guest_email<>''
+            AND lower(btrim(guest_email))=ANY($2::text[])) ORDER BY id FOR UPDATE)`, id, normalizedAddresses(addresses)).Scan(&tickets); err != nil {
+		return err
+	}
+	if len(tickets) > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE event_message_sends
+            SET pending_hash=NULL,pending_email_off=NULL,pending_attempt=NULL
+            WHERE ticket_id=ANY($1::uuid[]) AND pending_hash IS NOT NULL`, tickets); err != nil {
+			return err
+		}
+	}
 	if err := clearGuestData(ctx, tx, addresses, at); err != nil {
 		return err
 	}

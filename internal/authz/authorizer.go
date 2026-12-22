@@ -11,6 +11,9 @@ type Authorizer interface {
 	// way the role mode reads it: the role mode's answer to every
 	// Privileged check that role stands for.
 	Permitted(p Principal, role string) bool
+	// PrivilegedReaderOnly reports membership of a configured reader root
+	// and no writer root, independent of role mapping. It grants no access.
+	PrivilegedReaderOnly(p Principal) bool
 	// Capabilities is what p may do, every answer an Allow or Permitted
 	// decision (GET /v1/users/me/capabilities).
 	Capabilities(p Principal) Capabilities
@@ -210,6 +213,10 @@ func (a *authorizer) Allow(p Principal, r Resource, action Action) bool {
 // (ManageOrganizers) stay the Owner team's.
 func (a *authorizer) allowEvent(p Principal, r Resource, action Action) bool {
 	switch action {
+	case SendMessage:
+		return a.policy.EventMessages && r.Type == TypeEvent && p.ID != "" &&
+			!p.ServiceAccount && p.Product == "" && !EventMessageReaderOnly(a, p) &&
+			a.allowEvent(p, r, Update)
 	case Read:
 		return true
 	case Assign, ManageOrganizers:
@@ -704,6 +711,10 @@ func (a *authorizer) Permitted(p Principal, role string) bool {
 		return (a.mode != RoleModeRoles && a.readerOnly(p)) || a.globalReader(p)
 	}
 	return a.privileged(p, role)
+}
+
+func (a *authorizer) PrivilegedReaderOnly(p Principal) bool {
+	return a.readerOnly(p)
 }
 
 // readerOnly reports whether p is in a Privileged reader root (DK) and in

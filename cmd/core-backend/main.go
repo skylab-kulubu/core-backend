@@ -41,6 +41,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/erasure"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/eventmail"
+	"github.com/skylab-kulubu/core-backend/internal/eventmessage"
 	"github.com/skylab-kulubu/core-backend/internal/eventreminder"
 	"github.com/skylab-kulubu/core-backend/internal/eventupdatenotify"
 	"github.com/skylab-kulubu/core-backend/internal/feedback"
@@ -345,6 +346,11 @@ func main() {
 	authzPolicy.TeamDelegation = teamDelegation
 	authzPolicy.LeaderTeamCodes = leaderTeamCodes
 	authzPolicy.AppAssignments = appAssignments
+	messagesOn, err := eventMessagesOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	authzPolicy.EventMessages = messagesOn
 	// A task's submission file is uploaded only while a workspace is open.
 	authzPolicy.TeamWorkspace = workspaceConfig.Enabled()
 	authzRoleMetrics := authz.NewRoleMetrics(log.Default(), time.Now)
@@ -1400,6 +1406,20 @@ func main() {
 		Store: raffle.NewPostgres(pool), Events: events, Authz: az, Attendance: certs, Audit: raffleAudit,
 		Teams: raffle.DirectoryTeams{Dir: dir}, People: users.Accounts,
 	}
+	messageStore := eventmessage.NewPostgresStore(pool)
+	eventMessages, eventMessagesStopped, err := startEventMessages(workers, messagesOn, messageStore, az, raffleAudit,
+		func() (eventmessage.Worker, error) {
+			source, err := eventmessage.NewDeliverySource(messageStore, events, tickets, users, recipients,
+				ticketPageConfig, communicationPreferenceConfig)
+			if err != nil {
+				return eventmessage.Worker{}, errors.New("EVENT_MESSAGES needs verified addresses, Account Center and the Ticket page")
+			}
+			return eventMessageDelivery(source, communicationPreferences, ticketPageConfig, sky)
+		}, log.Printf)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	worker("event messages", eventMessagesStopped)
 	formRespondents := &formsfeed.Respondents{
 		Store: formsfeed.NewPostgresRespondents(pool), Events: events, Authz: az, Tickets: ticketSvc,
 		Jobs: formsfeed.NewPostgresTicketJobs(pool),
@@ -1673,6 +1693,7 @@ func main() {
 		FormMappings:           formMappings,
 		FormRespondents:        formRespondents,
 		Raffles:                raffles,
+		EventMessages:          eventMessages,
 		Certificates:           certSvc,
 		SkyPass:                skypass.NewServiceWithWallet(users, az, skypass.NewSigner(passKey, skypass.DefaultTTL), wallet),
 		SkyPassWalletMetrics:   wallet,
