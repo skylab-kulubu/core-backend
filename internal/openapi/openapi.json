@@ -27809,6 +27809,16 @@
                             }
                         },
                         "description": "Etkinlik ya da bağlantı yok; ATTENDANCE_DISPLAY_URL boşsa her zaman"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [

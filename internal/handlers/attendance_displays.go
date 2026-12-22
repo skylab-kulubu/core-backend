@@ -180,6 +180,7 @@ func (h *AttendanceDisplayHandler) List(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kapıda yoklama yetkisi yok ya da etkinlik açık değil (event_closed; bağlantı zaten QR vermiyor)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik ya da bağlantı yok; ATTENDANCE_DISPLAY_URL boşsa her zaman"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/attendance-displays/{displayId} [delete]
 func (h *AttendanceDisplayHandler) Revoke(c fiber.Ctx) error {
 	p, eventID, ok, err := h.event(c)
