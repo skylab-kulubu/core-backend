@@ -3,7 +3,7 @@
   "id": "tag:yildizskylab.com,2026:asyncapi:keycloak-events",
   "info": {
     "title": "Keycloak olayları (keycloak-to-rabbitmq)",
-    "version": "3.6.0",
+    "version": "3.7.0",
     "description": "Keycloak'ın `keycloak-to-rabbitmq` sağlayıcısının `keycloak.events` exchange'ine yayımladığı olaylar (ADR-0071 karar 8; `docs/keycloak-events-to-rabbitmq.md`). Her mesaj bir CloudEvents 1.0 olayıdır, AMQP bağlamasının ikili kipinde: gövde olayın verisi (düz JSON), öznitelikler `cloudEvents_*` başlıklarıdır.\n\nOlay, onu doğuran Keycloak işleminde giden kutusuna (`SKY_EVENT_OUTBOX`) yazılır; arka plandaki aktarıcı publisher confirms ve `mandatory` ile yayımlar, broker onaylayınca siler (transactional outbox, ADR-0071 karar 6). Teslim en az bir kezdir: aynı olay yeniden gelebilir; `message-id` ve `cloudEvents_id` Keycloak'ın olay kimliğidir, yeniden yayımda değişmez, tüketici `(source, id)` ile eler. Sıra garanti değildir. Routing key Keycloak'ın kendi biçimidir (`KK.EVENT.…`), realm ve istemciyi bağ için taşır.\n\nBu belge üretici sözleşmesidir: sağlayıcının birim testi her örneği aynı Keycloak olayından birebir üretir (`AsyncApiContractTest`), CI örnekleri şemaya karşı doğrular (`tests/asyncapi`). Platform dizini: e-skylab `docs/events/README.md`.",
     "contact": {
       "name": "SKY LAB",
@@ -49,12 +49,14 @@
           ]
         },
         "eventType": {
-          "description": "Keycloak olay türü.",
+          "description": "Keycloak olay türü. Keycloak'ın aynı değişiklik için ayrıca ürettiği eskimiş eşler (`UPDATE_PASSWORD`, `UPDATE_TOTP`, `REMOVE_TOTP`) yayımlanmaz.",
           "enum": [
             "REGISTER",
             "UPDATE_EMAIL",
             "UPDATE_PROFILE",
-            "DELETE_ACCOUNT"
+            "DELETE_ACCOUNT",
+            "UPDATE_CREDENTIAL",
+            "REMOVE_CREDENTIAL"
           ]
         }
       },
@@ -62,7 +64,7 @@
         "userEvent": {
           "name": "keycloakUserEvent",
           "title": "Keycloak kullanıcı olayı",
-          "summary": "Kayıt, birincil e-posta ya da profil değişti, hesap silindi.",
+          "summary": "Kayıt, birincil e-posta ya da profil değişti, hesap silindi, giriş bilgisi eklendi, değişti ya da kaldırıldı.",
           "contentType": "application/json",
           "headers": {
             "type": "object",
@@ -102,7 +104,9 @@
                   "com.yildizskylab.keycloak.register",
                   "com.yildizskylab.keycloak.update_email",
                   "com.yildizskylab.keycloak.update_profile",
-                  "com.yildizskylab.keycloak.delete_account"
+                  "com.yildizskylab.keycloak.delete_account",
+                  "com.yildizskylab.keycloak.update_credential",
+                  "com.yildizskylab.keycloak.remove_credential"
                 ]
               },
               "cloudEvents_time": {
@@ -216,6 +220,138 @@
                 "clientId": "account-center",
                 "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
                 "time": 1796385600000
+              }
+            },
+            {
+              "name": "update_credential_password",
+              "summary": "UPDATE_CREDENTIAL: parola kondu ya da değişti (e-skylab realm'i, Account center istemcisi)",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "c5a1f0d3-7e2b-4d96-8a4c-1b9e6f3d2a70",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.update_credential",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"
+              },
+              "payload": {
+                "id": "c5a1f0d3-7e2b-4d96-8a4c-1b9e6f3d2a70",
+                "type": "UPDATE_CREDENTIAL",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "clientId": "account-center",
+                "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000,
+                "credentialType": "password"
+              }
+            },
+            {
+              "name": "update_credential_otp",
+              "summary": "UPDATE_CREDENTIAL: doğrulama uygulaması eklendi (e-skylab realm'i, Account center istemcisi)",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "e27b4c19-3a5d-4f08-b6e1-9c0d7a2f5b84",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.update_credential",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"
+              },
+              "payload": {
+                "id": "e27b4c19-3a5d-4f08-b6e1-9c0d7a2f5b84",
+                "type": "UPDATE_CREDENTIAL",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "clientId": "account-center",
+                "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000,
+                "credentialType": "otp"
+              }
+            },
+            {
+              "name": "update_credential_passkey",
+              "summary": "UPDATE_CREDENTIAL: geçiş anahtarı eklendi (e-skylab realm'i, Account center istemcisi)",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "3b9d6e02-c4f7-4a1b-9e58-7d1c0a6b3f92",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.update_credential",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"
+              },
+              "payload": {
+                "id": "3b9d6e02-c4f7-4a1b-9e58-7d1c0a6b3f92",
+                "type": "UPDATE_CREDENTIAL",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "clientId": "account-center",
+                "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000,
+                "credentialType": "webauthn-passwordless"
+              }
+            },
+            {
+              "name": "update_credential_other",
+              "summary": "UPDATE_CREDENTIAL: listede olmayan tür (ör. kurtarma kodları) (e-skylab realm'i, Account center istemcisi)",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "96f0c3a8-1d7e-4b52-a30f-5e8b2c4d7f16",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.update_credential",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"
+              },
+              "payload": {
+                "id": "96f0c3a8-1d7e-4b52-a30f-5e8b2c4d7f16",
+                "type": "UPDATE_CREDENTIAL",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "clientId": "account-center",
+                "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000,
+                "credentialType": "other"
+              }
+            },
+            {
+              "name": "remove_credential_otp",
+              "summary": "REMOVE_CREDENTIAL: doğrulama uygulaması kaldırıldı (e-skylab realm'i, Account center istemcisi)",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "0d8e5b7a-6f2c-4c39-81da-4a7f9e1b6c03",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.remove_credential",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"
+              },
+              "payload": {
+                "id": "0d8e5b7a-6f2c-4c39-81da-4a7f9e1b6c03",
+                "type": "REMOVE_CREDENTIAL",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "clientId": "account-center",
+                "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000,
+                "credentialType": "otp"
+              }
+            },
+            {
+              "name": "remove_credential_passkey",
+              "summary": "REMOVE_CREDENTIAL: geçiş anahtarı kaldırıldı (e-skylab realm'i, Account center istemcisi)",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "f4c27a91-8b0e-4e6d-9f35-2d6a1c8e0b57",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.remove_credential",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"
+              },
+              "payload": {
+                "id": "f4c27a91-8b0e-4e6d-9f35-2d6a1c8e0b57",
+                "type": "REMOVE_CREDENTIAL",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "clientId": "account-center",
+                "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000,
+                "credentialType": "webauthn-passwordless"
               }
             }
           ]
@@ -778,7 +914,7 @@
         "$id": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1",
         "type": "object",
         "title": "Keycloak kullanıcı olayı (veri)",
-        "description": "Yalnız kimlikler. IP, oturum, `details` (kayıtta kullanıcı adı ve e-posta, UPDATE_EMAIL'de eski ve yeni adres) gönderilmez (ADR-0071 karar 5 ve 8). Değeri olmayan alan yazılmaz.",
+        "description": "Kimlikler; giriş bilgisi olaylarında (`UPDATE_CREDENTIAL`, `REMOVE_CREDENTIAL`) ayrıca yalnız türü (`credentialType`). IP, oturum, `details` (kayıtta kullanıcı adı ve e-posta, UPDATE_EMAIL'de eski ve yeni adres, giriş bilgisinin kimliği, etiketi ve cihaz modeli) gönderilmez (ADR-0071 karar 5 ve 8). Değeri olmayan alan yazılmaz.",
         "additionalProperties": false,
         "required": [
           "id",
@@ -799,7 +935,9 @@
               "REGISTER",
               "UPDATE_EMAIL",
               "UPDATE_PROFILE",
-              "DELETE_ACCOUNT"
+              "DELETE_ACCOUNT",
+              "UPDATE_CREDENTIAL",
+              "REMOVE_CREDENTIAL"
             ]
           },
           "realmId": {
@@ -822,6 +960,42 @@
             "type": "integer",
             "minimum": 1,
             "description": "Unix zamanı, milisaniye."
+          },
+          "credentialType": {
+            "type": "string",
+            "enum": [
+              "password",
+              "otp",
+              "webauthn-passwordless",
+              "webauthn",
+              "other"
+            ],
+            "description": "Hangi tür giriş bilgisi: parola, doğrulama uygulaması, geçiş anahtarı, güvenlik anahtarı (ikinci adım) ya da başka. Yalnız `UPDATE_CREDENTIAL` ve `REMOVE_CREDENTIAL` olaylarında, onlarda her zaman. `UPDATE_CREDENTIAL` + `password` parolanın konduğunu ya da değiştiğini söyler (ilk parola ayrılmaz); öteki türlerde yeni bir tane eklendiğini. Listede olmayan Keycloak türü ve türsüz olay `other`'dır."
+          }
+        },
+        "if": {
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "UPDATE_CREDENTIAL",
+                "REMOVE_CREDENTIAL"
+              ]
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "credentialType"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "credentialType"
+            ]
           }
         }
       },
