@@ -411,3 +411,104 @@ type unreadableWorkspace struct{ *identity.TeamDelegation }
 func (unreadableWorkspace) WorkspaceGroup(context.Context, string) (identity.WorkspaceGroup, error) {
 	return identity.WorkspaceGroup{}, context.DeadlineExceeded
 }
+
+// passKept is pass with what the directory remembers kept.
+func (e *noticeEnv) passKept() []sentNotice {
+	e.t.Helper()
+	if _, err := e.pool.Exec(context.Background(), `UPDATE mail_outbox SET next_attempt_at = now() - interval '1 second' WHERE done_at IS NULL`); err != nil {
+		e.t.Fatal(err)
+	}
+	e.sent = nil
+	if _, err := e.worker.Pass(context.Background(), 50); err != nil {
+		e.t.Fatal(err)
+	}
+	return e.sent
+}
+
+// A Team moved in Keycloak while the directory still remembers its old path
+// is nobody who left: the assignment and the review are told all the same.
+func TestWorkspaceTaskNoticeOfATeamThatMoved(t *testing.T) {
+	t.Parallel()
+	e := newNoticeEnv(t)
+	area, err := e.dir.CreateSubgroup(t.Context(), e.ids["/UYELER"], "ORGANIZASYON", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := func(parent string) {
+		t.Helper()
+		e.delegation.ForgetAll()
+		if _, err := e.delegation.WorkspaceGroup(t.Context(), e.ids[airlab]); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.dir.MoveGroup(t.Context(), e.ids[airlab], parent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	route := e.published(noticeTask + `}`)
+	moved(area.ID)
+	e.told("moved, assigned", e.passKept(), "team.task.assigned", "member", "cvMember", "nlpMember", "dk")
+
+	e.ok("cvMember", fiber.MethodPost, route+"/submission", `{}`)
+	e.ok("leader", fiber.MethodPost, e.assignmentOf(route, "cvMember")+"/review", `{"version":1,"decision":"accept"}`)
+	moved(e.ids["/UYELER/ARGE"])
+	e.told("moved, reviewed", e.passKept(), "team.task.reviewed", "cvMember")
+	if n := e.waiting(); n != 0 {
+		t.Fatalf("%d rows still wait", n)
+	}
+}
+
+// While a review's notice waits: a returned task archived, or its person
+// excused, is told to nobody, an accepted one archived still is, and Keycloak
+// not answering keeps the notice.
+func TestWorkspaceTaskNoticeOfAReviewWhileItWaits(t *testing.T) {
+	t.Parallel()
+	e := newNoticeEnv(t)
+	reviewed := func(who, decision string) string {
+		t.Helper()
+		route := e.published(noticeTask + `,"people":["` + e.people[who].String() + `"]}`)
+		e.pass()
+		e.ok(who, fiber.MethodPost, route+"/submission", `{}`)
+		e.ok("leader", fiber.MethodPost, e.assignmentOf(route, who)+"/review", `{"version":1,"decision":"`+decision+`","comment":"Not"}`)
+		if n := e.waiting(); n != 1 {
+			t.Fatalf("%d wait after the review, want 1", n)
+		}
+		return route
+	}
+	e.ok("leader", fiber.MethodPost, reviewed("member", "return")+"/archive", "")
+	e.told("returned, archived", e.pass(), "")
+
+	e.ok("leader", fiber.MethodPost, reviewed("member", "accept")+"/archive", "")
+	e.told("accepted, archived", e.pass(), "team.task.reviewed", "member")
+
+	e.ok("leader", fiber.MethodPatch, e.assignmentOf(reviewed("cvMember", "return"), "cvMember"), `{"excused":true}`)
+	e.told("returned, excused", e.pass(), "")
+
+	reviewed("cvMember", "accept")
+	config, err := workspace.ConfigFromEnv(func(name string) string { return map[string]string{workspace.ModeEnv: "on"}[name] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := workspace.NewService(workspace.Options{Config: config, Store: e.store, Dir: unreadableMemberships{e.delegation}, Authz: e.az,
+		Seasons: season.NewPostgresStore(e.pool), Now: func() time.Time { return e.now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	down, err := workspace.NewTaskNotices(svc, &mail.SkyNotify{BaseURL: "http://skynotify.invalid", Tokens: mail.StaticToken("tok")}, e.prefs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := e.worker
+	e.worker = mailoutbox.NewWorker(mailoutbox.NewPostgresStore(e.pool), map[mailoutbox.Kind]mailoutbox.Deliverer{mailoutbox.KindTaskReviewed: down.Reviewed()}, t.Logf)
+	e.told("Keycloak down", e.pass(), "")
+	if n := e.waiting(); n != 1 {
+		t.Fatalf("%d wait for Keycloak, want 1", n)
+	}
+	e.worker = worker
+	e.told("Keycloak back", e.pass(), "team.task.reviewed", "cvMember")
+}
+
+type unreadableMemberships struct{ *identity.TeamDelegation }
+
+func (unreadableMemberships) WorkspaceMemberships(context.Context, uuid.UUID) ([]identity.Group, error) {
+	return nil, context.DeadlineExceeded
+}

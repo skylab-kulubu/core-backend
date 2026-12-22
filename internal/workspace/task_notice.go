@@ -101,12 +101,36 @@ func (n *TaskNotices) Assigned() mailoutbox.Deliverer { return assignedNotices{n
 // Reviewed sends mailoutbox.KindTaskReviewed.
 func (n *TaskNotices) Reviewed() mailoutbox.Deliverer { return reviewedNotices{n} }
 
+// errNotInTeam is a notice whose Team, or whose person's place in it, is gone
+// by what the directory answered.
+var errNotInTeam = errors.New("workspace: the notice's person is not in the Team or the task's scope")
+
+// deliver runs one notice. The directory keeps its answers a minute, and a
+// Team moved or renamed meanwhile can look like a person who left; the row
+// would be closed for good. So a "not there" is read once more, afresh, before
+// it is settled as nothing to send.
+func (n *TaskNotices) deliver(once func() error) error {
+	err := once()
+	if errors.Is(err, errNotInTeam) {
+		n.svc.dir.ForgetAll()
+		err = once()
+	}
+	if errors.Is(err, errNotInTeam) {
+		return mailoutbox.ErrNothingToSend
+	}
+	return err
+}
+
 type assignedNotices struct{ *TaskNotices }
 
 // DeliverMail tells a person of the task assigned to them, while they may
 // still hand it in and have not: a task archived, a person excused or out of
 // its scope, or a workspace closed meanwhile is told to nobody.
 func (n assignedNotices) DeliverMail(ctx context.Context, ref uuid.UUID, key string) error {
+	return n.deliver(func() error { return n.once(ctx, ref, key) })
+}
+
+func (n assignedNotices) once(ctx context.Context, ref uuid.UUID, key string) error {
 	t, a, team, err := n.read(ctx, ref)
 	if err != nil {
 		return err
@@ -119,6 +143,9 @@ func (n assignedNotices) DeliverMail(ctx context.Context, ref uuid.UUID, key str
 		return err
 	}
 	if refused != nil {
+		if refused.Code == CodeNotInScope {
+			return errNotInTeam
+		}
 		return mailoutbox.ErrNothingToSend
 	}
 	return n.send(ctx, mail.TeamTaskAssignedType, key, team, t, a)
@@ -130,6 +157,10 @@ type reviewedNotices struct{ *TaskNotices }
 // as it stands now. Nothing goes once they sent a newer version, left the
 // Team, or, returned, can no longer answer it: the task is archived.
 func (n reviewedNotices) DeliverMail(ctx context.Context, ref uuid.UUID, key string) error {
+	return n.deliver(func() error { return n.once(ctx, ref, key) })
+}
+
+func (n reviewedNotices) once(ctx context.Context, ref uuid.UUID, key string) error {
 	t, a, team, err := n.read(ctx, ref)
 	if err != nil {
 		return err
@@ -146,7 +177,7 @@ func (n reviewedNotices) DeliverMail(ctx context.Context, ref uuid.UUID, key str
 		return unavailable(err)
 	}
 	if !slices.ContainsFunc(groups, func(g identity.Group) bool { return team.Contains(g.Path) }) {
-		return mailoutbox.ErrNothingToSend
+		return errNotInTeam
 	}
 	// Read after the state: a review made since has a notice of its own.
 	waits, err := n.svc.store.noticeWaits(ctx, mailoutbox.KindTaskReviewed, ref, key)
@@ -159,16 +190,18 @@ func (n reviewedNotices) DeliverMail(ctx context.Context, ref uuid.UUID, key str
 	return n.send(ctx, typ, key, team, t, a)
 }
 
-// read is the notice's task, assignment and Team, ErrNothingToSend when one
-// is gone or the Team's workspace is closed.
+// read is the notice's task, assignment and Team: ErrNothingToSend when the
+// assignment is gone, errNotInTeam when the Team is or its workspace is closed.
 func (n *TaskNotices) read(ctx context.Context, ref uuid.UUID) (Task, Assignment, identity.WorkspaceGroup, error) {
 	t, a, err := n.svc.store.noticeAssignment(ctx, ref)
 	var team identity.WorkspaceGroup
-	if err == nil {
-		team, err = n.svc.team(ctx, t.TeamGroupID.String())
-	}
 	if errors.Is(err, ErrNotFound) {
 		err = mailoutbox.ErrNothingToSend
+	}
+	if err == nil {
+		if team, err = n.svc.team(ctx, t.TeamGroupID.String()); errors.Is(err, ErrNotFound) {
+			err = errNotInTeam
+		}
 	}
 	return t, a, team, err
 }
