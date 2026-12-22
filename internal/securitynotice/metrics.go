@@ -30,13 +30,14 @@ const (
 	tooOld reason = "too_old"
 	// signUp: within signUpWindow of the account's opening.
 	signUp reason = "sign_up"
-	// disabled: an address of a disabled account, not changed through core.
-	// The address its Primary e-mail was is told all the same.
+	// disabled: the Primary e-mail of a disabled account, not changed
+	// through core. The address it was is told all the same.
 	disabled reason = "disabled"
 	// noAccount: Keycloak has no such person, a service account, or an
 	// account being erased.
 	noAccount reason = "no_account"
-	// massChange: more than maxTold people at once.
+	// massChange: more than maxTold people at once. Their old addresses are
+	// told, up to maxOldTold.
 	massChange reason = "mass_change"
 	// previousUnknown and previousShared: the person is told, the address
 	// their Primary e-mail was is not.

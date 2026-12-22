@@ -85,14 +85,22 @@ Counted in `skylab_security_notices_not_told_total`:
 | `other_credential` | recovery codes, or a type core does not know |
 | `too_old` | an event more than 24 hours old, or an address found after a day without a whole comparison (`SECURITY_NOTIFICATION` was off, core or the sync was down) |
 | `sign_up` | within 15 minutes of the account's opening: the sign-up sets its own password and address |
-| `disabled` | an address of a disabled account, not changed through core: the person is not told. The address its Primary e-mail was still is |
+| `disabled` | the Primary e-mail of a disabled account, not changed through core: the person is not told, the address it was still is. Its Personal e-mail is not recorded while it is disabled, so the person is told of that change once the account is open again |
 | `no_account` | nobody in Keycloak, a service account, or an account being erased |
-| `mass_change` | more than 50 people's addresses at once: a change of the realm, not of their accounts. Core records them, tells nobody and logs a warning |
+| `mass_change` | more than 50 people's addresses at once: a change of the realm, not of their accounts. Core records them, does not tell the people and logs a warning. Their old addresses are still told (below) |
 | `previous_address_unknown`, `previous_address_shared` | the person is told, the old address is not: core has none, or it is on the club's domain, whose mailbox is shared |
 | `not_queued` | an administrator's change the database did not take the notice of |
 
 A person whose addresses core has not recorded yet is recorded and not told, so
 the first comparison is silent.
+
+**Many changes at once** would otherwise be a way to hide one: whoever takes an
+account over changes fifty of their own in the same minute. So the old addresses
+are told past the limit too, at most 200 in one comparison, those of the accounts
+opened first: accounts made to hide a change are newer than the one it hides.
+The limit keeps a change of the realm from mailing everybody. Before a planned
+one turn the setting off, and empty the table before turning it on again
+([below](#turning-it-on)).
 
 A password or credential an administrator changes in Keycloak's console is not
 told either: Keycloak records it as an admin event, which core does not read
@@ -142,11 +150,16 @@ On `/v1/metrics`, every series from the start and no label naming a person:
 
 ### Alarms
 
-While `skylab_security_notices_enabled` is 1:
+Each core has its own series, and one core at a time compares: take the largest
+value of the two gauges, and the sum of a counter's increases. While
+`skylab_security_notices_enabled` is 1:
 
 - any `increase(skylab_security_notices_not_told_total{reason="mass_change"}[1h]) > 0`:
-  the addresses of more than 50 people changed at once and none of them was
-  told. Find who changed them.
+  the addresses of more than 50 people changed at once and they were not told,
+  only up to 200 old addresses. Find who changed them.
+- any `increase(skylab_security_notices_not_told_total{reason="not_queued"}[1h]) > 0`:
+  an administrator changed an account and the person was not told, because the
+  database did not take the notice. The log has an error for each.
 - `time() - skylab_security_notices_last_comparison_timestamp_seconds > 3600` for
   ten minutes (the 0 after a start passes in less): changed addresses are not
   being found, and what is found after 24 hours is not told. The comparison runs
