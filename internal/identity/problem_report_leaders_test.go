@@ -156,7 +156,7 @@ func TestProblemReportLeaderDirectory(t *testing.T) {
 }
 
 func TestProblemReportLeaderHierarchy(t *testing.T) {
-	for _, test := range []string{"wrong parent", "duplicate child", "duplicate owner", "missing role", "unconfigured"} {
+	for _, test := range []string{"wrong parent", "duplicate child", "missing role", "unconfigured"} {
 		r := newReportLeaderRealm(t)
 		r.add(t, Person{}, reportLeadersPath)
 		switch test {
@@ -164,8 +164,6 @@ func TestProblemReportLeaderHierarchy(t *testing.T) {
 			r.dir.SetGroupParent(r.groups[reportLeadersPath].ID, r.groups["/UYELER/ARGE/WEBLAB"].ID)
 		case "duplicate child":
 			r.dir.PutGroup(Group{ID: uuid.NewString(), Name: "LIDERLER", Path: reportLeadersPath})
-		case "duplicate owner":
-			r.dir.PutGroup(Group{ID: uuid.NewString(), Name: "mobilab", Path: "/UYELER/ARGE/WEBLAB/mobilab"})
 		case "missing role":
 			r.source.Teams.policy.LeaderSubgroups = []string{"KOORDINATORLER"}
 		case "unconfigured":
@@ -174,5 +172,22 @@ func TestProblemReportLeaderHierarchy(t *testing.T) {
 		if got, err := r.read(t); err == nil || len(got) != 0 {
 			t.Errorf("%s allowed an ambiguous read", test)
 		}
+	}
+}
+
+// The owner is read at its configured path: a Group with the same name
+// elsewhere neither blocks the notice nor adds its own leaders.
+func TestProblemReportLeadersIgnoreTheSameNameElsewhere(t *testing.T) {
+	r := newReportLeaderRealm(t)
+	leader := r.add(t, Person{}, reportLeadersPath)
+	const elsewhere = "/UYELER/ARGE/WEBLAB/mobilab"
+	for _, g := range []Group{{Name: "mobilab", Path: elsewhere}, {Name: "LIDERLER", Path: elsewhere + "/LIDERLER"}} {
+		g.ID = uuid.NewString()
+		r.dir.PutGroup(g)
+		r.groups[g.Path] = g
+	}
+	r.add(t, Person{}, elsewhere+"/LIDERLER")
+	if got, err := r.read(t); err != nil || !slices.Equal(got, []uuid.UUID{leader}) {
+		t.Fatalf("leaders %v, %v", got, err)
 	}
 }
