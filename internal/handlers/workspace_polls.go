@@ -11,6 +11,13 @@ import (
 
 // The polls of a Team's workspace (docs/team-workspace.md "Polls").
 
+// workspaceVoteBody is PUT …/polls/{pollId}/vote's body
+// (workspace.VoteInput), for the document: a null value takes the vote back.
+type workspaceVoteBody struct {
+	OptionID *uuid.UUID `json:"optionId"`
+	Value    *int       `json:"value"`
+}
+
 // pollRoute is the caller and the route's poll id.
 func pollRoute(c fiber.Ctx) (authz.Principal, uuid.UUID, error) {
 	p, err := workspaceCaller(c)
@@ -198,7 +205,7 @@ func (h *WorkspaceHandler) UpdatePoll(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
 //	@Param			pollId	path	string	true	"Oylama kimliği"	format(uuid)
-//	@Param			body	body	workspace.VoteInput	true	"Oy"
+//	@Param			body	body	workspaceVoteBody	true	"Oy"
 //	@Success		200	{object}	workspace.PollView
 //	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı (invalid_body), alan eksik (field_required) ya da değer geçersiz (field_invalid)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
