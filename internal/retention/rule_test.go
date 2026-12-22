@@ -186,7 +186,7 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 		"team_task_people":             {day, ActionScrub, "team_task_assignments", "", 1},
 		"team_task_comments":           {day, ActionDelete, "team_task_comments", "", 1},
 		"team_task_named_people":       {day, ActionDelete, "team_task_people", "", 1},
-		"problem_reports_age":          {365 * day, ActionDelete, "problem_reports", "", 1},
+		"problem_reports_age":          {365 * day, ActionDelete, "problem_reports", "", 2},
 		"event_messages_age":           {365 * day, ActionDelete, "event_messages", "", 1},
 	}
 	sweeps := 0
@@ -200,7 +200,7 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 			t.Fatalf("%s: %s %s %s %s v%d", rule.Name, rule.Period, rule.Action, rule.Table, rule.RelatedTable, rule.Version)
 		}
 	}
-	if sweeps != len(want) || RuleSetVersion != 19 {
+	if sweeps != len(want) || RuleSetVersion != 20 {
 		t.Fatalf("%d sweep rules, set v%d", sweeps, RuleSetVersion)
 	}
 }

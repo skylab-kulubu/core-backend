@@ -560,9 +560,11 @@ func feedbackRules() []Rule {
 }
 
 // A reply or status change never extends the lifetime of private reports.
+// The foreign key takes a report's image links with it, and their triggers
+// detach and expire the screenshots in the same transaction (version 2).
 func problemReportRules() []Rule {
 	return []Rule{{
-		Name: "problem_reports_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Name: "problem_reports_age", Version: 2, Kind: KindSweep, Action: ActionDelete,
 		Table: "problem_reports", alias: "pr", key: "id", Period: ProblemReportPeriod,
 		where: `pr.created_at < $1`,
 	}}
