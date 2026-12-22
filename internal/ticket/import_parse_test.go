@@ -96,6 +96,13 @@ func TestParseImportShapes(t *testing.T) {
 			want: []importLine{{line: 2, firstName: "Ayşe Nur", lastName: "Yılmaz", email: "ayse@example.com"}},
 		},
 		{
+			name: "core's own CSV export: its apostrophes are not part of the text",
+			text: "\ufeff\"Ad\";\"Soyad\";\"E-posta\";\"Telefon\";\"Oturum\"\r\n" +
+				"\"'=Ayşe\";\"O'Brien\";\"ayse@example.com\";\"'+905551112233\";\"'5.1.10\"\r\n",
+			delimiter: "semicolon", header: true,
+			want: []importLine{{line: 2, firstName: "=Ayşe", lastName: "O'Brien", email: "ayse@example.com", sessions: []string{"5.1.10"}}},
+		},
+		{
 			name:      "possessive and question headers",
 			text:      "Adın?;Soyadın?;E-posta adresin*\nAli;Veli;ali@example.com\n",
 			delimiter: "semicolon", header: true,

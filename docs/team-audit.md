@@ -37,6 +37,7 @@ Keycloak's own admin events show every such change as made by
 | `POST /v1/events/:eventId/attendee-imports/preview` | `ticket.import.preview` | the Event's team | as `ticket.import`, the counts the import would make |
 | `POST /v1/events/:eventId/entries/walk-in` ([walk-in.md](walk-in.md)) | `ticket.walk_in` | the Event's team | after `eventId` and `ticketId` of the Ticket written; never a name, an e-mail or a phone number. A Walk-in that found the Ticket writes no row. A door staff member who is not a Leader is recorded `door_staff` (migration `20261127220000`) |
 | `POST /v1/events/:eventId/exports` ([attendee-export.md](attendee-export.md)) | `ticket.export` | the Event's team | after: `eventId` and `export`: the `report`, the `format`, `selected` (the rows the panel showed), a session report's `sessionId` and the file's `rows`; never a row's content; no target person |
+| `GET /v1/workspaces/:groupId/exports/:file` ([team-workspace.md](team-workspace.md#report)) | `workspace.export` | the report's scope: the Team, or the Sub-team | after: `export`: the `report` (`attendance` or `tasks`), the `format` and the file's `rows`; never a row's content; no target person (migration `20261222200000`) |
 | `POST /v1/events/:id/raffles` ([raffle.md](raffle.md)) | `raffle.draw` | the Event's team | after: `eventId` and `raffle`: its `id`, `eligible`, `winners`, `alternates`; on a `failed` row (fewer eligible than winners) no `raffle`; never a name, an address nor a criterion's value |
 | `POST /v1/events/:id/raffles/:raffleId/forfeits` | `raffle.forfeit` | the Event's team | as `raffle.draw`, with the `forfeited` and the `promoted` positions; never the reason |
 | `POST /v1/events/:id/respondents/tickets` ([form-respondents.md](form-respondents.md#send)) | `ticket.import` | the Event's team | as an import's: `eventId` and the counts of the Unticketed respondents sent (`rows`, `created`, `waitlisted`, `full`, `existing`, `members`, `guests`, `mail` true); for `all: true` the rows selected (the job's counts are on the job); never a name or an address |
@@ -51,7 +52,8 @@ group grants it (the nearest one at or above the Group). A Leader's Sub-team cre
 it too. So do a Leader's `leader.add` and `leader.remove`
 ([team-delegation.md](team-delegation.md#leaders)) and `team.move`.
 `team.profile` is reserved for a later change.
-Reads are not recorded. A change made in Keycloak's own console is recorded
+Reads are not recorded, but for a download that takes people's records out
+of the panel (`ticket.export`, `workspace.export`). A change made in Keycloak's own console is recorded
 once `KEYCLOAK_CONSOLE_AUDIT` is on: core reads it back from Keycloak's admin
 events, within a minute, as a finished row with `via` `console` and basis
 `console` ([console-audit.md](console-audit.md)). Off (the default), core does
