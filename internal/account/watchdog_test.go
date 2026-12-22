@@ -222,8 +222,9 @@ func TestWatchdogOneReplicaAnnouncesAndEveryReplicaCounts(t *testing.T) {
 	// Nothing needs attention: the lock is free for whoever sees it next.
 	store.requests = nil
 	second.count(t, 0)
+	third := newWatchdogReplica(store, shared, now)
 	store.requests = []user.DeletionRequest{manual}
-	first.count(t, 1)
+	third.count(t, 1)
 	second.count(t, 0)
 }
 
