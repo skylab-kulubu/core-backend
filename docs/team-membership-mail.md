@@ -193,7 +193,7 @@ Merkezi "Bildirimlerim", sky-app). Off, the default, everything is as above.
 
 ```http
 POST /v1/notifications
-Idempotency-Key: core:club.team-membership:<team_membership_mails.id>:v1
+Idempotency-Key: core:membership:<team_membership_mails.id>:v1
 
 {"type": "club.team-membership",
  "recipients": [{"sub": "<person>", "email": "<the address core read>", "name": "Ada Lovelace"}],
@@ -218,8 +218,9 @@ Idempotency-Key: core:club.team-membership:<team_membership_mails.id>:v1
 - **Once per change.** The queue, the merging, the retries and the 72 hours
   stay as above. Every try of a row carries the same key and SkyNotify writes
   the e-mail and the inbox item together, so a lost answer or a core that dies
-  sends neither twice. If a name or the address read since differs, SkyNotify
-  answers `422 notification.idempotency_key_reused`, which counts as `sent`.
+  sends neither twice. If a name, the address or the Group's kind (a Team
+  moved, so another type) read since differs, SkyNotify answers
+  `422 notification.idempotency_key_reused`, which counts as `sent`.
 - **Many changes.** One row is one Notification to the one person it is about,
   as with the mail: a Leader does not hear of their members' changes. A
   reconciler's changes stay silent ([console-audit.md](console-audit.md#reconcilers)).

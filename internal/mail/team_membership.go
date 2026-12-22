@@ -155,9 +155,10 @@ type MembershipRecipient struct {
 
 // MembershipNotification posts kind's membership mail as a Notification of
 // its template's type (MEMBERSHIP_NOTIFICATION): SkyNotify sends it by e-mail
-// and to the inbox. change is the queued change's id: the source it names, and
-// with the type its Idempotency-Key, the same on every try, so SkyNotify
-// takes a change once. It reports what SkyNotify answered as Membership does.
+// and to the inbox. change is the queued change's id: the source it names and
+// its Idempotency-Key, the same on every try, so SkyNotify takes a change
+// once. The key leaves the type out: a Group moved between two tries can
+// change it. It reports what SkyNotify answered as Membership does.
 func (s *SkyNotify) MembershipNotification(ctx context.Context, kind MembershipKind, change uuid.UUID, to MembershipRecipient, vars map[string]string) error {
 	key := s.MembershipTemplateKey(kind)
 	if key == "" {
@@ -167,7 +168,7 @@ func (s *SkyNotify) MembershipNotification(ctx context.Context, kind MembershipK
 	for name, value := range vars {
 		variables[name] = value
 	}
-	return s.notify(ctx, membershipLogKind(kind), "core:"+key+":"+change.String()+":v1", Notification{
+	return s.notify(ctx, membershipLogKind(kind), "core:membership:"+change.String()+":v1", Notification{
 		Type:       key,
 		Recipients: []NotificationRecipient{{Sub: to.Sub, Email: to.Email, Name: to.FullName}},
 		Variables:  variables,

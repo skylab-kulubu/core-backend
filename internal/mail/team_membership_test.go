@@ -260,7 +260,7 @@ func TestSkyNotifyMembershipNotification(t *testing.T) {
 				"variables": map[string]any{"Action": "added", "ActorName": ""},
 				"source":    map[string]any{"kind": "membership", "ref": change.String()},
 			}
-			if path != "/v1/notifications" || key != "core:"+typ+":"+change.String()+":v1" || !reflect.DeepEqual(got, want) {
+			if path != "/v1/notifications" || key != "core:membership:"+change.String()+":v1" || !reflect.DeepEqual(got, want) {
 				t.Errorf("%s: %s %s %v\nwant %v", kind, path, key, got, want)
 			}
 		}

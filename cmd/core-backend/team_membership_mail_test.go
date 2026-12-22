@@ -159,11 +159,11 @@ func TestMembershipNotificationThroughTheService(t *testing.T) {
 			continue
 		}
 		to := c.body["recipients"].([]any)[0].(map[string]any)
-		told = append(told, c.key+" "+to["sub"].(string))
+		told = append(told, c.body["type"].(string)+" "+c.key+" "+to["sub"].(string))
 	}
 	want := []string{
-		"core:club.team-membership:" + ids["/UYELER/ARGE/WEBLAB "+ada.String()] + ":v1 " + ada.String(),
-		"core:club.role-membership:" + ids["/UYELER/YK "+actor.String()] + ":v1 " + actor.String(),
+		"club.team-membership core:membership:" + ids["/UYELER/ARGE/WEBLAB "+ada.String()] + ":v1 " + ada.String(),
+		"club.role-membership core:membership:" + ids["/UYELER/YK "+actor.String()] + ":v1 " + actor.String(),
 	}
 	slices.Sort(told)
 	slices.Sort(want)

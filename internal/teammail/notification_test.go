@@ -3,9 +3,13 @@ package teammail
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -78,6 +82,75 @@ func TestNotificationRetriesTheSameChange(t *testing.T) {
 	}
 	if len(f.mail.tried) != 2 || f.mail.tried[0] != id || f.mail.tried[1] != id {
 		t.Fatalf("tried %v, want %s twice", f.mail.tried, id)
+	}
+}
+
+// SkyNotify took the change and its answer was lost; before the next try the
+// Team moves under a Privileged root, so the type is another. The key is still
+// the change's: SkyNotify answers that it was used, nothing goes a second time
+// and the change is done with as sent.
+func TestNotificationOfAGroupWhoseKindChangedIsNotSentTwice(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	taken := map[string]string{} // body by Idempotency-Key
+	var types, keys []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var body struct {
+			Type string `json:"type"`
+		}
+		_ = json.Unmarshal(raw, &body)
+		key := r.Header.Get("Idempotency-Key")
+		mu.Lock()
+		defer mu.Unlock()
+		types, keys = append(types, body.Type), append(keys, key)
+		first, used := taken[key]
+		switch {
+		case !used:
+			taken[key] = string(raw)
+			if len(taken) == 1 {
+				panic(http.ErrAbortHandler) // taken, and no answer
+			}
+		case first != string(raw):
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, `{"code":"notification.idempotency_key_reused"}`)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(srv.Close)
+	f := newFixture(t)
+	const group = "8a7f6a8e-3f0b-4c63-9f11-5a3b2c9d1e00"
+	groups := fakeGroups{group: {ID: group, Name: "WEBLAB", Path: "/UYELER/ARGE/WEBLAB"}}
+	svc, err := NewService(Config{
+		Queue: f.queue, People: f.people, Groups: groups, Now: f.clock.Now, Logger: log.New(io.Discard, "", 0), Notification: true,
+		Mail: &mail.SkyNotify{
+			BaseURL: srv.URL, HTTP: srv.Client(), Tokens: mail.StaticToken("tok"), Logger: log.New(io.Discard, "", 0),
+			TeamMembershipTemplateKey: mail.DefaultTeamMembershipTemplateKey, RoleMembershipTemplateKey: mail.DefaultRoleMembershipTemplateKey,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc = svc
+	f.svc.MembershipChanged(context.Background(), identity.MembershipChange{UserID: f.ada, Group: groups[group], Added: true})
+	id := f.queue.Snapshot()[0].ID
+	if report := f.pass(t); report.Failed != 1 || len(f.queue.Snapshot()) != 1 {
+		t.Fatalf("answer lost: %+v", report)
+	}
+
+	groups[group] = identity.Group{ID: group, Name: "WEBLAB", Path: "/UYELER/YK/WEBLAB"}
+	f.clock.now = f.clock.now.Add(RetryFirst)
+	if report := f.pass(t); report.Sent != 1 || report.Rejected != 0 || len(f.queue.Snapshot()) != 0 {
+		t.Fatalf("moved: %+v left %+v", report, f.queue.Snapshot())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(types) != 2 || types[0] != mail.DefaultTeamMembershipTemplateKey || types[1] != mail.DefaultRoleMembershipTemplateKey {
+		t.Fatalf("types %v", types)
+	}
+	if want := "core:membership:" + id.String() + ":v1"; keys[0] != want || keys[1] != want || len(taken) != 1 {
+		t.Fatalf("keys %v, want %s twice; %d taken", keys, want, len(taken))
 	}
 }
 
