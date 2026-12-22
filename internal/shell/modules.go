@@ -2,6 +2,7 @@ package shell
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,11 @@ const (
 	// ModulesRereadAfter is how long the pins are kept before the file is
 	// opened again.
 	ModulesRereadAfter = 10 * time.Second
+	// modulesStartWait and modulesReadWait are how long startup and an
+	// answer wait for the file; a read takes microseconds unless the disk
+	// hangs.
+	modulesStartWait = 5 * time.Second
+	modulesReadWait  = 100 * time.Millisecond
 	// maxModulesFile bounds the file.
 	maxModulesFile = 64 << 10
 	// maxContract bounds the contract's major version.
@@ -129,11 +135,19 @@ func isSHA384(value string) bool {
 // The answer follows what the file says now: a file that is missing or
 // cannot be read pins nothing, and a row that is wrong pins nothing for its
 // module. Each such content is logged once, without what the file holds.
+//
+// The file is read on its own goroutine, one read at a time and outside the
+// lock. An answer waits for it at most modulesReadWait; while a read hangs,
+// answers go on with the pins read last and do not wait again.
 type ModulePins struct {
 	path   string
 	specs  map[string]ModuleSpec
 	logger *log.Logger
 	now    func() time.Time
+
+	// wait bounds an answer's wait; read is readModulesFile.
+	wait time.Duration
+	read func(path string) (content, problem string)
 
 	mu      sync.Mutex
 	loaded  bool
@@ -141,6 +155,10 @@ type ModulePins struct {
 	content string
 	problem string
 	modules map[string]Module
+	// reading is closed when the read under way ends; nil without one.
+	// late says an answer has waited for it in vain.
+	reading chan struct{}
+	late    bool
 }
 
 // NewModulePins reads the pins of the catalogue's modules on env from path
@@ -150,38 +168,78 @@ func NewModulePins(path string, catalogue Catalogue, env Environment) *ModulePin
 	if path = strings.TrimSpace(path); path == "" {
 		return nil
 	}
-	return newModulePins(path, catalogue, env, log.Default(), time.Now)
+	p := modulePins(path, catalogue, env, log.Default(), time.Now)
+	p.within(context.Background(), modulesStartWait)
+	return p
 }
 
-func newModulePins(path string, catalogue Catalogue, env Environment, logger *log.Logger, now func() time.Time) *ModulePins {
-	p := &ModulePins{path: path, specs: map[string]ModuleSpec{}, logger: logger, now: now}
+// modulePins is NewModulePins before the first read.
+func modulePins(path string, catalogue Catalogue, env Environment, logger *log.Logger, now func() time.Time) *ModulePins {
+	p := &ModulePins{path: path, specs: map[string]ModuleSpec{}, logger: logger, now: now, wait: modulesReadWait, read: readModulesFile}
 	for _, e := range catalogue.on(env) {
 		if e.module != nil {
 			p.specs[e.app.ID] = *e.module
 		}
 	}
-	p.current()
 	return p
 }
 
 // current is the modules pinned now, by app id. The map is not changed after
 // it is returned.
-func (p *ModulePins) current() map[string]Module {
+func (p *ModulePins) current(ctx context.Context) map[string]Module {
 	if p == nil {
 		return nil
 	}
+	return p.within(ctx, p.wait)
+}
+
+// within is current, waiting at most wait for a read that is due.
+func (p *ModulePins) within(ctx context.Context, wait time.Duration) map[string]Module {
+	p.mu.Lock()
+	if now := p.now(); p.reading == nil && (p.readAt.IsZero() || now.Sub(p.readAt) >= ModulesRereadAfter) {
+		p.readAt, p.reading = now, make(chan struct{})
+		go p.refresh()
+	}
+	reading, late, modules := p.reading, p.late, p.modules
+	p.mu.Unlock()
+	if reading == nil || late {
+		return modules
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-reading:
+	case <-ctx.Done():
+	case <-timer.C:
+		p.overdue(reading)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	now := p.now()
-	if p.loaded && now.Sub(p.readAt) < ModulesRereadAfter {
-		return p.modules
+	return p.modules
+}
+
+// overdue notes, once per read, that answers no longer wait for it.
+func (p *ModulePins) overdue(reading chan struct{}) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.reading != reading || p.late {
+		return
 	}
-	content, problem := readModulesFile(p.path)
-	same := p.loaded && content == p.content && problem == p.problem
-	p.loaded, p.readAt, p.content, p.problem = true, now, content, problem
-	if same {
-		return p.modules
+	p.late = true
+	p.logger.Printf("WARN: panel modules: the file is slow to read, the pins read last stay in use (%s)", ModulesFileEnv)
+}
+
+// refresh reads the file and takes over what it pins now.
+func (p *ModulePins) refresh() {
+	content, problem := p.read(p.path)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	close(p.reading)
+	p.reading, p.late = nil, false
+	if p.loaded && content == p.content && problem == p.problem {
+		return
 	}
+	p.loaded, p.content, p.problem = true, content, problem
 	var problems []string
 	if problem != "" {
 		p.modules, problems = nil, []string{problem}
@@ -193,7 +251,6 @@ func (p *ModulePins) current() map[string]Module {
 	} else {
 		p.logger.Printf("panel modules: %d pinned (%s)", len(p.modules), ModulesFileEnv)
 	}
-	return p.modules
 }
 
 // readModulesFile is the file's content, or what keeps it from being read.
@@ -242,10 +299,17 @@ func parseModulePins(data []byte, specs map[string]ModuleSpec) (map[string]Modul
 	pins := make([]*modulePin, len(file.Modules))
 	rows := map[string]int{}
 	for i, raw := range file.Modules {
+		// Counted before the row is checked: a row that is wrong elsewhere
+		// still pins its id a second time.
+		var named struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(raw, &named) == nil {
+			rows[named.ID]++
+		}
 		var pin modulePin
 		if strictJSON(raw, &pin) == nil {
 			pins[i] = &pin
-			rows[pin.ID]++
 		}
 	}
 	modules := map[string]Module{}

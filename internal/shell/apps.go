@@ -170,7 +170,7 @@ func (l *Launcher) For(ctx context.Context, userID uuid.UUID) (apps []App, remem
 		return []App{}, false, nil
 	}
 	apps, remembered, err = l.appsOf(ctx, userID)
-	modules := l.modules.current()
+	modules := l.modules.current(ctx)
 	for i := range apps {
 		if m, ok := modules[apps[i].ID]; ok {
 			apps[i].Module = &m

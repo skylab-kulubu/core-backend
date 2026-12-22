@@ -35,6 +35,15 @@ func modulesCatalogue(t *testing.T) Catalogue {
 	return c
 }
 
+// newModulePins has read the file once; its answers wait for a due read as
+// long as it takes, so that a busy machine changes nothing.
+func newModulePins(path string, catalogue Catalogue, env Environment, logger *log.Logger, now func() time.Time) *ModulePins {
+	p := modulePins(path, catalogue, env, logger, now)
+	p.wait = time.Minute
+	p.current(context.Background())
+	return p
+}
+
 func pinRow(id, version string) string {
 	return `{"id":"` + id + `","version":"` + version + `","entry":"/_mf/` + id + `/` + version + `/remoteEntry.js","integrity":"` + goodIntegrity + `"}`
 }
@@ -262,7 +271,7 @@ func TestParseModulePinsRefuses(t *testing.T) {
 		}
 	}
 	// An id pinned twice pins neither, whichever row is good.
-	for _, second := range []string{good, pinRow("notify", "sha-2c3d4e5"), withIntegrity("x")} {
+	for _, second := range []string{good, pinRow("notify", "sha-2c3d4e5"), withIntegrity("x"), `{"id":"notify","version":1}`, strings.Replace(good, `{`, `{"prefix":"/x",`, 1)} {
 		modules, problems := parseModulePins([]byte(pinFile(good, guide, second)), specs)
 		if len(modules) != 1 || modules["guide"].Version == "" || len(problems) != 2 {
 			t.Errorf("twice: %+v %q", modules, problems)
@@ -280,7 +289,7 @@ func TestModuleIsTheDeployments(t *testing.T) {
 	replaceFile(t, path, pinFile(pinRow("ledger", "sha-9f8e7d6"), pinRow("notify", "sha-1b2c3d4")))
 	for env, want := range map[Environment]int{Production: 2, Sandbox: 1} {
 		pins := newModulePins(path, modulesCatalogue(t), env, log.New(&bytes.Buffer{}, "", 0), time.Now)
-		if got := pins.current(); len(got) != want || got["notify"].Version == "" {
+		if got := pins.current(context.Background()); len(got) != want || got["notify"].Version == "" {
 			t.Errorf("%s: %+v", env, got)
 		}
 	}
@@ -360,6 +369,83 @@ func TestModulesFollowTheFile(t *testing.T) {
 	}
 	if n := kc.called("skynotify"); n != 1 {
 		t.Errorf("Keycloak read %d times, want 1", n)
+	}
+}
+
+// A read that hangs holds no answer: answers go on with the pins read last,
+// only the first one waits, no second read starts, and what the read brings
+// is taken over when it ends.
+func TestModulesSurviveAHangingDisk(t *testing.T) {
+	t.Parallel()
+	catalogue := modulesCatalogue(t)
+	clock := newTestClock()
+	var logs bytes.Buffer
+	p := modulePins("modules.json", catalogue, Production, log.New(&logs, "", 0), clock.Now)
+	p.wait = time.Minute
+	p.read = func(string) (string, string) { return pinFile(pinRow("guide", "sha-1b2c3d4")), "" }
+	l := New(catalogue, Production, nil, nil, Options{Modules: p})
+	version := func(ctx context.Context) string {
+		t.Helper()
+		got, _, err := l.For(ctx, uuid.New())
+		m := moduleOf(got, "guide")
+		if err != nil || m == nil {
+			t.Fatalf("%+v %v", got, err)
+		}
+		return m.Version
+	}
+	if v := version(context.Background()); v != "sha-1b2c3d4" {
+		t.Fatalf("before: %s", v)
+	}
+	release := make(chan struct{})
+	reads := 0
+	p.read = func(string) (string, string) {
+		reads++
+		<-release
+		return pinFile(pinRow("guide", "sha-2c3d4e5")), ""
+	}
+	p.wait = 10 * time.Millisecond
+	clock.advance(ModulesRereadAfter)
+	if v := version(context.Background()); v != "sha-1b2c3d4" {
+		t.Errorf("hanging, first: %s", v)
+	}
+	// Were the others to wait as well, this would not end in the test's time.
+	p.wait = time.Hour
+	for range 3 {
+		clock.advance(ModulesRereadAfter)
+		if v := version(context.Background()); v != "sha-1b2c3d4" {
+			t.Errorf("hanging: %s", v)
+		}
+	}
+	p.mu.Lock()
+	reading, warnings := p.reading, strings.Count(logs.String(), "slow to read")
+	p.mu.Unlock()
+	if warnings != 1 {
+		t.Errorf("%d warnings, want 1", warnings)
+	}
+	close(release)
+	<-reading
+	// The read that hung is over; what it brought counts, and the next one
+	// is due again.
+	p.mu.Lock()
+	modules := p.modules
+	p.mu.Unlock()
+	if modules["guide"].Version != "sha-2c3d4e5" || reads != 1 {
+		t.Errorf("after: %+v, %d reads", modules, reads)
+	}
+}
+
+// A request that is given up does not wait for the file.
+func TestModulesFollowTheRequestsDeadline(t *testing.T) {
+	t.Parallel()
+	p := modulePins("modules.json", modulesCatalogue(t), Production, log.New(&bytes.Buffer{}, "", 0), time.Now)
+	p.wait = time.Hour
+	release := make(chan struct{})
+	defer close(release)
+	p.read = func(string) (string, string) { <-release; return "", "the file cannot be read" }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := p.current(ctx); len(got) != 0 {
+		t.Errorf("%+v", got)
 	}
 }
 
