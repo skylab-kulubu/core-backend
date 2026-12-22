@@ -223,7 +223,14 @@ func TestProblemReportImageAccess(t *testing.T) {
 	dir.personErr = identity.ErrPrincipalUnavailable
 	deny(p, ErrUnavailable)
 	dir.personErr = nil
+	// Reassigning the app never gives the new Team the old screenshots.
+	// YK, ADMIN and DK keep them whichever Team owned the report.
 	apps["skyapp"] = uuid.New()
+	if links, err := s.ImageLinks(ctx, p, report); err != nil || len(links) != 2 || open(p, report, a) != nil {
+		t.Fatal("DK lost the images of a reassigned app")
+	}
+	reader.issued, reader.opened = nil, nil
+	dir.current.Groups, dir.member = []string{"/UYELER"}, true
 	deny(p, ErrForbidden)
 	st.ref.reporter = id
 	dir.current.Groups = nil
