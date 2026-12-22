@@ -52,7 +52,7 @@ Who: whoever may see the source (a draft: who may edit it, [ADR 0066](https://gi
 | Competitions and their stages | only with `includeCompetitions`; the current ones, each a `draft` with its name, description and entrant mode; stages with position, name, strategy, config and config version, dates moved | left out (`competitions`) when the caller may not manage Competitions in the team; never copied: entrants, members, submissions, adjustments, results, cancel reasons, archived Competitions |
 | External registration link (`externalRegistrationUrl`; [attendee-import.md](attendee-import.md)) | only with `includeExternalRegistration` (the panel asks; an older client sends neither and copies neither) | |
 | Attendee note | only with `includeAttendeeNote` | left out (`attendeeNote`) when the caller may not read it on the source (who may edit the Event, or read its Tickets) |
-| The door's mail switches (`attendanceWelcomeMail`, `attendanceRecordedMail`) and entry mode | yes | |
+| The door's mail switches (`attendanceWelcomeMail`, `attendanceRecordedMail`, `attendanceSummaryMail`) and entry mode | yes | |
 | "Otomatik bilet gönder" (`formResponsesAutoTicket`; [form-respondents.md](form-respondents.md)) | yes | |
 | Theme and ticket colour (`theme`, `ticketAccentColor`; [event-theme.md](event-theme.md)) | yes | |
 | Ticket image ([ticket-image.md](ticket-image.md)) | a cover region when the copy has the cover it was drawn on; an image of its own (an "Ayrı görsel") with its region | the image is left out (`ticketImage`) when the Team media library refuses it in the copy's Owner team (another team's image), or the database refuses its link; a cover region without its cover is not copied (the band is the copy's cover's middle) |

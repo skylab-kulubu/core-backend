@@ -65,7 +65,8 @@ without repeating the submitted value.
 The fields that reject null with `field_not_nullable` are `ranked`,
 `registrationClosed`, `feedbackMode`, `feedbackAutoSend`,
 `attendanceAutoFinalize`, `waitlistEnabled`, `attendanceWelcomeMail`,
-`attendanceRecordedMail`, `notifyTicketHolders` and `formResponsesAutoTicket`.
+`attendanceRecordedMail`, `attendanceSummaryMail`, `notifyTicketHolders` and
+`formResponsesAutoTicket`.
 
 Creating or updating a Session with `feedbackAutoSend` set to null also
 returns `field_not_nullable` with `field` set to `feedbackAutoSend`.

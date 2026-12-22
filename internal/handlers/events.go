@@ -45,10 +45,12 @@ type eventBody struct {
 	Capacity                int    `json:"capacity"`
 	// WaitlistEnabled on create; none is on (docs/event-capacity.md).
 	WaitlistEnabled *bool `json:"waitlistEnabled"`
-	// AttendanceWelcomeMail and AttendanceRecordedMail on create; none is
-	// on (docs/attendance-mail.md).
+	// AttendanceWelcomeMail, AttendanceRecordedMail and
+	// AttendanceSummaryMail on create; none is on
+	// (docs/attendance-mail.md).
 	AttendanceWelcomeMail  *bool `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail *bool `json:"attendanceRecordedMail"`
+	AttendanceSummaryMail  *bool `json:"attendanceSummaryMail"`
 	// FormResponsesAutoTicket on create; none is on
 	// (docs/form-respondents.md).
 	FormResponsesAutoTicket *bool `json:"formResponsesAutoTicket"`
@@ -118,6 +120,7 @@ type eventPatchRequest struct {
 	WaitlistEnabled         *bool                 `json:"waitlistEnabled"`
 	AttendanceWelcomeMail   *bool                 `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail  *bool                 `json:"attendanceRecordedMail"`
+	AttendanceSummaryMail   *bool                 `json:"attendanceSummaryMail"`
 	FormResponsesAutoTicket *bool                 `json:"formResponsesAutoTicket"`
 	AttendeeNote            *string               `json:"attendeeNote"`
 	TicketNote              *string               `json:"ticketNote"`
@@ -244,6 +247,7 @@ func (b eventBody) asEvent() event.Event {
 
 		AttendanceWelcomeMail:   b.AttendanceWelcomeMail,
 		AttendanceRecordedMail:  b.AttendanceRecordedMail,
+		AttendanceSummaryMail:   b.AttendanceSummaryMail,
 		FormResponsesAutoTicket: b.FormResponsesAutoTicket,
 		AttendeeNote:            b.AttendeeNote,
 		TicketNote:              b.TicketNote,
@@ -838,7 +842,7 @@ func (h *EventHandler) statusChange(c fiber.Ctx, change func(ctx context.Context
 // Create is POST /v1/events.
 //
 //	@Summary		Etkinlik oluştur
-//	@Description	Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. ownerTeam bir ekibin kodudur (GET /owner-teams listesindekiler); boş ya da yönetim kökünün adı (YK, DK, ADMIN) kulübün kendi etkinliğidir; lider grubu, yönetim kökünün altındaki grup (ör. BASKAN) ya da bilinmeyen kod 400 event_owner_team_invalid. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. ownerTeam bir ekibin kodudur (GET /owner-teams listesindekiler); boş ya da yönetim kökünün adı (YK, DK, ADMIN) kulübün kendi etkinliğidir; lider grubu, yönetim kökünün altındaki grup (ör. BASKAN) ya da bilinmeyen kod 400 event_owner_team_invalid. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				createEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -873,7 +877,7 @@ func (h *EventHandler) Create(c fiber.Ctx) error {
 // Update is PUT /v1/events/{id} (and PATCH under its other name, Patch).
 //
 //	@Summary		Etkinliği güncelle
-//	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PATCH /events/{id} ile aynı.
+//	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PATCH /events/{id} ile aynı.
 //	@ID				updateEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -915,7 +919,7 @@ func (h *EventHandler) Update(c fiber.Ctx) error {
 // Patch is PATCH /v1/events/{id}: Update under its other name.
 //
 //	@Summary		Etkinliği güncelle (PATCH)
-//	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PUT /events/{id} ile aynı.
+//	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PUT /events/{id} ile aynı.
 //	@ID				patchEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak

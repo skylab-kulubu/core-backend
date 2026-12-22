@@ -47,13 +47,15 @@ type Event struct {
 	// but who an operator adds. Nil on a write keeps the stored one (on for
 	// a new Event); the store always answers it. Waitlist reads it.
 	WaitlistEnabled *bool `json:"waitlistEnabled"`
-	// AttendanceWelcomeMail and AttendanceRecordedMail are the organizer's
-	// switches for the door's mails (docs/attendance-mail.md): "hoş geldin"
-	// on the day's first entry, "katılımın alındı" on each Session
-	// Check-in. Nil on a write keeps the stored one (on for a new Event);
+	// AttendanceWelcomeMail, AttendanceRecordedMail and
+	// AttendanceSummaryMail are the organizer's switches for the door's
+	// mails (docs/attendance-mail.md): "hoş geldin" on the day's first
+	// entry, "katılımın alındı" on each Session Check-in, "günün özeti"
+	// once the day's last Session is over. Nil on a write keeps the stored one (on for a new Event);
 	// the store always answers them.
 	AttendanceWelcomeMail  *bool `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail *bool `json:"attendanceRecordedMail"`
+	AttendanceSummaryMail  *bool `json:"attendanceSummaryMail"`
 	// FormResponsesAutoTicket is the organizer's "Otomatik bilet gönder"
 	// (docs/form-respondents.md): on, an accepted answer to the Event's form
 	// writes its Ticket as before; off, it is kept as an Unticketed

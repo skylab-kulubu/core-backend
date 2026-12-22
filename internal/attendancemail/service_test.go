@@ -24,6 +24,7 @@ type fakeQueue struct {
 	present   map[uuid.UUID]bool
 	progress  attendancemail.Progress
 	attempted []uuid.UUID
+	closed    bool
 }
 
 type row struct {
@@ -31,6 +32,8 @@ type row struct {
 	held    bool
 	done    attendancemail.Outcome
 	retried bool
+	// released: given back untried (a receipt whose summary did not go).
+	released bool
 }
 
 func (q *fakeQueue) add(m attendancemail.Mail) attendancemail.Mail {
@@ -192,6 +195,7 @@ func newEnv(t *testing.T, rule string) *env {
 	e.svc, err = attendancemail.NewService(attendancemail.Config{
 		Queue: e.q, Tickets: e.tickets, Events: e.events, Users: e.users, Mail: e.mail,
 		WelcomeType: mail.AttendanceWelcomeType, RecordedType: mail.AttendanceRecordedType, PerMinute: 20,
+		SummaryType: mail.AttendanceSummaryType, SummaryDelay: attendancemail.DefaultSummaryDelay,
 		Now: func() time.Time { return e.now }, Logger: log.New(io.Discard, "", 0),
 	})
 	if err != nil {

@@ -25,23 +25,31 @@ func NewPostgresQueue(pool *pgxpool.Pool) *PostgresQueue {
 	return &PostgresQueue{pool: pool}
 }
 
-const mailCols = `id, ticket_id, event_id, kind, entry_date::text, session_id, created_at, next_attempt_at, attempts, claimed_at, COALESCE(mail_key, '')`
+const mailCols = `id, ticket_id, event_id, kind, entry_date::text, session_id, created_at, next_attempt_at, attempts, claimed_at, COALESCE(mail_key, ''), event_day_id, lead_ticket_id`
 
 func scanMail(row pgx.Row) (Mail, error) {
 	var m Mail
 	var claimed *time.Time
-	err := row.Scan(&m.ID, &m.TicketID, &m.EventID, &m.Kind, &m.EntryDate, &m.SessionID, &m.CreatedAt, &m.NextAttemptAt, &m.Attempts, &claimed, &m.MailKey)
+	err := row.Scan(&m.ID, &m.TicketID, &m.EventID, &m.Kind, &m.EntryDate, &m.SessionID, &m.CreatedAt, &m.NextAttemptAt, &m.Attempts, &claimed, &m.MailKey, &m.EventDayID, &m.LeadTicketID)
 	if claimed != nil {
 		m.ClaimedAt = *claimed
 	}
 	return m, err
 }
 
-// Claim takes the row due first, a welcome before a receipt, and holds it
-// for lease, unless perMinute rows (perMinute > 0) led a send in the minute
-// before now: then limited is true and nothing is taken. The count and the
-// claim happen under sendLock, so two replicas never both take the minute's
-// last place.
+// summaryHolds is how many failed tries of a day's summary the Ticket's
+// waiting receipts of that day wait for (about half an hour of them):
+// SkyNotify may refuse the summary alone, and a receipt is given up after a
+// day.
+const summaryHolds = 6
+
+// Claim takes the row due first, a welcome before a receipt before a
+// summary, and holds it for lease, unless perMinute rows (perMinute > 0) led
+// a send in the minute before now: then limited is true and nothing is
+// taken. The count and the claim happen under sendLock, so two replicas
+// never both take the minute's last place, nor each a summary of the same
+// address. A receipt whose Ticket's summary of that day is open is left for
+// the summary to take along (SummaryRows).
 func (q *PostgresQueue) Claim(ctx context.Context, now time.Time, lease time.Duration, perMinute int) (Mail, bool, bool, error) {
 	tx, err := q.pool.Begin(ctx)
 	if err != nil {
@@ -65,12 +73,20 @@ func (q *PostgresQueue) Claim(ctx context.Context, now time.Time, lease time.Dur
 	m, err := scanMail(tx.QueryRow(ctx, `
 		UPDATE attendance_mails SET claimed_at = $1, attempted_at = $1, next_attempt_at = $2
 		WHERE id = (
-			SELECT id FROM attendance_mails
-			WHERE done_at IS NULL AND next_attempt_at <= $1
-			ORDER BY (kind = 'welcome') DESC, next_attempt_at, created_at, id
+			SELECT m.id FROM attendance_mails m
+			WHERE m.done_at IS NULL AND m.next_attempt_at <= $1
+			  AND NOT (m.kind = 'recorded' AND EXISTS (
+				SELECT 1 FROM attendance_mails o JOIN sessions s ON s.id = m.session_id
+				WHERE o.kind = 'summary' AND o.ticket_id = m.ticket_id AND o.event_day_id = s.event_day_id
+				  AND o.done_at IS NULL AND o.attempts < $3))
+			  AND NOT (m.kind = 'summary' AND EXISTS (
+				SELECT 1 FROM attendance_mails o
+				WHERE o.kind = 'summary' AND o.event_day_id = m.event_day_id AND o.lead_ticket_id = m.lead_ticket_id
+				  AND o.id <> m.id AND o.done_at IS NULL AND o.claimed_at IS NOT NULL AND o.next_attempt_at > $1))
+			ORDER BY CASE m.kind WHEN 'welcome' THEN 0 WHEN 'recorded' THEN 1 ELSE 2 END, m.next_attempt_at, m.created_at, m.id
 			LIMIT 1
 			FOR UPDATE SKIP LOCKED)
-		RETURNING `+mailCols, now, now.Add(lease)))
+		RETURNING `+mailCols, now, now.Add(lease), summaryHolds))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Mail{}, false, false, nil
 	}
@@ -154,7 +170,7 @@ func (q *PostgresQueue) Progress(ctx context.Context, eventID, ticketID uuid.UUI
 	}
 	rows, err = q.pool.Query(ctx, `
 		SELECT s.id, s.title, d.id, s.start_time, s.end_time,
-		       COALESCE(s.end_time, d.end_date, e.end_date, e.start_date + interval '24 hours'),
+		       `+sessionEndsSQL+`,
 		       s.certificate_counted, s.certificate_required
 		FROM sessions s
 		JOIN event_days d ON d.id = s.event_day_id
@@ -202,12 +218,12 @@ func (q *PostgresQueue) Progress(ctx context.Context, eventID, ticketID uuid.UUI
 }
 
 // Finish marks the claimed row done with outcome, while its pass still
-// holds it. A row done with no mail (dropped, skipped, expired) gives its
-// place in the minute back.
+// holds it. A row done with no mail (dropped, skipped, expired, or said by
+// another mail: merged) gives its place in the minute back.
 func (q *PostgresQueue) Finish(ctx context.Context, claimed Mail, at time.Time, outcome Outcome) error {
 	_, err := q.pool.Exec(ctx, `
 		UPDATE attendance_mails SET done_at = $3, outcome = $4, claimed_at = NULL,
-			attempted_at = CASE WHEN $4 IN ('dropped', 'skipped', 'expired') THEN NULL ELSE attempted_at END
+			attempted_at = CASE WHEN $4 IN ('dropped', 'skipped', 'expired', 'merged') THEN NULL ELSE attempted_at END
 		WHERE id = $1 AND claimed_at = $2`, claimed.ID, claimed.ClaimedAt, at, string(outcome))
 	return err
 }

@@ -128,6 +128,12 @@ the scan, at most `ATTENDANCE_MAIL_PER_MINUTE` (20) mails a minute.
 `SKYNOTIFY_ATTENDANCE_RECORDED_TEMPLATE_KEY` address them (unset: the keys
 above; empty: that kind off). See [attendance-mail.md](attendance-mail.md).
 
+`event.attendance-day-summary` goes from the same queue, off until
+`ATTENDANCE_SUMMARY_MAIL=on` as well: half an hour (`ATTENDANCE_SUMMARY_DELAY`)
+after a day's last Session, once a day, to whoever checked in to a Session that
+day. `SKYNOTIFY_ATTENDANCE_SUMMARY_TEMPLATE_KEY` addresses it (unset: the key
+above; empty: off).
+
 A ninth, `club.management-term`, rides a queue of its own the same way: the
 warning 14 days and 1 day before a YK, DK or Team Leader membership's term
 ends (to the holder and those over them), the list of terms marked expired

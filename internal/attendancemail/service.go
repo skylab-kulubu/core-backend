@@ -1,8 +1,9 @@
 // Package attendancemail sends the door's mails (kapi-postalari 04, 05;
 // docs/attendance-mail.md): "hoş geldin" when a Ticket's holder first enters
-// the venue on a day, and "katılımın alındı" with their certificate count
-// on each Session Check-in, however it was written (the door's scan, the
-// attendance QR, the person's own, the desk). They are transactional mails
+// the venue on a day, "katılımın alındı" with their certificate count on
+// each Session Check-in, however it was written (the door's scan, the
+// attendance QR, the person's own, the desk), and "günün özeti" once the
+// day's last Session is over (summary.go). They are transactional mails
 // of the holder's own scan: SkyNotify's types are required (the person cannot
 // turn them off); the organizer can, per Event.
 //
@@ -41,6 +42,7 @@ import (
 const (
 	KindWelcome  = "welcome"
 	KindRecorded = "recorded"
+	KindSummary  = "summary"
 )
 
 const (
@@ -69,13 +71,17 @@ const (
 )
 
 // Mail is one queued row: a Ticket's welcome on EntryDate, or its receipt
-// of the Check-in on SessionID.
+// of the Check-in on SessionID, or its summary of EventDayID.
 type Mail struct {
 	ID, TicketID, EventID uuid.UUID
 	Kind                  string
 	// EntryDate is the Istanbul day, YYYY-MM-DD.
-	EntryDate     string
-	SessionID     *uuid.UUID
+	EntryDate string
+	SessionID *uuid.UUID
+	// EventDayID is a summary's day. LeadTicketID is the first Ticket of the
+	// Event under the same address: the summaries of one address share it.
+	EventDayID    *uuid.UUID
+	LeadTicketID  *uuid.UUID
 	CreatedAt     time.Time
 	NextAttemptAt time.Time
 	Attempts      int
@@ -100,6 +106,9 @@ const (
 	Rejected  Outcome = "rejected"
 	Expired   Outcome = "expired"
 	Uncertain Outcome = "uncertain"
+	// Merged: a day's summary said it. The receipts still waiting when the
+	// summary went, and the address's other Tickets' summaries.
+	Merged Outcome = "merged"
 )
 
 // Session is a live Session of the Event as the mail reads it.
@@ -135,9 +144,11 @@ type Progress struct {
 
 // Queue is the door's mails' queue (PostgresQueue).
 type Queue interface {
-	// Claim takes the row due first, welcomes before receipts, and holds it
-	// for lease, unless perMinute mails (perMinute > 0) went in the minute
-	// before now: then limited is true and nothing is taken.
+	// Claim takes the row due first, welcomes before receipts before
+	// summaries, and holds it for lease, unless perMinute mails (perMinute > 0) went in the minute
+	// before now: then limited is true and nothing is taken. A receipt
+	// waits while its Ticket's summary of that day is open, and a summary
+	// while another of its address is held.
 	Claim(ctx context.Context, now time.Time, lease time.Duration, perMinute int) (m Mail, ok, limited bool, err error)
 	// Siblings are the open rows that go with the claimed one, not held by
 	// another pass: a welcome's are the same Ticket's receipts of that day,
@@ -162,6 +173,7 @@ type Queue interface {
 	Retry(ctx context.Context, claimed Mail, at time.Time) error
 	// Purge removes the rows done before before.
 	Purge(ctx context.Context, before time.Time) (int, error)
+	SummaryQueue
 }
 
 // Mailer posts the mail (mail.SkyNotify).
@@ -194,6 +206,13 @@ type Config struct {
 	// SKYNOTIFY_ATTENDANCE_RECORDED_TEMPLATE_KEY): empty drops that kind's
 	// rows (the store queues none then).
 	WelcomeType, RecordedType string
+	// SummaryType is the day's summary's template key
+	// (SKYNOTIFY_ATTENDANCE_SUMMARY_TEMPLATE_KEY) while
+	// ATTENDANCE_SUMMARY_MAIL is on: empty plans no day and drops the rows
+	// waiting. SummaryDelay is how long after the day's last Session it is
+	// planned.
+	SummaryType  string
+	SummaryDelay time.Duration
 	// PerMinute bounds the mails a minute; 0 is no bound.
 	PerMinute int
 	// Now is the clock; nil is time.Now.
@@ -208,6 +227,8 @@ type Service struct {
 	now      func() time.Time
 	logger   *log.Logger
 	location *time.Location
+	// summary is the state of the planning (summary.go).
+	summary summaryClock
 }
 
 // NewService checks config.
@@ -217,6 +238,9 @@ func NewService(config Config) (*Service, error) {
 	}
 	if config.PerMinute < 0 {
 		return nil, errors.New("attendancemail: the per-minute bound is 0 (none) or more")
+	}
+	if config.SummaryDelay < 0 {
+		return nil, errors.New("attendancemail: the summary's delay is 0 or more")
 	}
 	location, err := time.LoadLocation(timeZone)
 	if err != nil {
@@ -233,18 +257,20 @@ func NewService(config Config) (*Service, error) {
 	return &Service{config: config, now: now, logger: logger, location: location}, nil
 }
 
-// Report counts one pass: mails Sent (Merged the rows that went along in
+// Report counts one pass: days Planned for the summary and the rows it
+// Queued, mails Sent (Merged the rows that went along in
 // another's mail), rows Dropped, Skipped (no one to write to), Rejected by
 // SkyNotify, Expired (tried for GiveUpAfter), Uncertain (a guest's mail went
 // out and no answer came; not tried again) and Retried later; Purged done
 // rows. Limited is true when the per-minute bound stopped the pass.
 type Report struct {
+	Planned, Queued                                                               int
 	Sent, Merged, Dropped, Skipped, Rejected, Expired, Uncertain, Retried, Purged int
 	Limited                                                                       bool
 }
 
 func (r Report) any() bool {
-	return r.Sent+r.Merged+r.Dropped+r.Skipped+r.Rejected+r.Expired+r.Uncertain+r.Retried+r.Purged > 0
+	return r.Planned+r.Queued+r.Sent+r.Merged+r.Dropped+r.Skipped+r.Rejected+r.Expired+r.Uncertain+r.Retried+r.Purged > 0
 }
 
 // IdempotencyKey is a mail's key: the kind and its rows' Ticket and day or
@@ -257,6 +283,9 @@ func IdempotencyKey(kind string, rows []Mail) string {
 		if m.SessionID != nil {
 			part += ":" + m.SessionID.String()
 		}
+		if m.EventDayID != nil {
+			part += ":" + m.EventDayID.String()
+		}
 		parts = append(parts, part)
 	}
 	sort.Strings(parts)
@@ -264,8 +293,8 @@ func IdempotencyKey(kind string, rows []Mail) string {
 	return "core:attendance-mail:" + kind + ":" + hex.EncodeToString(sum[:16]) + ":" + keyVersion
 }
 
-// Pass purges the old done rows, then sends the due mails until none is
-// due, the per-minute bound is reached, or maxMails.
+// Pass purges the old done rows, plans the days that are over (at most once
+// a minute), then sends the due mails until none is due, the per-minute bound is reached, or maxMails.
 func (s *Service) Pass(ctx context.Context) (Report, error) {
 	var report Report
 	purged, err := s.config.Queue.Purge(ctx, s.now().UTC().Add(-Keep))
@@ -273,6 +302,14 @@ func (s *Service) Pass(ctx context.Context) (Report, error) {
 		return report, fmt.Errorf("purge: %w", err)
 	}
 	report.Purged = purged
+	// A day that could not be planned is planned by a later pass: the mails
+	// waiting go all the same.
+	if report.Planned, report.Queued, err = s.plan(ctx); err != nil {
+		if ctx.Err() != nil {
+			return report, ctx.Err()
+		}
+		s.logger.Printf("attendance mail: the day's summary could not be planned and is tried again: %v", err)
+	}
 	for range maxMails {
 		claimed, ok, limited, err := s.config.Queue.Claim(ctx, s.now().UTC(), lease, s.config.PerMinute)
 		if limited {
@@ -280,6 +317,12 @@ func (s *Service) Pass(ctx context.Context) (Report, error) {
 		}
 		if err != nil || !ok {
 			return report, err
+		}
+		if claimed.Kind == KindSummary {
+			if err := s.sendSummary(ctx, claimed, &report); err != nil {
+				return report, err
+			}
+			continue
 		}
 		send, drop, outcome, err := s.deliver(ctx, claimed, &report)
 		writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
@@ -525,8 +568,8 @@ func (s *Service) Run(ctx context.Context, logf func(string, ...any)) <-chan str
 			case err != nil && ctx.Err() == nil:
 				logf("attendance mail: %v", err)
 			case report.any():
-				logf("attendance mail: %d sent (%d rows merged into them), %d dropped, %d skipped, %d refused by SkyNotify, %d expired, %d guest mails unanswered and not tried again, %d tried again later, %d old rows purged",
-					report.Sent, report.Merged, report.Dropped, report.Skipped, report.Rejected, report.Expired, report.Uncertain, report.Retried, report.Purged)
+				logf("attendance mail: %d days' summary planned (%d queued), %d sent (%d rows merged into them), %d dropped, %d skipped, %d refused by SkyNotify, %d expired, %d guest mails unanswered and not tried again, %d tried again later, %d old rows purged",
+					report.Planned, report.Queued, report.Sent, report.Merged, report.Dropped, report.Skipped, report.Rejected, report.Expired, report.Uncertain, report.Retried, report.Purged)
 			}
 			select {
 			case <-ctx.Done():
