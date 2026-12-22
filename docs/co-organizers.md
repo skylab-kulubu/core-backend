@@ -131,16 +131,16 @@ POST /v1/notifications
 Idempotency-Key: core:core.event-co-organizer-added:<rowId>:v1
 
 {"type": "core.event-co-organizer-added",
- "recipients": [{"sub": "<userId>"}, …],
+ "recipients": [{"sub": "<userId>", "allowed_channels": ["email", "push"]}, …],
  "variables": {"EventId": "…", "EventName": "…", "OwnerTeam": "SKY LAB: Bilgisayar Bilimleri Kulübü",
                "TeamName": "WEBLAB · Web Geliştirme", "Management": "yalnız liderler", "Visibility": "ortak düzenleyen",
                "ActorName": "Ada Lovelace", "PanelUrl": "https://admin.yildizskylab.com/events/<id>"},
  "source": {"kind": "event", "ref": "<eventId>"}}
 ```
 
-Every variable is always sent (empty when it does not apply): `TeamName`, `Management` (`yalnız liderler` | `bütün üyeler`) and `Visibility` (`ortak düzenleyen` | `yardımcı ekip (dışarıda görünmez)`) on a team's added mail alone (a removal has `TeamName` only); `ActorName` empty when who changed the list may no longer be named; `PanelUrl` empty without `PANEL_URL`. A transactional mail about one's own task: SkyNotify's `system` lane, no preferences.
+Every variable is always sent (empty when it does not apply): `TeamName`, `Management` (`yalnız liderler` | `bütün üyeler`) and `Visibility` (`ortak düzenleyen` | `yardımcı ekip (dışarıda görünmez)`) on a team's added mail alone (a removal has `TeamName` only); `ActorName` empty when who changed the list may no longer be named; `PanelUrl` empty without `PANEL_URL`. E-mail is required in SkyNotify's `system` lane. Each recipient's [`event:updates`](communication-preferences.md#event-notifications) preference controls push.
 
-Retries as the door staff mail ([door-staff-mail.md](door-staff-mail.md#retries)): `400`/`422` done with (but `notification.type_unknown`), anything else tried again from 30 seconds up to 30 minutes, for 7 days. Account erasure deletes the person's rows and forgets the actor. Rollback: `CO_ORGANIZER_MAIL=off`; waiting rows stay unsent.
+Responses follow the [door staff mail rules](door-staff-mail.md#retries), including `422 notification.idempotency_key_reused` counting as sent. Retries start at 30 seconds and double up to 30 minutes, for 7 days. Account erasure deletes the person's rows and forgets the actor. Rollback: `CO_ORGANIZER_MAIL=off`; waiting rows stay unsent.
 
 Before turning it on: SkyNotify seeds both types with their templates and inbox texts (variables above); `core`'s service account already holds `skynotify:notifications:send`.
 

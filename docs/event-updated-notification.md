@@ -117,10 +117,9 @@ that told details alone tells nobody. The type needs SkyNotify's template
 while either switch is on; the startup line reads
 `event updated notification: time and place on, other details off (event.updated, event.changed; changes gathered for 15m0s)`.
 
-This is a transactional mail about the holder's own Ticket, not an
-announcement: the type is required (no preferences, no consent, no unsubscribe
-link) and rides SkyNotify's `system` lane, so it leaves from the transactional
-mailbox.
+This required e-mail concerns the holder's own Ticket. It goes through
+SkyNotify's `system` lane from the transactional mailbox, without an
+unsubscribe link. Push follows the holder's preference.
 
 ## How
 
@@ -148,15 +147,16 @@ Event update ──(same transaction)──▶ event_update_notifications ──
   Idempotency-Key: core:event.updated:<rowId>:<sub>:v1
 
   {"type": "event.updated",
-   "recipients": [{"sub": "<ownerId>"}],
+   "recipients": [{"sub": "<ownerId>", "allowed_channels": ["email", "push"]}],
    "variables": {"EventId": "…", "EventName": "…", "ChangeSummary": "Etkinliğin saati değişti.",
                  "NewStartsAt": "20.11.2026 18:30", "NewEndsAt": "20.11.2026 21:00", "NewVenue": "…"},
    "source": {"kind": "event", "ref": "<eventId>"},
    "expires_at": "<the Event's end>"}
   ```
 
-  The type is required, so no `allowed_channels`; SkyNotify reads the address
-  from Keycloak. `expires_at` takes the inbox item away when the Event ends
+  SkyNotify reads the address from Keycloak. E-mail is required.
+  [`event:updates`](communication-preferences.md#event-notifications) determines
+  whether the list includes `push`. `expires_at` takes the inbox item away when the Event ends
   (its end, else a day after its start).
 - A guest has no subject SkyNotify could take, so the guest gets the type's
   e-mail template alone, by address: `POST /v1/mail_tasks/single` with
@@ -184,14 +184,15 @@ Event update ──(same transaction)──▶ event_update_notifications ──
 
 - Each Ticket a Notification reached is recorded
   (`event_update_notification_sends`, ids only), so a retry tells only who
-  was not reached. A member's key is the same on every try: a retry after a
-  lost answer is SkyNotify's `Idempotent-Replayed`.
+  was not reached. A member's key stays the same. SkyNotify replays its answer
+  for the same body. If a preference changed, `422 notification.idempotency_key_reused`
+  counts as sent.
 - A guest's mail has no key (`/v1/mail_tasks/single` reads none). When it
   went out and no answer came, SkyNotify may have taken it, so it counts as
   reached and is not tried again.
-- `400` and `422` are permanent: that holder is counted as refused and the
-  others go on. One `422` is not: `notification.type_unknown`, the type not
-  seeded yet, passes once the Template seed has run. It, and anything else
+- Other `400` and `422` responses count as refused except
+  `notification.type_unknown`, which passes once the Template seed has run.
+  It, and anything else
   (SkyNotify down, `401`, `403` before Keycloak gives core
   `skynotify:notifications:send`, `409` before the type's e-mail or inbox text
   is there, `404` before a guest's template is seeded), keeps the row, tried
