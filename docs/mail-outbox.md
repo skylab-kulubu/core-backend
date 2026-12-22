@@ -11,6 +11,7 @@ Commands to SkyNotify stay HTTP with an `Idempotency-Key` (commands go over HTTP
 | `consent_confirmation` | a pending contact consent is recorded, or the same grant is given again and its resend is due ([contact-consents.md](contact-consents.md)) | the `contact_consents` row | the grant's transaction (`consent.Service.Grant`) | `consent.Service.DeliverMail` |
 | `certificate_auto_finalized` | an Event's attendance closes by itself ([certificate-rule.md](certificate-rule.md)) | the finalization's `certificate_batches` row | the batch's transaction (`certificate.PostgresStore.CreateBatch`) | the certificate service's `DeliverMail` |
 | `problem_answered` | a problem report gets its first answer or a different one ([below](#problem-report-answers)) | the `problem_reports` row | the report update transaction | the answer deliverer when registered |
+| `problem_reported` | a new problem report while team notices are on | one `problem_report_team_notices` row, due when the notice may go | the report's transaction | the team notice deliverer when registered |
 
 A row holds ids only: no address, name or variable. The deliverer reads them when it sends, so a row of a person erased since (their consent rows are deleted, their account gone) has nothing left to send and is settled `skipped`. One row of a kind and ref waits at a time (`mail_outbox_waiting_key`); a finalization's mail is written once ever (`mail_outbox_auto_finalized_key`).
 
@@ -31,6 +32,24 @@ A changed answer replaces the waiting row (`mailoutbox.Replace`) in the transact
 A row waits at most `MailKeyLimit` (48 hours) from the save that wrote it, including time before the first claim. Nothing moves that limit. A new text gets 48 hours of its own, because it is a new notice to the reporter; saving the same text, closing or reopening writes no row. If a worker loses its lease before the request, it leaves the row for another worker to claim under the same key.
 
 The hourly purge settles a row past its 48 hours as `expired` and one whose report or answer is gone, however old, as `skipped`, even when no core has an answer deliverer. It counts the expired ones as given up and writes one line with their number. The worker checks the purge's schedule after every batch, and after downtime the first purge catches up. The down migration of `20261219151000` refuses to run while a row of this kind waits, and removes the settled ones before restoring the previous kinds.
+
+## Team notices
+
+Migration `20261219180000` adds `problem_report_team_notices`: one row per
+notice of an app and its owner team, with the number of reports, never
+which. A new report joins the notice not tried yet, or starts one whose
+outbox row is due at once or an hour after the previous notice's first try
+([problem-reports.md](problem-reports.md#team-notices)). A transaction lock
+per app and team keeps a report from joining a notice while its first try
+freezes it. Until it is due the row is not counted as late: the backlog
+gauge reads it from its due time, or from its first try.
+
+The purge settles a waiting row 48 hours after its first report as
+`expired`, counted as given up, and one whose notice is gone as `skipped`,
+even without a team notice deliverer. It deletes a
+notice once its row settled and, if it was tried, an hour after that try.
+The down migration refuses pending rows of this kind and removes the
+settled ones before restoring the previous kinds.
 
 ## Worker
 

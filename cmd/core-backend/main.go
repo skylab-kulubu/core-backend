@@ -688,6 +688,10 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	teamNotices, err := onOff(os.Getenv, "PROBLEM_REPORT_TEAM_NOTICES")
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	reportApps, err := identity.LoadProblemReportApps(dir)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1340,9 +1344,8 @@ func main() {
 		mailDeliverers[mailoutbox.KindCertificateAutoFinalized] = d
 	}
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
-	mailWorker := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(pool), mailDeliverers, log.Printf)
-	consents.SetKick(mailWorker.Kick)
-	worker("mail outbox", mailWorker.Run(workers, mailoutbox.DefaultInterval))
+	// The worker itself starts once the identity service the team notices
+	// read leaders with exists (below).
 	certificateMetrics, _ := certSvc.(interface{ Prometheus() string })
 	var lists mail.Lists
 	mailSnapshots := eventmail.NewPostgresSnapshotStore(pool)
@@ -1655,6 +1658,16 @@ func main() {
 			reportImageReader = teams
 		}
 	}
+	// New reports tell their app's owner team leaders, at most once an hour
+	// per app (PROBLEM_REPORT_TEAM_NOTICES, docs/problem-reports.md).
+	var reportLeaders problemreport.TeamLeaders
+	if reportStore != nil && delegation != nil {
+		reportLeaders = identity.ProblemReportLeaderSource{Apps: reportApps, Teams: delegation, People: identityService}
+	}
+	prepareProblemReportTeamNotices(teamNotices, reportStore, reportApps.ProblemReportAppKeys(), reportLeaders, sky, os.Getenv("PANEL_URL"), mailDeliverers, log.Printf)
+	mailWorker := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(pool), mailDeliverers, log.Printf)
+	consents.SetKick(mailWorker.Kick)
+	worker("mail outbox", mailWorker.Run(workers, mailoutbox.DefaultInterval))
 	terms.UseMemberships(identityService)
 	// Keycloak's console changes in the same record (docs/console-audit.md,
 	// KEYCLOAK_CONSOLE_AUDIT): read back from Keycloak's admin events and
@@ -2002,6 +2015,38 @@ func prepareProblemReports(enabled bool, pool *pgxpool.Pool, sky *mail.SkyNotify
 	}
 	logf("problem reports: on (answer delivery %s)", onOffWord(sender != nil))
 	return store
+}
+
+// prepareProblemReportTeamNotices registers the team notice sender and lets
+// new reports queue notices. Off, or with anything it needs missing, a new
+// report queues nothing and nothing is sent: the reports work as without it.
+// The panel link waits for the panel's problem report page
+// (problemreport.TeamNoticePanelPath).
+func prepareProblemReportTeamNotices(on bool, store *problemreport.PostgresStore, apps []string, leaders problemreport.TeamLeaders, sky *mail.SkyNotify,
+	panelOrigin string, deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) {
+	if store != nil {
+		store.NotifyTeams(false)
+	}
+	if !on {
+		return
+	}
+	if store == nil {
+		logf("problem report team notices: OFF, PROBLEM_REPORTS is not on")
+		return
+	}
+	panel, err := problemreport.TeamNoticePanelURL(panelOrigin)
+	if err != nil {
+		logf("problem report team notices: OFF, %v", err)
+		return
+	}
+	sender, err := problemreport.NewTeamNoticeMailer(store, leaders, sky, panel, apps)
+	if err != nil {
+		logf("problem report team notices: OFF, %v", err)
+		return
+	}
+	deliverers[mailoutbox.KindProblemReported] = sender
+	store.NotifyTeams(true)
+	logf("problem report team notices: on (%s, at most one an hour per app)", mail.ProblemReportedType)
 }
 
 // skyNotifyTimeout bounds each request core makes for a mail: the token request

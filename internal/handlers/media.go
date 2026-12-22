@@ -19,6 +19,8 @@ type MediaHandler struct {
 	svc                 media.Service
 	trustedProxies      clientip.Ranges
 	problemReportImages bool
+	// screenshots is each person's budget for problem report screenshots.
+	screenshots *media.UploadLimiter
 	// logf is nil: the default logger with the request's ids
 	// (privateLogf); a test reads what would be logged.
 	logf func(format string, args ...any)
@@ -28,7 +30,10 @@ func NewMediaHandler(svc media.Service) *MediaHandler {
 	return &MediaHandler{svc: svc}
 }
 
-func (h *MediaHandler) EnableProblemReportImages() { h.problemReportImages = true }
+func (h *MediaHandler) EnableProblemReportImages() {
+	h.problemReportImages = true
+	h.screenshots = media.NewUploadLimiter(media.ProblemReportImageLimits(), time.Now)
+}
 
 // mediaBusyRetrySeconds is the Retry-After of media_busy.
 const mediaBusyRetrySeconds = 5
@@ -209,6 +214,17 @@ func (h *MediaHandler) Upload(c fiber.Ctx) error {
 		return err
 	}
 	var created media.Media
+	var charge media.UploadCharge
+	if h.problemReportImages && purpose == media.PurposeProblemReportImage {
+		id, parseErr := uuid.Parse(p.ID)
+		if parseErr != nil {
+			return mediaError(c, media.ErrForbidden)
+		}
+		var refusal *media.UploadLimitRefusal
+		if charge, refusal = h.screenshots.Admit(id, int64(len(data))); refusal != nil {
+			return uploadRateLimited(c, *refusal)
+		}
+	}
 	if purpose != "" {
 		created, err = h.svc.UploadForPurpose(c.Context(), p, purpose, media.UploadedFile{
 			Name: header.Filename, ContentType: header.Header.Get("Content-Type"), Data: data,
@@ -220,7 +236,12 @@ func (h *MediaHandler) Upload(c fiber.Ctx) error {
 		created, err = h.svc.Upload(c.Context(), p, header.Filename, header.Header.Get("Content-Type"), data)
 	}
 	if err != nil {
-		return mediaError(c, err)
+		answered := mediaError(c, err)
+		if answered != nil || c.Response().StatusCode() >= fiber.StatusInternalServerError {
+			// Core's failure, not the person's.
+			charge.Refund()
+		}
+		return answered
 	}
 	return c.Status(fiber.StatusCreated).JSON(created)
 }

@@ -57,6 +57,8 @@ A problem report records the reporter's account ID, the app and its owning Group
 
 The notice of an answer keeps no copy of it. The [mail queue](mail-outbox.md#problem-report-answers) holds the report's ID, and the worker reads the answer from the report when it sends. A deleted report or account therefore leaves nothing to send. An unsent notice is given up 48 hours after the save that queued it at the latest, and a settled row (IDs, outcome and code) is deleted after 30 days. Once an answer is changed, Core has neither the earlier text nor a digest of it.
 
+A team notice of new reports (`problem_report_team_notices`) holds the app, its owner Group ID and a report count. From its first send attempt it also holds the account IDs of the team leaders it is sent to. The [outbox](mail-outbox.md#team-notices) cleanup deletes it once it settled and, after a send attempt, an hour later. Anonymizing an account removes its ID from every notice.
+
 A report's screenshots are private, encrypted Media (`problem_report_image`) linked in `problem_report_images`. Core re-encodes each one, so location and device metadata are not kept, and replaces the device's file name. A screenshot that is not added to a report expires 24 hours after its upload and the Media expiry sweep removes it. Deleting a report, by any route, detaches its screenshots and expires them at once, without the usual 30-day grace period.
 
 Anonymizing an account deletes its reports in the same transaction and clears its responder ID on other people's reports. The person's screenshots, linked or not, are removed with their other personal Media. The [periodic sweep](retention-sweep.md) deletes a report once it is more than 365 days old. Closing or answering it leaves the original deadline in place.

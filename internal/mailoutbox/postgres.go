@@ -136,9 +136,45 @@ func (s *PostgresStore) Purge(ctx context.Context, olderThan time.Duration) (exp
 		SELECT count(*) FROM settled WHERE outcome='expired'`, MailKeyLimit.Seconds()).Scan(&expired); err != nil {
 		return 0, 0, err
 	}
+	notices, err := s.purgeTeamNotices(ctx)
+	expired += notices
+	if err != nil {
+		return expired, 0, err
+	}
 	tag, err := s.pool.Exec(ctx, `DELETE FROM mail_outbox WHERE done_at IS NOT NULL AND done_at < now() - make_interval(secs => $1)`, olderThan.Seconds())
 	if err != nil {
 		return expired, 0, err
 	}
 	return expired, tag.RowsAffected(), nil
+}
+
+// purgeTeamNotices also runs when team notices are off. A notice row waits
+// at most MailKeyLimit from its first report; one whose notice is gone has
+// nothing to send. A notice is kept while its row waits and, once tried,
+// ProblemReportedSpacing after the try, which the next notice is timed by.
+// The leaders it recorded go with it. expired is how many waited too long.
+func (s *PostgresStore) purgeTeamNotices(ctx context.Context) (expired int64, err error) {
+	if err := s.pool.QueryRow(ctx, `
+		WITH settled AS (
+			UPDATE mail_outbox m SET done_at=now(), claimed_until=NULL, claim_token=NULL,
+				outcome=CASE WHEN EXISTS (SELECT 1 FROM problem_report_team_notices n WHERE n.id=m.ref_id)
+					THEN 'expired' ELSE 'skipped' END
+			WHERE kind='problem_reported' AND done_at IS NULL
+			  AND (claimed_until IS NULL OR claimed_until < now()) AND (
+				created_at <= now() - make_interval(secs => $1)
+				OR NOT EXISTS (SELECT 1 FROM problem_report_team_notices n WHERE n.id=m.ref_id)
+			)
+			RETURNING outcome
+		)
+		SELECT count(*) FROM settled WHERE outcome='expired'`, MailKeyLimit.Seconds()).Scan(&expired); err != nil {
+		return 0, err
+	}
+	_, err = s.pool.Exec(ctx, `
+		DELETE FROM problem_report_team_notices n
+		WHERE (n.sealed_at IS NULL OR n.sealed_at <= now() - make_interval(secs => $1))
+		  AND NOT EXISTS (
+			SELECT 1 FROM mail_outbox m
+			WHERE m.kind='problem_reported' AND m.ref_id=n.id AND m.done_at IS NULL
+		)`, ProblemReportedSpacing.Seconds())
+	return expired, err
 }

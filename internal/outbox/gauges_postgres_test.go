@@ -135,6 +135,13 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Minute)}},
 			{`INSERT INTO mail_outbox (id, kind, ref_id, created_at, next_attempt_at, done_at, outcome) VALUES ($1, 'certificate_auto_finalized', $2, $3, $3, $4, 'sent')`,
 				[]any{id(), id(), ago(20 * time.Hour), ago(19 * time.Hour)}},
+			// A team notice whose first report came three hours ago, due in
+			// half an hour, is not late; one first tried an hour ago after
+			// waiting since five hours ago is an hour late.
+			{`INSERT INTO mail_outbox (id, kind, ref_id, created_at, next_attempt_at) VALUES ($1, 'problem_reported', $2, $3, $4)`,
+				[]any{id(), id(), ago(3 * time.Hour), now.Add(30 * time.Minute)}},
+			{`INSERT INTO mail_outbox (id, kind, ref_id, created_at, next_attempt_at, attempts, first_tried_at) VALUES ($1, 'problem_reported', $2, $3, $4, 1, $5)`,
+				[]any{id(), id(), ago(5 * time.Hour), now.Add(time.Minute), ago(time.Hour)}},
 			{`INSERT INTO users (id, email, welcome_tried_at) VALUES ($1, 'tried@example.com', $2)`,
 				[]any{id(), ago(2 * time.Hour)}},
 			{`INSERT INTO users (id, email, welcome_tried_at, welcome_sent_at) VALUES ($1, 'sent@example.com', NULL, $2)`,
@@ -182,7 +189,7 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 		NewsPublications:         {2, 2 * time.Hour},
 		NewsNotices:              {2, 2 * time.Hour},
 		MediaCDNPurges:           {1, 2 * time.Hour},
-		MailOutbox:               {1, 2 * time.Hour},
+		MailOutbox:               {3, 2 * time.Hour},
 		UserWelcomes:             {1, 2 * time.Hour},
 		CoreEventOutbox:          {1, 2 * time.Hour},
 		MemberStateChecks:        {1, 2 * time.Hour},

@@ -529,6 +529,10 @@ would use up 500 MB. The budget is there to bound a stolen or misused
 account, and 100 uploads per 10 minutes and 2 GiB a day still do that. Both
 stay configurable (see [Configuration](#configuration)).
 
+A `problem_report_image` is also charged to a budget of its own, 30 a
+rolling day per person ([problem-reports.md](problem-reports.md#screenshots)),
+and refused with the same `429` below.
+
 An upload is charged before the route reads its form, purpose or file. Its
 size is the request body core accepted: the declared `Content-Length`, which is
 exactly what the server read, or, for a chunked body, the bytes that arrived.

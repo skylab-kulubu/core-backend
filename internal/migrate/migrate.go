@@ -2873,6 +2873,30 @@ $guard$)
 		    WHERE owner_service='core' AND role='problem_report_image' AND purpose='problem_report_image')
 		  AND EXISTS (SELECT 1 FROM media_roles_without_legacy()
 		    WHERE owner_service='core' AND role='problem_report_image')`,
+	// Team notices of new problem reports count reports per app and team.
+	20261219180000: `
+		SELECT 1
+		WHERE to_regclass('public.problem_report_team_notices_open_key') IS NOT NULL
+		  AND to_regclass('public.problem_report_team_notices_sealed_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.mail_outbox')
+			  AND conname='mail_outbox_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''problem_reported''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''problem_answered''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''consent_confirmation''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''certificate_auto_finalized''%'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.problem_report_team_notices')
+			  AND contype='c' AND convalidated
+			  AND pg_get_constraintdef(oid) = 'CHECK (((sealed_at IS NOT NULL) OR (recipients IS NULL)))'
+		  )`,
+	// The kind check 20261219180000 widened NOT VALID, validated.
+	20261219181000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''problem_reported''%'`,
 	// Which way a certificate mail goes (docs/certificate-mail.md, "To the
 	// inbox").
 	20261222100000: `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'certificate_mails' AND column_name = 'via_notification'`,
