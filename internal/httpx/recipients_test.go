@@ -142,12 +142,16 @@ func TestRecipientsResolveRoute(t *testing.T) {
 	}
 }
 
-// member is on every answer that names a person, false for an account in no
-// club Group, and on no other: not for an address two accounts hold, not
-// for a stranger's.
+// member is on every answer that names a person, false for an account that
+// signed itself up and is only in /UYELER, and on no other: not for an
+// address two accounts hold, not for a stranger's.
 func TestRecipientsResolveNamesMembers(t *testing.T) {
 	env := newRecipientsEnv(t, true, false)
-	env.dir.PutUser(identity.Person{ID: uuid.New(), Email: "misafir@example.test"})
+	guest := uuid.New()
+	env.dir.PutUser(identity.Person{ID: guest, Email: "misafir@example.test"})
+	if err := env.dir.AddMember(context.Background(), "g-uyeler", guest); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		env.dir.PutUser(identity.Person{ID: uuid.New(), Email: "ortak@example.test"})
 	}

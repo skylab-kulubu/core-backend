@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"golang.org/x/sync/errgroup"
 )
 
 // The recipient question (ADR 0072;
@@ -120,8 +123,9 @@ type RecipientDecision struct {
 	Matched bool
 	// Sub is the person's; uuid.Nil when not matched or ambiguous.
 	Sub uuid.UUID
-	// Member is whether Sub is a Member: directly in a Group of the /UYELER
-	// tree. It decides nothing here; false when Sub is uuid.Nil.
+	// Member is whether Sub is a Member: directly in a Group that makes its
+	// people one (authz.MemberPath). It decides nothing here; false when Sub
+	// is uuid.Nil.
 	Member  bool
 	Allowed bool
 	// Reason is empty when Allowed or not Matched.
@@ -354,28 +358,62 @@ func (r *Recipients) logRead(c addressDirectoryCounts, took time.Duration, err e
 }
 
 // readIndex reads the whole directory: the accounts linked to the YTÜ
-// identity provider, every account page by page, then who is in the /UYELER
-// tree. Any read failing fails it: a directory without its Members would
+// identity provider, every account page by page, then who is a Member. Any read failing fails it: a directory without its Members would
 // call every one of them a guest.
 func (r *Recipients) readIndex(ctx context.Context) (*addressIndex, addressDirectoryCounts, error) {
 	index, counts, err := readAddressIndex(ctx, r.dir, r.ytuAlias, r.pageSize)
 	if err != nil {
 		return nil, counts, err
 	}
-	groups, err := readClubGroups(ctx, r.groups)
+	members, err := readMembers(ctx, r.groups, r.prefs.roots)
 	if err != nil {
 		return nil, counts, err
 	}
-	index.members = map[uuid.UUID]bool{}
-	for _, people := range groups.members {
-		for _, p := range people {
-			if _, ok := index.enabled[p.ID]; ok {
-				index.members[p.ID] = true
-			}
+	for id := range members {
+		if _, ok := index.enabled[id]; !ok {
+			delete(members, id)
 		}
 	}
-	counts.members = len(index.members)
+	index.members = members
+	counts.members = len(members)
 	return index, counts, nil
+}
+
+// readMembers reads who is a Member: the direct members of every Group that
+// makes its people one (authz.MemberPath). A read that may have missed
+// somebody is an error: a Group list without /UYELER or with a branch
+// missing, or a Group whose members are "not found" (deleted since the list
+// was read, or a proxy's answer while Keycloak restarts; the next read
+// tells).
+func readMembers(ctx context.Context, dir AudienceDirectory, roots []string) (map[uuid.UUID]bool, error) {
+	groups, err := listAllGroups(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(groups, func(g identity.Group) bool { return g.Path == authz.MembersRoot }) {
+		return nil, errNoMembersRoot
+	}
+	leaders := authz.DefaultPolicy().LeaderSubgroups
+	groups = slices.DeleteFunc(groups, func(g identity.Group) bool { return !authz.MemberPath(g.Path, roots, leaders) })
+	people := make([][]identity.AudiencePerson, len(groups))
+	reads, readCtx := errgroup.WithContext(ctx)
+	reads.SetLimit(audienceReaders)
+	for i, g := range groups {
+		reads.Go(func() (err error) {
+			people[i], err = dir.AudienceMembers(readCtx, g.ID)
+			return err
+		})
+	}
+	if err := reads.Wait(); err != nil {
+		return nil, fmt.Errorf("reading who is a Member: %w", err)
+	}
+	members := map[uuid.UUID]bool{}
+	for _, group := range people {
+		for _, p := range group {
+			members[p.ID] = true
+		}
+	}
+	return members, nil
 }
 
 // readAddressIndex reads the whole directory from dir, the School e-mail's

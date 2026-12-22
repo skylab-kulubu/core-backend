@@ -276,64 +276,46 @@ func (a *Audience) snapshot(ctx context.Context) (*audienceSnapshot, error) {
 
 var errNoMembersRoot = errors.New("the Group list has no " + authz.MembersRoot)
 
-// clubGroups is one read of Keycloak's Groups: all of them, those of the
-// /UYELER tree, and the direct members of each of those.
-type clubGroups struct {
-	all, club []identity.Group
-	members   [][]identity.AudiencePerson
-}
-
-// readClubGroups reads the Group list and every /UYELER Group's direct
-// members. A list without /UYELER is no answer: it would make nobody a
-// Member.
-func readClubGroups(ctx context.Context, dir AudienceDirectory) (clubGroups, error) {
-	groups, err := dir.ListGroups(ctx)
+func (a *Audience) readSnapshot(ctx context.Context) (*audienceSnapshot, error) {
+	groups, err := a.dir.ListGroups(ctx)
 	if err != nil {
-		return clubGroups{}, err
+		return nil, err
 	}
-	out := clubGroups{all: groups}
+	var club []identity.Group
 	rooted := false
 	for _, g := range groups {
 		if g.Path == authz.MembersRoot || strings.HasPrefix(g.Path, authz.MembersRoot+"/") {
-			out.club = append(out.club, g)
+			club = append(club, g)
 			rooted = rooted || g.Path == authz.MembersRoot
 		}
 	}
 	if !rooted {
-		return clubGroups{}, errNoMembersRoot
+		return nil, errNoMembersRoot
 	}
-	out.members = make([][]identity.AudiencePerson, len(out.club))
+	members := make([][]identity.AudiencePerson, len(club))
 	reads, readCtx := errgroup.WithContext(ctx)
 	reads.SetLimit(audienceReaders)
-	for i, g := range out.club {
+	for i, g := range club {
 		reads.Go(func() error {
-			people, err := dir.AudienceMembers(readCtx, g.ID)
+			people, err := a.dir.AudienceMembers(readCtx, g.ID)
 			if errors.Is(err, identity.ErrNotFound) {
 				// Deleted since the list was read: it holds nobody.
 				return nil
 			}
-			out.members[i] = people
+			members[i] = people
 			return err
 		})
 	}
 	if err := reads.Wait(); err != nil {
-		return clubGroups{}, err
-	}
-	return out, nil
-}
-
-func (a *Audience) readSnapshot(ctx context.Context) (*audienceSnapshot, error) {
-	groups, err := readClubGroups(ctx, a.dir)
-	if err != nil {
 		return nil, err
 	}
 	snap := &audienceSnapshot{
-		tree:   NewTree(groups.all, a.prefs.roots),
+		tree:   NewTree(groups, a.prefs.roots),
 		people: map[uuid.UUID]identity.AudiencePerson{},
 		paths:  map[uuid.UUID][]string{},
 	}
-	for i, g := range groups.club {
-		for _, p := range groups.members[i] {
+	for i, g := range club {
+		for _, p := range members[i] {
 			snap.people[p.ID] = p
 			snap.paths[p.ID] = append(snap.paths[p.ID], g.Path)
 		}

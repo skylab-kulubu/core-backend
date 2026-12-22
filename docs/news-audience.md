@@ -382,9 +382,11 @@ Answer, one result per recipient in the order asked:
   this category (`Service.UnsubscribeURL(sub, email, [category])`, the
   shape the audience route answers; one-click, RFC 8058,
   [communication-preferences.md](communication-preferences.md#the-unsubscribe-link)).
-- `member`: whether the person is a **Member**, directly in a Group of the
-  `/UYELER` tree (as the audience route's `members`), whatever `allowed`
-  is. It decides nothing here: SkyNotify uses it for the consent an address
+- `member`: whether the person is a **Member**: directly in a Team, a
+  Sub-team or a Leader group, or in a Privileged root or a Group under one
+  (`authz.MemberPath`, the rule of the members' seat search), whatever
+  `allowed` is. An account that signed itself up is only in `/UYELER` and is
+  not one; the audience route's `members` is wider and has it. It decides nothing here: SkyNotify uses it for the consent an address
   without membership needs. As old as the directory (below).
 - `sub` and `member` are left out for `ambiguous`.
 
@@ -477,8 +479,9 @@ whole realm in bulk and keeps them in memory:
   account (`GET /users?briefRepresentation=false`; `enabled`, `email`,
   `emailVerified`, the three attributes, `serviceAccountClientId`), 500 a
   page, one page at a time, one read at a time. Last, who is a Member: the
-  Group list and the direct members of each `/UYELER` Group, the reads of
-  the audience route.
+  Group list and the direct members of each Group that makes its people
+  one. A list with a branch missing, or a Group whose members are not
+  found, fails the read: a Member is never missed by half a read.
 - **A set per address.** Each address holds the set of accounts it
   belongs to: offset paging may answer an account twice when the realm
   changes during the read, and a list would then call its address

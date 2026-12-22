@@ -305,29 +305,32 @@ func TestRecipientsAmbiguousAddress(t *testing.T) {
 	f.wantAllowed(f.one(Club(KindAnnouncement), sub(f.p["twinB"])), "twinB")
 }
 
-// member names who is in the /UYELER tree, whatever the decision is; an
-// address nobody or two accounts hold says nothing about anybody.
+// member names who is in a Group that makes its people Members, whatever the
+// decision is: not who is only in /UYELER, where an account that signed
+// itself up lands, or in an area. An address nobody or two accounts hold
+// says nothing about anybody.
 func TestRecipientsSayWhoIsAMember(t *testing.T) {
 	f := newRecipientsFixture(t)
-	f.kc.members["g-uyeler"] = []uuid.UUID{f.p["ytu"], f.p["twinA"]}
+	f.kc.groups = append(f.kc.groups,
+		identity.Group{ID: "g-admin", Name: "ADMIN", Path: "/ADMIN"},
+		identity.Group{ID: "g-roller", Name: "FORMS-ACCESS", Path: "/ROLLER/FORMS-ACCESS"})
+	for name, group := range map[string]string{
+		"selfRegistered": "g-uyeler", "inArea": "g-arge", "inRole": "g-roller",
+		"subTeam": "g-front", "leader": "g-weblab-l", "board": "g-yk", "admin": "g-admin",
+	} {
+		f.kc.members[group] = append(f.kc.members[group], f.add(name, nil))
+	}
 	f.kc.members["g-weblab"] = append(f.kc.members["g-weblab"], f.p["disabled"], f.p["erased"], f.p["service"])
 	club := Club(KindAnnouncement)
 	f.choose("member", club, false)
-	for _, c := range []struct {
-		q      RecipientQuery
-		name   string
-		member bool
-	}{
-		{email("member@example.test"), "member", true}, // opted out
-		{sub(f.p["ytu"]), "ytu", true},                 // in /UYELER itself
-		{email("okul.adi@std.yildiz.edu.tr"), "ytu", true},
-		{sub(f.p["disabled"]), "disabled", true},
-		{sub(f.p["erased"]), "erased", true},
-		{email("guest@example.test"), "guest", false},
-		{sub(f.p["twinB"]), "twinB", false},
+	for name, member := range map[string]bool{
+		"member": true, "subTeam": true, "leader": true, "board": true, "admin": true, "disabled": true, "erased": true,
+		"guest": false, "selfRegistered": false, "inArea": false, "inRole": false,
 	} {
-		if d := f.one(club, c.q); d.Sub != f.p[c.name] || d.Member != c.member {
-			t.Errorf("%s: %+v, want member %v", c.name, d, c.member)
+		for _, q := range []RecipientQuery{email(name + "@example.test"), sub(f.p[name])} {
+			if d := f.one(club, q); d.Sub != f.p[name] || d.Member != member {
+				t.Errorf("%s: %+v, want member %v", name, d, member)
+			}
 		}
 	}
 	if d := f.one(club, email("ortak@example.test")); d.Reason != RecipientAmbiguous || d.Member {
@@ -346,27 +349,64 @@ func TestRecipientsSayWhoIsAMember(t *testing.T) {
 	}
 }
 
-// The Groups not read is the directory not read: the old one answers while
-// it may, then the question is refused. Nobody becomes a guest by it.
-func TestRecipientsWithoutTheGroupsKeepTheOldDirectory(t *testing.T) {
-	f := newRecipientsFixture(t)
-	club := Club(KindAnnouncement)
-	if d := f.one(club, sub(f.p["member"])); !d.Member {
-		t.Fatalf("member: %+v", d)
+// keycloakWithout is the test tree read badly: listErr is what its complete
+// Group list answers, membersErr what the members of a Group do.
+type keycloakWithout struct {
+	*fakeKeycloak
+	listErr    error
+	membersErr map[string]error
+}
+
+func (k keycloakWithout) ListGroupsComplete(ctx context.Context) ([]identity.Group, error) {
+	if k.listErr != nil {
+		return nil, k.listErr
 	}
-	f.kc.mu.Lock()
-	f.kc.groups = slices.DeleteFunc(f.kc.groups, func(g identity.Group) bool { return g.Path == authz.MembersRoot })
-	f.kc.mu.Unlock()
-	f.advance(AddressDirectoryFresh)
-	for range 2 {
-		if d := f.one(club, sub(f.p["member"])); !d.Member {
-			t.Fatalf("on the old directory: %+v", d)
-		}
-		waitRead(f.recipients)
+	return k.ListGroups(ctx)
+}
+
+func (k keycloakWithout) AudienceMembers(ctx context.Context, id string) ([]identity.AudiencePerson, error) {
+	if err := k.membersErr[id]; err != nil {
+		return nil, err
 	}
-	f.advance(AddressDirectoryMaxAge)
-	if _, err := f.recipients.Resolve(context.Background(), ChannelEmail, club, []RecipientQuery{sub(f.p["member"])}); !errors.Is(err, ErrAddressDirectoryUnavailable) {
-		t.Fatalf("too old: %v", err)
+	return k.fakeKeycloak.AudienceMembers(ctx, id)
+}
+
+// A read that may have missed a Member is no read: the old directory answers
+// while it may, then the question is refused. Nobody stops being a Member by
+// it.
+func TestRecipientsKeepTheOldDirectoryWhenTheGroupsAreReadInPart(t *testing.T) {
+	for what, broken := range map[string]func(*fakeKeycloak) AudienceDirectory{
+		"a list without /UYELER": func(k *fakeKeycloak) AudienceDirectory {
+			rootless := &fakeKeycloak{members: k.members, people: k.people}
+			rootless.groups = slices.DeleteFunc(testGroups(), func(g identity.Group) bool { return g.Path == authz.MembersRoot })
+			return rootless
+		},
+		"a list with a branch missing": func(k *fakeKeycloak) AudienceDirectory {
+			return keycloakWithout{fakeKeycloak: k, listErr: identity.ErrIncompleteGroups}
+		},
+		"a team whose members are not found": func(k *fakeKeycloak) AudienceDirectory {
+			return keycloakWithout{fakeKeycloak: k, membersErr: map[string]error{"g-weblab": identity.ErrNotFound}}
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			f := newRecipientsFixture(t)
+			club := Club(KindAnnouncement)
+			if d := f.one(club, sub(f.p["member"])); !d.Member {
+				t.Fatalf("member: %+v", d)
+			}
+			f.recipients.groups = broken(f.kc)
+			f.advance(AddressDirectoryFresh)
+			for range 2 {
+				if d := f.one(club, sub(f.p["member"])); !d.Member {
+					t.Fatalf("on the old directory: %+v", d)
+				}
+				waitRead(f.recipients)
+			}
+			f.advance(AddressDirectoryMaxAge)
+			if _, err := f.recipients.Resolve(context.Background(), ChannelEmail, club, []RecipientQuery{sub(f.p["member"])}); !errors.Is(err, ErrAddressDirectoryUnavailable) {
+				t.Fatalf("too old: %v", err)
+			}
+		})
 	}
 }
 
