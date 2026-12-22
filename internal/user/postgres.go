@@ -771,6 +771,12 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE team_meetings SET archived_by = NULL WHERE archived_by = $1`,
 		`UPDATE team_meetings SET opened_by = NULL WHERE opened_by = $1`,
 		`UPDATE team_meetings SET closed_by = NULL WHERE closed_by = $1`,
+		`UPDATE team_meeting_minutes SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_meeting_minutes SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_meeting_minutes SET published_by = NULL WHERE published_by = $1`,
+		`UPDATE team_meeting_minutes SET corrected_by = NULL WHERE corrected_by = $1`,
+		`UPDATE team_meeting_minutes SET chair_id = NULL WHERE chair_id = $1`,
+		`DELETE FROM team_action_item_requests WHERE user_id = $1`,
 		// Team tasks (docs/team-workspace.md "Tasks"): the person's
 		// submissions (their files' links with them: the Media are
 		// detached, and their uploads purged by erase_profile_media), the
@@ -802,6 +808,9 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		if _, err := tx.Exec(ctx, statement, id); err != nil {
 			return err
 		}
+	}
+	if err := clearTeamMinutes(ctx, tx, id, addresses, at); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE users SET

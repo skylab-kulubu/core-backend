@@ -1,8 +1,9 @@
 # Team workspace
 
 A Team's own working place in the panel ("Ekibim", "İşlerim"; e-skylab
-[ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)): its meeting series and meetings with their attendance, its
-tasks with their submissions and reviews, and (next) polls and reports. **A team meeting is no Event**: nothing here
+[ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)): its meeting series and meetings with their attendance and
+minutes, its tasks with their submissions and reviews, and (next) polls and
+reports. **A team meeting is no Event**: nothing here
 refers to the Event, Session, Ticket, Check-in, door or certificate tables,
 and no Event reader sees a team meeting. Its attendance is its own
 (`team_meeting_attendance`), not a Check-in. Code: `internal/workspace`, the
@@ -12,7 +13,7 @@ tests that fix it: [sky-app-team-workspace.md](sky-app-team-workspace.md).
 
 Contents: [switch](#switch-team_workspace) · [scopes](#a-workspace-and-its-scopes) ·
 [who](#who) · [Team settings](#team-settings) · [series](#meeting-series) ·
-[meetings](#meetings) · [attendance](#attendance) · [tasks](#tasks) · [routes](#routes) ·
+[meetings](#meetings) · [attendance](#attendance) · [minutes](#minutes) · [tasks](#tasks) · [routes](#routes) ·
 [capabilities](#capabilities) · [data](#data) ·
 [retention and erasure](#retention-and-erasure) · [industry practice](#industry-practice)
 
@@ -263,6 +264,105 @@ minute ago are not locked out. The job deletes the rows an hour old
 while the workspace is open; the retention sweep's
 `team_checkin_failures_age` deletes those a day old whatever
 `TEAM_WORKSPACE` says.
+
+## Minutes
+
+A meeting's minutes are its notes (Markdown, up to 20 000 characters), its
+decisions (up to 50 lines of 500), who chaired it when said, and the action
+items made from them. Who came is not written again: the minutes show the
+meeting's [attendance](#attendance). Core makes no PDF; the panel prints the
+page. **Core does not strip HTML from the text**: a client draws it as plain
+text (the panel's `TaskText`) and never renders HTML in it.
+
+- **Who.** The meeting's managers write them. **Until they are published
+  only its managers read them**: to anyone else who reads the meeting, a
+  Privileged reader (DK) too, the answer is `404 minutes_not_published`,
+  the same with a draft as without one. Published, everyone who reads the
+  meeting reads them, and the meeting says so (`minutesPublishedAt`).
+  Whoever leaves the scope no longer reads them.
+- **When.** Once the meeting has begun, or its attendance is open; never
+  for a cancelled meeting. Published minutes can still be corrected, and
+  stay published; there is no way back to a draft. A correction shows:
+  `correctedAt` and `correctedBy` are the last change of the text (or of the
+  chair) after the publication. Older texts are not kept.
+- **Two writers.** A write replaces the text and names the `version` it
+  read (0 for the first); if somebody wrote since, it is
+  `409 minutes_changed` and nothing is lost: read again, then write.
+  `POST …/minutes/publish` names it too, and raises it: nobody publishes a
+  text they have not read, and a save begun on the draft is refused after
+  the publication instead of going public.
+- **The chair.** `chairId` in a write (left out: nobody) is a person of the
+  Team, its Leaders too, or the writer; else `400 people_invalid`. Everyone
+  who reads the minutes reads the `chair`'s name.
+- **Participants.** Counts by status for everyone who reads the minutes;
+  the names of who came (present, late) for the managers and Privileged
+  readers only, as in the attendance: a member never reads another
+  member's.
+- **Action items.** `POST …/minutes/action-items` with a title, a person
+  and a due makes one **published task** in one step: for that person
+  (`people`), in the meeting's scope, submitted with "Tamamladım"
+  (`none`), its `sourceMeeting` the meeting. The person must be in the
+  scope now, a Leader included, and is told as of any new task. With an
+  `Idempotency-Key` (up to 128 characters, a new one for each item) a
+  request repeated by the same person for the meeting makes no second task
+  and no second notice: it answers the first one's task. The same key with
+  another title, description, person or due is `409 idempotency_conflict`,
+  so a corrected request is never lost: a client takes a new key whenever
+  the body changes. Core keeps the digests of the key and of the body only,
+  for 30 days. From there
+  it is a task like any other, changed and archived by the
+  [task routes](#tasks). The minutes list the meeting's action items; one
+  archived after the publication stays with `archived` true. One archived
+  before it, or within the two minutes before its person is told, is left
+  out: opened by mistake, it shows nowhere. Each names who has it: those who read the minutes read those
+  names, not whether the work is done. Minutes need not be written first.
+- **Search.** `GET /v1/workspaces/{groupId}/minutes?q=&season=` looks in
+  the meetings' titles and agendas and in the notes and decisions, the
+  case and the Turkish letters aside ("cozum" finds "Çözüm"), latest
+  meeting first, at most 200. A person finds published minutes of the
+  scopes they read; a draft only its managers. `excerpt` is the first line
+  that holds the text.
+
+```
+GET /v1/workspaces/7d1c…/meetings/{id}/minutes
+→ {"meetingId": "…", "state": "published", "version": 3, "notes": "## Notlar\n…", "decisions": ["YOLO ile başlanacak"],
+   "createdAt": "…", "updatedAt": "…", "publishedAt": "…", "correctedAt": null, "correctedBy": null,
+   "author": {"userId": "…", "firstName": "Ayşe", "lastName": "Y", "erased": false, "removed": false}, "chair": null,
+   "participants": {"counts": {"present": 11, "late": 2, "excused": 1, "absent": 3, "pending": 0, "notices": 1}, "people": null},
+   "actionItems": [{"taskId": "…", "title": "Sunucu fiyatı al", "dueAt": "…", "assignee": {"userId": "…", "firstName": "Ali", …}, "archived": false}],
+   "can": {"manage": false}}
+
+PUT /v1/workspaces/7d1c…/meetings/{id}/minutes
+{"version": 3, "notes": "…", "decisions": ["…"], "chairId": "…"}
+→ 200 {…the minutes…, "version": 4}
+
+POST /v1/workspaces/7d1c…/meetings/{id}/minutes/publish
+{"version": 4}
+→ 200 {…the minutes…, "state": "published", "version": 5}
+
+POST /v1/workspaces/7d1c…/meetings/{id}/minutes/action-items
+{"title": "Sunucu fiyatı al", "userId": "…", "dueAt": "2026-12-08T20:59:00Z"}
+→ 201 {…the task…, "sourceMeeting": {"id": "…", "title": "Haftalık toplantı", "startsAt": "…"}}
+```
+
+**Errors** (RFC 9457 problems with `code`):
+
+| Status | `code` | Extension | When |
+|---|---|---|---|
+| 400 | `invalid_body` | | the body is not the route's JSON, or has an unknown field |
+| 400 | `field_required` | `field` | a write without `version`, `notes` or `decisions`; a publication without `version`; an action item without `title`, `userId` or `dueAt` |
+| 400 | `field_invalid` | `field` | a negative `version` |
+| 400 | `field_too_long` | `field`, `max` | `notes`, one of `decisions`, `title` or `description` is too long |
+| 400 | `too_many_decisions` | `field`, `max` | more than 50 decisions |
+| 400 | `people_invalid` | (`field`: `chairId`) | the action item's person is not in the meeting's scope now, or the chair not in the Team; or their account is being erased |
+| 400 | `request_key_too_long` | | the `Idempotency-Key` is longer than 128 characters |
+| 400 | `invalid_query` | `param` | the search's `q` is over 100 characters, or `season` is no id |
+| 404 | `minutes_not_published` | | the caller reads the meeting, and its minutes are not published |
+| 409 | `meeting_not_begun`, `meeting_cancelled` | | a write, a publication or an action item |
+| 409 | `minutes_changed` | | the write's or the publication's `version` is no longer the last |
+| 409 | `minutes_empty`, `minutes_published` | | nothing to publish, or published already |
+| 409 | `idempotency_conflict` | | the caller already used the `Idempotency-Key` for an action item with another body |
+| 409 | `task_due_passed` | | the action item's due is not ahead |
 
 ## Tasks
 
@@ -613,6 +713,9 @@ RFC 9457 problems (`code` where named). Keycloak that cannot be read is
 | `GET /v1/workspaces/{groupId}/meetings/{id}/attendance/changes` | managers and Privileged readers |
 | `PUT /v1/workspaces/{groupId}/meetings/{id}/attendance/{userId}` | managers of its scope |
 | `PUT`, `DELETE /v1/workspaces/{groupId}/meetings/{id}/absence-notice` | the person, in its scope |
+| `GET /v1/workspaces/{groupId}/meetings/{id}/minutes` | published: readers of its scope; else its managers |
+| `PUT /v1/workspaces/{groupId}/meetings/{id}/minutes`, `POST …/minutes/publish`, `POST …/minutes/action-items` | managers of its scope |
+| `GET /v1/workspaces/{groupId}/minutes?q=&season=` | readers; each as its minutes |
 | `GET /v1/workspaces/{groupId}/tasks?status=&season=&scope=&archived=` | readers; each task as [Tasks](#tasks) says |
 | `POST /v1/workspaces/{groupId}/tasks` | managers of the scope given |
 | `GET /v1/workspaces/{groupId}/tasks/{id}` | its readers |
@@ -739,7 +842,8 @@ the database can write attendance rows directly, so encrypting the secret
 would guard nothing they could not do anyway.
 
 Migration `20261202120000_team_tasks`: `team_tasks` (a draft or
-published; `module_id` and `source_meeting_id` for later tickets),
+published; `source_meeting_id` the meeting an action item came from;
+`module_id` for later),
 `team_task_scope`, `team_task_people` (named people),
 `team_task_assignments` (one named row per person and task,
 `team_task_assignments_person_idx`; rows without a person are counts),
@@ -756,6 +860,13 @@ Migration `20261222120000_team_task_notices` lets `mail_outbox` take
 both checks. The down refuses while a notice waits or a person has such a
 choice; a code rollback needs no down.
 
+Migration `20261222180000_team_meeting_minutes`: `team_meeting_minutes`, one
+row per meeting, and `team_action_item_requests`, the digests of the
+`Idempotency-Key` and the body an action item was made with. The down refuses while
+minutes are kept; a code rollback needs no down. `20261222181000` adds
+`person_removed_at` to `team_meeting_attendance` and `team_task_assignments`:
+when the retention sweep took the person off the row.
+
 ## Retention and erasure
 
 The retention sweep ([retention-sweep.md](retention-sweep.md), dry run
@@ -763,7 +874,9 @@ first as every rule): `team_absence_notes` (an absence notice 30 days after
 its meeting), `team_attendance_changes_age` (a manager's change a year on),
 `team_attendance_people` (a person's attendance row loses the person once
 two Seasons after the meeting's have ended; the row stays as a count),
-`team_checkin_failures_age` (a wrong code a day on, the switch aside).
+`team_checkin_failures_age` (a wrong code a day on, the switch aside),
+`team_action_item_requests_age` (what tells a repeated action item request,
+30 days on; the task stays).
 Account erasure (`anonymize_core`): the person's absence notices and wrong
 code records go; their attendance rows and the changes about them stay
 without them; every row they created, changed, cancelled, archived,
@@ -784,6 +897,19 @@ detached, and `erase_profile_media` purges their own uploads at once,
 assignments, every entry they wrote elsewhere and their naming in tasks
 go; their assignments stay as counts without them; every task and
 assignment they created, changed, reviewed or archived forgets them.
+
+A row without its person says why, wherever a list names people
+(attendance, assignments, the minutes): `erased` is an erased account
+("Silinmiş kullanıcı"), `removed` a record past the time it names a person.
+
+Minutes stay with their meeting as the Team's record; no sweep rule empties
+them. Account erasure: they forget the person as who wrote, changed,
+published, corrected or chaired them (a chair is then not shown), the digests
+of their requests go, and the free text rule applies
+([account-erasure-command.md](account-erasure-command.md) §8): notes, or a
+decision, that hold the person's address or full name are deleted whole, the
+case and the Turkish letters aside; a name of one word is not looked for.
+The `version` is raised, so an editor still open cannot write the text back.
 
 ## Industry practice
 
@@ -828,3 +954,13 @@ Task notifications match Classroom's and Teams' (work assigned, returned
 and reviewed, to the student, e-mail with a switch of its own).
 Deviations: two minutes' wait, so a change of mind tells nobody; the
 notice says neither the score nor the comment, only that they are there.
+
+Minutes match Microsoft Teams' and Loop's meeting notes: an agenda, notes
+and follow-up tasks each with a person and a due that become real tasks
+(Planner), attendance taken from the meeting; and optimistic concurrency by
+version (HTTP's `If-Match`, here a body field, since the panel sends JSON
+only), a repeated request answered once (`Idempotency-Key`, as in Stripe's
+API and the IETF draft). Deviations: the notes are a draft of the managers until published
+(Loop's are everyone's to edit at once); no live co-editing; no version
+history, only who corrected the published text last; the text is Markdown,
+not rich text.

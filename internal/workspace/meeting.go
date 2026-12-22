@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -30,6 +31,8 @@ type ProblemError struct {
 	Status int
 	Code   string
 	Detail string
+	// Fields are extension members that say what to fix (field, max).
+	Fields map[string]any
 }
 
 func (e *ProblemError) Error() string { return "workspace: " + e.Code }
@@ -45,6 +48,27 @@ func invalid(field string) error { return &InvalidError{Field: field} }
 
 func problem(status int, code, detail string) error {
 	return &ProblemError{Status: status, Code: code, Detail: detail}
+}
+
+// The codes of a body's field that breaks its rule; field names it.
+const (
+	CodeFieldRequired = "field_required"
+	CodeFieldInvalid  = "field_invalid"
+	CodeFieldTooLong  = "field_too_long"
+)
+
+func fieldRequired(field string) error {
+	return &ProblemError{Status: http.StatusBadRequest, Code: CodeFieldRequired, Detail: field + " is required", Fields: map[string]any{"field": field}}
+}
+
+func fieldInvalid(field, detail string) error {
+	return &ProblemError{Status: http.StatusBadRequest, Code: CodeFieldInvalid, Detail: detail, Fields: map[string]any{"field": field}}
+}
+
+// fieldTooLong: more than max characters.
+func fieldTooLong(field string, max int) error {
+	return &ProblemError{Status: http.StatusBadRequest, Code: CodeFieldTooLong, Detail: field + " is too long",
+		Fields: map[string]any{"field": field, "max": max}}
 }
 
 // The problem codes of a meeting's state.
@@ -156,6 +180,9 @@ type Meeting struct {
 	// OpenedAt and ClosedAt are when the attendance opened and closed.
 	OpenedAt *time.Time `json:"openedAt,omitempty"`
 	ClosedAt *time.Time `json:"closedAt,omitempty"`
+	// MinutesPublishedAt is when the minutes were published to the scope;
+	// absent while there are none, or only its managers' draft.
+	MinutesPublishedAt *time.Time `json:"minutesPublishedAt,omitempty"`
 	// codeSecret derives the attendance code (code.go); never answered.
 	codeSecret []byte
 }
