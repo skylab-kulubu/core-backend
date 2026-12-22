@@ -76,6 +76,9 @@ var routesAheadOfBearer = []string{
 // Routes the assembled app below must serve, so the check reaches the
 // route groups their dependencies turn on.
 var routesBehindBearerSample = []string{
+	"POST /v1/problem-reports/:reportId/images/links",
+	"GET /v1/problem-reports/images/:mediaId/status",
+	"GET /v1/problem-reports/:reportId/images/:mediaId/content",
 	"GET /v1/map-regions",
 	"POST /v1/map-regions/:id/retire",
 	"GET /v1/dashboard/github-activity",
@@ -164,7 +167,7 @@ var segmentParam = regexp.MustCompile(`/:[A-Za-z0-9_]+`)
 // only in apply mode, are not assembled here.)
 func TestEveryRouteButThePublicOnesReadsTheBearer(t *testing.T) {
 	var parsed atomic.Int32
-	deps := memoryDeps()
+	deps, _ := reportImageDeps(t)
 	deps.ParseToken = func(string) (authn.Identity, error) {
 		parsed.Add(1)
 		return authn.Identity{}, authn.ErrInvalidToken

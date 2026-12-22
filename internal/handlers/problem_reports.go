@@ -95,7 +95,7 @@ func problemReportError(c fiber.Ctx, err error) error {
 // Create is POST /v1/problem-reports.
 //
 //	@Summary		Sorun bildir
-//	@Description	Bildiren kişi oturumdan belirlenir. app yapılandırılmış uygulama adı, kind bug, suggestion veya other olmalıdır. description baş ve sondaki boşluklar çıkarılınca 10–2000 karakter olmalıdır. context içindeki her alan en fazla 100 karakter olabilir. mediaIds atlanır veya boş dizi gönderilir. Alan adları büyük ve küçük harfe duyarlıdır. Ek alanlar, yinelenen adlar ve null değerler reddedilir.
+//	@Description	Bildiren kişi oturumdan belirlenir. app yapılandırılmış uygulama adı, kind bug, suggestion veya other olmalıdır. description baş ve sondaki boşluklar çıkarılınca 10–2000 karakter olmalıdır. context içindeki her alan en fazla 100 karakter olabilir. PROBLEM_REPORT_IMAGES kapalıyken mediaIds atlanır veya boş dizi gönderilir. Açıkken mediaIds en fazla üç ekran görüntüsünün Medya kimliğini gösterilecekleri sırayla taşır: kişinin POST /media ile problem_report_image amacıyla yüklediği, taraması temiz biten ve başka bildirime eklenmemiş görseller. Bu koşulu sağlamayan bir kimlik bütün isteği 400 ile reddettirir. Alan adları büyük ve küçük harfe duyarlıdır. Ek alanlar, yinelenen adlar ve null değerler reddedilir.
 //	@Description	Kişi tüm uygulamalarda son 24 saatte en fazla beş yeni bildirim oluşturabilir. Aynı anahtar ve içerikle tekrar gönderim yeni kayıt oluşturmadan güncel özeti döndürür. İlk kayıtta answer null olur. Yanıt önbelleğe alınmaz.
 //	@ID				createProblemReport
 //	@Tags			Sorun bildirimleri

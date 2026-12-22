@@ -8,12 +8,14 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 var (
@@ -108,6 +110,8 @@ type Report struct {
 	Answer      *string       `json:"answer"`
 	CreatedAt   time.Time     `json:"createdAt" format:"date-time"`
 	UpdatedAt   time.Time     `json:"updatedAt" format:"date-time"`
+	// Only freshly authorized read links may leave Core.
+	MediaIDs []uuid.UUID `json:"-"`
 }
 
 // Owners resolves the application's configured team to its stable Group ID.
@@ -124,15 +128,23 @@ type Store interface {
 type Service struct {
 	store  Store
 	owners Owners
+	images bool
 }
 
 func NewService(store Store, owners Owners) *Service {
 	return &Service{store: store, owners: owners}
 }
 
+// NewServiceWithImages enables private screenshots. Create must verify
+// ownership, purpose, clean scan and exclusive attachment atomically with
+// the new report. A replay checks the original order instead of rebinding.
+func NewServiceWithImages(store Store, owners Owners) *Service {
+	return &Service{store: store, owners: owners, images: true}
+}
+
 func personID(p authz.Principal) (uuid.UUID, error) {
 	id, err := uuid.Parse(p.ID)
-	if err != nil || id == uuid.Nil || p.ServiceAccount || p.Product != "" {
+	if err != nil || id == uuid.Nil || id == user.DeletedSubject || p.ServiceAccount || p.Product != "" {
 		return uuid.Nil, ErrForbidden
 	}
 	return id, nil
@@ -153,10 +165,11 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in Input, key s
 	}
 	in.Description = strings.TrimSpace(in.Description)
 	key = strings.TrimSpace(key)
-	if err := validate(in, key); err != nil {
+	if err := validate(in, key, s.ImagesEnabled()); err != nil {
 		return Report{}, err
 	}
-	if s.owners == nil {
+	in.MediaIDs = slices.Clone(in.MediaIDs)
+	if s == nil || !wired(s.store) || !wired(s.owners) {
 		return Report{}, ErrUnavailable
 	}
 	team, err := s.owners.ProblemReportOwner(ctx, in.App)
@@ -175,7 +188,19 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, in Input, key s
 	return s.store.Create(ctx, person, team, in, hash)
 }
 
-func validate(in Input, key string) error {
+func validMediaIDs(ids []uuid.UUID) bool {
+	if len(ids) > 3 {
+		return false
+	}
+	for i, id := range ids {
+		if id == uuid.Nil || slices.Contains(ids[:i], id) {
+			return false
+		}
+	}
+	return true
+}
+
+func validate(in Input, key string, images bool) error {
 	var fields []string
 	check := func(field, value string, min, max int) {
 		n := utf8.RuneCountInString(value)
@@ -193,8 +218,7 @@ func validate(in Input, key string) error {
 	check("context.device", in.Context.Device, 0, 100)
 	check("context.locale", in.Context.Locale, 0, 100)
 	check("context.screen", in.Context.Screen, 0, 100)
-	// Do not accept attachments before private media ownership is checked.
-	if len(in.MediaIDs) > 0 {
+	if !validMediaIDs(in.MediaIDs) || (len(in.MediaIDs) > 0 && !images) {
 		fields = append(fields, "mediaIds")
 	}
 	if len(key) > 128 {

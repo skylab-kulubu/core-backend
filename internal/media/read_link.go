@@ -209,7 +209,7 @@ func (s *service) linkableMedia(ctx context.Context, id uuid.UUID, product authz
 		return Media{}, err
 	}
 	purpose, known := s.addresses.Catalogue.Lookup(m.Purpose)
-	if m.Visibility != VisibilityPrivate || m.Encryption == nil || !known || purpose.OwningProduct() != product {
+	if m.Purpose == PurposeProblemReportImage || m.Visibility != VisibilityPrivate || m.Encryption == nil || !known || purpose.OwningProduct() != product {
 		return Media{}, ErrNotFound
 	}
 	return m, nil
@@ -218,6 +218,10 @@ func (s *service) linkableMedia(ctx context.Context, id uuid.UUID, product authz
 // issueReadLink records and signs a link to m, a Media linkableMedia gave
 // the product.
 func (s *service) issueReadLink(ctx context.Context, m Media, product authz.Product, onBehalfOf uuid.UUID) (ReadLink, error) {
+	return s.issueReadLinkAt(ctx, m, product, onBehalfOf, "/v1/media/"+m.ID.String()+"/content")
+}
+
+func (s *service) issueReadLinkAt(ctx context.Context, m Media, product authz.Product, onBehalfOf uuid.UUID, path string) (ReadLink, error) {
 	// Whole seconds, as the token carries the expiry.
 	issued := s.private.now().UTC().Truncate(time.Second)
 	record := ReadLinkRecord{
@@ -229,7 +233,7 @@ func (s *service) issueReadLink(ctx context.Context, m Media, product authz.Prod
 	}
 	token := signReadLink(s.private.LinkKey, readLinkClaims{linkID: record.ID, mediaID: m.ID, expires: record.ExpiresAt})
 	return ReadLink{
-		URL:       strings.TrimRight(s.private.LinkOrigin, "/") + "/v1/media/" + m.ID.String() + "/content?token=" + token,
+		URL:       strings.TrimRight(s.private.LinkOrigin, "/") + path + "?token=" + token,
 		ExpiresAt: record.ExpiresAt,
 	}, nil
 }
@@ -238,24 +242,40 @@ func (s *service) issueReadLink(ctx context.Context, m Media, product authz.Prod
 // decrypted content. The open is written to the access log with the
 // opener's address before any byte is returned.
 func (s *service) OpenContent(ctx context.Context, id uuid.UUID, token, clientIP string) (Content, error) {
-	if s.private == nil {
-		return Content{}, ErrPrivateMediaDisabled
-	}
-	now := s.private.now().UTC()
-	claims, err := verifyReadLink(s.private.LinkKey, token)
+	claims, err := s.contentClaims(id, token)
 	if err != nil {
 		return Content{}, err
-	}
-	if claims.mediaID != id {
-		return Content{}, ErrLinkInvalid
-	}
-	if !now.Before(claims.expires) {
-		return Content{}, ErrLinkExpired
 	}
 	m, err := s.media.Get(ctx, id)
 	if err != nil {
 		return Content{}, err
 	}
+	if m.Purpose == PurposeProblemReportImage {
+		return Content{}, ErrNotFound
+	}
+	return s.openLoggedContent(ctx, m, claims, clientIP)
+}
+
+func (s *service) contentClaims(id uuid.UUID, token string) (readLinkClaims, error) {
+	if s.private == nil {
+		return readLinkClaims{}, ErrPrivateMediaDisabled
+	}
+	now := s.private.now().UTC()
+	claims, err := verifyReadLink(s.private.LinkKey, token)
+	if err != nil {
+		return readLinkClaims{}, err
+	}
+	if claims.mediaID != id {
+		return readLinkClaims{}, ErrLinkInvalid
+	}
+	if !now.Before(claims.expires) {
+		return readLinkClaims{}, ErrLinkExpired
+	}
+	return claims, nil
+}
+
+func (s *service) openLoggedContent(ctx context.Context, m Media, claims readLinkClaims, clientIP string) (Content, error) {
+	now := s.private.now().UTC()
 	sealed, ok := m.Sealed()
 	if !ok {
 		return Content{}, ErrNotFound
