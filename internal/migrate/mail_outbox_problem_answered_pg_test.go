@@ -7,14 +7,14 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 )
 
-func TestProblemAnswerNoticesMigration(t *testing.T) {
+func TestMailOutboxProblemAnsweredMigration(t *testing.T) {
 	ctx := t.Context()
 	pool := postgresPool(t)
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 	const version = "20261219151000"
-	down := readDown(t, version+"_problem_report_answer_notices.down.sql")
+	down := readDown(t, version+"_mail_outbox_problem_answered.down.sql")
 	check := func(want int) {
 		t.Helper()
 		if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version=`+version); err != nil {
