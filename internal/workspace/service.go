@@ -20,6 +20,7 @@ import (
 // its start falls in, else the active one (spec "Varlıklar ve şema").
 type Seasons interface {
 	List(ctx context.Context, activeOnly bool) ([]season.Season, error)
+	GetIncludingArchived(ctx context.Context, id uuid.UUID) (season.Season, error)
 }
 
 // The Team settings the workspace reads from the Team's Group attributes

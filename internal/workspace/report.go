@@ -13,6 +13,7 @@ import (
 
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/season"
 )
 
 // The report's windows and limits (docs/team-workspace.md "Report").
@@ -45,6 +46,9 @@ type ReportPeriod struct {
 	From     *time.Time `json:"from"`
 	To       *time.Time `json:"to"`
 	AsOf     time.Time  `json:"asOf"`
+	// NoSeason: nothing was asked for and no Season holds today, so no
+	// meeting and no task is counted, rather than every year's.
+	NoSeason bool `json:"noSeason"`
 }
 
 // AttendanceTally counts attendance rows. Rate is (Present + Late) /
@@ -448,20 +452,26 @@ func (s *Service) reportScope(ctx context.Context, p authz.Principal, groupID, s
 	return c, team, &groups[0], nil
 }
 
-// reportPeriod reads q's period.
+// reportPeriod reads q's period. A Season asked for by its id is read
+// archived too: its records are still there.
 func (s *Service) reportPeriod(ctx context.Context, q ReportQuery) (ReportPeriod, error) {
 	now := s.now().UTC()
 	out := ReportPeriod{SeasonID: q.SeasonID, From: q.From, To: q.To, AsOf: now}
-	seasons, err := s.seasons.List(ctx, false)
-	if err != nil {
-		return ReportPeriod{}, err
-	}
 	if q.SeasonID == nil && q.From == nil && q.To == nil {
+		seasons, err := s.seasons.List(ctx, false)
+		if err != nil {
+			return ReportPeriod{}, err
+		}
 		out.SeasonID = seasonFor(seasons, now)
+		out.NoSeason = out.SeasonID == nil
 	}
 	ends := []*time.Time{q.To}
-	for _, item := range seasons {
-		if out.SeasonID != nil && item.ID == *out.SeasonID && item.EndDate != nil {
+	if out.SeasonID != nil {
+		item, err := s.seasons.GetIncludingArchived(ctx, *out.SeasonID)
+		if err != nil && !errors.Is(err, season.ErrNotFound) {
+			return ReportPeriod{}, err
+		}
+		if item.EndDate != nil {
 			// The end date is the Season's last day.
 			end := item.EndDate.Add(24 * time.Hour)
 			ends = append(ends, &end)
@@ -482,8 +492,11 @@ func (p ReportPeriod) holds(at time.Time) bool {
 }
 
 // reportRecords are the Team's closed meetings and published tasks of the
-// period.
+// period; none when there is no Season to count.
 func (s *Service) reportRecords(ctx context.Context, team identity.WorkspaceGroup, period ReportPeriod) ([]Meeting, []Task, error) {
+	if period.NoSeason {
+		return nil, nil, nil
+	}
 	teams := []uuid.UUID{uuid.MustParse(team.ID)}
 	meetings, err := s.store.ListMeetings(ctx, MeetingFilter{
 		Teams: teams, From: period.From, To: period.To, Statuses: []Status{StatusClosed}, SeasonID: period.SeasonID, Limit: reportLimit,

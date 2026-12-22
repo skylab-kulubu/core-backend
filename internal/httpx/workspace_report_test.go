@@ -120,10 +120,12 @@ func seedReport(t *testing.T, e *workspaceEnv) *reportSeed {
 		"cvLeader": "present", "cvMember": "absent", "outsider": "absent", "": "present",
 	})
 	s.meeting("Derlem", "NLP", "2026-11-24", "closed", reportSeason, map[string]string{"nlpMember": "absent", "dk": "present"})
-	// None of these counts: scheduled, archived, of no Season.
+	// None of these counts: scheduled, archived, cancelled, of no Season.
 	s.meeting("Gelecek", "", "2026-12-08", "scheduled", reportSeason, nil)
 	s.meeting("Arşiv", "", "2026-11-25", "closed", reportSeason, map[string]string{"cvMember": "present"})
 	s.exec(`UPDATE team_meetings SET archived_at = now() WHERE id = $1`, s.meetings["Arşiv"])
+	s.meeting("İptal", "", "2026-11-26", "closed", reportSeason, map[string]string{"member": "absent", "cvMember": "present"})
+	s.exec(`UPDATE team_meetings SET status = 'cancelled', cancelled_at = now(), closed_at = NULL WHERE id = $1`, s.meetings["İptal"])
 	s.meeting("Yaz", "", "2026-08-04", "closed", nil, map[string]string{"leader": "present", "member": "absent"})
 
 	s.task("Eski görev", "", "2026-10-20", "published", true, map[string]seededAssignment{
@@ -194,6 +196,7 @@ type reportAnswer struct {
 	Period struct {
 		SeasonID *string   `json:"seasonId"`
 		AsOf     time.Time `json:"asOf"`
+		NoSeason bool      `json:"noSeason"`
 	} `json:"period"`
 	Members struct {
 		Total       int       `json:"total"`
@@ -344,6 +347,24 @@ func TestWorkspaceReport(t *testing.T) {
 	if n := len(ask("season=" + uuid.NewString()).Meetings); n != 0 {
 		t.Errorf("another Season has %d meetings", n)
 	}
+
+	// An archived Season is read by its id, and as of its own end.
+	s.exec(`UPDATE seasons SET end_date = '2026-11-20', archived_at = now() WHERE id = $1`, reportSeason)
+	old := ask("season=" + reportSeason)
+	wantEqual(t, "an archived Season", fmt.Sprintf("%s %v %d", old.Period.AsOf.Format(time.RFC3339), old.Period.NoSeason, len(old.Meetings)), "2026-11-21T00:00:00Z false 4")
+	// With no Season today, nothing is counted instead of every year, and
+	// the answer says so; what is asked for is still read.
+	none := ask("")
+	if !none.Period.NoSeason || none.Period.SeasonID != nil || len(none.Meetings) != 0 || len(none.Tasks.Items) != 0 || len(none.People) != 6 || len(none.Attendance.Weeks) != 0 {
+		t.Errorf("without a Season %+v", none)
+	}
+	if card := string(e.send("leader", fiber.MethodGet, e.ws(airlab)+"/members/"+e.people["member"].String()+"/progress", "").body); !strings.Contains(card, `"noSeason":true`) || !strings.Contains(card, `"meetings":[]`) || !strings.Contains(card, `"assignments":[]`) {
+		t.Errorf("a card without a Season %s", card)
+	}
+	if ranged := ask("from=2026-08-01T00:00:00Z"); ranged.Period.NoSeason || len(ranged.Meetings) != 5 {
+		t.Errorf("a range without a Season %+v", ranged.Period)
+	}
+	s.exec(`UPDATE seasons SET end_date = '2027-06-30', archived_at = NULL WHERE id = $1`, reportSeason)
 
 	// Once the account is being erased the rows count without a name.
 	s.exec(`UPDATE users SET account_state = 'deletion_pending', deletion_requested_at = now(), updated_at = now() WHERE id = $1`, e.people["outsider"])
