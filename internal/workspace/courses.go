@@ -154,9 +154,25 @@ func (s *Service) CreateCourse(ctx context.Context, p authz.Principal, groupID s
 	return s.courseView(ctx, c, team, course.ID)
 }
 
+// settled runs change again while the record it was decided on changed
+// before it was written (errConflict): each time is somebody else's write,
+// so it ends.
+func settled[T any](change func() (T, error)) (T, error) {
+	for {
+		if v, err := change(); !errors.Is(err, errConflict) {
+			return v, err
+		}
+	}
+}
+
 // UpdateCourse changes a course for its manager, who must manage a new scope
-// too. An archived one takes only the archive back.
+// too. An archived one takes only the archive back. What the input leaves
+// out stays as it is when written.
 func (s *Service) UpdateCourse(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID, in CourseInput) (CourseView, error) {
+	return settled(func() (CourseView, error) { return s.updateCourse(ctx, p, groupID, id, in) })
+}
+
+func (s *Service) updateCourse(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID, in CourseInput) (CourseView, error) {
 	c, team, course, a, err := s.course(ctx, p, groupID, id)
 	if err != nil {
 		return CourseView{}, err
@@ -168,14 +184,13 @@ func (s *Service) UpdateCourse(ctx context.Context, p authz.Principal, groupID s
 		return CourseView{}, problem(http.StatusConflict, CodeCourseArchived, "the course is archived; take the archive back first")
 	}
 	if in.Scope != nil {
-		if course.Scope, err = s.managedScope(ctx, c, team, in.Scope); err != nil {
+		scope, err := s.managedScope(ctx, c, team, in.Scope)
+		if err != nil {
 			return CourseView{}, err
 		}
+		in.Scope = &scope
 	}
-	if course, err = in.applyTo(course); err != nil {
-		return CourseView{}, err
-	}
-	if err := s.store.UpdateCourse(ctx, course, in.Archived, c.id, s.now().UTC()); err != nil {
+	if err := s.store.UpdateCourse(ctx, course, in, c.id, s.now().UTC()); err != nil {
 		return CourseView{}, err
 	}
 	return s.courseView(ctx, c, team, id)
@@ -232,6 +247,10 @@ func (s *Service) module(ctx context.Context, p authz.Principal, groupID string,
 // UpdateModule changes a module for its course's manager. What people
 // completed stays, however the module completes from then on.
 func (s *Service) UpdateModule(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID, in ModuleInput) (CourseView, error) {
+	return settled(func() (CourseView, error) { return s.updateModule(ctx, p, groupID, id, in) })
+}
+
+func (s *Service) updateModule(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID, in ModuleInput) (CourseView, error) {
 	c, team, course, m, a, err := s.module(ctx, p, groupID, id)
 	if err != nil {
 		return CourseView{}, err
@@ -245,11 +264,7 @@ func (s *Service) UpdateModule(ctx context.Context, p authz.Principal, groupID s
 	case m.ArchivedAt != nil && (in.Archived == nil || *in.Archived):
 		return CourseView{}, problem(http.StatusConflict, CodeModuleArchived, "the module is archived; take the archive back first")
 	}
-	next, err := in.applyTo(m)
-	if err != nil {
-		return CourseView{}, err
-	}
-	if err := s.store.UpdateModule(ctx, next, in.Position != nil, in.Archived, c.id, s.now().UTC()); err != nil {
+	if err := s.store.UpdateModule(ctx, course, m, in, c.id, s.now().UTC()); err != nil {
 		return CourseView{}, err
 	}
 	return s.courseView(ctx, c, team, course.ID)

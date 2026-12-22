@@ -54,6 +54,10 @@ func TestTeamTaskRules(t *testing.T) {
 	// ended, the current one has not.
 	noSeason := task(nil, at(500*day))
 	recent := task(&current, at(10*day))
+	// A Season with no end that still runs, however long: its content stays.
+	running := uuid.New()
+	season(running, at(3*365*day), nil)
+	open := task(&running, at(500*day))
 
 	now := testNow
 	s := sweeper(pool, dryRunConfig(), &now, nil)
@@ -91,6 +95,7 @@ func TestTeamTaskRules(t *testing.T) {
 		{inOld, false, true, false, false, "accepted", "detached"},
 		{noSeason, false, true, true, true, "accepted", "detached"},
 		{recent, true, false, true, true, "accepted", "attached"},
+		{open, true, false, true, true, "accepted", "attached"},
 	} {
 		if got := scalar[int](t, pool, `SELECT count(*) FROM team_task_submission_files WHERE submission_id = $1`, c.m.submission) == 1; got != c.files {
 			t.Errorf("task %s: file kept %v, want %v", c.m.task, got, c.files)

@@ -79,27 +79,56 @@ func (s *PostgresStore) CreateCourse(ctx context.Context, co Course) error {
 	return tx.Commit(ctx)
 }
 
-// UpdateCourse writes a course's fields and scope, and its archive when
-// archived says so.
-func (s *PostgresStore) UpdateCourse(ctx context.Context, co Course, archived *bool, by uuid.UUID, now time.Time) error {
+// decidedOn reports whether a record's scope and archive are still what the
+// caller's right was decided on.
+func decidedOn(was, scope []string, wasArchived, archived *time.Time) bool {
+	return slices.Equal(was, scope) && (wasArchived == nil) == (archived == nil) && (archived == nil || archived.Equal(*wasArchived))
+}
+
+// lockedCourse locks the course and reads it as it is then: errConflict when
+// it is no longer was in what the caller's right was decided on.
+func lockedCourse(ctx context.Context, tx pgx.Tx, was Course) (Course, error) {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM team_courses WHERE id = $1 FOR NO KEY UPDATE`, was.ID); err != nil {
+		return Course{}, err
+	}
+	co, err := scanCourse(tx.QueryRow(ctx, `SELECT `+courseColumns+` FROM team_courses co WHERE co.id = $1`, was.ID))
+	if err == nil && !decidedOn(was.Scope, co.Scope, was.ArchivedAt, co.ArchivedAt) {
+		err = errConflict
+	}
+	return co, err
+}
+
+// UpdateCourse writes what in has over the course as it is once locked, so a
+// field in leaves out keeps what somebody else wrote meanwhile; in.Scope is
+// the scope's group ids. errConflict as lockedCourse.
+func (s *PostgresStore) UpdateCourse(ctx context.Context, was Course, in CourseInput, by uuid.UUID, now time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if archived != nil && !*archived && co.ArchivedAt != nil {
-		if err := courseRoom(ctx, tx, co.TeamGroupID); err != nil {
+	if in.Archived != nil && !*in.Archived && was.ArchivedAt != nil {
+		if err := courseRoom(ctx, tx, was.TeamGroupID); err != nil {
 			return err
 		}
+	}
+	co, err := lockedCourse(ctx, tx, was)
+	if err != nil {
+		return err
+	}
+	if co, err = in.applyTo(co); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE team_courses SET title = $2, summary = $3, updated_by = $4, updated_at = $5,
 			archived_at = CASE WHEN $6::boolean IS NULL THEN archived_at WHEN $6 THEN COALESCE(archived_at, $5) END,
 			archived_by = CASE WHEN $6::boolean IS NULL THEN archived_by WHEN $6 THEN COALESCE(archived_by, $4) END
-		WHERE id = $1`, co.ID, co.Title, co.Summary, by, now, archived); err != nil {
+		WHERE id = $1`, co.ID, co.Title, co.Summary, by, now, in.Archived); err != nil {
 		return err
 	}
-	if err := writeScope(ctx, tx, "team_course_scope", "course_id", co.ID, co.Scope); err != nil {
-		return err
+	if in.Scope != nil {
+		if err := writeScope(ctx, tx, "team_course_scope", "course_id", co.ID, *in.Scope); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }
@@ -215,27 +244,41 @@ func (s *PostgresStore) CreateModule(ctx context.Context, m Module, by uuid.UUID
 	return tx.Commit(ctx)
 }
 
-// UpdateModule writes a module's fields, its place when moved, and its
-// archive when archived says so; a module that completes by task from now on
-// completes for who had one accepted.
-func (s *PostgresStore) UpdateModule(ctx context.Context, m Module, moved bool, archived *bool, by uuid.UUID, now time.Time) error {
+// UpdateModule writes what in has over the module as it is once locked, its
+// place when in has one, and its archive; a module that completes by task
+// from now on completes for who had one accepted. errConflict when the
+// course's scope or either's archive changed since course and was were read.
+func (s *PostgresStore) UpdateModule(ctx context.Context, course Course, was Module, in ModuleInput, by uuid.UUID, now time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if err := moduleRoom(ctx, tx, m.CourseID, m.ArchivedAt != nil && archived != nil && !*archived); err != nil {
+	if err := moduleRoom(ctx, tx, course.ID, was.ArchivedAt != nil && in.Archived != nil && !*in.Archived); err != nil {
+		return err
+	}
+	if _, err := lockedCourse(ctx, tx, course); err != nil {
+		return err
+	}
+	m, err := scanModule(tx.QueryRow(ctx, `SELECT `+moduleColumns+` FROM team_course_modules mo WHERE mo.id = $1 FOR NO KEY UPDATE`, was.ID))
+	if err != nil {
+		return err
+	}
+	if !decidedOn(nil, nil, was.ArchivedAt, m.ArchivedAt) {
+		return errConflict
+	}
+	if m, err = in.applyTo(m); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE team_course_modules SET title = $2, summary = $3, starts_on = $4::text::date, completion = $5,
 			updated_by = $6, updated_at = $7,
 			archived_at = CASE WHEN $8::boolean IS NULL THEN archived_at WHEN $8 THEN COALESCE(archived_at, $7) END,
 			archived_by = CASE WHEN $8::boolean IS NULL THEN archived_by WHEN $8 THEN COALESCE(archived_by, $6) END
-		WHERE id = $1`, m.ID, m.Title, m.Summary, m.StartsOn, m.Completion, by, now, archived); err != nil {
+		WHERE id = $1`, m.ID, m.Title, m.Summary, m.StartsOn, m.Completion, by, now, in.Archived); err != nil {
 		return err
 	}
 	var id *uuid.UUID
-	if moved {
+	if in.Position != nil {
 		id = &m.ID
 	}
 	if err := orderModules(ctx, tx, m.CourseID, id, m.Position); err != nil {
@@ -324,12 +367,13 @@ func taskModule(ctx context.Context, tx pgx.Tx, assignmentID uuid.UUID) (task uu
 	return task, module, err
 }
 
-// syncModules brings the completions of the modules that complete by task in
-// step with their tasks' accepted assignments, after task changed (its
-// review, an excuse, its module). One accepted task of a module is enough.
-// A completion a task gave goes only from who has an assignment of task and
-// no accepted one of the module's any more; what an anonymous assignment
-// gave stays. Without task (how the module completes changed) none goes.
+// syncModules brings the modules' completions in step with their tasks'
+// accepted assignments, after task changed (its review, an excuse, its
+// module). A module that completes by task completes for who has one
+// accepted; one is enough. A completion a task gave goes, however the module
+// completes by now, from who has an assignment of task and no accepted one
+// of the module's any more; what an anonymous assignment gave stays. Without
+// task (how the module completes changed) none goes.
 func syncModules(ctx context.Context, tx pgx.Tx, task *uuid.UUID, modules ...*uuid.UUID) error {
 	var held []uuid.UUID
 	for _, id := range modules {
@@ -340,15 +384,17 @@ func syncModules(ctx context.Context, tx pgx.Tx, task *uuid.UUID, modules ...*uu
 	if len(held) == 0 {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `SELECT id FROM team_course_modules WHERE id = ANY($1::uuid[]) AND completion = 'task' ORDER BY id FOR NO KEY UPDATE`, held)
+	// Locked whatever completes them: how is read off the locked rows, so a
+	// change of it that commits meanwhile is seen here or sees this one.
+	rows, err := tx.Query(ctx, `SELECT id, completion FROM team_course_modules WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE`, held)
 	if err != nil {
 		return err
 	}
-	held, err = collect(rows, func(row pgx.Row) (uuid.UUID, error) {
-		var id uuid.UUID
-		return id, row.Scan(&id)
+	locked, err := collect(rows, func(row pgx.Row) (Module, error) {
+		var m Module
+		return m, row.Scan(&m.ID, &m.Completion)
 	})
-	if err != nil || len(held) == 0 {
+	if err != nil {
 		return err
 	}
 	if task != nil {
@@ -359,6 +405,15 @@ func syncModules(ctx context.Context, tx pgx.Tx, task *uuid.UUID, modules ...*uu
 				WHERE t.module_id = mp.module_id AND a.user_id = mp.user_id AND a.status = 'accepted')`, held, *task); err != nil {
 			return err
 		}
+	}
+	var byTask []uuid.UUID
+	for _, m := range locked {
+		if m.Completion == CompletionTask {
+			byTask = append(byTask, m.ID)
+		}
+	}
+	if len(byTask) == 0 {
+		return nil
 	}
 	// A completion that already lost its person (two Seasons later) is not
 	// written again for them.
@@ -371,13 +426,13 @@ func syncModules(ctx context.Context, tx pgx.Tx, task *uuid.UUID, modules ...*uu
 		WHERE `+eraseFreeSQL("d.user_id")+`
 		  AND NOT EXISTS (SELECT 1 FROM team_module_progress old WHERE old.module_id = d.module_id AND old.user_id IS NULL
 			AND old.source = 'task' AND old.completed_at = d.at)
-		ON CONFLICT (module_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`, held)
+		ON CONFLICT (module_id, user_id) WHERE user_id IS NOT NULL DO NOTHING`, byTask)
 	return err
 }
 
 const resourceColumns = `r.id, r.team_group_id, r.season_id, r.module_id, r.kind, r.title, r.url, r.note, r.tags,
 	COALESCE((SELECT array_agg(sc.group_id::text ORDER BY sc.group_id) FROM team_resource_scope sc WHERE sc.resource_id = r.id), '{}'),
-	r.created_by, r.created_at, r.updated_at, r.archived_at, r.file_removed_at IS NOT NULL,
+	r.created_by, r.created_at, r.updated_at, r.archived_at, r.archived_by, r.file_removed_at IS NOT NULL,
 	m.id, m.file_name, m.file_type, m.file_size, m.status`
 
 const resourceTables = ` FROM team_resources r LEFT JOIN media m ON m.id = r.media_id `
@@ -388,7 +443,7 @@ func scanResource(row pgx.Row) (Resource, error) {
 	var name, kind, status *string
 	var size *int64
 	err := row.Scan(&r.ID, &r.TeamGroupID, &r.SeasonID, &r.ModuleID, &r.Kind, &r.Title, &r.URL, &r.note, &r.Tags, &r.Scope,
-		&r.AddedBy.UserID, &r.CreatedAt, &r.UpdatedAt, &r.ArchivedAt, &r.FileRemoved, &mediaID, &name, &kind, &size, &status)
+		&r.AddedBy.UserID, &r.CreatedAt, &r.UpdatedAt, &r.ArchivedAt, &r.archivedBy, &r.FileRemoved, &mediaID, &name, &kind, &size, &status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Resource{}, ErrNotFound
 	}
@@ -475,27 +530,50 @@ func (s *PostgresStore) CreateResource(ctx context.Context, r Resource, mediaID 
 	return tx.Commit(ctx)
 }
 
-// UpdateResource writes a resource's fields and scope, and its archive when
-// archived says so; never its kind or file.
-func (s *PostgresStore) UpdateResource(ctx context.Context, r Resource, archived *bool, by uuid.UUID, now time.Time) error {
+// UpdateResource writes what in has over the resource as it is once locked,
+// as UpdateCourse; never its kind or file. own bounds what the person added
+// when they take an archive back (0: not at all).
+func (s *PostgresStore) UpdateResource(ctx context.Context, was Resource, in ResourceInput, own int, by uuid.UUID, now time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if archived != nil && !*archived && r.ArchivedAt != nil {
-		if err := resourceRoom(ctx, tx, r.TeamGroupID, by, 0); err != nil {
+	if in.Archived != nil && !*in.Archived && was.ArchivedAt != nil {
+		if err := resourceRoom(ctx, tx, was.TeamGroupID, by, own); err != nil {
 			return err
 		}
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM team_resources WHERE id = $1 FOR NO KEY UPDATE`, was.ID); err != nil {
+		return err
+	}
+	r, err := scanResource(tx.QueryRow(ctx, `SELECT `+resourceColumns+resourceTables+`WHERE r.id = $1`, was.ID))
+	if err != nil {
+		return err
+	}
+	if !decidedOn(was.Scope, r.Scope, was.ArchivedAt, r.ArchivedAt) {
+		return errConflict
+	}
+	// Texts an account erasure cleared are checked once they are written
+	// again, not when the resource is archived or moved.
+	if in.Title != nil || in.URL != nil || in.Note != nil || in.Tags != nil {
+		if r, err = in.applyTo(r); err != nil {
+			return err
+		}
+	}
+	if in.ModuleID.Set {
+		r.ModuleID = in.ModuleID.Value
 	}
 	if _, err := tx.Exec(ctx, `UPDATE team_resources SET module_id = $2, title = $3, url = $4, note = $5, tags = $6, updated_by = $7, updated_at = $8,
 			archived_at = CASE WHEN $9::boolean IS NULL THEN archived_at WHEN $9 THEN COALESCE(archived_at, $8) END,
 			archived_by = CASE WHEN $9::boolean IS NULL THEN archived_by WHEN $9 THEN COALESCE(archived_by, $7) END
-		WHERE id = $1`, r.ID, r.ModuleID, r.Title, r.URL, r.note, r.Tags, by, now, archived); err != nil {
+		WHERE id = $1`, r.ID, r.ModuleID, r.Title, r.URL, r.note, r.Tags, by, now, in.Archived); err != nil {
 		return err
 	}
-	if err := writeScope(ctx, tx, "team_resource_scope", "resource_id", r.ID, r.Scope); err != nil {
-		return err
+	if in.Scope != nil {
+		if err := writeScope(ctx, tx, "team_resource_scope", "resource_id", r.ID, *in.Scope); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }

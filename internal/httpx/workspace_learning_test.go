@@ -199,6 +199,7 @@ func TestWorkspaceCourseModules(t *testing.T) {
 	for body, code := range map[string]string{
 		`{}`: workspace.CodeFieldRequired, `{"title":"` + long + `"}`: workspace.CodeFieldTooLong, `{"title":"x","startsOn":"7.12.2026"}`: workspace.CodeFieldInvalid,
 		`{"title":"x","completion":"import"}`: workspace.CodeFieldInvalid, `{"title":"x","position":0}`: workspace.CodeFieldInvalid,
+		`{"title":"x","position":2147483648}`: workspace.CodeFieldInvalid, `{"title":"x","startsOn":"0000-01-01"}`: workspace.CodeFieldInvalid,
 		`{"title":"x","archived":true}`: workspace.CodeFieldInvalid, `{"title":"x","week":1}`: "invalid_body",
 	} {
 		wantStatus(t, body, e.send("leader", fiber.MethodPost, route+"/modules", body), fiber.StatusBadRequest, code)
@@ -338,8 +339,14 @@ func TestWorkspaceModuleProgress(t *testing.T) {
 	review("nlpMember", task, "accept")
 	wantEqual(t, "a manual module keeps", mine("cvMember")+" | "+mine("nlpMember"), "El Görev:task Sonra | El Görev Sonra")
 	complete("cvMember", byTask, fiber.MethodDelete, fiber.StatusConflict, workspace.CodeModuleByTask)
+	// What a task gave goes with its acceptance, though the module completes
+	// by hand now; accepted again, it is not given.
+	review("cvMember", task, "return")
+	wantEqual(t, "returned in a manual module", mine("cvMember"), "El Görev Sonra")
+	review("cvMember", task, "accept")
+	wantEqual(t, "accepted in a manual module", mine("cvMember"), "El Görev Sonra")
 	wantStatus(t, "by task again", e.send("leader", fiber.MethodPatch, module, `{"completion":"task"}`), fiber.StatusOK, "")
-	wantEqual(t, "accepted before", mine("nlpMember"), "El Görev:task Sonra")
+	wantEqual(t, "accepted before", mine("nlpMember")+" | "+mine("cvMember"), "El Görev:task Sonra | El Görev:task Sonra")
 
 	matrix := func(as, query string) string {
 		t.Helper()
@@ -522,6 +529,14 @@ func TestWorkspaceResourcesAuthorization(t *testing.T) {
 		t.Error("the archived one is listed wrong")
 	}
 	wantStatus(t, "an archived one changes", e.send("cvMember", fiber.MethodPatch, theirs, `{"title":"x"}`), fiber.StatusConflict, workspace.CodeResourceArchived)
+	wantStatus(t, "their own back", e.send("cvMember", fiber.MethodPatch, theirs, `{"archived":false}`), ok, "")
+	// What a Leader archived its member neither sees nor brings back.
+	wantStatus(t, "a Leader archives", e.send("cvLeader", fiber.MethodDelete, theirs, ""), fiber.StatusNoContent, "")
+	wantStatus(t, "the member reads it", e.send("cvMember", fiber.MethodGet, theirs, ""), gone, "")
+	wantStatus(t, "the member brings it back", e.send("cvMember", fiber.MethodPatch, theirs, `{"archived":false}`), gone, "")
+	if strings.Contains(e.found("cvMember", "?archived=true"), "Makale 2") || !strings.Contains(e.found("cvLeader", "?archived=true"), "Makale 2") {
+		t.Error("the one a Leader archived is listed wrong")
+	}
 	wantStatus(t, "back", e.send("leader", fiber.MethodPatch, theirs, `{"archived":false}`), ok, "")
 
 	// The setting off: the managers alone, for what is there too.
@@ -559,7 +574,8 @@ func TestWorkspaceResources(t *testing.T) {
 	} {
 		wantEqual(t, query, e.found("member", query), want)
 	}
-	for query, param := range map[string]string{"?kind=x": "kind", "?module=x": "module", "?q=" + strings.Repeat("a", 101): "q"} {
+	for query, param := range map[string]string{"?kind=x": "kind", "?module=x": "module", "?q=" + strings.Repeat("a", 101): "q",
+		"?q=%00": "q", "?q=a%FF": "q", "?tag=%00": "tag"} {
 		if got := e.send("member", fiber.MethodGet, route+query, ""); got.status != 400 || !strings.Contains(string(got.body), `"param":"`+param+`"`) {
 			t.Errorf("%s: %d %s", query, got.status, got.body)
 		}
@@ -603,8 +619,102 @@ func TestWorkspaceResources(t *testing.T) {
 	fill(99, "member")
 	wantStatus(t, "a member's 101st", e.send("member", fiber.MethodPost, route, one), fiber.StatusConflict, workspace.CodeTooManyOwnResources)
 	wantStatus(t, "another's", e.send("cvMember", fiber.MethodPost, route, one), fiber.StatusCreated, "")
-	fill(398, "leader")
+	// The archive makes room, and bringing one back takes it again.
+	back := func(as string, status int, code string) {
+		t.Helper()
+		wantStatus(t, as+" brings one back", e.send(as, fiber.MethodPatch, route+"/"+note, `{"archived":false}`), status, code)
+	}
+	wantStatus(t, "archive one", e.send("member", fiber.MethodDelete, route+"/"+note, ""), fiber.StatusNoContent, "")
+	wantStatus(t, "another in its place", e.send("member", fiber.MethodPost, route, one), fiber.StatusCreated, "")
+	back("member", fiber.StatusConflict, workspace.CodeTooManyOwnResources)
+	back("leader", fiber.StatusOK, "")
+	fill(397, "leader")
 	wantStatus(t, "the Team's 501st", e.send("leader", fiber.MethodPost, route, one), fiber.StatusConflict, workspace.CodeTooManyResources)
+}
+
+// during writes sql in a transaction, starts change, commits once change
+// waits for it, and answers what change got: a change decided before
+// somebody else's write and written after it.
+func (e *workspaceEnv) during(change func() rawResponse, sql string, args ...any) rawResponse {
+	e.t.Helper()
+	ctx := context.Background()
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	for _, one := range strings.Split(sql, ";") {
+		if _, err := tx.Exec(ctx, one, args...); err != nil {
+			e.t.Fatalf("%s: %v", one, err)
+		}
+	}
+	got := make(chan rawResponse, 1)
+	go func() { got <- change() }()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var waiting bool
+		if err := e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
+			e.t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatal("the change never waited")
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		e.t.Fatal(err)
+	}
+	return <-got
+}
+
+// Two writes at once: a change keeps what somebody else wrote to the fields
+// it leaves out, a narrowed scope and an emptied note above all; one the
+// caller may not make any more is refused; an acceptance sees that its
+// module completes by task from now on.
+func TestWorkspaceLearningWritesAtOnce(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	cv := e.ids[airlab+"/CV"]
+	patch := func(as, path, body string) func() rawResponse {
+		return func() rawResponse { return e.send(as, fiber.MethodPatch, e.ws(airlab)+path, body) }
+	}
+	course := e.course(`{"title":"Yol","summary":"eski"}`, `{"title":"M","summary":"eski"}`)
+	module := course.Modules[0].ID
+	got := e.during(patch("leader", "/courses/"+course.ID, `{"title":"Yol 2"}`),
+		`UPDATE team_courses SET summary = 'yeni' WHERE id = $1;INSERT INTO team_course_scope (course_id, group_id) VALUES ($1, '`+cv+`')`, course.ID)
+	wantStatus(t, "a course", got, fiber.StatusOK, "")
+	if a := decode[courseAnswer](t, got); a.Title != "Yol 2" || len(a.Scope) != 1 || !strings.Contains(string(got.body), `"summary":"yeni"`) {
+		t.Errorf("the course %s", got.body)
+	}
+	got = e.during(patch("leader", "/modules/"+module, `{"title":"M 2"}`), `UPDATE team_course_modules SET summary = 'yeni', starts_on = '2026-12-07' WHERE id = $1`, module)
+	wantStatus(t, "a module", got, fiber.StatusOK, "")
+	if m := decode[courseAnswer](t, got).Modules[0]; m.Title != "M 2" || m.StartsOn == nil || *m.StartsOn != "2026-12-07" {
+		t.Errorf("the module %s", got.body)
+	}
+
+	note := e.resource("member", `{"kind":"note","title":"Not","note":"eski"}`)
+	got = e.during(patch("member", "/resources/"+note, `{"title":"Not 2"}`), `UPDATE team_resources SET note = 'yeni', tags = '{cnn}' WHERE id = $1`, note)
+	wantStatus(t, "a resource", got, fiber.StatusOK, "")
+	if r := decode[resourceAnswer](t, got); r.Title != "Not 2" || r.Note == nil || *r.Note != "yeni" || len(r.Tags) != 1 {
+		t.Errorf("the resource %s", got.body)
+	}
+	// Narrowed to CV meanwhile, it is not the member's to read any more.
+	got = e.during(patch("member", "/resources/"+note, `{"title":"Not 3"}`),
+		`UPDATE team_resources SET title = 'CV notu' WHERE id = $1;INSERT INTO team_resource_scope (resource_id, group_id) VALUES ($1, '`+cv+`')`, note)
+	wantStatus(t, "a narrowed one", got, fiber.StatusNotFound, "")
+	wantEqual(t, "the narrowed one", e.found("leader", "?kind=note")+"|"+e.found("nlpMember", "?kind=note"), "CV notu|")
+
+	path := e.course(`{"title":"Ödevli"}`, `{"title":"Görev"}`)
+	task := e.published(`{"title":"Ödev","dueAt":"2026-12-08T20:59:00Z","submissionType":"text","moduleId":"` + path.Modules[0].ID + `"}`)
+	wantStatus(t, "submit", e.send("member", fiber.MethodPost, task+"/submission", `{"text":"bitti"}`), fiber.StatusCreated, "")
+	own := e.assignmentOf(task, "member")
+	got = e.during(func() rawResponse {
+		return e.send("leader", fiber.MethodPost, own+"/review", `{"version":1,"decision":"accept"}`)
+	}, `UPDATE team_course_modules SET completion = 'task' WHERE id = $1`, path.Modules[0].ID)
+	wantStatus(t, "accept", got, fiber.StatusOK, "")
+	wantEqual(t, "accepted while it turned to task", e.courses("member", "")["Ödevli"].order(), "Görev:task")
 }
 
 // office is an Office package of the main part and its content type.

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -174,7 +175,7 @@ func (in ModuleInput) applyTo(base Module) (Module, error) {
 		out.StartsOn = nil
 		if in.StartsOn.Value != nil {
 			day := strings.TrimSpace(*in.StartsOn.Value)
-			if _, ok := parseDay(day); !ok {
+			if d, ok := parseDay(day); !ok || d.Year() < 1 {
 				return Module{}, fieldInvalid("startsOn", "startsOn is a day (2026-10-05) or null")
 			}
 			out.StartsOn = &day
@@ -187,8 +188,8 @@ func (in ModuleInput) applyTo(base Module) (Module, error) {
 		out.Completion = *in.Completion
 	}
 	if in.Position != nil {
-		if *in.Position < 1 {
-			return Module{}, fieldInvalid("position", "position is 1 or more")
+		if *in.Position < 1 || *in.Position > math.MaxInt32 {
+			return Module{}, fieldInvalid("position", "position is 1 or more, up to 2147483647")
 		}
 		out.Position = *in.Position
 	}
@@ -310,6 +311,7 @@ type Resource struct {
 	UpdatedAt   time.Time  `json:"updatedAt"`
 	ArchivedAt  *time.Time `json:"archivedAt,omitempty"`
 	note        string
+	archivedBy  *uuid.UUID
 }
 
 // ResourceView is a resource with what the caller may do.

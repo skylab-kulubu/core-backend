@@ -68,10 +68,21 @@ func (a resourceAccess) refused() error {
 	return ErrForbidden
 }
 
+// ownLimit bounds how many the caller adds: a member's limit, 0 (none) for a
+// manager.
+func (a resourceAccess) ownLimit() int {
+	if a.Manage {
+		return 0
+	}
+	return MaxOwnResources
+}
+
 // edits reports whether the caller changes r: its scope's manager, or who
-// added it while they still may add.
+// added it while they still may add. What a manager archived only a manager
+// brings back: a member takes back their own archive alone.
 func (a resourceAccess) edits(c *caller, r Resource) bool {
-	return a.Manage || a.add && r.AddedBy.UserID != nil && *r.AddedBy.UserID == c.id
+	own := func(id *uuid.UUID) bool { return id != nil && *id == c.id }
+	return a.Manage || a.add && own(r.AddedBy.UserID) && (r.ArchivedAt == nil || own(r.archivedBy))
 }
 
 // sees reports whether the caller reads r: the people of its scope; an
@@ -214,11 +225,7 @@ func (s *Service) CreateResource(ctx context.Context, p authz.Principal, groupID
 		return ResourceView{}, err
 	}
 	r.SeasonID = seasonFor(seasons, now)
-	own := 0
-	if !a.Manage {
-		own = MaxOwnResources
-	}
-	if err := s.store.CreateResource(ctx, r, in.MediaID, own, c.id); errors.Is(err, errFileTaken) {
+	if err := s.store.CreateResource(ctx, r, in.MediaID, a.ownLimit(), c.id); errors.Is(err, errFileTaken) {
 		return ResourceView{}, fileInvalid()
 	} else if err != nil {
 		return ResourceView{}, err
@@ -248,8 +255,13 @@ func (s *Service) addableScope(ctx context.Context, c *caller, team identity.Wor
 }
 
 // UpdateResource changes a resource for who may (edits): never its kind or
-// its file. An archived one takes only the archive back.
+// its file. An archived one takes only the archive back. What the input
+// leaves out stays as it is when written.
 func (s *Service) UpdateResource(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID, in ResourceInput) (ResourceView, error) {
+	return settled(func() (ResourceView, error) { return s.updateResource(ctx, p, groupID, id, in) })
+}
+
+func (s *Service) updateResource(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID, in ResourceInput) (ResourceView, error) {
 	c, team, r, a, err := s.resource(ctx, p, groupID, id)
 	if err != nil {
 		return ResourceView{}, err
@@ -264,23 +276,19 @@ func (s *Service) UpdateResource(ctx context.Context, p authz.Principal, groupID
 	case in.MediaID != nil:
 		return ResourceView{}, fieldInvalid("mediaId", "a resource keeps its file; add another one")
 	}
-	if r, err = in.applyTo(r); err != nil {
-		return ResourceView{}, err
-	}
 	if in.Scope != nil {
-		if _, r.Scope, err = s.addableScope(ctx, c, team, in.Scope); err != nil {
+		var scope []string
+		if a, scope, err = s.addableScope(ctx, c, team, in.Scope); err != nil {
+			return ResourceView{}, err
+		}
+		in.Scope = &scope
+	}
+	if in.ModuleID.Value != nil && (r.ModuleID == nil || *r.ModuleID != *in.ModuleID.Value) {
+		if err := s.checkModule(ctx, c, team, *in.ModuleID.Value); err != nil {
 			return ResourceView{}, err
 		}
 	}
-	if in.ModuleID.Set {
-		if in.ModuleID.Value != nil && (r.ModuleID == nil || *r.ModuleID != *in.ModuleID.Value) {
-			if err := s.checkModule(ctx, c, team, *in.ModuleID.Value); err != nil {
-				return ResourceView{}, err
-			}
-		}
-		r.ModuleID = in.ModuleID.Value
-	}
-	if err := s.store.UpdateResource(ctx, r, in.Archived, c.id, s.now().UTC()); err != nil {
+	if err := s.store.UpdateResource(ctx, r, in, a.ownLimit(), c.id, s.now().UTC()); err != nil {
 		return ResourceView{}, err
 	}
 	return s.GetResource(ctx, p, groupID, id)
@@ -289,15 +297,20 @@ func (s *Service) UpdateResource(ctx context.Context, p authz.Principal, groupID
 // ArchiveResource archives a resource (Deletion lifecycle: it stays); an
 // archived one stays as it is.
 func (s *Service) ArchiveResource(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID) error {
-	c, _, r, a, err := s.resource(ctx, p, groupID, id)
-	if err != nil {
-		return err
-	}
-	if !a.edits(c, r) {
-		return a.refused()
-	}
-	archived := true
-	return s.store.UpdateResource(ctx, r, &archived, c.id, s.now().UTC())
+	_, err := settled(func() (struct{}, error) {
+		c, _, r, a, err := s.resource(ctx, p, groupID, id)
+		switch {
+		case err != nil:
+			return struct{}{}, err
+		case !a.edits(c, r):
+			return struct{}{}, a.refused()
+		case r.ArchivedAt != nil:
+			return struct{}{}, nil
+		}
+		archived := true
+		return struct{}{}, s.store.UpdateResource(ctx, r, ResourceInput{Archived: &archived}, 0, c.id, s.now().UTC())
+	})
+	return err
 }
 
 // ResourceFileLink gives a read link of a resource's file to who reads the

@@ -327,7 +327,7 @@ func (h *WorkspaceHandler) ReopenModule(c fiber.Ctx) error {
 // ListResources answers GET …/resources.
 //
 //	@Summary		Kaynakları listele
-//	@Description	Çağıranın okuduğu bağlantılar, dosyalar ve notlar, yenisi önce. q başlıkta, adreste, notta ve etikette arar (Türkçe harf ve büyük küçük harf ayırmadan, en çok 100 karakter); tag tek etiket, module modül kimliği, kind link, file ya da note, archived=true arşivdekiler de (yalnız onları geri getirebilene ve Privileged okuyucuya). Listede note null'dır, excerpt notun başıdır (en çok 300 karakter); tamamı GET {resourceId} ile. file: ad, tür, boyut ve tarama durumu (scan: pending, clean, rejected); fileRemoved dosyanın saklama süresi dolduğu için silindiğini söyler. addedBy ekleyen; hesabı silindiyse erased true. can.edit değiştirebilir mi. Yetki: çalışma alanını okuyan kişi; her kaynak kendi kapsamını okuyana. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Çağıranın okuduğu bağlantılar, dosyalar ve notlar, yenisi önce. q başlıkta, adreste, notta ve etikette arar (Türkçe harf ve büyük küçük harf ayırmadan, en çok 100 karakter); tag tek etiket, module modül kimliği, kind link, file ya da note, archived=true arşivdekiler de (yalnız onları geri getirebilene ve Privileged okuyucuya: Liderin arşivlediğini ekleyen üye görmez). Listede note null'dır, excerpt notun başıdır (en çok 300 karakter); tamamı GET {resourceId} ile. file: ad, tür, boyut ve tarama durumu (scan: pending, clean, rejected); fileRemoved dosyanın saklama süresi dolduğu için silindiğini söyler. addedBy ekleyen; hesabı silindiyse erased true. can.edit değiştirebilir mi. Yetki: çalışma alanını okuyan kişi; her kaynak kendi kapsamını okuyana. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
 //	@ID				listWorkspaceResources
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
@@ -352,6 +352,12 @@ func (h *WorkspaceHandler) ListResources(c fiber.Ctx) error {
 	}
 	q := workspace.ResourceQuery{
 		Text: c.Query("q"), Tag: c.Query("tag"), Kind: workspace.ResourceKind(strings.TrimSpace(c.Query("kind"))), Archived: c.Query("archived") == "true",
+	}
+	// No text holds a NUL or a broken letter, and PostgreSQL refuses one.
+	for _, one := range []struct{ name, text string }{{"q", q.Text}, {"tag", q.Tag}} {
+		if !utf8.ValidString(one.text) || strings.ContainsRune(one.text, 0) {
+			return badQuery(c, one.name)
+		}
 	}
 	if utf8.RuneCountInString(q.Text) > workspace.MaxResourceQuery {
 		return badQuery(c, "q")
@@ -441,7 +447,7 @@ func (h *WorkspaceHandler) GetResource(c fiber.Ctx) error {
 // UpdateResource answers PATCH …/resources/{resourceId}.
 //
 //	@Summary		Kaynağı değiştir ya da arşivden çıkar
-//	@Description	Gönderilen alanları yazar, gönderilmeyen kalır: title, url (bağlantıda), note (notta), tags, moduleId (null bağı kaldırır), scope, archived. kind ve mediaId değişmez (400 field_invalid). Arşivdeki kaynak yalnız archived false ile değişir (409 resource_archived). Yetki: kapsamını yöneten Lider, Privileged (ADMIN, YK) ve ayar açıkken, kapsamda kaldıkça, ekleyen kişi kendi kaynağını; ötekilere 403, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Gönderilen alanları yazar, gönderilmeyen kalır: title, url (bağlantıda), note (notta), tags, moduleId (null bağı kaldırır), scope, archived. kind ve mediaId değişmez (400 field_invalid). Arşivdeki kaynak yalnız archived false ile değişir (409 resource_archived). Geri getirilen kaynak, ekleyen üyenin 100 sınırına sayılır (409 too_many_own_resources); yöneticinin arşivlediğini ekleyen üye okuyamaz ve geri getiremez (404). Yetki: kapsamını yöneten Lider, Privileged (ADMIN, YK) ve ayar açıkken, kapsamda kaldıkça, ekleyen kişi kendi kaynağını; ötekilere 403, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
 //	@ID				updateWorkspaceResource
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
@@ -455,7 +461,7 @@ func (h *WorkspaceHandler) GetResource(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kaynağı değiştiremez (ayar kapalıysa resources_closed), çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Kaynak yok, kimlik geçersiz ya da çağıran okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
-//	@Failure		409	{object}	openapi.Problem	"Kaynak arşivde (resource_archived) ya da ekibin 500 kaynağı var (too_many_resources, max)"
+//	@Failure		409	{object}	openapi.Problem	"Kaynak arşivde (resource_archived), ekibin 500 (too_many_resources, max) ya da kişinin 100 kaynağı var (too_many_own_resources, max)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable)"
 //	@Router			/workspaces/{groupId}/resources/{resourceId} [patch]
@@ -478,7 +484,7 @@ func (h *WorkspaceHandler) UpdateResource(c fiber.Ctx) error {
 // ArchiveResource answers DELETE …/resources/{resourceId}.
 //
 //	@Summary		Kaynağı arşivle
-//	@Description	Kaynağı listeden kaldırır; silmez, PATCH archived false geri getirir. Zaten arşivdeyse de 204. Yetki: kapsamını yöneten Lider, Privileged (ADMIN, YK) ve ayar açıkken, kapsamda kaldıkça, ekleyen kişi kendi kaynağını; ötekilere 403, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Kaynağı listeden kaldırır; silmez, PATCH archived false geri getirir (yöneticinin arşivlediğini yalnız yöneticiler). Zaten arşivdeyse de 204. Yetki: kapsamını yöneten Lider, Privileged (ADMIN, YK) ve ayar açıkken, kapsamda kaldıkça, ekleyen kişi kendi kaynağını; ötekilere 403, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
 //	@ID				archiveWorkspaceResource
 //	@Tags			Çalışma alanı
 //	@Security		keycloak

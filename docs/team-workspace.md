@@ -716,10 +716,15 @@ readers' to see (`archived=true`) and changes only by `"archived": false`.
   **accepted** for the person. With more tasks linked, one is enough. When
   that acceptance goes (the task is returned after all, the person excused,
   the task linked elsewhere) and no other accepted task holds it, the
-  completion goes with it. The person's own mark is `409 module_by_task`.
+  completion goes with it, whichever way the module completes by then. The
+  person's own mark is `409 module_by_task`.
 
 Changing how a module completes, moving or archiving it takes no completion
 back; turned to `task`, it also completes for who was accepted before.
+
+A `PATCH` of a course, a module or a resource writes the fields it has over
+the record as it is at that moment: what somebody else changed meanwhile
+stays, and a change of its scope or archive is decided on again.
 
 `mine` on a module is the caller's own completion (`completedAt`, `source`
 `manual` or `task`), `completed` on the course how many of its modules they
@@ -762,10 +767,12 @@ belongs to. Code: `internal/workspace/resources.go`,
 **Who.** The people of its scope read a resource, and the Privileged
 readers. The managers of the scope add and change every one of it. A member
 adds too while the Team's `memberResources` is on (the default), to the
-whole Team or to Sub-teams they are in, and changes, archives and brings
-back their own; off, that is `403 resources_closed`, and what they added
-stays. A member adds at most 100, a Team keeps at most 500, archived ones
-aside.
+whole Team or to Sub-teams they are in, and changes and archives their own;
+they bring back what they archived themself, while one a manager archived is
+the managers' alone to see and bring back. Off, that is
+`403 resources_closed`, and what they added stays. A member adds at most
+100, a Team keeps at most 500, archived ones aside; bringing one back counts
+as adding it.
 
 **Files.** Uploaded first with `POST /v1/media` (`purpose=team_resource`):
 private, malware-scanned, 50 MiB at most, PDF, JPEG, PNG, DOCX, PPTX or ZIP.
@@ -793,7 +800,7 @@ POST /v1/workspaces/7d1c…/resources
 |---|---|---|---|
 | 400 | `field_required`, `field_invalid`, `field_too_long` | `field` (`max`) | a value outside its rule; `kind` or `mediaId` in a change |
 | 400 | `scope_invalid`, `module_invalid` | | as above |
-| 400 | `invalid_query` | `param` | the list's `q` (over 100 characters), `kind` or `module` |
+| 400 | `invalid_query` | `param` | the list's `q` (over 100 characters, or no valid text), `tag` (no valid text), `kind` or `module` |
 | 403 | `resources_closed` | | the Team keeps its library to its managers |
 | 409 | `resource_archived` | | a change of an archived one |
 | 409 | `too_many_resources`, `too_many_own_resources` | `max` | |
@@ -1198,7 +1205,8 @@ kullanıcı").
 
 Tasks (rule set v17): `team_task_files` and `team_task_submission_content`
 (a submission's files, links and text a year after the task's Season
-ended, or its due without a Season; the version, its time and lateness
+ended, or its due without a Season; a Season with no end date keeps them
+while it runs and has ended once it is archived; the version, its time and lateness
 stay; a file's Media is detached and purged 30 days later),
 `team_task_people` (an assignment loses its person, reviewer and writer
 once two Seasons after the task's have ended; status and score stay as
@@ -1235,14 +1243,15 @@ or full name is deleted whole; a title, which cannot be empty, becomes
 `[silindi]`.
 
 Courses and resources (rule set v23): `team_resource_files` (a resource's
-file a year after its Season ended, or a year after it was added without
-one; the resource stays with `fileRemoved`, and the Media is purged 30 days
+file a year after its Season ended, as a submission's, or a year after it
+was added without one; the resource stays with `fileRemoved`, and the Media is purged 30 days
 later) and `team_module_progress_people` (a completion loses its person once
 two Seasons that began after it have ended; the row stays as a count).
 Account erasure: the person's completions go; the courses, modules and
 resources they wrote stay without them, a file they uploaded too, being the
 Team's teaching material; the free text rule applies to the titles,
-summaries, addresses, notes and tags.
+summaries, addresses, notes and tags, and to the name of a resource's file
+(which is emptied, the file staying).
 
 The rule is not applied to the texts of the series, the meetings (title,
 place, agenda) and the tasks (title, description): one that names a person

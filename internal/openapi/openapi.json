@@ -59079,7 +59079,7 @@
         },
         "/workspaces/{groupId}/resources": {
             "get": {
-                "description": "Çağıranın okuduğu bağlantılar, dosyalar ve notlar, yenisi önce. q başlıkta, adreste, notta ve etikette arar (Türkçe harf ve büyük küçük harf ayırmadan, en çok 100 karakter); tag tek etiket, module modül kimliği, kind link, file ya da note, archived=true arşivdekiler de (yalnız onları geri getirebilene ve Privileged okuyucuya). Listede note null'dır, excerpt notun başıdır (en çok 300 karakter); tamamı GET {resourceId} ile. file: ad, tür, boyut ve tarama durumu (scan: pending, clean, rejected); fileRemoved dosyanın saklama süresi dolduğu için silindiğini söyler. addedBy ekleyen; hesabı silindiyse erased true. can.edit değiştirebilir mi. Yetki: çalışma alanını okuyan kişi; her kaynak kendi kapsamını okuyana. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Çağıranın okuduğu bağlantılar, dosyalar ve notlar, yenisi önce. q başlıkta, adreste, notta ve etikette arar (Türkçe harf ve büyük küçük harf ayırmadan, en çok 100 karakter); tag tek etiket, module modül kimliği, kind link, file ya da note, archived=true arşivdekiler de (yalnız onları geri getirebilene ve Privileged okuyucuya: Liderin arşivlediğini ekleyen üye görmez). Listede note null'dır, excerpt notun başıdır (en çok 300 karakter); tamamı GET {resourceId} ile. file: ad, tür, boyut ve tarama durumu (scan: pending, clean, rejected); fileRemoved dosyanın saklama süresi dolduğu için silindiğini söyler. addedBy ekleyen; hesabı silindiyse erased true. can.edit değiştirebilir mi. Yetki: çalışma alanını okuyan kişi; her kaynak kendi kapsamını okuyana. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "listWorkspaceResources",
                 "parameters": [
                     {
@@ -59344,7 +59344,7 @@
         },
         "/workspaces/{groupId}/resources/{resourceId}": {
             "delete": {
-                "description": "Kaynağı listeden kaldırır; silmez, PATCH archived false geri getirir. Zaten arşivdeyse de 204. Yetki: kapsamını yöneten Lider, Privileged (ADMIN, YK) ve ayar açıkken, kapsamda kaldıkça, ekleyen kişi kendi kaynağını; ötekilere 403, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Kaynağı listeden kaldırır; silmez, PATCH archived false geri getirir (yöneticinin arşivlediğini yalnız yöneticiler). Zaten arşivdeyse de 204. Yetki: kapsamını yöneten Lider, Privileged (ADMIN, YK) ve ayar açıkken, kapsamda kaldıkça, ekleyen kişi kendi kaynağını; ötekilere 403, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "archiveWorkspaceResource",
                 "parameters": [
                     {
@@ -59519,7 +59519,7 @@
                 ]
             },
             "patch": {
-                "description": "Gönderilen alanları yazar, gönderilmeyen kalır: title, url (bağlantıda), note (notta), tags, moduleId (null bağı kaldırır), scope, archived. kind ve mediaId değişmez (400 field_invalid). Arşivdeki kaynak yalnız archived false ile değişir (409 resource_archived). Yetki: kapsamını yöneten Lider, Privileged (ADMIN, YK) ve ayar açıkken, kapsamda kaldıkça, ekleyen kişi kendi kaynağını; ötekilere 403, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Gönderilen alanları yazar, gönderilmeyen kalır: title, url (bağlantıda), note (notta), tags, moduleId (null bağı kaldırır), scope, archived. kind ve mediaId değişmez (400 field_invalid). Arşivdeki kaynak yalnız archived false ile değişir (409 resource_archived). Geri getirilen kaynak, ekleyen üyenin 100 sınırına sayılır (409 too_many_own_resources); yöneticinin arşivlediğini ekleyen üye okuyamaz ve geri getiremez (404). Yetki: kapsamını yöneten Lider, Privileged (ADMIN, YK) ve ayar açıkken, kapsamda kaldıkça, ekleyen kişi kendi kaynağını; ötekilere 403, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "updateWorkspaceResource",
                 "parameters": [
                     {
@@ -59613,7 +59613,7 @@
                                 }
                             }
                         },
-                        "description": "Kaynak arşivde (resource_archived) ya da ekibin 500 kaynağı var (too_many_resources, max)"
+                        "description": "Kaynak arşivde (resource_archived), ekibin 500 (too_many_resources, max) ya da kişinin 100 kaynağı var (too_many_own_resources, max)"
                     },
                     "413": {
                         "content": {

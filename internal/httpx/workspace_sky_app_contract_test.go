@@ -72,10 +72,18 @@ var (
 	contractPollCan    = contractFields{"vote": "bool", "addOption": "bool"}
 	contractPollOption = contractFields{"id": "uuid", "title": "string", "description": "string", "link": "string", "proposedBy": "object", "mine": "int?", "result": "object?"}
 	contractPollResult = contractFields{"support": "int", "neutral": "int", "against": "int", "score": "int"}
+	contractCourse     = contractFields{
+		"id": "uuid", "teamId": "uuid", "title": "string", "summary": "string", "scope": "array", "completed": "int", "modules": "array", "can": "object",
+	}
+	contractCourseCan = contractFields{"manage": "bool", "complete": "bool"}
+	contractModule    = contractFields{
+		"id": "uuid", "courseId": "uuid", "position": "int", "title": "string", "summary": "string", "startsOn": "string?", "completion": "string", "mine": "object?",
+	}
+	contractModuleDone = contractFields{"completedAt": "time", "source": "string"}
 	contractTask       = contractFields{
 		"id": "uuid", "teamId": "uuid", "seasonId": "uuid?", "title": "string", "description": "string", "dueAt": "time",
 		"closeAt": "time?", "submissionType": "string", "maxScore": "int?", "leadersIncluded": "bool", "status": "string",
-		"publishedAt": "time?", "scope": "array", "people": "array", "createdBy": "uuid?", "createdAt": "time",
+		"publishedAt": "time?", "moduleId": "uuid?", "scope": "array", "people": "array", "createdBy": "uuid?", "createdAt": "time",
 		"updatedAt": "time", "can": "object", "counts": "object", "mine": "object?",
 	}
 	contractTaskCan = contractFields{"manage": "bool", "review": "bool", "self": "bool", "readAssignments": "bool"}
@@ -488,6 +496,63 @@ func TestSkyAppContract(t *testing.T) {
 		fiber.StatusConflict, workspace.CodeTaskNotOpen, nil)
 }
 
+// The learning path in sky-app: the courses with the person's own progress,
+// "Tamamladım" and its taking back, and a module its task completes.
+func TestSkyAppContractLearning(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	course := e.course(`{"title":"Derin öğrenme","summary":"On hafta"}`, `{"title":"Giriş"}`, `{"title":"CNN","startsOn":"2026-12-07","completion":"task"}`)
+	hand, byTask := e.ws(airlab)+"/modules/"+course.Modules[0].ID+"/progress", e.ws(airlab)+"/modules/"+course.Modules[1].ID+"/progress"
+	read := func(where, as string) (map[string]any, [2]map[string]any) {
+		t.Helper()
+		got := e.call(as, fiber.MethodGet, e.ws(airlab)+"/courses", "")
+		if got.status != fiber.StatusOK || got.header.Get(fiber.HeaderCacheControl) != "no-store" {
+			t.Fatalf("%s: %d %s", where, got.status, got.body)
+		}
+		c := wantContractFields(t, where, contractItem(t, where, got.json(t), 0), contractCourse)
+		var modules [2]map[string]any
+		for i := range modules {
+			modules[i] = wantContractFields(t, where+".modules", contractItem(t, where+".modules", c["modules"], i), contractModule)
+		}
+		return c, modules
+	}
+	c, modules := read("courses", "member")
+	if can := wantContractFields(t, "courses[0].can", c["can"], contractCourseCan); can["complete"] != true || can["manage"] != false {
+		t.Errorf("member's can %v", can)
+	}
+	if modules[0]["mine"] != nil || modules[0]["startsOn"] != nil || modules[1]["startsOn"] != "2026-12-07" || modules[1]["completion"] != "task" {
+		t.Errorf("modules %v", modules)
+	}
+	done := wantContractAnswer(t, "completed", e.call("member", fiber.MethodPut, hand, ""), fiber.StatusOK, contractModule)
+	if mine := wantContractFields(t, "completed.mine", done["mine"], contractModuleDone); mine["source"] != "manual" {
+		t.Errorf("completed by hand %v", mine)
+	}
+	if c, _ = read("courses once completed", "member"); c["completed"] != 1.0 {
+		t.Errorf("completed %v", c["completed"])
+	}
+	for range 2 {
+		if got := e.call("member", fiber.MethodDelete, hand, ""); got.status != fiber.StatusNoContent {
+			t.Errorf("taken back %d %s", got.status, got.body)
+		}
+	}
+	wantContractProblem(t, "by hand", e.call("member", fiber.MethodPut, byTask, ""), fiber.StatusConflict, workspace.CodeModuleByTask, nil)
+	wantContractProblem(t, "outside the scope", e.call("yk", fiber.MethodPut, hand, ""), fiber.StatusForbidden, workspace.CodeNotInScope, nil)
+	wantContractProblem(t, "no such module", e.call("member", fiber.MethodPut, e.ws(airlab)+"/modules/"+uuid.NewString()+"/progress", ""), fiber.StatusNotFound, "", nil)
+	wantContractProblem(t, "no token", e.call("", fiber.MethodPut, hand, ""), fiber.StatusUnauthorized, "", nil)
+
+	task := e.published(`{"title":"Ödev","dueAt":"2026-12-08T20:59:00Z","submissionType":"text","moduleId":"` + course.Modules[1].ID + `"}`)
+	if got := wantContractAnswer(t, "the module's task", e.call("member", fiber.MethodGet, task, ""), fiber.StatusOK, contractTask); got["moduleId"] != course.Modules[1].ID {
+		t.Errorf("the task's module %v", got["moduleId"])
+	}
+	wantStatus(t, "submit", e.send("member", fiber.MethodPost, task+"/submission", `{"text":"bitti"}`), fiber.StatusCreated, "")
+	wantStatus(t, "accept", e.send("leader", fiber.MethodPost, e.assignmentOf(task, "member")+"/review", `{"version":1,"decision":"accept"}`), fiber.StatusOK, "")
+	_, modules = read("courses once accepted", "member")
+	if mine := wantContractFields(t, "accepted.mine", modules[1]["mine"], contractModuleDone); mine["source"] != "task" {
+		t.Errorf("completed by its task %v", mine)
+	}
+	wantContractProblem(t, "a task's taken back", e.call("member", fiber.MethodDelete, byTask, ""), fiber.StatusConflict, workspace.CodeModuleByTask, nil)
+}
+
 // A refused route stops there: without a token every route is 401, and a
 // path id that is no UUID is 404 before the body is read (an unknown field
 // would be 400) or the service is asked.
@@ -544,6 +609,8 @@ func TestSkyAppContractOff(t *testing.T) {
 		{fiber.MethodGet, task, ""},
 		{fiber.MethodPost, task + "/submission", `{}`},
 		{fiber.MethodPut, e.ws(airlab) + "/polls/" + uuid.NewString() + "/vote", `{}`},
+		{fiber.MethodGet, e.ws(airlab) + "/courses", ""},
+		{fiber.MethodPut, e.ws(airlab) + "/modules/" + uuid.NewString() + "/progress", ""},
 	} {
 		if got := e.call("member", r.method, r.path, r.body); got.status != fiber.StatusNotFound {
 			t.Errorf("off %s %s: %d %s", r.method, r.path, got.status, got.body)

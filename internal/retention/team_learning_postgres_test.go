@@ -10,7 +10,8 @@ import (
 )
 
 // A resource's file goes a year after its Season ended (without a Season, a
-// year after it was added), the resource and every link and note staying; a
+// year after it was added; a Season with no end keeps it while it runs, and
+// ends once archived), the resource and every link and note staying; a
 // completed module loses the person once two Seasons that began after it
 // have ended, the row staying as a count.
 func TestTeamLearningRules(t *testing.T) {
@@ -28,6 +29,8 @@ func TestTeamLearningRules(t *testing.T) {
 	season(at(690), at(400))
 	season(at(20), nil)
 	last := season(at(390), at(30))
+	running, shelved := season(at(1200), nil), season(at(1200), nil)
+	exec(t, pool, `UPDATE seasons SET archived_at = $2 WHERE id = $1`, shelved, at(380))
 
 	resource := func(season any, added time.Time, kind string) (uuid.UUID, uuid.UUID) {
 		t.Helper()
@@ -48,6 +51,8 @@ func TestTeamLearningRules(t *testing.T) {
 	oldFile, oldMedia := resource(old, at(800), "file")
 	loose, looseMedia := resource(nil, at(366), "file")
 	lastFile, lastMedia := resource(last, at(389), "file")
+	runningFile, runningMedia := resource(running, at(1100), "file")
+	shelvedFile, shelvedMedia := resource(shelved, at(1100), "file")
 	resource(old, at(800), "link")
 	resource(nil, at(364), "file")
 
@@ -67,7 +72,7 @@ func TestTeamLearningRules(t *testing.T) {
 	for _, c := range []struct {
 		rule string
 		n    int64
-	}{{"team_resource_files", 2}, {"team_module_progress_people", 1}} {
+	}{{"team_resource_files", 3}, {"team_module_progress_people", 1}} {
 		for i, want := range []struct {
 			mode             retention.Mode
 			matched, changed int64
@@ -81,12 +86,12 @@ func TestTeamLearningRules(t *testing.T) {
 			}
 		}
 	}
-	for id, want := range map[uuid.UUID]bool{oldFile: true, loose: true, lastFile: false} {
+	for id, want := range map[uuid.UUID]bool{oldFile: true, loose: true, lastFile: false, runningFile: false, shelvedFile: true} {
 		if got := scalar[bool](t, pool, `SELECT media_id IS NULL AND file_removed_at IS NOT NULL FROM team_resources WHERE id = $1`, id); got != want {
 			t.Errorf("resource %s: file removed %v, want %v", id, got, want)
 		}
 	}
-	for id, want := range map[uuid.UUID]string{oldMedia: "detached", looseMedia: "detached", lastMedia: "attached"} {
+	for id, want := range map[uuid.UUID]string{oldMedia: "detached", looseMedia: "detached", lastMedia: "attached", runningMedia: "attached", shelvedMedia: "detached"} {
 		if got := scalar[string](t, pool, `SELECT status FROM media WHERE id = $1`, id); got != want {
 			t.Errorf("media %s: %s, want %s", id, got, want)
 		}
@@ -96,7 +101,7 @@ func TestTeamLearningRules(t *testing.T) {
 			t.Errorf("progress %s names the person %v, want %v", id, got, want)
 		}
 	}
-	if got := scalar[int](t, pool, `SELECT count(*) FROM team_resources`); got != 5 {
-		t.Errorf("%d resources, want 5", got)
+	if got := scalar[int](t, pool, `SELECT count(*) FROM team_resources`); got != 7 {
+		t.Errorf("%d resources, want 7", got)
 	}
 }
