@@ -113,6 +113,10 @@ assigned to a person, their submission returned, or accepted. They are
 optional types: every recipient carries `allowed_channels`. See
 [team-workspace.md](team-workspace.md#task-notifications).
 
+`core.guest-items-linked` goes to the inbox alone, off until
+`RECORD_NOTIFICATION=on`: guest Tickets and certificates linked to a person's
+account. See [record-notices.md](record-notices.md).
+
 `event.reminder` too, off until `EVENT_REMINDER_NOTIFICATION=on`: at 18:00
 Istanbul time the day before a published Event starts, everyone holding an
 active Ticket of it is reminded once, one mail per address, at most

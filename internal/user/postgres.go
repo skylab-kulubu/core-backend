@@ -739,6 +739,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		// Privilege notices not sent yet: none goes to the person, and none
 		// names them as the one changed or the one who made the change.
 		`DELETE FROM privilege_notice_mails WHERE recipient_id = $1`,
+		`DELETE FROM mail_outbox WHERE kind = 'guest_items_linked' AND ref_id = $1`,
 		`UPDATE privilege_notice_mails SET subject_id = NULL WHERE subject_id = $1`,
 		`UPDATE privilege_notice_mails SET actor_id = NULL WHERE actor_id = $1`,
 		// Management membership terms (docs/management-membership-terms.md):

@@ -2941,6 +2941,18 @@ $guard$)
 		WHERE conrelid=to_regclass('public.mail_outbox')
 		  AND conname='mail_outbox_kind_check' AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'`,
+	// The mail_outbox kinds of a person's own records (docs/record-notices.md).
+	20261222140000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''competition_entry_removed''%'`,
+	// The kind check 20261222140000 widened NOT VALID, validated.
+	20261222141000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''competition_entry_removed''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

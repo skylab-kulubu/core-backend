@@ -15,6 +15,7 @@ Commands to SkyNotify stay HTTP with an `Idempotency-Key` (commands go over HTTP
 | `task_assigned` | an assignment of a team workspace's task is opened while task notices are on ([team-workspace.md](team-workspace.md#task-notifications)) | the `team_task_assignments` row, due two minutes later | the publish's, the job's or the read's transaction | `workspace.TaskNotices.Assigned` |
 | `task_reviewed` | a submission is returned or accepted while they are on; a new review replaces the waiting row | the same, due two minutes later | the review's transaction | `workspace.TaskNotices.Reviewed` |
 | `security_notice` | a person's password, passkey, authenticator app or e-mail address changed while account security notices are on ([account-security-notices.md](account-security-notices.md)) | the `account_security_notices` row | the event's, the comparison's or the administrator write's transaction | `securitynotice.Notices.DeliverMail`, whenever core has Keycloak and SkyNotify |
+| `guest_items_linked` | the user sync's pass links a guest Ticket or certificate while record notices are on ([record-notices.md](record-notices.md)); a waiting row takes further links in | the account, due two minutes later | the link's transaction | `recordnotice.Notices` |
 
 A row holds ids only: no address, name or variable. The deliverer reads them when it sends, so a row of a person erased since (their consent rows are deleted, their account gone) has nothing left to send and is settled `skipped`. One row of a kind and ref waits at a time (`mail_outbox_waiting_key`); a finalization's mail is written once ever (`mail_outbox_auto_finalized_key`).
 
@@ -62,6 +63,16 @@ and one whose notice is gone (its person erased) as `skipped`, also when securit
 notices are off. It then deletes every notice whose row settled, with the old
 address it may hold. The down migration refuses pending rows of this kind and
 removes the settled ones before restoring the previous kinds.
+
+## Record notices
+
+Migration `20261222140000` adds the kinds of a person's own records at once:
+`guest_items_linked`, `app_role_changed`, `certificate_revoked`,
+`competition_entry_added` and `competition_entry_removed`. With
+`RECORD_NOTIFICATION` off nothing is queued and what still waits is settled
+`skipped`. `guest_items_linked` is the only kind whose ref is a person:
+anonymizing the account deletes its rows. The down migration refuses pending
+rows of these kinds and removes the settled ones.
 
 ## Worker
 

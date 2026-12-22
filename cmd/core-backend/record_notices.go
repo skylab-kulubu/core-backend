@@ -1,0 +1,50 @@
+package main
+
+import (
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/guestlink"
+	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
+	"github.com/skylab-kulubu/core-backend/internal/recordnotice"
+)
+
+// recordNotificationOn reads RECORD_NOTIFICATION (docs/record-notices.md):
+// on, a person is told what others did to their own records; unset or off,
+// they are not. It needs SkyNotify's types seeded first.
+func recordNotificationOn(getenv func(string) string) (bool, error) {
+	return onOff(getenv, "RECORD_NOTIFICATION")
+}
+
+// recordStores are the stores whose writes queue the notices.
+type recordStores struct {
+	links *guestlink.Postgres
+}
+
+func (s recordStores) notify(on bool) {
+	s.links.NotifyLinks(on)
+}
+
+// prepareRecordNotices registers the senders of the record notices and lets
+// the writes queue them. Off, nothing is queued and what still waits is
+// settled unsent.
+func prepareRecordNotices(on bool, pool *pgxpool.Pool, stores recordStores, sky *mail.SkyNotify, deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) {
+	var sender recordnotice.Mailer
+	if sky != nil {
+		sender = sky
+	}
+	notices, err := recordnotice.New(pool, sender)
+	if on && err != nil {
+		logf("record notices: OFF, %v", err)
+	}
+	on = on && err == nil
+	for kind, deliverer := range notices.Deliverers() {
+		if !on {
+			deliverer = noNotices{}
+		}
+		deliverers[kind] = deliverer
+	}
+	stores.notify(on)
+	if on {
+		logf("record notices: on (RECORD_NOTIFICATION)")
+	}
+}
