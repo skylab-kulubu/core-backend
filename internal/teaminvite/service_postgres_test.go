@@ -110,6 +110,7 @@ func newFixture(t *testing.T) *fixture {
 		if _, _, err := user.NewService(users).Ensure(ctx, id, user.Profile{Email: name + "@club.test", FirstName: name, LastName: "Kişi"}); err != nil {
 			t.Fatal(err)
 		}
+		f.dir.PutUser(identity.Person{ID: id, FirstName: name})
 		f.accounts.PutAccount(identity.AccountUser{ID: id, Email: name + "@club.test", EmailVerified: true, Enabled: true})
 	}
 	settings, err := teaminvite.SettingsFromEnv(func(name string) string {
