@@ -3175,6 +3175,76 @@
                 ],
                 "type": "object"
             },
+            "TeamInvitation": {
+                "properties": {
+                    "canResend": {
+                        "description": "CanResend: the mail may be sent again now.",
+                        "type": "boolean"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "description": "Email is masked (a***@example.com), and gone once the invitation is\nfinished.",
+                        "example": "a***@example.com",
+                        "type": "string"
+                    },
+                    "expiresAt": {
+                        "type": "string"
+                    },
+                    "finishedAt": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "inviterName": {
+                        "description": "InviterName is empty for an account that is no longer active.",
+                        "example": "Ada Yılmaz",
+                        "type": "string"
+                    },
+                    "mail": {
+                        "$ref": "#/components/schemas/teaminvite.MailState",
+                        "example": "sent"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/teaminvite.Status",
+                        "example": "pending"
+                    }
+                },
+                "type": "object"
+            },
+            "TeamInvitationReceipt": {
+                "properties": {
+                    "expiresAt": {
+                        "description": "ExpiresAt is the end of the last day, 23:59:59 in Istanbul.",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/teaminvite.Status",
+                        "enum": [
+                            "pending"
+                        ],
+                        "example": "pending"
+                    }
+                },
+                "type": "object"
+            },
+            "TeamInvitationRequest": {
+                "properties": {
+                    "email": {
+                        "example": "ada@example.com",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "email"
+                ],
+                "type": "object"
+            },
             "TeamLeaderAdd": {
                 "properties": {
                     "kind": {
@@ -11878,6 +11948,38 @@
                     }
                 },
                 "type": "object"
+            },
+            "teaminvite.MailState": {
+                "enum": [
+                    "queued",
+                    "sent",
+                    "not_sent"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "MailQueued",
+                    "MailSent",
+                    "MailNotSent"
+                ]
+            },
+            "teaminvite.Status": {
+                "enum": [
+                    "pending",
+                    "accepted",
+                    "declined",
+                    "expired",
+                    "revoked",
+                    "void"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "StatusPending",
+                    "StatusAccepted",
+                    "StatusDeclined",
+                    "StatusExpired",
+                    "StatusRevoked",
+                    "StatusVoid"
+                ]
             },
             "ticket.CancelledBy": {
                 "enum": [
@@ -33082,6 +33184,235 @@
                 ]
             }
         },
+        "/groups/{groupId}/invitations": {
+            "get": {
+                "description": "Bekleyen davetler ve son 90 günde bitenler, yeniden eskiye. Adres maskelidir (a***@example.com) ve davet bitince hiç gelmez. Yetki davet etmeyle aynıdır.",
+                "operationId": "listTeamInvitations",
+                "parameters": [
+                    {
+                        "description": "Ekibin grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/TeamInvitation"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup bir ekip değil (invitation_target)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubun üyeliğini değiştirme yetkisi yok ya da korumalı grup"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok ya da TEAM_INVITATIONS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup ağacı uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup koruması doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekibin davetlerini listele",
+                "tags": [
+                    "Gruplar"
+                ]
+            },
+            "post": {
+                "description": "Adres için bekleyen bir davet açar ve davet postasını sıraya koyar; hesap açılmaz. Yanıt, adresin bir hesabı olsa da olmasa da aynıdır. Aynı ekip ve adres için bekleyen davet varsa o döner, yeni posta gitmez. Davet, expiresAt gününün sonuna kadar (İstanbul) geçerlidir. Hedef yalnız bir ekip ya da alt ekibin kendisidir. Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) davet edemez.\nSınırlar: kişi başına 24 saatte 20 davet, ekip başına 50 bekleyen davet, adres başına bütün kulüpte 30 günde 3 davet. 429 hangi sınırın dolduğunu söylemez.",
+                "operationId": "createTeamInvitation",
+                "parameters": [
+                    {
+                        "description": "Ekibin grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TeamInvitationRequest",
+                                "description": "Davet edilecek adres"
+                            }
+                        }
+                    },
+                    "description": "Davet edilecek adres",
+                    "required": true
+                },
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TeamInvitationReceipt"
+                                }
+                            }
+                        },
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde ya da adres geçersiz (invalid_body, invitation_email) ya da grup bir ekip değil (invitation_target)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubun üyeliğini değiştirme yetkisi yok ya da korumalı grup"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup yok ya da TEAM_INVITATIONS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekipte 50 bekleyen davet var (invitation_team_full) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Davet sınırı doldu (invitation_rate)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup koruması doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekibe e-postayla davet et",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
         "/groups/{groupId}/leaders": {
             "get": {
                 "description": "Ekibin Liderleri ve koordinatörleri: önce LIDERLER, sonra KOORDINATORLER, her biri kullanıcı adına göre; kind kişinin Lider grubunu, groupId o grubu verir. Yalnız ekip (öteki gruplar 400). Yetki: groups:manage ya da Privileged okuyucu (global:read) kişinin bütün kaydını görür; Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibi yöneten Lider de okur ve kişinin yalnız kimliğini, adını, e-postasını ve fotoğrafını görür. Yanıt önbelleğe alınmaz.",
@@ -34325,6 +34656,227 @@
                 "summary": "Canlılık",
                 "tags": [
                     "Durum"
+                ]
+            }
+        },
+        "/invitations/{id}": {
+            "delete": {
+                "description": "Bekleyen daveti bitirir ve adresi siler. Zaten geri çekilmiş davette bir şey değişmez. Yetki: davet eden ya da ekibin üyeliğini değiştirebilen.",
+                "operationId": "revokeTeamInvitation",
+                "parameters": [
+                    {
+                        "description": "Davet kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Geri çekildi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id, param) ya da grup artık bir ekip değil (invitation_target)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Daveti geri çekme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Davet yok ya da TEAM_INVITATIONS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Davet başka türlü bitmiş (invitation_closed) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup koruması doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Daveti geri çek",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/invitations/{id}/resend": {
+            "post": {
+                "description": "Bekleyen davetin postasını yeniden sıraya koyar: 24 saatte en çok bir kez, toplam en çok iki kez; önceki posta hâlâ sıradaysa da 429. Davetin süresi yenilenmez. Yeni posta yeni bir ret bağlantısı taşır, eski postadaki çalışmaz olur. Yetki: ekibin üyeliğini şu an değiştirebilen.",
+                "operationId": "resendTeamInvitation",
+                "parameters": [
+                    {
+                        "description": "Davet kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TeamInvitationReceipt"
+                                }
+                            }
+                        },
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id, param) ya da grup artık bir ekip değil (invitation_target)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grubun üyeliğini değiştirme yetkisi yok ya da korumalı grup"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Davet ya da grup yok, ya da TEAM_INVITATIONS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Davet bitmiş (invitation_closed) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yeniden gönderme sınırı doldu (invitation_rate)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup koruması doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Davet postasını yeniden gönder",
+                "tags": [
+                    "Gruplar"
                 ]
             }
         },

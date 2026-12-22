@@ -75,10 +75,10 @@ func NewService(config Config) (*Service, error) {
 	}
 	if config.Settings.Enabled {
 		switch {
-		case config.Memberships == nil || config.Groups == nil || config.People == nil || config.Accounts == nil:
-			return nil, errors.New("teaminvite: no memberships, groups, people or accounts")
 		case config.Mail == nil || !config.Mail.TeamInvitationConfigured():
 			return nil, fmt.Errorf("%s=on needs SkyNotify and SKYNOTIFY_TEAM_INVITATION_TEMPLATE_KEY: an invitation is its mail", ModeEnv)
+		case config.Memberships == nil || config.Groups == nil || config.People == nil || config.Accounts == nil:
+			return nil, errors.New("teaminvite: no memberships, groups, people or accounts")
 		}
 	}
 	s := &Service{config: config, now: config.Now, logf: config.Logf, counts: newCounts()}
