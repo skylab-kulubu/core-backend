@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -30,7 +31,10 @@ func auditedApp(t *testing.T, ident authn.Identity, dir *identity.Memory, audit 
 
 // auditedAppWith is auditedApp with the service's options: main's Team code
 // ledger, for one.
-func auditedAppWith(t *testing.T, ident authn.Identity, dir *identity.Memory, audit teamaudit.Writer, options identity.Options) *fiber.App {
+func auditedAppWith(t *testing.T, ident authn.Identity, dir interface {
+	identity.Directory
+	identity.KeycloakAdminGroups
+}, audit teamaudit.Writer, options identity.Options) *fiber.App {
 	t.Helper()
 	options.TeamAudit, options.AdminGroups = audit, dir
 	svc := identity.NewServiceWithOptions(identity.AuditedDirectory(dir, audit, t.Logf), user.NewMemoryStore(),
@@ -88,6 +92,7 @@ func auditTree() auditFixture {
 	_ = f.dir.AddMember(ctx, f.agc.ID, f.sub)
 	_ = f.dir.SetGroupClientRoles(ctx, f.weblab.ID, []identity.ClientRole{{ClientID: "core", Role: "events:manage"}})
 	_ = f.dir.SetGroupClientRoles(ctx, f.leaders.ID, []identity.ClientRole{{ClientID: "core", Role: "events:manage"}})
+	_ = f.dir.AddUserExtraRole(ctx, f.service, identity.ClientRole{ClientID: "core", Role: "events:manage"})
 	f.dir.Ops = nil
 	return f
 }
@@ -180,10 +185,10 @@ func auditWrites(f auditFixture) []auditWrite {
 					t.Fatalf("give row %+v before %+v after %+v", row, row.Before, row.After)
 				}
 			}},
-		{"take a direct role", fiber.MethodDelete, "/v1/users/" + f.service.String() + "/client-roles?clientId=core&role=media:attach", "", fiber.StatusNoContent,
+		{"take a direct role", fiber.MethodDelete, "/v1/users/" + f.service.String() + "/client-roles?clientId=core&role=events:manage", "", fiber.StatusNoContent,
 			func(t *testing.T, f auditFixture, row teamaudit.Row) {
 				if row.Action != teamaudit.ActionUserRoles || row.TargetUserID != f.service || row.GroupID != "" || row.GroupPath != "" ||
-					row.After != nil || row.Before == nil || !slices.Equal(row.Before.Roles, []string{"core:media:attach"}) {
+					row.After != nil || row.Before == nil || !slices.Equal(row.Before.Roles, []string{"core:events:manage"}) {
 					t.Fatalf("take row %+v before %+v after %+v", row, row.Before, row.After)
 				}
 			}},
@@ -315,5 +320,62 @@ func TestRefusedDirectRolesAreDeniedRows(t *testing.T) {
 	resp, _ := auditRequest(t, app, fiber.MethodPost, "/v1/users/"+uuid.NewString()+"/client-roles", `{"clientId":"core","role":"media:attach"}`)
 	if resp.StatusCode != fiber.StatusNotFound || len(audit.Rows()) != 2 || len(writeOps(f.dir)) != 0 {
 		t.Fatalf("unknown person: status %d rows %d ops %v", resp.StatusCode, len(audit.Rows()), writeOps(f.dir))
+	}
+}
+
+// directRoleFaults answers UserExtraRoles and RoleProtection with its
+// errors, when set.
+type directRoleFaults struct {
+	*identity.Memory
+	read, role error
+}
+
+func (d directRoleFaults) UserExtraRoles(ctx context.Context, id uuid.UUID) ([]identity.ClientRole, error) {
+	if d.read != nil {
+		return nil, d.read
+	}
+	return d.Memory.UserExtraRoles(ctx, id)
+}
+
+func (d directRoleFaults) RoleProtection(ctx context.Context, role identity.ClientRole) (identity.Protection, error) {
+	if d.role != nil {
+		return identity.Protection{}, d.role
+	}
+	return d.Memory.RoleProtection(ctx, role)
+}
+
+// Giving a role the account holds directly and taking one it does not hold
+// change nothing: 204 with no row and no write. Where that cannot be told,
+// the write goes on with its row.
+func TestUnchangedDirectRolesLeaveNoRow(t *testing.T) {
+	t.Parallel()
+	const give, take = "AddUserExtraRole", "RemoveUserExtraRole"
+	for _, tc := range []struct {
+		name       string
+		read, role error
+		ops        []string
+	}{
+		{"no change", nil, nil, nil},
+		{"the direct roles cannot be read", errors.New("keycloak is down"), nil, []string{give, take}},
+		{"the role is not known", nil, identity.ErrInvalid, []string{take}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := auditTree()
+			audit := teamaudit.NewMemory()
+			app := auditedAppWith(t, ykIdent(), directRoleFaults{f.dir, tc.read, tc.role}, audit, identity.Options{})
+			roles := "/v1/users/" + f.service.String() + "/client-roles"
+			for _, call := range [][3]string{
+				{fiber.MethodPost, roles, `{"clientId":"core","role":"events:manage"}`},
+				{fiber.MethodDelete, roles + "?clientId=core&role=media:attach", ""},
+			} {
+				if resp, body := auditRequest(t, app, call[0], call[1], call[2]); resp.StatusCode != fiber.StatusNoContent {
+					t.Fatalf("%s: status %d %s", call[0], resp.StatusCode, body)
+				}
+			}
+			if ops := writeOps(f.dir); !slices.Equal(ops, tc.ops) || len(audit.Rows()) != len(tc.ops) {
+				t.Fatalf("ops %v rows %+v, want %v", ops, audit.Rows(), tc.ops)
+			}
+		})
 	}
 }

@@ -629,13 +629,10 @@ func (s *service) denyApp(ctx context.Context, r teamaudit.Record, basis teamaud
 
 // holds reports whether the change's target holds its role directly.
 func (s *service) holds(ctx context.Context, c appChange) (bool, error) {
-	var roles []ClientRole
-	var err error
 	if c.record.TargetUserID != uuid.Nil {
-		roles, err = s.dir.UserExtraRoles(ctx, c.record.TargetUserID)
-	} else {
-		roles, err = s.dir.GroupClientRoles(ctx, c.group.ID)
+		return s.holdsDirectly(ctx, c.record.TargetUserID, c.role)
 	}
+	roles, err := s.dir.GroupClientRoles(ctx, c.group.ID)
 	if err != nil {
 		return false, err
 	}

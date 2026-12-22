@@ -1292,6 +1292,9 @@ func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uu
 		}
 		return err
 	}
+	if held, err := s.holdsDirectly(ctx, id, role); err == nil && held {
+		return nil
+	}
 	return s.writeUserRoles(ctx, r, func() error { return s.dir.AddUserExtraRole(ctx, id, role) })
 }
 
@@ -1304,8 +1307,22 @@ func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id
 	if role.ClientID == "" || role.Role == "" {
 		return ErrInvalid
 	}
+	if held, err := s.holdsDirectly(ctx, id, role); err == nil && !held {
+		// A role or client Keycloak does not know keeps its refusal below.
+		if _, err := s.dir.RoleProtection(ctx, role); err == nil {
+			return nil
+		}
+	}
 	r := teamaudit.Record{Action: teamaudit.ActionUserRoles, TargetUserID: id, Before: &teamaudit.State{Roles: roleNames([]ClientRole{role})}}
 	return s.writeUserRoles(ctx, r, func() error { return s.dir.RemoveUserExtraRole(ctx, id, role) })
+}
+
+// holdsDirectly reports whether the person holds role directly. The two
+// writes above skip a change that is already so, with no row; when it
+// cannot be read they write as if it were not.
+func (s *service) holdsDirectly(ctx context.Context, id uuid.UUID, role ClientRole) (bool, error) {
+	roles, err := s.dir.UserExtraRoles(ctx, id)
+	return slices.Contains(roles, role), err
 }
 
 // writeUserRoles makes the direct role change with its row in the Team

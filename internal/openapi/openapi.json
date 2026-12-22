@@ -50372,7 +50372,7 @@
         },
         "/users/{id}/client-roles": {
             "delete": {
-                "description": "Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Ekip denetim kaydına yazılır (user.roles); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.",
+                "description": "Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Ekip denetim kaydına yazılır (user.roles); taşınmayan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.",
                 "operationId": "removeUserClientRole",
                 "parameters": [
                     {
@@ -50480,7 +50480,7 @@
                 ]
             },
             "post": {
-                "description": "Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Her değişiklik ve kuralın reddettiği her istek Ekip denetim kaydına yazılır (user.roles); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.",
+                "description": "Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Her değişiklik ve kuralın reddettiği her istek Ekip denetim kaydına yazılır (user.roles); zaten taşınan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.",
                 "operationId": "addUserClientRole",
                 "parameters": [
                     {

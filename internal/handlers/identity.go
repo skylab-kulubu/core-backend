@@ -1259,7 +1259,7 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 // AddUserExtraRole answers POST /v1/users/{id}/client-roles {clientId, role}.
 //
 //	@Summary		Kişiye client rolü ver
-//	@Description	Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Her değişiklik ve kuralın reddettiği her istek Ekip denetim kaydına yazılır (user.roles); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.
+//	@Description	Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Her değişiklik ve kuralın reddettiği her istek Ekip denetim kaydına yazılır (user.roles); zaten taşınan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.
 //	@ID				addUserClientRole
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1297,7 +1297,7 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 // RemoveUserExtraRole answers DELETE /v1/users/{id}/client-roles?clientId=&role=.
 //
 //	@Summary		Kişiden client rolünü al
-//	@Description	Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Ekip denetim kaydına yazılır (user.roles); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.
+//	@Description	Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Ekip denetim kaydına yazılır (user.roles); taşınmayan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.
 //	@ID				removeUserClientRole
 //	@Tags			Kişiler
 //	@Security		keycloak

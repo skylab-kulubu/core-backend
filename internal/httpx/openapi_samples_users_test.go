@@ -147,6 +147,9 @@ func TestOpenAPISampleUsersManagement(t *testing.T) {
 		fiber.StatusForbidden, fiber.MethodPost, "/users/{id}/client-roles")
 	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodDelete, person+"/client-roles?clientId=forms&role=skyforms:access", ""),
 		fiber.StatusNoContent, fiber.MethodDelete, "/users/{id}/client-roles")
+	if err := dir.AddUserExtraRole(t.Context(), got.ID, identity.ClientRole{ClientID: "forms", Role: "skyforms:access"}); err != nil {
+		t.Fatal(err)
+	}
 	audit.SetUnavailable(true)
 	wantDocumented(t, usersSampleCall(t, app, yk, fiber.MethodDelete, person+"/client-roles?clientId=forms&role=skyforms:access", ""),
 		fiber.StatusServiceUnavailable, fiber.MethodDelete, "/users/{id}/client-roles")
