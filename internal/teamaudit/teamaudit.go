@@ -98,6 +98,11 @@ const (
 	// report, the format and the row count), never a row's content. It is
 	// written whole (ok or failed) when the file is made.
 	ActionTicketExport Action = "ticket.export"
+	// ActionWorkspaceExport is a download of a Team's attendance matrix or
+	// task table (docs/team-workspace.md "Report"): the Group is the
+	// report's scope, the Team or a Sub-team, and State.Export says what
+	// was downloaded, never a row's content.
+	ActionWorkspaceExport Action = "workspace.export"
 	// ActionRaffleDraw and ActionRaffleForfeit are an Event's raffle drawn,
 	// and a winner who did not come replaced by the next alternate
 	// (docs/raffle.md), recorded as ActionTicketImport: the Event's team,
@@ -168,7 +173,7 @@ var Actions = []Action{
 	ActionGroupRoles, ActionGroupAttributes, ActionAppAssign, ActionAppUnassign,
 	ActionTermExtend, ActionTermHandover, ActionTermExpired,
 	ActionTicketResend, ActionTicketLinkRenew, ActionTicketCancel, ActionTicketRestore, ActionTicketPromote,
-	ActionTicketImport, ActionTicketImportPreview, ActionTicketWalkIn, ActionTicketExport,
+	ActionTicketImport, ActionTicketImportPreview, ActionTicketWalkIn, ActionTicketExport, ActionWorkspaceExport,
 	ActionRaffleDraw, ActionRaffleForfeit,
 	ActionEventMessageSend, ActionEventMessageCancel,
 	ActionCoOrganizerAdd, ActionCoOrganizerRemove, ActionCoOrganizerChange,
@@ -484,8 +489,8 @@ type ImportCounts struct {
 	Skipped int    `json:"skipped,omitempty"`
 }
 
-// ExportInfo is what an attendee export downloaded
-// (docs/attendee-export.md): the report, the file format, whether it was
+// ExportInfo is what an attendee export (docs/attendee-export.md) or a
+// workspace export downloaded: the report, the file format, whether it was
 // the rows the panel showed (Selected) and how many rows the file has.
 // Never a row's content.
 type ExportInfo struct {

@@ -13,6 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/season"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 )
 
 // Seasons reads the Seasons (season.Store): a meeting's Season is the one
@@ -50,6 +51,9 @@ type Options struct {
 	// Files are the tasks' submission files; nil refuses every file
 	// (file_invalid) and every read link.
 	Files *SubmissionFiles
+	// Audit records each report download (ActionWorkspaceExport) in the
+	// Team audit record; nil records none.
+	Audit teamaudit.Writer
 	Now   func() time.Time
 	Logf  func(string, ...any)
 }
@@ -62,6 +66,7 @@ type Service struct {
 	az      authz.Authorizer
 	seasons Seasons
 	files   *SubmissionFiles
+	audit   teamaudit.Writer
 	now     func() time.Time
 	logf    func(string, ...any)
 }
@@ -78,7 +83,7 @@ func NewService(o Options) (*Service, error) {
 	if o.Logf == nil {
 		o.Logf = func(string, ...any) {}
 	}
-	return &Service{config: o.Config, store: o.Store, dir: o.Dir, az: o.Authz, seasons: o.Seasons, files: o.Files, now: o.Now, logf: o.Logf}, nil
+	return &Service{config: o.Config, store: o.Store, dir: o.Dir, az: o.Authz, seasons: o.Seasons, files: o.Files, audit: o.Audit, now: o.Now, logf: o.Logf}, nil
 }
 
 // Config is the switch the service runs with.

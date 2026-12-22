@@ -14,6 +14,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
 
@@ -73,6 +74,8 @@ func workspaceError(c fiber.Ctx, err error) error {
 		return problem(c, fiber.StatusForbidden, "Forbidden")
 	case errors.Is(err, workspace.ErrInvalid):
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	case errors.Is(err, teamaudit.ErrUnavailable):
+		return problemDetailCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "the audit record cannot be written now", auditUnavailableCode)
 	case errors.Is(err, workspace.ErrUnavailable):
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		c.Set(fiber.HeaderRetryAfter, "30")

@@ -65,6 +65,8 @@ type workspaceEnv struct {
 	// Media on: a task's submission files.
 	mediaStore *media.PostgresStore
 	media      media.Service
+	// audit is the Team audit record.
+	audit *teamaudit.Memory
 }
 
 func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
@@ -78,7 +80,7 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 		VALUES ('00000000-0000-0000-0000-00000000005e', '2026-2027', '2026-09-01', '2027-06-30', true)`); err != nil {
 		t.Fatal(err)
 	}
-	e := &workspaceEnv{t: t, keys: testauth.New(t), dir: identity.NewMemory(), ids: map[string]string{}, people: map[string]uuid.UUID{}, now: workspaceNow, pool: pool}
+	e := &workspaceEnv{t: t, keys: testauth.New(t), dir: identity.NewMemory(), ids: map[string]string{}, people: map[string]uuid.UUID{}, now: workspaceNow, pool: pool, audit: teamaudit.NewMemory()}
 	for _, g := range workspaceGroups {
 		g.ID = uuid.NewString()
 		e.ids[g.Path] = g.ID
@@ -143,7 +145,7 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 		pilot = "airlab"
 	}
 	e.svc = e.service(mode, pilot)
-	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: teamaudit.NewMemory(), Delegation: delegation,
+	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: e.audit, Delegation: delegation,
 		TeamWorkspace: e.svc.Config().Opens}
 	deps := memoryDepsDecidedBy(e.dir, options, az)
 	deps.Users = user.NewService(users)
@@ -178,6 +180,7 @@ func (e *workspaceEnv) service(mode, pilot string) *workspace.Service {
 		Config: config, Store: e.store, Dir: e.delegation, Authz: e.az,
 		Seasons: season.NewPostgresStore(e.pool), Now: func() time.Time { return e.now },
 		Files: &workspace.SubmissionFiles{Store: e.mediaStore, Linker: media.NewLinker(e.mediaStore), Links: e.media},
+		Audit: e.audit,
 	})
 	if err != nil {
 		e.t.Fatal(err)

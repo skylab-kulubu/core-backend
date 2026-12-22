@@ -2,8 +2,8 @@
 
 A Team's own working place in the panel ("Ekibim", "İşlerim"; e-skylab
 [ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)): its meeting series and meetings with their attendance and
-minutes, its tasks with their submissions and reviews, its polls, and (next)
-reports. **A team meeting is no Event**: nothing here
+minutes, its tasks with their submissions and reviews, its polls and its
+report. **A team meeting is no Event**: nothing here
 refers to the Event, Session, Ticket, Check-in, door or certificate tables,
 and no Event reader sees a team meeting. Its attendance is its own
 (`team_meeting_attendance`), not a Check-in. Code: `internal/workspace`, the
@@ -13,7 +13,7 @@ tests that fix it: [sky-app-team-workspace.md](sky-app-team-workspace.md).
 
 Contents: [switch](#switch-team_workspace) · [scopes](#a-workspace-and-its-scopes) ·
 [who](#who) · [Team settings](#team-settings) · [series](#meeting-series) ·
-[meetings](#meetings) · [attendance](#attendance) · [minutes](#minutes) · [tasks](#tasks) · [polls](#polls) · [routes](#routes) ·
+[meetings](#meetings) · [attendance](#attendance) · [minutes](#minutes) · [tasks](#tasks) · [polls](#polls) · [report](#report) · [routes](#routes) ·
 [capabilities](#capabilities) · [data](#data) ·
 [retention and erasure](#retention-and-erasure) · [industry practice](#industry-practice)
 
@@ -771,6 +771,79 @@ PUT /v1/workspaces/7d1c…/polls/{id}/vote
 | 409 | `option_has_task` | `taskId` | the option has a task that is not archived |
 | 409 | `task_due_passed` | | the task's due is not ahead |
 
+## Report
+
+`GET /v1/workspaces/{groupId}/report` counts a Team's meetings and tasks
+over a period, for the whole Team or for one Sub-team (`scope`). Nothing is
+stored: it is counted when it is read (`internal/workspace/report.go`).
+
+**Who.** The managers of the scope and the Privileged readers. A Sub-team's
+Leader reads their Sub-team's, with `scope`; the whole Team's is 403 to
+them, as it is to a member. A person reads their own card
+(`GET …/members/{userId}/progress`); the whole Team's managers and
+Privileged readers read everybody's; a Sub-team's Leader reads that of the
+people who are in their Sub-team now, with only the records that reach it.
+Any other card is 404, as is that of someone who was never in the Team or
+whose account is being erased or erased.
+
+**Period.** `season` (an id), `from` (inclusive) and `to` (exclusive), by a
+meeting's start and a task's due; `season` with `from` or `to` means both;
+none is the Season of now. `period.asOf` is now, or the period's end once it
+is over: the "last four weeks" are the 28 days before it.
+
+**What counts.** The closed meetings that are not archived, and the
+published tasks, archived ones too (an archived task was still done).
+A Sub-team's report counts its people of now at every meeting and task that
+reaches them, the whole Team's too; of the records that are for that
+Sub-team alone it also counts those who left it and the anonymous rows, so
+nobody of another Sub-team shows in it.
+
+| Field | Is |
+|---|---|
+| `members.total`, `members.active` | the scope's people now (its Leaders too), and those of them who, in the 28 days before now, came to a meeting of the Team (Present or Late) or submitted a task of it. A vote does not count, neither in a person's `active` nor in the total: the report would tell who voted |
+| `attendance` | the four statuses and `rate` = (Present + Late) / (Present + Late + Absent), `null` with nothing to divide by; `recent` the last four weeks, `previous` the four before, `change` the difference of their rates (`null` when either has none); `weeks` one entry per week from the first meeting's to the last's (`week` its Monday, Istanbul), `rate` `null` in a week without a meeting |
+| `tasks` | the assignments: `onTime` and `late` (submitted, by the last version), `missing` (none by the person's due), `pending` (none yet), `excused`, `outOfScope` (the person left the task's scope; counted nowhere else); `rate` = onTime / (onTime + late + missing); `open` the tasks still waiting (not archived, due ahead); `items` each task's |
+| `meetings` | each meeting's counts, by start: the columns of the member × meeting matrix |
+| `people` | its rows: each person's counts, `meetings` (their status by meeting id; none where they were not expected) and `tasks`. `former: true` (who has a record but is no longer in the scope) come last. An erased person has no row; their records count above |
+| `people[].attention` | why a member needs their Leader: `absent_in_a_row` (Absent at their last three meetings or more; any other status, Excused too, ends the run) and `missing_tasks` (two or more missing among the tasks due in the last four weeks), each with its `count`; `[]` for none and for a former member. The person's own card does not carry it |
+
+```
+GET /v1/workspaces/7d1c…/report?scope=1a2b…
+→ {"team": {"id": "7d1c…", "code": "AIRLAB", …}, "scope": {"id": "1a2b…", "code": "CV", …},
+   "period": {"seasonId": "…", "from": null, "to": null, "asOf": "2026-12-01T09:00:00Z"},
+   "members": {"total": 12, "active": 9, "activeSince": "2026-11-03T09:00:00Z"},
+   "attendance": {"present": 41, "late": 6, "excused": 3, "absent": 9, "rate": 0.839,
+                  "recent": {…}, "previous": {…}, "change": -0.05,
+                  "weeks": [{"week": "2026-11-23", "meetings": 1, "present": 9, "late": 1, "excused": 0, "absent": 2, "rate": 0.833}]},
+   "tasks": {"onTime": 20, "late": 3, "missing": 5, "pending": 8, "excused": 1, "outOfScope": 0, "rate": 0.714, "open": 2,
+             "items": [{"id": "…", "title": "Hafta 3 ödevi", "dueAt": "…", "scope": [], "archived": false, "onTime": 9, …}]},
+   "meetings": [{"id": "9f0e…", "title": "Haftalık toplantı", "startsAt": "…", "scope": [], "present": 9, …}],
+   "people": [{"userId": "…", "firstName": "Ayşe", "lastName": "Y", "former": false, "active": true,
+               "attendance": {"present": 5, …, "rate": 1, "recent": {…}, "previous": {…}, "change": 0},
+               "meetings": {"9f0e…": "present"}, "tasks": {"onTime": 2, …}, "attention": []}]}
+
+GET /v1/workspaces/7d1c…/members/{userId}/progress
+→ {"team": {…}, "period": {…}, "person": {"userId": "…", "firstName": "Ayşe", "lastName": "Y", "former": false, "active": true},
+   "attendance": {…, "recent": {…}, "previous": {…}, "change": 0},
+   "meetings": [{"id": "9f0e…", "title": "Haftalık toplantı", "startsAt": "…", "status": "present"}],
+   "tasks": {"onTime": 2, …},
+   "assignments": [{"taskId": "…", "title": "Hafta 3 ödevi", "maxScore": 10, "dueAt": "…", "state": "accepted", "late": false,
+                    "submittedAt": "…", "score": 9, "outOfScope": false}]}
+```
+
+**Files.** `GET …/exports/attendance.csv`, `attendance.xlsx`, `tasks.csv`
+and `tasks.xlsx`, for whoever reads the report, with the same query: the
+matrix (Ad, Soyad, Üyelik, a column per meeting with Var, Geç, Mazeretli or
+Yok, the totals and Devam oranı) and a row per person and task (Görev, Son
+tarih, Ad, Soyad, Üyelik, Durum, Teslim zamanı, Geç, Puan, En yüksek puan).
+They are written as the attendee export's files
+([attendee-export.md](attendee-export.md#answer)): in memory, `no-store`, a
+CSV cell a spreadsheet would read as a formula, a date or a number kept a
+text. No e-mail address and no erased person is in them. Each download is a
+`workspace.export` row of the Team audit record
+([team-audit.md](team-audit.md)); when it cannot be opened there is no file
+(`503 audit_unavailable`).
+
 ## Routes
 
 Every route needs a person's token; all answers are `no-store` JSON, errors
@@ -818,6 +891,9 @@ RFC 9457 problems (`code` where named). Keycloak that cannot be read is
 | `PUT /v1/workspaces/{groupId}/polls/{id}/vote` | the person, in its scope |
 | `POST /v1/workspaces/{groupId}/polls/{id}/options` | managers of its scope; with `membersMayAdd` the people in it |
 | `DELETE /v1/workspaces/{groupId}/polls/{id}/options/{optionId}`, `POST …/to-task` | managers of its scope |
+| `GET /v1/workspaces/{groupId}/report?season=&from=&to=&scope=` | managers of the scope, Privileged readers ([Report](#report)) |
+| `GET /v1/workspaces/{groupId}/members/{userId}/progress?season=&from=&to=` | the person, their Leaders, Privileged readers |
+| `GET /v1/workspaces/{groupId}/exports/{attendance\|tasks}.{csv\|xlsx}?season=&from=&to=&scope=` | as the report |
 
 `from` and `to` are RFC 3339 times (a meeting ending after `from`, starting
 before `to`); `status` a comma-separated list; `scope` a Group id (the
@@ -1083,3 +1159,12 @@ anonymous mode in which nobody reads who voted; and idea boards that take
 votes for and against (as Google Moderator did) and turn an idea into work.
 Deviations: votes are always secret, with no named mode; hidden results are
 hidden from the poll's owner too; a closed poll does not reopen; the weights are the Team's own habit, not a known scoring.
+
+The report matches Canvas' and Moodle's course analytics and Microsoft
+Teams' Insights: attendance and on-time submission per student and over
+time, a student's own page, a list of those who fall behind, a CSV and
+Excel download. Deviations: a fixed, stated rule for who needs attention
+(three absences in a row, two missing tasks in four weeks), no risk score
+and no prediction; no reading time, last visit or page views (nothing about
+a person that they did not do as part of the Team's work); each download is
+recorded.
