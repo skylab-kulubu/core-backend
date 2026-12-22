@@ -1127,7 +1127,8 @@ func main() {
 	// The privilege notice (docs/privilege-change-mail.md) rides the same
 	// worker: a role mapping changed tells ADMIN, a Privileged Group's
 	// membership changed tells ADMIN and that root's members.
-	// MEMBERSHIP_NOTIFICATION sends the membership mail to the inbox too.
+	// MEMBERSHIP_NOTIFICATION sends the membership mail, the privilege notice
+	// and the management term mails (below) to the inbox too.
 	membershipNotification, err := membershipNotificationOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1586,7 +1587,8 @@ func main() {
 	// the holder out (MANAGEMENT_TERMS_AUTO_REMOVE, off by default).
 	terms, err := startManagementTerms(workers, os.Getenv, managementTermsDeps{
 		pool: pool, dir: dir, seasons: seasons, users: users, sky: sky, audit: teamAudit, az: az,
-		rules: membershipterm.Rules{PrivilegedRoots: privilegedRoots, LeaderSubgroups: authzPolicy.LeaderSubgroups},
+		rules:  membershipterm.Rules{PrivilegedRoots: privilegedRoots, LeaderSubgroups: authzPolicy.LeaderSubgroups},
+		notify: membershipNotification,
 	}, worker, log.Printf)
 	if err != nil {
 		obslog.Fatal(err)

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
@@ -282,6 +283,8 @@ type mailSpy struct {
 	mu   sync.Mutex
 	on   bool
 	sent []sentMail
+	// notified is what went as a Notification instead of by address.
+	notified []sentMail
 }
 
 func (m *mailSpy) ManagementTermConfigured() bool { return m.on }
@@ -290,5 +293,12 @@ func (m *mailSpy) ManagementTerm(_ context.Context, recipient, _ string, vars ma
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sent = append(m.sent, sentMail{recipient: recipient, vars: vars})
+	return nil
+}
+
+func (m *mailSpy) ManagementTermNotification(_ context.Context, _ uuid.UUID, to mail.MembershipRecipient, vars map[string]string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.notified = append(m.notified, sentMail{recipient: to.Email, vars: vars})
 	return nil
 }
