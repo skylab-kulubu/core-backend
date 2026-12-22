@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -203,5 +204,33 @@ func TestCertificateNotifiableNeedsTheKey(t *testing.T) {
 	}
 	if !(&SkyNotify{BaseURL: "http://skynotify.invalid", CertificateTemplateKey: "core.certificate"}).CertificateNotifiable() {
 		t.Fatal("not notifiable with a key")
+	}
+}
+
+// SkyNotify refuses a Notification whose recipient's name is over 200
+// characters: a longer one is cut, by character and not by byte. By address
+// the name goes whole, as before.
+func TestCertificateNotificationCutsALongName(t *testing.T) {
+	t.Parallel()
+	srv, calls := certificateMailServer(t, http.StatusCreated)
+	m := &SkyNotify{BaseURL: srv.URL, CertificateTemplateKey: DefaultCertificateTemplateKey, Tokens: StaticToken(testAccessToken), HTTP: srv.Client()}
+	fits, long := strings.Repeat("ş", 200), strings.Repeat("ş", 201)
+	for _, name := range []string{fits, long} {
+		if err := m.CertificateNotification(t.Context(), "k", CertificateRecipient{Sub: uuid.New(), Email: testRecipient, FullName: name}, uuid.New(), nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.CertificateMail(t.Context(), "k", testRecipient, long, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := calls()
+	for i := range 2 {
+		people, _ := got[i].body["recipients"].([]any)
+		if person, _ := people[0].(map[string]any); person["name"] != fits {
+			t.Fatalf("name %d: %v", i, person["name"])
+		}
+	}
+	if got[2].body["recipient_full_name"] != long {
+		t.Fatalf("by address: %v", got[2].body["recipient_full_name"])
 	}
 }
