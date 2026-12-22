@@ -13,6 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -23,6 +24,7 @@ type Memberships interface {
 	PrincipalFor(ctx context.Context, userID uuid.UUID) (authz.Principal, error)
 	AddMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error
 	MembershipWriteDecision(ctx context.Context, p authz.Principal, groupRef string) (identity.MembershipDecision, error)
+	GroupProtected(ctx context.Context, groupID string) (bool, error)
 }
 
 // Groups reads a Group for its name and the Groups a person is directly in
@@ -146,7 +148,15 @@ type Item struct {
 	CanResend bool `json:"canResend"`
 } //	@name	TeamInvitation
 
-// team decides whether p may invite to groupRef and that it is a Team.
+// The actions that send a mail, as a refusal's log line names them.
+const (
+	actionCreate = "create"
+	actionResend = "resend"
+)
+
+// team decides whether p may invite to groupRef and that it is a Team. A
+// protected one takes no invitation, whoever sends it, but those it already
+// has are still listed and taken back.
 func (s *Service) team(ctx context.Context, p authz.Principal, groupRef, action string) (identity.Group, uuid.UUID, error) {
 	inviter, err := uuid.Parse(p.ID)
 	if err != nil || p.ServiceAccount || p.Product != "" {
@@ -162,13 +172,24 @@ func (s *Service) team(ctx context.Context, p authz.Principal, groupRef, action 
 		s.refused(action, d.Group.ID, errTarget)
 		return identity.Group{}, uuid.Nil, errTarget
 	}
+	// A Leader's decision has refused it already.
+	if sends := action == actionCreate || action == actionResend; sends && d.Basis == teamaudit.BasisPrivileged {
+		protected, err := s.config.Memberships.GroupProtected(ctx, d.Group.ID)
+		if err == nil && protected {
+			err = errTarget
+		}
+		if err != nil {
+			s.refused(action, d.Group.ID, err)
+			return identity.Group{}, uuid.Nil, err
+		}
+	}
 	return d.Group, inviter, nil
 }
 
 // Create invites address to the Team groupRef and queues the mail. The
 // answer never says whether the address has an account.
 func (s *Service) Create(ctx context.Context, p authz.Principal, groupRef, address string) (Receipt, error) {
-	g, inviter, err := s.team(ctx, p, groupRef, "create")
+	g, inviter, err := s.team(ctx, p, groupRef, actionCreate)
 	if err != nil {
 		return Receipt{}, err
 	}
@@ -188,7 +209,7 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, groupRef, addre
 		CreatedAt: now, ExpiresAt: lastMoment(now.Add(s.config.Settings.TTL)),
 	})
 	if err != nil {
-		s.refused("create", g.ID, err)
+		s.refused(actionCreate, g.ID, err)
 		return Receipt{}, err
 	}
 	if created {
@@ -258,12 +279,12 @@ func (s *Service) Resend(ctx context.Context, p authz.Principal, id uuid.UUID) (
 	if err != nil {
 		return Receipt{}, err
 	}
-	if _, _, err := s.team(ctx, p, inv.GroupID.String(), "resend"); err != nil {
+	if _, _, err := s.team(ctx, p, inv.GroupID.String(), actionResend); err != nil {
 		return Receipt{}, err
 	}
 	sent, err := s.config.Store.Resend(ctx, id, s.now())
 	if err != nil {
-		s.refused("resend", inv.GroupID.String(), err)
+		s.refused(actionResend, inv.GroupID.String(), err)
 		return Receipt{}, err
 	}
 	return receipt(sent), nil

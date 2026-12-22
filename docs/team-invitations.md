@@ -26,7 +26,11 @@ the switch off they are `404`. Codes: [problem-codes.md](problem-codes.md#team-i
   Team, as when adding a member.
 - **Where to.** A Team or Sub-team itself, as an ordinary member. Leader
   groups, Privileged roots, areas and permission packages are
-  `400 invitation_target`.
+  `400 invitation_target`, and so is a protected Team (it or a Group above it
+  holds an administration role), for a Privileged writer too: such a
+  membership is given by hand. When Keycloak does not show protection the
+  answer is `503 protection_unverified`. The invitations a Team already has
+  can still be listed and taken back once it is protected, not resent.
 - **The address** is trimmed and lower-cased, nothing more. An address on the
   club's own domain is refused: it is nobody's sign-in address.
 - **The same address and Team again** answers the invitation that waits. No
@@ -101,7 +105,7 @@ the job has run.
 |---|---|
 | `pending` | waits |
 | `accepted`, `declined` | the person's answer |
-| `expired` | its last day passed, or the address's account was erased |
+| `expired` | its last day passed |
 | `revoked` | taken back |
 | `void` | it can no longer be kept: the inviter's account was erased, or the Team is gone |
 
@@ -164,7 +168,7 @@ invitation ends.
 - `team_invitation_address_counts`: the SHA-256 of an address without its
   `+tag`, a day and a number, deleted after 30 days.
 - Account erasure (`anonymize_core`) ends the person's waiting invitations as
-  `void`, and those waiting for any of their addresses as `expired`, so that
+  `void`, and those waiting for any of their addresses as `declined`, so that
   whoever sent one does not learn of the erasure. It removes the person as
   inviter and as the one who joined, and deletes the counts of their addresses.
 - No log line, metric or audit row holds an address, a key or a client IP.
