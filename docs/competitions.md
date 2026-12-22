@@ -113,8 +113,9 @@ each time with a reason (1–1000 characters):
 - Any other change is `409 entrant_status`. A cancelled Competition takes
   none (`409 competition_status`); a closed one does.
 - One that is out is not on the leaderboard nor in the person's own list, and
-  takes no score or adjustment (`400 unknown_entrant`). Its ledger rows stay as they are:
-  reinstated, it is back with its scores.
+  takes no score (`400 unknown_entrant`) and no adjustment
+  (`409 entrant_status`). Its ledger rows stay as they are: reinstated, it is
+  back with its scores.
 - Its Ticket stays the Entrant's (adding it again is `409 ticket_taken`:
   reinstate instead), but it may be cancelled
   ([ticket-cancellation.md](ticket-cancellation.md)). Then the Entrant does
@@ -262,7 +263,8 @@ of the same person in the Competition with the same key writes nothing and
 gets the first one's row, `201`, as it is now. The authority is checked
 before that, the state of the Competition and the Entrant after it, so a
 retry whose first answer was lost still finds its row. The same key for
-another adjustment is `409 idempotency_conflict`. Send a new key for each
+another adjustment is `409 idempotency_conflict`, and so is a repeated
+tiebreak whose `aheadOf` is not its row's. Send a new key for each
 adjustment the organizer means to write; core stores only its digest.
 
 | `kind` | `points` | Effect |

@@ -119,6 +119,50 @@ func runAdjustmentRequests(t *testing.T, f fixture) {
 	count("at the end", 5)
 }
 
+func TestServiceRepeatedTiebreak(t *testing.T) {
+	t.Parallel()
+	runRepeatedTiebreak(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresRepeatedTiebreak(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runRepeatedTiebreak(t, f)
+}
+
+// A repeated decision gets its row only for the tie that row decided, also
+// once those Entrants are no longer tied.
+func runRepeatedTiebreak(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	c, e := f.scoredEntrants(t, 60, 60, 60, 50)
+	decide := func(seen []uuid.UUID) (competition.Adjustment, error) {
+		return f.svc.Adjust(ctx, agcLeader, c.ID, competition.AdjustmentInput{
+			EntrantID: e[1], Kind: competition.AdjustmentTiebreak, Reason: "Ani ölüm turu", SeenAheadOf: seen, RequestKey: "karar",
+		})
+	}
+	first, err := decide([]uuid.UUID{e[0], e[2]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, seen := range map[string][]uuid.UUID{
+		"as sent": {e[0], e[2]}, "in another order": {e[2], e[0]}, "without the list": nil,
+	} {
+		if got, err := decide(seen); err != nil || got.ID != first.ID {
+			t.Errorf("%s: %+v %v, want %v", name, got, err, first.ID)
+		}
+	}
+	for name, seen := range map[string][]uuid.UUID{
+		"fewer": {e[0]}, "more": {e[0], e[2], e[3]}, "someone else": {e[0], e[3]}, "nobody": {},
+	} {
+		if _, err := decide(seen); !errors.Is(err, competition.ErrIdempotencyConflict) {
+			t.Errorf("the key for another tie, %s: %v", name, err)
+		}
+	}
+	if list, err := f.svc.Adjustments(ctx, agcLeader, c.ID); err != nil || len(list) != 1 {
+		t.Errorf("rows %+v %v", list, err)
+	}
+}
+
 func TestServiceTiebreakOfAChangedTie(t *testing.T) {
 	t.Parallel()
 	runChangedTie(t, newFixture(t, memoryStore))

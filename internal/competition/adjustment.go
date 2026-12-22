@@ -173,15 +173,20 @@ func (l stageLedger) decideOver(stage Stage, entrantID uuid.UUID, seen []uuid.UU
 	if err != nil || seen == nil {
 		return tied, err
 	}
-	same := !slices.ContainsFunc(tied, func(id uuid.UUID) bool { return !slices.Contains(seen, id) }) &&
-		!slices.ContainsFunc(seen, func(id uuid.UUID) bool { return !slices.Contains(tied, id) })
-	if !same {
+	if !sameEntrants(tied, seen) {
 		return nil, &TieChangedError{AheadOf: tied}
 	}
 	return tied, nil
 }
 
-// repeats reports whether in asks for the row a already is.
+// sameEntrants reports whether a and b name the same Entrants, in any order.
+func sameEntrants(a, b []uuid.UUID) bool {
+	return !slices.ContainsFunc(a, func(id uuid.UUID) bool { return !slices.Contains(b, id) }) &&
+		!slices.ContainsFunc(b, func(id uuid.UUID) bool { return !slices.Contains(a, id) })
+}
+
+// repeats reports whether in asks for the row a already is. A tiebreak that
+// does not say whom its caller saw is for whoever a decided over.
 func (in AdjustmentInput) repeats(c Competition, a Adjustment) bool {
 	stage, err := stageOf(c, in.StageID)
 	if err != nil {
@@ -192,7 +197,8 @@ func (in AdjustmentInput) repeats(c Competition, a Adjustment) bool {
 		return false
 	}
 	samePoints := (in.Points == nil) == (a.Points == nil) && (in.Points == nil || *in.Points == *a.Points)
-	return a.StageID == stage.ID && a.EntrantID == in.EntrantID && a.Kind == in.Kind && samePoints && a.Reason == reason
+	sameTie := in.SeenAheadOf == nil || sameEntrants(a.AheadOf, in.SeenAheadOf)
+	return a.StageID == stage.ID && a.EntrantID == in.EntrantID && a.Kind == in.Kind && samePoints && sameTie && a.Reason == reason
 }
 
 func (s *service) Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, in AdjustmentInput) (Adjustment, error) {
