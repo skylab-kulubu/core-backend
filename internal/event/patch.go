@@ -110,7 +110,7 @@ func (e *InvalidError) Unwrap() error { return ErrInvalid }
 // hold a non-blank value.
 func required(name string, f optional.Field[string], kept string) (string, error) {
 	if f.Set && strings.TrimSpace(f.Value) == "" {
-		return "", &InvalidError{Code: "field_required", Fields: map[string]any{"field": name}}
+		return "", fieldRequired(name)
 	}
 	return f.Or(kept), nil
 }

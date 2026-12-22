@@ -16,6 +16,18 @@ var (
 	ErrInvalid   = errors.New("season: invalid")
 )
 
+// InvalidError is an ErrInvalid that says why.
+type InvalidError struct{ Reason string }
+
+func (e *InvalidError) Error() string { return "season: invalid: " + e.Reason }
+func (e *InvalidError) Unwrap() error { return ErrInvalid }
+
+// The reasons a Season is refused.
+const (
+	ReasonNameRequired = "name_required"
+	ReasonActiveNull   = "active_null"
+)
+
 type Season struct {
 	ID         uuid.UUID  `json:"id"`
 	Name       string     `json:"name"`
@@ -79,7 +91,7 @@ func (s *service) Get(ctx context.Context, id uuid.UUID) (Season, error) {
 
 func (s *service) Create(ctx context.Context, p authz.Principal, in Season) (Season, error) {
 	if in.Name == "" {
-		return Season{}, ErrInvalid
+		return Season{}, &InvalidError{Reason: ReasonNameRequired}
 	}
 	if !s.authz.Allow(p, authz.Resource{Type: authz.TypeSeason}, authz.Create) {
 		return Season{}, ErrForbidden
@@ -95,7 +107,7 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 		return Season{}, ErrForbidden
 	}
 	if in.Name == "" {
-		return Season{}, ErrInvalid
+		return Season{}, &InvalidError{Reason: ReasonNameRequired}
 	}
 	in.ID = id
 	return s.store.Update(ctx, in)

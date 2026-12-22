@@ -478,7 +478,7 @@ as `profile_picture`: raster images up to 5 MiB, no PDF, no SVG.
 Media uploaded without a purpose are `legacy` and keep the rules they have
 always had: a raster image or SVG up to 10 MiB, a PDF under a `.pdf`
 name up to 20 MiB, any other named file up to 20 MiB (served as a download
-by the serving policy), refused with a plain `400` without a code. Once
+by the serving policy), refused with `400` `media_invalid`. Once
 Skyforms and CMS send purposes, `legacy` falls to the strict rule (raster
 only, 5 MiB, 24 hours unless attached) by a catalogue change.
 

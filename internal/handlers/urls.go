@@ -62,6 +62,7 @@ type formAliasBody struct {
 } //	@name	FormShortLinkRenameRequest
 
 func urlError(c fiber.Ctx, err error) error {
+	var invalid *shorturl.InvalidError
 	switch {
 	case errors.Is(err, fiber.ErrUnauthorized):
 		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
@@ -74,17 +75,19 @@ func urlError(c fiber.Ctx, err error) error {
 	case errors.Is(err, shorturl.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
 	case errors.Is(err, shorturl.ErrConflict):
-		return problem(c, fiber.StatusConflict, "Conflict")
+		return problemCode(c, fiber.StatusConflict, "Conflict", "slug_taken")
+	case errors.As(err, &invalid):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "short_url_invalid", fiber.Map{"reason": invalid.Reason})
 	case errors.Is(err, shorturl.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "short_url_invalid")
 	case errors.Is(err, user.ErrAccountBlocked):
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		c.Set(fiber.HeaderWWWAuthenticate, `Bearer error="invalid_token"`)
-		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
+		return problemCode(c, fiber.StatusUnauthorized, "Unauthorized", "account_blocked")
 	case errors.Is(err, errURLAttributionUnavailable):
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		c.Set(fiber.HeaderRetryAfter, "1")
-		return problem(c, fiber.StatusServiceUnavailable, "Service Unavailable")
+		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "attribution_unavailable")
 	default:
 		return err
 	}
@@ -215,14 +218,14 @@ func (h *URLHandler) QR(c fiber.Ctx) error {
 	if strings.EqualFold(c.Query("format"), "svg") {
 		svg, err := qr.StyledSVG(content, logo, corner)
 		if err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return problemCode(c, fiber.StatusBadRequest, "Bad Request", "qr_content_invalid")
 		}
 		c.Set(fiber.HeaderContentType, "image/svg+xml")
 		return c.Send(svg)
 	}
 	png, err := qr.StyledPNG(content, qr.SizeFromQuery(c.Query("size")), logo, corner)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "qr_content_invalid")
 	}
 	c.Set(fiber.HeaderContentType, "image/png")
 	return c.Send(png)
@@ -276,7 +279,7 @@ func (h *URLHandler) FormLink(c fiber.Ctx) error {
 	}
 	formID, err := uuid.Parse(c.Params("formId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "formId")
 	}
 	link, err := h.svc.FormLink(c.Context(), p, formID)
 	if err != nil {
@@ -311,11 +314,11 @@ func (h *URLHandler) EnsureFormLink(c fiber.Ctx) error {
 	}
 	formID, err := uuid.Parse(c.Params("formId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "formId")
 	}
 	var b formLinkBody
 	if err := c.Bind().Body(&b); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	link, err := h.svc.EnsureFormLink(c.Context(), p, formID, shorturl.FormLinkInput{URL: b.URL, Label: b.Label, Alias: b.Alias, ActorID: b.ActorID})
 	if err != nil {
@@ -351,11 +354,11 @@ func (h *URLHandler) RenameFormLink(c fiber.Ctx) error {
 	}
 	formID, err := uuid.Parse(c.Params("formId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "formId")
 	}
 	var b formAliasBody
 	if err := c.Bind().Body(&b); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	link, err := h.svc.RenameFormLink(c.Context(), p, formID, b.Alias, b.Suggestion)
 	if err != nil {
@@ -386,7 +389,7 @@ func (h *URLHandler) FormStats(c fiber.Ctx) error {
 	}
 	formID, err := uuid.Parse(c.Params("formId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "formId")
 	}
 	stats, err := h.svc.FormStats(c.Context(), p, formID)
 	if err != nil {
@@ -435,7 +438,7 @@ func (h *URLHandler) Create(c fiber.Ctx) error {
 	}
 	var b urlBody
 	if err := c.Bind().Body(&b); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.svc.Create(c.Context(), p, b.URL, b.Alias)
 	if err != nil {
@@ -466,7 +469,7 @@ func (h *URLHandler) ListMine(c fiber.Ctx) error {
 	}
 	visibility, err := lifecycleVisibility(c)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "lifecycle")
 	}
 	var items []shorturl.URL
 	if visibility == lifecycle.CurrentOnly {
@@ -502,7 +505,7 @@ func (h *URLHandler) ListAll(c fiber.Ctx) error {
 	}
 	visibility, err := lifecycleVisibility(c)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "lifecycle")
 	}
 	var items []shorturl.URL
 	if visibility == lifecycle.CurrentOnly {
@@ -540,7 +543,7 @@ func (h *URLHandler) Restore(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	restored, err := h.svc.Restore(c.Context(), p, id)
 	if err != nil {
@@ -571,7 +574,7 @@ func (h *URLHandler) ListHits(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	hits, err := h.svc.ListHits(c.Context(), p, id)
 	if err != nil {
@@ -605,13 +608,13 @@ func (h *URLHandler) LinkStats(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	days := 0
 	if raw := c.Query("days"); raw != "" {
 		days, err = strconv.Atoi(raw)
 		if err != nil || days < 1 {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badQuery(c, "days")
 		}
 	}
 	stats, err := h.svc.LinkStats(c.Context(), p, id, days)
@@ -648,11 +651,11 @@ func (h *URLHandler) Update(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var b urlBody
 	if err := c.Bind().Body(&b); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.svc.Update(c.Context(), p, id, b.URL, b.Alias)
 	if err != nil {
@@ -685,7 +688,7 @@ func (h *URLHandler) Delete(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if err := h.svc.Delete(c.Context(), p, id); err != nil {
 		return urlError(c, err)
