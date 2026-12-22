@@ -346,7 +346,7 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	want["door_undos_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	// The team workspace's rules have their own test (team_workspace_postgres_test.go).
 	for _, name := range []string{"team_absence_notes", "team_attendance_changes_age", "team_attendance_people", "team_checkin_failures_age",
-		"team_task_files", "team_task_submission_content", "team_task_people", "team_task_comments", "team_task_named_people"} {
+		"team_task_files", "team_task_submission_content", "team_task_people", "team_task_comments", "team_task_named_people", "team_poll_votes"} {
 		want[name] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	}
 	check(t, "dry run", dry, want)
@@ -382,7 +382,7 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	applied["linked_guest_details"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["door_undos_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	for _, name := range []string{"team_absence_notes", "team_attendance_changes_age", "team_attendance_people", "team_checkin_failures_age",
-		"team_task_files", "team_task_submission_content", "team_task_people", "team_task_comments", "team_task_named_people"} {
+		"team_task_files", "team_task_submission_content", "team_task_people", "team_task_comments", "team_task_named_people", "team_poll_votes"} {
 		applied[name] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	}
 	check(t, "apply", apply, applied)

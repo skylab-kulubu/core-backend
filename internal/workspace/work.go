@@ -29,6 +29,9 @@ type Work struct {
 	// returned) of published tasks due from 30 days ago on, by the
 	// person's own due.
 	Tasks []WorkTask `json:"tasks"`
+	// Polls are the open polls the caller may vote in, the first to close
+	// first.
+	Polls []WorkPoll `json:"polls"`
 }
 
 // WorkTask is an open assignment in "İşlerim", with its task and Team.
@@ -62,7 +65,7 @@ func (s *Service) MyWork(ctx context.Context, p authz.Principal) (Work, error) {
 	if err != nil {
 		return Work{}, err
 	}
-	out := Work{Teams: teams, Meetings: []WorkMeeting{}, AttendanceRates: []Rate{}, Tasks: []WorkTask{}}
+	out := Work{Teams: teams, Meetings: []WorkMeeting{}, AttendanceRates: []Rate{}, Tasks: []WorkTask{}, Polls: []WorkPoll{}}
 	if len(teams) == 0 {
 		return out, nil
 	}
@@ -98,7 +101,13 @@ func (s *Service) MyWork(ctx context.Context, p authz.Principal) (Work, error) {
 			return Work{}, err
 		}
 		out.Tasks = append(out.Tasks, tasks...)
+		polls, err := s.workPolls(ctx, c, team, now)
+		if err != nil {
+			return Work{}, err
+		}
+		out.Polls = append(out.Polls, polls...)
 	}
+	slices.SortStableFunc(out.Polls, func(a, b WorkPoll) int { return a.ClosesAt.Compare(b.ClosesAt) })
 	slices.SortStableFunc(out.Tasks, func(a, b WorkTask) int { return a.Assignment.DueAt.Compare(b.Assignment.DueAt) })
 	sortWork(out.Meetings)
 	ids := make([]uuid.UUID, 0, len(teams))

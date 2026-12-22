@@ -14,6 +14,7 @@ import (
 // left open two hours past their end are closed (those still open a day
 // past it, with the rows they have), every published task whose due is
 // ahead opens the assignments of who joined its scope and marks who left,
+// the polls past their date are closed and their counts written,
 // and the wrong code records an hour old go. A run inserts only the days
 // that have no meeting
 // yet and closes only what is still open: replicas running it at once
@@ -72,6 +73,11 @@ func (s *Service) RunOnce(ctx context.Context) {
 	s.closeStale(ctx)
 	if opened := s.syncTasks(ctx); opened > 0 {
 		s.logf("team workspace: task job opened %d assignments for people who joined a task's scope", opened)
+	}
+	if closed, err := s.store.CloseDuePolls(ctx, s.now().UTC()); err != nil {
+		s.logf("team workspace: poll job: %v", err)
+	} else if closed > 0 {
+		s.logf("team workspace: poll job closed %d polls at their date", closed)
 	}
 	if err := s.store.PruneFailures(ctx, s.now().UTC().Add(-time.Hour)); err != nil {
 		s.logf("team workspace: wrong code record cleanup: %v", err)

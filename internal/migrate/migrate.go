@@ -2944,6 +2944,13 @@ $guard$)
 	// A team meeting's minutes (docs/team-workspace.md "Minutes").
 	20261222180000: `
 		SELECT 1 WHERE to_regclass('public.team_meeting_minutes') IS NOT NULL`,
+	// A Team's polls (docs/team-workspace.md "Polls").
+	20261222190000: `
+		SELECT 1 WHERE to_regclass('public.team_polls_open_idx') IS NOT NULL
+		  AND to_regclass('public.team_poll_scope') IS NOT NULL
+		  AND to_regclass('public.team_poll_options') IS NOT NULL
+		  AND to_regclass('public.team_poll_votes_user_idx') IS NOT NULL
+		  AND to_regclass('public.team_poll_option_totals') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
