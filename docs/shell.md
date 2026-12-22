@@ -20,7 +20,7 @@
 
 ## The catalogue
 
-`config/shell-apps.json`, carried in the binary and checked at startup: an app needs a unique id (`[a-z][a-z0-9-]*`), a name, a description, an icon name (lucide, kebab-case; a product that does not know it shows the initial), an absolute http(s) address without credentials, query or fragment on at least one deployment, and exactly one access rule: `panel`, `everyone`, or `client` with its `roles` (none listed: any role of the client), to which `clubEmail` (a Club e-mail is enough too) and `leaders` (a person in a Team's Leader group is enough too) may be added. A catalogue that breaks any of these stops core. Adding an app (Place, SkyCloud) is one entry, by PR.
+`config/shell-apps.json`, carried in the binary and checked at startup: an app needs a unique id (`[a-z][a-z0-9-]*`), a name, a description, an icon name (lucide, kebab-case; a product that does not know it shows the initial), an absolute http(s) address without credentials, query or fragment on at least one deployment, and exactly one access rule: `panel`, `everyone`, or `client` with its `roles` (none listed: any role of the client), to which `clubEmail` (a Club e-mail is enough too) and `leaders` (a person in a Team's Leader group is enough too) may be added. An app may also name its runtime module (below). A catalogue that breaks any of these stops core. Adding an app (Place, SkyCloud) is one entry, by PR.
 
 | id | Rule (`access`) | |
 |---|---|---|
@@ -31,6 +31,56 @@
 | `account` | `{"everyone": true}` | everyone signed in; `"sandbox": null`, so not on the sandbox |
 
 **Deployment.** The addresses are the deployment's that `KEYCLOAK_REALM` names: a realm ending in `-sandbox` (`e-skylab-sandbox`) is the sandbox, any other production. No variable of its own; startup logs `apps launcher: N apps on production|sandbox`.
+
+## Runtime modules
+
+The admin panel can load a product's admin pages at run time, as a module the product builds and releases on its own. Core tells the panel which modules a person gets, by the same rule as the app itself. An app of the answer then carries one more member:
+
+```json
+{"id": "notify", "name": "Notify", "description": "E-posta ve bildirim gönderimi", "icon": "send", "url": "https://notify.yildizskylab.com",
+ "module": {
+   "prefix": "/notify",
+   "contract": 1,
+   "version": "1.4.0",
+   "entry": "/_mf/notify/1.4.0/remoteEntry.js",
+   "integrity": "sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC"
+ }}
+```
+
+`module` is there only when the person may open the app **and** the app's version is pinned on this deployment; otherwise the member is absent (not `null`) and the answer is what it was before modules. A person who may not open the app does not get the app, so they learn neither the module's version nor its address. Like the whole answer it is a hint: the product's API decides every request itself.
+
+It has two halves:
+
+**In the catalogue** (`config/shell-apps.json`, reviewed with core's code, the same on every deployment): `"module": {"prefix": "/notify", "contract": 1}`. `prefix` is the panel's path the module's pages live under: one segment, `/[a-z][a-z0-9-]*` of at most 40 characters after the slash, unique, and none of the panel's own first segments (`/events`, `/users`, `/api`…; `reservedPrefixes` in `internal/shell/modules.go`, to which a new page of the panel is added). `contract` is the major version of the panel's module contract. A mistake here stops core, as elsewhere in the catalogue. No app has a module yet.
+
+**In the file `MODULES_FILE` names** (one per deployment, read-only for core): the version that deployment loads.
+
+```json
+{
+  "modules": [
+    {"id": "notify", "version": "1.4.0", "entry": "/_mf/notify/1.4.0/remoteEntry.js", "integrity": "sha384-…"}
+  ]
+}
+```
+
+| Member | Must be |
+|---|---|
+| `id` | an app of the catalogue with a `module` and an address on this deployment, once in the file |
+| `version` | SemVer without a leading `v` and without `+build`, at most 64 characters; a pre-release (`0.0.0-sha.0a1b2c3`) is fine |
+| `entry` | exactly `/_mf/<id>/<version>/remoteEntry.js`, compared character by character: a scheme, a host, `..`, an escape, a query or another file name is refused |
+| `integrity` | one `sha384-` value: the base64 of 48 bytes |
+
+An optional `_comment` is allowed beside `modules`; any other member is not. The file is at most 64 KiB.
+
+**A wrong file never stops core.** A row that is wrong leaves its module out, an id pinned twice is left out altogether, and a file that is missing or is not this document pins nothing. The app itself stays in the answer. Core logs one `WARN` line per content (`WARN: panel modules: 1 pinned, the rest left out (MODULES_FILE): module 2: integrity is not one sha384 value`), which names rows by number and never quotes the file. Without `MODULES_FILE` nothing is read or logged.
+
+**Changing a pin.** Core opens the file again, by its path, when an answer needs it and the last read is ten seconds old; no restart and no signal. The pins are not part of the answer kept per person, so a change reaches a new request within 10 s and a browser within the answer's `max-age` more (70 s at most). To go back, pin the previous version; `{"modules": []}` or removing the file takes the modules away.
+
+- *Mount the directory, not the file* (`/etc/skylab/modules` read-only, `MODULES_FILE=/etc/skylab/modules/modules.json`). A bind mount of a single file is tied to that file's inode: after a deploy step renames a new file over it, the container goes on seeing the old one until it is recreated. In a mounted directory the path leads to the new file.
+- *Replace it by rename* (write beside it on the same file system, then `mv`), so that core never reads half a file. Half a file is refused, which would leave the modules out until the next read.
+- *Readable by uid 10001*, which core runs as.
+
+Why the path is opened again rather than watched or signalled: file events are tied to the inode or the mount and can be lost across a rename or a bind mount, and a signal has to reach every replica; opening a few kilobytes every ten seconds has neither problem, and each replica gets there by itself.
 
 ## The rules
 

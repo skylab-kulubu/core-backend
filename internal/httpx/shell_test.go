@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -99,5 +101,84 @@ func TestShellRouteTakesAnyProductsPersonToken(t *testing.T) {
 	}
 	if status, raw := get(keys.Token(t, jwt.MapClaims{"sub": uuid.NewString(), "azp": "skymail", "client_id": "skymail"})); status != fiber.StatusForbidden {
 		t.Errorf("service account: %d %s", status, raw)
+	}
+}
+
+// oneNotifier is Keycloak's answer where only notifier holds
+// skynotify:access and nobody is in a Group.
+type oneNotifier struct {
+	shellKeycloak
+	notifier uuid.UUID
+}
+
+func (k oneNotifier) EffectiveClientRoles(_ context.Context, userID uuid.UUID, clientID string) ([]string, error) {
+	if clientID == "skynotify" && userID == k.notifier {
+		return []string{"skynotify:access"}, nil
+	}
+	return []string{}, nil
+}
+
+// The whole answer, byte for byte: with no module pinned it is the one the
+// products read before modules, and with one pinned only the app of a person
+// who may open it gains the module.
+func TestShellAnswerBytes(t *testing.T) {
+	t.Parallel()
+	keys := testauth.New(t)
+	builtIn, err := shell.LoadCatalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	withModule, err := shell.ParseCatalogue([]byte(`{"apps":[
+		{"id":"notify","name":"Notify","description":"E-posta ve bildirim gönderimi","icon":"send","urls":{"production":"https://notify.yildizskylab.com","sandbox":null},"access":{"client":"skynotify","roles":["skynotify:access"]},"module":{"prefix":"/notify","contract":1}},
+		{"id":"account","name":"Hesap merkezi","description":"Profil, giriş ve güvenlik","icon":"circle-user","urls":{"production":"https://my.yildizskylab.com","sandbox":null},"access":{"everyone":true}}
+	]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const integrity = "sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC"
+	dir := t.TempDir()
+	pinned := filepath.Join(dir, "modules.json")
+	if err := os.WriteFile(pinned, []byte(`{"modules":[{"id":"notify","version":"1.4.0","entry":"/_mf/notify/1.4.0/remoteEntry.js","integrity":"`+integrity+`"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		notify  = `{"id":"notify","name":"Notify","description":"E-posta ve bildirim gönderimi","icon":"send","url":"https://notify.yildizskylab.com"`
+		module  = `,"module":{"prefix":"/notify","contract":1,"version":"1.4.0","entry":"/_mf/notify/1.4.0/remoteEntry.js","integrity":"` + integrity + `"}`
+		account = `{"id":"account","name":"Hesap merkezi","description":"Profil, giriş ve güvenlik","icon":"circle-user","url":"https://my.yildizskylab.com"}`
+		before  = `{"apps":[` + notify + `},` + account + `],"profilePicture":null}`
+		nobody  = `{"apps":[` + account + `],"profilePicture":null}`
+	)
+	notifier, other := uuid.New(), uuid.New()
+	for name, tc := range map[string]struct {
+		catalogue shell.Catalogue
+		file      string
+		person    uuid.UUID
+		want      string
+	}{
+		"today's catalogue, no variable":   {builtIn, "", notifier, before},
+		"today's catalogue, a file":        {builtIn, pinned, notifier, before},
+		"a module, no variable":            {withModule, "", notifier, before},
+		"a module, no file":                {withModule, filepath.Join(dir, "none.json"), notifier, before},
+		"a module, pinned":                 {withModule, pinned, notifier, `{"apps":[` + notify + module + `},` + account + `],"profilePicture":null}`},
+		"a module, pinned, not the person": {withModule, pinned, other, nobody},
+	} {
+		deps := memoryDepsDecidedBy(identity.NewMemory(), identity.Options{}, authz.NewAuthorizer(authz.DefaultPolicy()))
+		deps.ParseToken = keys.Parse()
+		deps.Shell = shell.New(tc.catalogue, shell.Production, oneNotifier{notifier: notifier}, nil,
+			shell.Options{Modules: shell.NewModulePins(tc.file, tc.catalogue, shell.Production)})
+		req := httptest.NewRequest(fiber.MethodGet, handlers.ShellPath, nil)
+		req.Header.Set("Authorization", "Bearer "+keys.Token(t, jwt.MapClaims{"sub": tc.person.String(), "azp": "admin", "aud": "core"}))
+		resp, err := httpx.New(deps).Test(req, fiber.TestConfig{Timeout: 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != fiber.StatusOK || string(raw) != tc.want {
+			t.Errorf("%s: %d\n got %s\nwant %s", name, resp.StatusCode, raw, tc.want)
+		}
+		if got := resp.Header.Get(fiber.HeaderCacheControl); got != "private, max-age=60" {
+			t.Errorf("%s: Cache-Control %q", name, got)
+		}
 	}
 }
