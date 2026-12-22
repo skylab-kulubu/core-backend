@@ -2,7 +2,7 @@
 
 A Team's own working place in the panel ("Ekibim", "İşlerim"; e-skylab
 [ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)): its meeting series and meetings with their attendance and
-minutes, its tasks with their submissions and reviews, and (next) polls and
+minutes, its tasks with their submissions and reviews, its polls, and (next)
 reports. **A team meeting is no Event**: nothing here
 refers to the Event, Session, Ticket, Check-in, door or certificate tables,
 and no Event reader sees a team meeting. Its attendance is its own
@@ -13,7 +13,7 @@ tests that fix it: [sky-app-team-workspace.md](sky-app-team-workspace.md).
 
 Contents: [switch](#switch-team_workspace) · [scopes](#a-workspace-and-its-scopes) ·
 [who](#who) · [Team settings](#team-settings) · [series](#meeting-series) ·
-[meetings](#meetings) · [attendance](#attendance) · [minutes](#minutes) · [tasks](#tasks) · [routes](#routes) ·
+[meetings](#meetings) · [attendance](#attendance) · [minutes](#minutes) · [tasks](#tasks) · [polls](#polls) · [routes](#routes) ·
 [capabilities](#capabilities) · [data](#data) ·
 [retention and erasure](#retention-and-erasure) · [industry practice](#industry-practice)
 
@@ -659,6 +659,85 @@ GET /v1/users/me/work
                  "assignment": {…the caller's assignment, without names and submissions…}}]}
 ```
 
+## Polls
+
+A Team's poll asks one of three things: an opinion on each idea of a board
+(`ideas`: support, neutral or against), or a choice of one (`single`) or of
+several options (`multi`).
+
+- **Who.** The scope's managers open, change, close and archive it; everyone
+  who reads the scope reads it; only the people in the scope vote, each for
+  themself (`403 not_in_scope` to a manager or a Privileged person who is
+  not in it). Ideas are added by its managers and, while `membersMayAdd`
+  (true on a board, false on a choice unless given), by the people of the
+  scope; who proposed one is shown.
+- **Votes are secret.** No answer, to anybody, says who voted or how: the
+  counts, how many people voted (`voters`) and one's own vote (`mine`) are
+  all there is. The option is in the body of a vote, never in its address,
+  which request logs keep; no log line or audit row names a voter. With few
+  voters the counts themselves may tell: that is not hidden.
+- **Voting.** `PUT …/vote` with `optionId` and `value`: 1, 0 or −1 on an
+  idea, 1 on a choice; `null` takes it back. While the poll is open the last
+  vote counts; on a single choice a new one takes the place of the one
+  before, two sent at once included.
+- **Order.** An idea's `score` is its support, neutral and against counts
+  times the poll's `weights` (10, 2 and −5 unless changed); the higher score
+  first, on a tie the more supported, then the older. The counts are always
+  beside the score. A choice's score is its count.
+- **When the results show.** `live`: at once. `after_close`: until the close
+  only `voters`, to its managers too (`resultsVisible` false, `result`
+  null). It cannot change once somebody voted.
+- **The close.** By hand, with what was decided (`outcome`, Markdown without
+  HTML), or at `closesAt` (within 366 days; votes stop at once, the job writes
+  the close within 15 minutes). It is final. The counts are written then, and
+  the votes go 30 days later: `mine` is null from there. `outcome` can still
+  be written.
+- **To a task.** Once closed, a manager makes an option a **draft** task of
+  the poll's scope (`to-task`, with its due): title, description and link
+  taken from it, submitted with "Tamamladım". An option has one such task
+  that is not archived; its `taskId` is the managers' and Privileged
+  readers' to see.
+- **Removing.** A manager takes an option out of an open poll, its votes with
+  it. An archived poll takes nothing until restored.
+
+**İşlerim** answers `polls`: the open polls the person may vote in, the
+first to close first, and whether they voted.
+
+```
+POST /v1/workspaces/7d1c…/polls
+{"title": "Sıradaki proje", "kind": "ideas", "closesAt": "2026-12-08T18:00:00Z", "options": [{"title": "Drone"}]}
+
+PUT /v1/workspaces/7d1c…/polls/{id}/vote
+{"optionId": "…", "value": 1}
+→ 200 {"id": "…", "title": "Sıradaki proje", "kind": "ideas", "status": "open", "closesAt": "…", "closedAt": null,
+   "weights": {"support": 10, "neutral": 2, "against": -5}, "membersMayAdd": true, "resultVisibility": "live", "outcome": "",
+   "voters": 12, "resultsVisible": true,
+   "options": [{"id": "…", "title": "Drone", "description": "", "link": "", "proposedBy": {"userId": "…", "firstName": "Ayşe", …},
+                "mine": 1, "result": {"support": 8, "neutral": 3, "against": 1, "score": 81}, "taskId": null}],
+   "can": {"manage": false, "vote": true, "addOption": true}, …}
+```
+
+**Errors** (RFC 9457 problems with `code`):
+
+| Status | `code` | Extension | When |
+|---|---|---|---|
+| 400 | `invalid_body` | | the body is not the route's JSON, or has an unknown field |
+| 400 | `field_required` | `field` | a poll without `title`, `kind` or `closesAt`; an option without `title`; a vote without `optionId` or `value`; a task without `dueAt` |
+| 400 | `field_invalid` | `field` | a value outside its rule; `kind`, `scope` or `options` in a change; `outcome` with another field |
+| 400 | `field_too_long` | `field`, `max` | a text is too long |
+| 400 | `too_few_options`, `too_many_options` | `field`, `min` or `max` | a choice its members cannot add to with fewer than two options; more than 100 |
+| 400 | `scope_invalid` | | a Group that is not the Team's |
+| 400 | `invalid_query` | `param` | the list's `status`, `season` or `scope` |
+| 403 | `not_in_scope` | | a vote by somebody not in the poll's scope |
+| 403 | `options_closed` | | a member's option while the poll takes none |
+| 404 | `option_unknown` | | a vote on, or a task from, an option the poll does not have |
+| 409 | `poll_closed`, `poll_not_closed` | | a vote, an option or a setting after the close; an outcome alone or a task before it |
+| 409 | `poll_archived`, `poll_not_archived` | | |
+| 409 | `poll_has_votes` | | another `resultVisibility` after a vote |
+| 409 | `too_many_options` | `max` | a 101st option |
+| 409 | `option_has_task` | `taskId` | the option has a task that is not archived |
+| 409 | `task_due_passed` | | the task's due is not ahead |
+
 ## Routes
 
 Every route needs a person's token; all answers are `no-store` JSON, errors
@@ -699,6 +778,13 @@ RFC 9457 problems (`code` where named). Keycloak that cannot be read is
 | `PATCH /v1/workspaces/{groupId}/tasks/{id}/assignments/{userId}`, `POST …/review` | their reviewers |
 | `GET`, `POST /v1/workspaces/{groupId}/tasks/{id}/assignments/{userId}/comments` | the person and their reviewers (read: Privileged readers too) |
 | `POST /v1/workspaces/{groupId}/tasks/{id}/assignments/{userId}/files/{mediaId}/link` | the person, their reviewers, Privileged readers |
+| `GET /v1/workspaces/{groupId}/polls?status=&season=&scope=&archived=` | readers; each poll its scope's |
+| `POST /v1/workspaces/{groupId}/polls` | managers of the scope given |
+| `GET /v1/workspaces/{groupId}/polls/{id}` | readers of its scope |
+| `PATCH /v1/workspaces/{groupId}/polls/{id}`, `POST …/close`, `/archive`, `/restore` | managers of its scope |
+| `PUT /v1/workspaces/{groupId}/polls/{id}/vote` | the person, in its scope |
+| `POST /v1/workspaces/{groupId}/polls/{id}/options` | managers of its scope; with `membersMayAdd` the people in it |
+| `DELETE /v1/workspaces/{groupId}/polls/{id}/options/{optionId}`, `POST …/to-task` | managers of its scope |
 
 `from` and `to` are RFC 3339 times (a meeting ending after `from`, starting
 before `to`); `status` a comma-separated list; `scope` a Group id (the
@@ -836,6 +922,12 @@ Migration `20261222180000_team_meeting_minutes`: `team_meeting_minutes`, one
 row per meeting. The down refuses while minutes are kept; a code rollback
 needs no down.
 
+Migration `20261222190000_team_polls`: `team_polls`, `team_poll_scope`,
+`team_poll_options`, `team_poll_votes` (who gave which vote: read only to
+count and to show a person their own) and `team_poll_option_totals` (the
+counts, written in the transaction of the close, with `team_polls.voters`).
+The down refuses while a poll is kept; a code rollback needs no down.
+
 ## Retention and erasure
 
 The retention sweep ([retention-sweep.md](retention-sweep.md), dry run
@@ -872,6 +964,13 @@ published them, and the free text rule applies
 decision, that hold the person's address or full name are deleted whole, the
 case and the Turkish letters aside; a name of one word is not looked for.
 The `version` is raised, so an editor still open cannot write the text back.
+
+Polls (rule set v21): `team_poll_votes` (who gave which vote, 30 days after
+the close); the poll, its options and counts stay as the Team's record.
+Account erasure: the person's votes go, and with them their part in the
+counts of a poll still open; a closed poll keeps its counts, which name
+nobody. The polls and options they wrote, changed, closed or archived forget
+them.
 
 ## Industry practice
 
@@ -924,3 +1023,11 @@ version (HTTP's `If-Match`, here a body field, since the panel sends JSON
 only). Deviations: the notes are a draft of the managers until published
 (Loop's are everyone's to edit at once); no live co-editing; the text is
 Markdown, not rich text.
+
+Polls match Microsoft Forms' and Teams' polls: one or several choices,
+results shared at once or kept, an end date, votes changed while open, an
+anonymous mode in which nobody reads who voted; and idea boards that take
+votes for and against (Google Moderator's, UserVoice's) and turn an idea
+into work. Deviations: votes are always secret, with no named mode; hidden
+results are hidden from the poll's owner too; a closed poll does not
+reopen; the weights are the Team's own habit, not a known scoring.

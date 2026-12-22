@@ -103,7 +103,7 @@ const (
 	// is a day past that Season's last day, as for the attendance.
 	TeamTaskPeopleSlack = day
 	// TeamPollVotePeriod: a vote in a Team's poll (team_poll_votes), 30 days
-	// after the poll closed (ADR 0096); the counts were written at the close
+	// after the poll closed; the counts were written at the close
 	// and stay.
 	TeamPollVotePeriod = 30 * day
 	// ProblemReportPeriod runs from submission, even for open reports.
@@ -537,8 +537,8 @@ func teamTaskRules() []Rule {
 	}}
 }
 
-// teamPollRules are the team polls' (docs/team-workspace.md "Polls", ADR
-// 0096): who gave which vote goes 30 days after the poll closed. closed_at is
+// teamPollRules are the team polls' (docs/team-workspace.md "Polls"):
+// who gave which vote goes 30 days after the poll closed. closed_at is
 // written in the transaction that writes the options' totals, so no count is
 // lost; a poll the workspace job has not closed yet keeps its votes.
 func teamPollRules() []Rule {

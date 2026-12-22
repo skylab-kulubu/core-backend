@@ -256,3 +256,58 @@ func TestOpenAPISampleWorkspaceMinutes(t *testing.T) {
 	workspaceSample(t, e, "member", fiber.MethodGet, e.ws(airlab)+"/minutes?season=x", searchPath, "", fiber.StatusBadRequest)
 	workspaceSample(t, e, "outsider", fiber.MethodGet, e.ws(airlab)+"/minutes", searchPath, "", fiber.StatusForbidden)
 }
+
+// A poll's life: ideas added and voted on, the close, an option made a task,
+// the archive; and the refusals.
+func TestOpenAPISampleWorkspacePolls(t *testing.T) {
+	e := newWorkspaceEnv(t, "pilot")
+	const (
+		pollsPath  = "/workspaces/{groupId}/polls"
+		pollPath   = pollsPath + "/{pollId}"
+		optionPath = pollPath + "/options/{optionId}"
+	)
+	polls := e.ws(airlab) + "/polls"
+	created := workspaceSample(t, e, "leader", fiber.MethodPost, polls, pollsPath,
+		`{"title":"Sıradaki proje","kind":"ideas","closesAt":"2026-12-08T18:00:00Z","options":[{"title":"Drone","link":"https://example.org/drone"}]}`, fiber.StatusCreated)
+	poll := polls + "/" + workspaceSampleField(t, created, "id")
+	workspaceSample(t, e, "leader", fiber.MethodPost, polls, pollsPath, `{"title":"Eksik"}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "dk", fiber.MethodPost, polls, pollsPath, `{"title":"x","kind":"ideas","closesAt":"2026-12-08T18:00:00Z"}`, fiber.StatusForbidden)
+	workspaceSample(t, e, "member", fiber.MethodPost, poll+"/options", pollPath+"/options", `{"title":"Robot kol","description":"Altı eksen"}`, fiber.StatusCreated)
+	workspaceSample(t, e, "member", fiber.MethodPost, poll+"/options", pollPath+"/options", `{"title":" "}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "dk", fiber.MethodPost, poll+"/options", pollPath+"/options", `{"title":"x"}`, fiber.StatusForbidden)
+	option := e.poll("member", poll).option(t, "Robot kol").ID
+	vote := `{"optionId":"` + option + `","value":1}`
+	workspaceSample(t, e, "member", fiber.MethodPut, poll+"/vote", pollPath+"/vote", vote, fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodPut, poll+"/vote", pollPath+"/vote", `{"optionId":"`+option+`"}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "yk", fiber.MethodPut, poll+"/vote", pollPath+"/vote", vote, fiber.StatusForbidden)
+	workspaceSample(t, e, "member", fiber.MethodPut, poll+"/vote", pollPath+"/vote", `{"optionId":"`+e.people["yk"].String()+`","value":1}`, fiber.StatusNotFound)
+	workspaceSample(t, e, "member", fiber.MethodGet, poll, pollPath, "", fiber.StatusOK)
+	workspaceSample(t, e, "outsider", fiber.MethodGet, poll, pollPath, "", fiber.StatusForbidden)
+	workspaceSample(t, e, "member", fiber.MethodGet, poll+"0", pollPath, "", fiber.StatusNotFound)
+	workspaceSample(t, e, "", fiber.MethodGet, poll, pollPath, "", fiber.StatusUnauthorized)
+	workspaceSample(t, e, "member", fiber.MethodGet, polls+"?status=open", pollsPath, "", fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodGet, polls+"?status=x", pollsPath, "", fiber.StatusBadRequest)
+	workspaceSample(t, e, "member", fiber.MethodGet, "/v1/users/me/work", "/users/me/work", "", fiber.StatusOK)
+	workspaceSample(t, e, "leader", fiber.MethodPatch, poll, pollPath, `{"membersMayAdd":false,"weights":{"support":5,"neutral":1,"against":-5}}`, fiber.StatusOK)
+	workspaceSample(t, e, "leader", fiber.MethodPatch, poll, pollPath, `{"kind":"multi"}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "member", fiber.MethodPatch, poll, pollPath, `{"title":"x"}`, fiber.StatusForbidden)
+	workspaceSample(t, e, "leader", fiber.MethodPatch, poll, pollPath, `{"resultVisibility":"after_close"}`, fiber.StatusConflict)
+	drone := poll + "/options/" + e.poll("leader", poll).option(t, "Drone").ID
+	workspaceSample(t, e, "member", fiber.MethodDelete, drone, optionPath, "", fiber.StatusForbidden)
+	workspaceSample(t, e, "leader", fiber.MethodDelete, drone, optionPath, "", fiber.StatusNoContent)
+	workspaceSample(t, e, "leader", fiber.MethodDelete, drone, optionPath, "", fiber.StatusNotFound)
+	task := poll + "/options/" + option + "/to-task"
+	workspaceSample(t, e, "leader", fiber.MethodPost, task, optionPath+"/to-task", `{"dueAt":"2026-12-20T18:00:00Z"}`, fiber.StatusConflict)
+	workspaceSample(t, e, "member", fiber.MethodPost, poll+"/close", pollPath+"/close", `{}`, fiber.StatusForbidden)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/close", pollPath+"/close", `{"outcome":"Robot kol yapılacak"}`, fiber.StatusOK)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/close", pollPath+"/close", `{}`, fiber.StatusConflict)
+	workspaceSample(t, e, "member", fiber.MethodPut, poll+"/vote", pollPath+"/vote", vote, fiber.StatusConflict)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/options", pollPath+"/options", `{"title":"Geç"}`, fiber.StatusConflict)
+	workspaceSample(t, e, "leader", fiber.MethodPost, task, optionPath+"/to-task", `{}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "leader", fiber.MethodPost, task, optionPath+"/to-task", `{"dueAt":"2026-12-20T18:00:00Z"}`, fiber.StatusCreated)
+	workspaceSample(t, e, "member", fiber.MethodPost, poll+"/archive", pollPath+"/archive", "", fiber.StatusForbidden)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/archive", pollPath+"/archive", "", fiber.StatusOK)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/archive", pollPath+"/archive", "", fiber.StatusConflict)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/restore", pollPath+"/restore", "", fiber.StatusOK)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/restore", pollPath+"/restore", "", fiber.StatusConflict)
+}
