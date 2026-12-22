@@ -62,8 +62,13 @@ const OperatorRecordedCount = "operator_recorded"
 
 // OperatorStepErrorCode is the only last_error_code under which
 // RecordOperatorErasureStep records step: the service answered 404, it has no
-// erase endpoint yet.
+// erase endpoint yet. Empty for SkyMail: its endpoint is there, so a 404 is a
+// wrong ACCOUNT_ERASURE_SKYMAIL_URL, and recording the step by hand would
+// complete the request with the person's data still in SkyMail.
 func OperatorStepErrorCode(step DeletionStep) string {
+	if step == DeletionStepEraseSkyMail {
+		return ""
+	}
 	return string(step) + "_rejected_404"
 }
 

@@ -31,7 +31,7 @@ scenario_6() {
   hold_proxy 0
   first_counts=$(pg skynotify "SELECT counts::text FROM account_erasure_receipts WHERE request_id = '$DEL_REQUEST'")
   check 'no service step was checkpointed by the killed core' \
-    eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST' AND step LIKE 'erase_%'")" 0
+    eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST' AND step IN ('erase_skynotify','erase_cms','erase_forms','erase_skymail')")" 0
   check 'the request is still leased (processing) by the dead worker' \
     request_where "$DEL_REQUEST" "status = 'processing' AND lease_until > now()"
   log "  lease until $(request_field "$DEL_REQUEST" lease_until); restarting core"
@@ -41,7 +41,7 @@ scenario_6() {
     request_where "$DEL_REQUEST" "status = 'processing' AND lease_until > now()"
   log "  waiting for the lease to expire and the request to complete (up to 7 minutes)"
   check 'request completes after the lease expired' wait_until 450 5 request_is "$DEL_REQUEST" completed
-  check 'all nine steps are checkpointed' eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST'")" 9
+  check 'all fourteen steps are checkpointed' eq "$(pg super_skylab "SELECT count(*) FROM account_deletion_steps WHERE request_id = '$DEL_REQUEST'")" 14
   puts_skynotify=$(dc logs --no-color --no-log-prefix hold-proxy 2>/dev/null | grep -c "PUT /v1/account-erasures/$DEL_REQUEST 200" || true)
   check "SkyNotify got the command twice through the proxy ($puts_skynotify)" test "$puts_skynotify" -ge 2
   completed_lines=$(dc logs --no-color --no-log-prefix skynotify 2>/dev/null | grep -F "$DEL_REQUEST" | grep -c 'account erasure completed' || true)

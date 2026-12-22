@@ -86,6 +86,10 @@ func parseErasureManualStepOptions(args []string, errOut io.Writer) (erasureManu
 		fmt.Fprintln(errOut, "--service must be skynotify, cms or forms")
 		return erasureManualStepOptions{}, 2
 	}
+	if options.service.Step == user.DeletionStepEraseSkyMail {
+		fmt.Fprintln(errOut, "--service skymail: SkyMail erases through its own endpoint; a 404 from it means ACCOUNT_ERASURE_SKYMAIL_URL is wrong. Fix the URL and let the request run again")
+		return erasureManualStepOptions{}, 2
+	}
 	if strings.TrimSpace(*counts) == "" {
 		fmt.Fprintln(errOut, `--counts is required: what the change reported, {"actor_columns_replaced":0} when it found nothing`)
 		return erasureManualStepOptions{}, 2

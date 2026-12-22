@@ -22,13 +22,13 @@ import (
 // The whole saga (spec §4): disable_identity → logout_sessions →
 // erase_contact_consents → erase_skypass_wallet → erase_communication_preferences →
 // erase_app_preferences →
-// erase_skynotify, erase_cms, erase_forms →
+// erase_skynotify, erase_cms, erase_forms, erase_skymail →
 // anonymize_core → erase_profile_media → erase_staged_uploads →
 // delete_identity.
 var sagaSteps = []user.DeletionStep{
 	user.DeletionStepDisableIdentity, user.DeletionStepLogoutSessions,
 	user.DeletionStepEraseContactConsents, user.DeletionStepEraseSkyPassWallet, user.DeletionStepEraseCommunicationPreferences, user.DeletionStepEraseAppPreferences,
-	user.DeletionStepEraseSkyNotify, user.DeletionStepEraseCMS, user.DeletionStepEraseForms,
+	user.DeletionStepEraseSkyNotify, user.DeletionStepEraseCMS, user.DeletionStepEraseForms, user.DeletionStepEraseSkyMail,
 	user.DeletionStepAnonymizeCore, user.DeletionStepEraseProfile, user.DeletionStepEraseUploads,
 	user.DeletionStepDeleteIdentity,
 }
@@ -263,7 +263,7 @@ func TestErasureSagaErasesTheServicesAfterLogoutAndBeforeCoreAndTheIdentity(t *t
 	}
 	want := []string{
 		"disable_identity", "logout_sessions", "read_addresses", "erase_contact_consents", "erase_skypass_wallet",
-		"erase_communication_preferences", "erase_app_preferences", "erase_skynotify", "erase_cms", "erase_forms",
+		"erase_communication_preferences", "erase_app_preferences", "erase_skynotify", "erase_cms", "erase_forms", "erase_skymail",
 		"anonymize_core", "erase_staged_uploads", "delete_identity",
 	}
 	if got := f.events.list(); !slices.Equal(got, want) {
@@ -273,7 +273,7 @@ func TestErasureSagaErasesTheServicesAfterLogoutAndBeforeCoreAndTheIdentity(t *t
 		t.Fatalf("request = %+v", state)
 	}
 	if got := f.checkpoints(); !slices.Equal(got, sagaSteps) || len(f.records()) != len(sagaSteps) {
-		t.Fatalf("checkpoints = %v, want all thirteen", got)
+		t.Fatalf("checkpoints = %v, want all fourteen", got)
 	}
 	for _, service := range erasure.Registry() {
 		if got := f.sentEmails(service.Step, 0); !slices.Equal(got, []string{sagaPersonal, sagaSchool}) {
@@ -368,7 +368,7 @@ func testErasureSagaWaitsForEveryService(t *testing.T, store erasureTestStore) {
 	if row := f.core(); row.AccountState != user.AccountDeletionPending || row.Email != sagaPersonal || row.SchoolEmail != sagaSchool {
 		t.Fatalf("core row changed before the services finished: %+v", row)
 	}
-	want := []user.DeletionStep{user.DeletionStepDisableIdentity, user.DeletionStepLogoutSessions, user.DeletionStepEraseContactConsents, user.DeletionStepEraseSkyPassWallet, user.DeletionStepEraseCommunicationPreferences, user.DeletionStepEraseAppPreferences, user.DeletionStepEraseSkyNotify, user.DeletionStepEraseForms}
+	want := []user.DeletionStep{user.DeletionStepDisableIdentity, user.DeletionStepLogoutSessions, user.DeletionStepEraseContactConsents, user.DeletionStepEraseSkyPassWallet, user.DeletionStepEraseCommunicationPreferences, user.DeletionStepEraseAppPreferences, user.DeletionStepEraseSkyNotify, user.DeletionStepEraseForms, user.DeletionStepEraseSkyMail}
 	if got := f.checkpoints(); !slices.Equal(got, want) {
 		t.Fatalf("checkpoints = %v, want %v", got, want)
 	}
@@ -385,7 +385,7 @@ func testErasureSagaWaitsForEveryService(t *testing.T, store erasureTestStore) {
 		t.Fatalf("checkpoints = %v", got)
 	}
 	for event, want := range map[string]int{
-		"disable_identity": 1, "logout_sessions": 1, "erase_skynotify": 1, "erase_forms": 1, "erase_cms": 2,
+		"disable_identity": 1, "logout_sessions": 1, "erase_skynotify": 1, "erase_forms": 1, "erase_skymail": 1, "erase_cms": 2,
 		"read_addresses": 2, "anonymize_core": 1, "delete_identity": 1,
 	} {
 		if got := f.events.count(event); got != want {

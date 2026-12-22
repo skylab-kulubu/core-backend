@@ -314,7 +314,7 @@ func TestServiceErasureTriesEveryServiceWhileOneIsUnavailable(t *testing.T) {
 		t.Fatalf("completed request = %+v", state)
 	}
 	for step, want := range map[user.DeletionStep]int{
-		user.DeletionStepEraseSkyNotify: 1, user.DeletionStepEraseCMS: 2, user.DeletionStepEraseForms: 1,
+		user.DeletionStepEraseSkyNotify: 1, user.DeletionStepEraseCMS: 2, user.DeletionStepEraseForms: 1, user.DeletionStepEraseSkyMail: 1,
 	} {
 		if got := f.services[step].callCount(); got != want {
 			t.Fatalf("%s calls = %d, want %d: a completed step ran again", step, got, want)
@@ -375,7 +375,7 @@ func TestServiceErasureTimeoutIsDeferred(t *testing.T) {
 	if state.Status != user.DeletionRequestPending || state.AttemptCount != 0 || !state.NextAttemptAt.Equal(f.now.Add(5*time.Minute)) {
 		t.Fatalf("timed-out request = %+v", state)
 	}
-	if len(f.records()) != 2 {
+	if len(f.records()) != len(erasure.Registry())-1 {
 		t.Fatalf("the other services were not checkpointed: %+v", f.records())
 	}
 	f.assertNoPersonalData(state.LastErrorCode)
@@ -420,7 +420,8 @@ func TestServiceErasureUnauthorizedDropsTheTokenAndSpendsAnAttempt(t *testing.T)
 		!state.NextAttemptAt.Equal(f.now.Add(30*time.Second)) {
 		t.Fatalf("after 401 = %+v", state)
 	}
-	if f.tokens() != 3 {
+	// One token per service scope.
+	if f.tokens() != len(erasure.Registry()) {
 		t.Fatalf("token requests after first pass = %d", f.tokens())
 	}
 
@@ -429,7 +430,7 @@ func TestServiceErasureUnauthorizedDropsTheTokenAndSpendsAnAttempt(t *testing.T)
 	if worked, err := f.run(worker); !worked || err != nil {
 		t.Fatalf("worked=%v err=%v", worked, err)
 	}
-	if f.tokens() != 4 {
+	if f.tokens() != len(erasure.Registry())+1 {
 		t.Fatalf("the rejected token was reused: token requests = %d", f.tokens())
 	}
 	if state := f.state(); state.Status != user.DeletionRequestCompleted {
@@ -605,7 +606,7 @@ func TestNewServiceErasureFollowsTheRegistry(t *testing.T) {
 	}
 	addresses := &fixedAddresses{}
 	services := account.NewServiceErasure(config, "http://keycloak:8080/realms/e-skylab/protocol/openid-connect/token", addresses)
-	if services.Addresses != addresses || len(services.Steps) != 3 {
+	if services.Addresses != addresses || len(services.Steps) != len(erasure.Registry()) || len(services.Steps) != 4 {
 		t.Fatalf("service erasure = %+v", services)
 	}
 	for i, service := range erasure.Registry() {

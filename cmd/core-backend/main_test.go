@@ -324,6 +324,7 @@ func TestAccountErasureStartupRefusesAMissingServiceSettingByName(t *testing.T) 
 	values["ACCOUNT_ERASURE_SKYNOTIFY_URL"] = "http://skynotify-backend:8080"
 	values["ACCOUNT_ERASURE_CMS_URL"] = "http://cms-backend:8080"
 	values["ACCOUNT_ERASURE_FORMS_URL"] = "http://forms-backend:8080"
+	values["ACCOUNT_ERASURE_SKYMAIL_URL"] = "http://skymail-backend:3000"
 	values["ACCOUNT_ERASURE_CLIENT_ID"] = "core-erasure"
 	_, _, err = accountErasureStartup(getenv)
 	if err == nil || err.Error() != "ACCOUNT_ERASURE_CLIENT_SECRET is required when ACCOUNT_ERASURE_WORKER_ENABLED=true" {
@@ -332,7 +333,7 @@ func TestAccountErasureStartupRefusesAMissingServiceSettingByName(t *testing.T) 
 
 	values["ACCOUNT_ERASURE_CLIENT_SECRET"] = "erasure-secret-value"
 	enabled, config, err = accountErasureStartup(getenv)
-	if err != nil || !enabled || len(config.Endpoints) != 3 || config.AlertAfter != 480*time.Hour {
+	if err != nil || !enabled || len(config.Endpoints) != 4 || config.AlertAfter != 480*time.Hour {
 		t.Fatalf("full config: enabled=%v endpoints=%d alert=%s err=%v", enabled, len(config.Endpoints), config.AlertAfter, err)
 	}
 

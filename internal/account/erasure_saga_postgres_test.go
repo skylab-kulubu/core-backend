@@ -70,7 +70,7 @@ func TestPostgresErasureSaga(t *testing.T) {
 			t.Fatalf("checkpoints = %v", got)
 		}
 		for event, want := range map[string]int{
-			"disable_identity": 1, "logout_sessions": 1, "erase_skynotify": 1, "erase_cms": 1, "erase_forms": 2,
+			"disable_identity": 1, "logout_sessions": 1, "erase_skynotify": 1, "erase_cms": 1, "erase_forms": 2, "erase_skymail": 1,
 			"anonymize_core": 1, "delete_identity": 1,
 		} {
 			if got := f.events.count(event); got != want {

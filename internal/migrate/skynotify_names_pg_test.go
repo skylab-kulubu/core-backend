@@ -16,6 +16,9 @@ import (
 const (
 	skyNotifyNamesVersion    = "20261125210000"
 	skyNotifyNamesVersionInt = int64(20261125210000)
+	// Test both images and their rollback before the shared mailbox
+	// service reuses erase_skymail.
+	skyMailStepVersionInt = int64(20261220100000)
 )
 
 // The rollback file the window runs by hand is the migration's down and the
@@ -168,7 +171,7 @@ func TestSkyNotifyNamesTwoImages(t *testing.T) {
 	}
 
 	// The new image renames.
-	if err := migrate.Apply(ctx, pool); err != nil {
+	if err := migrate.ApplyBefore(ctx, pool, skyMailStepVersionInt); err != nil {
 		t.Fatal(err)
 	}
 	if !recorded(t, pool, skyNotifyNamesVersion) {
@@ -206,7 +209,7 @@ func TestSkyNotifyNamesTwoImages(t *testing.T) {
 	exec(`UPDATE account_deletion_requests SET last_error_code = 'erase_skymail_failed' WHERE id = $1`, other)
 
 	// The new image runs the rename again, the older image's rows with it.
-	if err := migrate.Apply(ctx, pool); err != nil {
+	if err := migrate.ApplyBefore(ctx, pool, skyMailStepVersionInt); err != nil {
 		t.Fatalf("the new image after the rollback: %v", err)
 	}
 	if !recorded(t, pool, skyNotifyNamesVersion) {
@@ -230,7 +233,7 @@ func TestSkyNotifyNamesTwoImages(t *testing.T) {
 		     + (SELECT count(*) FROM pg_description WHERE classoid = 'pg_class'::regclass AND description LIKE '%SkyMail%')`).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("old names left: %d %v", left, err)
 	}
-	if err := migrate.Apply(ctx, pool); err != nil {
+	if err := migrate.ApplyBefore(ctx, pool, skyMailStepVersionInt); err != nil {
 		t.Fatalf("a second start: %v", err)
 	}
 

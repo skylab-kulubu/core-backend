@@ -2054,18 +2054,15 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_actor_basis_check'
 			  AND convalidated AND pg_get_constraintdef(oid) LIKE '%raffle.forfeit%'
 		  )`,
-	// SkyNotify's names (ADR 0091): the step CHECK takes erase_skynotify and
-	// not erase_skymail. The file renames the rows in the same transaction.
-	// After a rollback (db/tasima/skynotify-geri.sql) the CHECK names
-	// erase_skymail again, so the newer image runs the file once more. Rows
-	// are not looked at: an older replica still running for a moment may
-	// write an old error code, which must not stop the newer one's start.
+	// The SkyNotify rename introduces erase_skynotify in the same transaction
+	// that renames the rows. Its rollback removes that name. The later SkyMail
+	// step allows both names, so the presence of erase_skymail cannot tell us
+	// to rerun the rename, even if both migration records were lost.
 	20261125210000: `
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.account_deletion_steps')
 		  AND conname = 'account_deletion_steps_step_check'
-		  AND pg_get_constraintdef(oid) LIKE '%''erase_skynotify''%'
-		  AND pg_get_constraintdef(oid) NOT LIKE '%''erase_skymail''%'`,
+		  AND pg_get_constraintdef(oid) LIKE '%''erase_skynotify''%'`,
 	// The management term job's removal (docs/management-membership-terms.md):
 	// the system basis takes member.remove, and the runs' two columns with
 	// the removal's check.
@@ -2668,6 +2665,21 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			  AND ((conname = 'communication_preferences_channel_check' AND pg_get_constraintdef(oid) LIKE '%''push''%')
 				OR (conname = 'communication_preferences_category_check' AND pg_get_constraintdef(oid) LIKE '%''event''%'))
 		) = 2`,
+	// SkyMail's step is allowed alongside SkyNotify's. Check the new shape
+	// independently of validation so a restart can resume between the two.
+	20261220100000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.account_deletion_steps')
+		  AND conname = 'account_deletion_steps_step_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''erase_skymail''%'
+		  AND pg_get_constraintdef(oid) LIKE '%''erase_skynotify''%'`,
+	20261220100100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.account_deletion_steps')
+		  AND conname = 'account_deletion_steps_step_check'
+		  AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''erase_skymail''%'
+		  AND pg_get_constraintdef(oid) LIKE '%''erase_skynotify''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

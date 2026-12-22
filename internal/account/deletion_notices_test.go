@@ -157,7 +157,7 @@ func testDeletionNoticesGoOnceEachInTheirPlace(t *testing.T, store erasureTestSt
 	}
 	want := []string{
 		"disable_identity", "logout_sessions", "read_addresses", "erase_contact_consents", "erase_skypass_wallet",
-		"erase_communication_preferences", "erase_app_preferences", "erase_skynotify", "erase_cms", "erase_forms",
+		"erase_communication_preferences", "erase_app_preferences", "erase_skynotify", "erase_cms", "erase_forms", "erase_skymail",
 		"notice:" + receivedKey, "notice:" + receivedKey,
 		"anonymize_core", "erase_staged_uploads", "delete_identity",
 		"notice:" + completedKey, "notice:" + completedKey,

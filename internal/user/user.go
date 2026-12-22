@@ -100,6 +100,10 @@ const (
 	DeletionStepEraseSkyNotify DeletionStep = "erase_skynotify"
 	DeletionStepEraseCMS       DeletionStep = "erase_cms"
 	DeletionStepEraseForms     DeletionStep = "erase_forms"
+	// DeletionStepEraseSkyMail now belongs to the club's shared mailbox.
+	// The notification service previously used the same step name.
+	// Its checkpoints moved to erase_skynotify when it became SkyNotify.
+	DeletionStepEraseSkyMail DeletionStep = "erase_skymail"
 )
 
 // DeletionNotice is one of the two mails a deletion request sends the
