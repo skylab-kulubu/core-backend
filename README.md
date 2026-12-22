@@ -365,9 +365,10 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `CONTACT_CONSENT_*`, `COMMUNICATION_*`, `APP_PREFERENCE_CLIENTS` | off while the key is unset | consents and preferences | [contact-consents](docs/contact-consents.md), [communication-preferences](docs/communication-preferences.md) |
 | `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
 | `TICKET_*`, `EVENT_*_NOTIFICATION`, `ATTENDANCE_MAIL`, `DOOR_STAFF_MAIL`, `CO_ORGANIZER_MAIL`, `FEEDBACK_NOTIFICATION` | `off` | Event and Ticket mails | the matching document below |
+| `MODULES_FILE` | unset | the versions of the admin panel's runtime modules on this deployment | [shell](docs/shell.md#runtime-modules) |
 | `GITHUB_ACTIVITY_*`, `MAP_*` | unset | GitHub activity, Event maps | [github-activity](docs/github-activity.md), [event-map](docs/event-map.md) |
 
-A value core cannot parse stops start-up and names the variable. In deployments secrets are OpenBao references, not
+A value core cannot parse stops start-up and names the variable (a wrong `MODULES_FILE` only leaves the modules out). In deployments secrets are OpenBao references, not
 values ([ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0049-secrets-live-in-openbao-and-services-hold-references.md)).
 
 ### Migrations
