@@ -229,6 +229,17 @@ Character limits count characters, not bytes. The existing
 `unknown_entrant` and `unknown_stage` (400) codes keep their meanings and
 status codes.
 
+## Attendance displays
+
+[Attendance display links](attendance-display.md), besides the door's own
+codes (`event_closed` with `reason`, `invalid_id`, `invalid_body`).
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `attendance_display_invalid` | `fields` | `label` is not 1–80 characters, `ttlSeconds` is not 60–180, or `sessionId` is not a live Session of the Event. |
+| 400 | `event_dates_required` | | The Event has no date, so the link would never die. |
+| 429 | `attendance_display_rate_limited` | `retryAfterSeconds` | The link's screens asked more than 10 times this minute. |
+
 ## Problem reports
 
 [Problem reports](problem-reports.md) require a personal bearer token.

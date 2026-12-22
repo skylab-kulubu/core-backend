@@ -716,6 +716,10 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE event_raffles SET drawn_by = NULL WHERE drawn_by = $1`,
 		`UPDATE event_raffle_entries SET forfeited_by = NULL WHERE forfeited_by = $1`,
 		`UPDATE event_raffle_entries SET promoted_by = NULL WHERE promoted_by = $1`,
+		// Who made or revoked an attendance display link is forgotten; the
+		// link stays its Event's (docs/attendance-display.md).
+		`UPDATE attendance_displays SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE attendance_displays SET revoked_by = NULL WHERE revoked_by = $1`,
 		// An organizer's form pulls and send-all jobs (docs/form-respondents.md)
 		// forget who asked.
 		`UPDATE form_pulls SET requested_by = NULL WHERE requested_by = $1`,

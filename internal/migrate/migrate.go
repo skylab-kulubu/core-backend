@@ -2941,6 +2941,14 @@ $guard$)
 		WHERE conrelid=to_regclass('public.mail_outbox')
 		  AND conname='mail_outbox_kind_check' AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'`,
+	// The attendance display links.
+	20261223141000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.attendance_displays') AND conname = 'attendance_displays_key_hash_key')
+		  AND to_regclass('public.attendance_displays_event_idx') IS NOT NULL
+		  AND to_regclass('public.attendance_displays_session_idx') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
