@@ -32,13 +32,14 @@ const (
 	// list; most routes.
 	SmallBody = 16 << 10
 	// MediumBody (256 KiB): a text of up to 10 000 characters (a meeting's
-	// agenda, a task, a submission) or a list of up to 1000 ids.
+	// agenda, a task, a submission), a list of up to 1000 ids or a text
+	// conversion's 500 pieces and their kinds.
 	MediumBody = 256 << 10
 	// LargeBody (1 MiB): a text without a length limit (an Event's or a
 	// Session's description), a certificate layout of up to 100 elements
 	// of 4000 bytes, a list of up to 1000 addresses, and the routes whose
 	// handler refuses a smaller body itself (a News write past 512 KiB, a
-	// media lookup or a text conversion past 256 KiB).
+	// media lookup past 256 KiB).
 	LargeBody = 1 << 20
 	// ListBody (4 MiB): an attendee list (the handler refuses past 2 MB
 	// and 1000 rows) or an export of up to 20 000 Tickets.

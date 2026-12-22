@@ -15728,7 +15728,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 256 KiB'tan büyük; gövde 1 MiB'den büyükse body_too_large (max)"
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
                     },
                     "503": {
                         "content": {

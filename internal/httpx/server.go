@@ -1185,7 +1185,7 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/certificate-assets/:id/info", certs.AssetInfo)
 		app.Get("/v1/certificate-assets/:id/preview", certs.AssetPreview)
 		app.Get("/v1/certificate-assets/:id/text", certs.AssetText)
-		app.Post("/v1/certificate-assets/:id/text-conversion", body1M, certs.ConvertAssetText)
+		app.Post("/v1/certificate-assets/:id/text-conversion", body256K, certs.ConvertAssetText)
 		app.Get("/v1/certificate-fonts", certs.ListFonts)
 		app.Post("/v1/certificate-fonts", body16K, certs.CreateFont)
 		app.Get("/v1/certificate-fonts/:id/file", certs.FontFile)
