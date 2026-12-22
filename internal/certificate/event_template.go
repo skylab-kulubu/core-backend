@@ -253,7 +253,7 @@ func (s *service) eventTemplateStart(ctx context.Context, p authz.Principal, ev 
 	}
 	id, err := uuid.Parse(strings.TrimSpace(from))
 	if err != nil {
-		return Template{}, ErrInvalid
+		return Template{}, invalid(CodeTemplateFromInvalid)
 	}
 	item, err := s.templates.GetTemplate(ctx, id)
 	if err != nil {

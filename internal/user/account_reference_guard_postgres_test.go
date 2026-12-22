@@ -79,6 +79,20 @@ func TestDeletionMarkerRejectsNewSubjectLinksAndDetachedCompetitorReinstate(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Keep one active entry for update and a withdrawn one for reinstatement.
+	otherEvent, err := event.NewPostgresStore(pool).Create(ctx, event.Event{
+		Name: "Reinstatement guard", Location: "YTÜ", OwnerTeam: "WEBLAB",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	withdrawn, err := competitors.Create(ctx, competitor.Competitor{UserID: subjectID, EventID: otherEvent.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := competitors.Withdraw(ctx, withdrawn.ID, nil); err != nil {
+		t.Fatal(err)
+	}
 	request, err := users.RequestDeletion(ctx, subjectID, &subjectID)
 	if err != nil {
 		t.Fatal(err)
@@ -94,8 +108,14 @@ func TestDeletionMarkerRejectsNewSubjectLinksAndDetachedCompetitorReinstate(t *t
 	}
 	if _, err := competitors.Create(ctx, competitor.Competitor{
 		UserID: subjectID, EventID: eventRow.ID,
-	}); !errors.Is(err, competitor.ErrConflict) {
+	}); !errors.Is(err, competitor.ErrConflict) || !errors.Is(err, competitor.ErrAccountNotActive) {
 		t.Fatalf("competitor create error = %v", err)
+	}
+	if _, err := competitors.Update(ctx, existing); !errors.Is(err, competitor.ErrConflict) || !errors.Is(err, competitor.ErrAccountNotActive) {
+		t.Fatalf("competitor update error = %v", err)
+	}
+	if err := competitors.Reinstate(ctx, withdrawn.ID); !errors.Is(err, competitor.ErrConflict) || !errors.Is(err, competitor.ErrAccountNotActive) {
+		t.Fatalf("competitor reinstate before detachment error = %v", err)
 	}
 	if _, err := media.NewPostgresStore(pool).Create(ctx, media.Media{
 		Name: "blocked.png", Type: "image/png", Key: "images/blocked",
@@ -131,7 +151,7 @@ func TestDeletionMarkerRejectsNewSubjectLinksAndDetachedCompetitorReinstate(t *t
 	if request.RequestedBy != nil {
 		t.Fatalf("anonymization retained self requester: %v", request.RequestedBy)
 	}
-	if err := competitors.Reinstate(ctx, existing.ID); !errors.Is(err, competitor.ErrConflict) {
+	if err := competitors.Reinstate(ctx, existing.ID); !errors.Is(err, competitor.ErrConflict) || errors.Is(err, competitor.ErrAccountNotActive) {
 		t.Fatalf("detached competitor reinstate error = %v", err)
 	}
 	var userID *uuid.UUID

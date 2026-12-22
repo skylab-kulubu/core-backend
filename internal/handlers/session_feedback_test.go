@@ -39,8 +39,14 @@ func TestSessionFeedbackFormOverHTTP(t *testing.T) {
 	if status != fiber.StatusOK || cleared["feedbackFormUrl"] != nil || cleared["feedbackFormAlias"] != nil || cleared["feedbackAutoSend"] != false {
 		t.Fatalf("cleared %d %v", status, cleared)
 	}
-	if status, _ := sendEventJSON(t, app, fiber.MethodPut, path, `{"title":"Açılış","speakerName":"Can","sessionType":"talk","feedbackAutoSend":null}`); status != fiber.StatusBadRequest {
-		t.Fatalf("null feedbackAutoSend %d", status)
+	for _, got := range []codedAnswer{
+		callCoded(t, app, fiber.MethodPost, "/v1/sessions", `{"eventDayId":"`+day["id"].(string)+`","title":"Açılış","speakerName":"Can","sessionType":"talk","feedbackAutoSend":null}`),
+		callCoded(t, app, fiber.MethodPut, path, `{"title":"Açılış","speakerName":"Can","sessionType":"talk","feedbackAutoSend":null}`),
+	} {
+		wantCode(t, "null feedbackAutoSend", got, fiber.StatusBadRequest, "field_not_nullable")
+		if got.body["field"] != "feedbackAutoSend" || got.body["detail"] != "Bad Request" {
+			t.Fatalf("null feedbackAutoSend %s", got.raw)
+		}
 	}
 	// A form already another Session's is 409 form_in_use.
 	status, _ = sendEventJSON(t, app, fiber.MethodPut, path, `{"title":"Açılış","speakerName":"Can","sessionType":"talk","feedbackFormUrl":"`+form+`"}`)

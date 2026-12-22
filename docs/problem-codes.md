@@ -28,7 +28,206 @@ Any route, before a service reads the request.
 | 400 | `invalid_body` | | the body is not the route's JSON |
 | 400 | `invalid_query` | `param`: the query parameter (`status`, `include`, `use`, `notify`, `kind`, …) | a query parameter has a value the route does not take |
 
-Used by the Tickets and door routes so far; the other routes follow.
+The Tickets and door routes use these codes. Event edits (`PUT` and `PATCH`
+on `/v1/events/{id}`), cancellation and its reversal (`POST` on the same
+path with `/cancel` or `/uncancel`) use `invalid_id` with `param: "id"`
+and `invalid_body`. Both POST routes still accept an omitted body.
+
+## Event creation and copying
+
+`POST /v1/events` and `POST /v1/events/{id}/copy` return `invalid_body`
+when the request cannot be decoded. Copying also uses `invalid_id` with
+`param` set to `id` for a malformed source path.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `field_required` | On creation, `field` names the missing or empty `name` or `location`. |
+| 400 | `event_status_invalid` | A new Event can be `draft` or `published`. An empty or omitted status defaults to `published`. |
+| 400 | `feedback_mode_invalid` | Creation accepts the feedback modes below. An empty mode defaults to `event`. |
+| 400 | `entry_mode_invalid` | Creation accepts the entry modes below. |
+| 400 | `copy_fields_required` | A copy needs a nonzero `id`, a nonblank `name` and a `startDate`. |
+
+## Event edits and cancellation
+
+The service checks visibility and edit rights before validating the fields
+of a parsed request. An omitted field keeps its previous value. An invalid
+edit leaves the Event unchanged. The response names the field or limit
+without repeating the submitted value.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `field_required` | `field` | `name`, `location` or `ownerTeam` was null, empty or only whitespace |
+| 400 | `field_not_nullable` | `field` | a field listed below was explicitly set to null |
+| 400 | `feedback_mode_invalid` | | `feedbackMode` must be `event`, `per_session` or `event_with_sessions` |
+| 400 | `entry_mode_invalid` | | `entryMode` must be `per_session`, `venue` or null (automatic) |
+| 400 | `cancel_reason_too_long` | `max`: 500 | `reason` on cancellation or `cancelReason` on edit exceeds 500 Unicode code points after trimming surrounding whitespace |
+
+The fields that reject null with `field_not_nullable` are `ranked`,
+`registrationClosed`, `feedbackMode`, `feedbackAutoSend`,
+`attendanceAutoFinalize`, `waitlistEnabled`, `attendanceWelcomeMail`,
+`attendanceRecordedMail`, `notifyTicketHolders` and `formResponsesAutoTicket`.
+
+Creating or updating a Session with `feedbackAutoSend` set to null also
+returns `field_not_nullable` with `field` set to `feedbackAutoSend`.
+`POST /v1/sessions` returns `invalid_body` when the body cannot be decoded.
+`PUT /v1/sessions/{id}` does the same and uses `invalid_id` with `param`
+set to `id` for a malformed path.
+When creating an Event, a null or omitted `feedbackAutoSend` defaults to true.
+
+## Event certificate rules and Session marks
+
+`GET` and `PUT /v1/events/{id}/certificate-rule` use `invalid_id` with
+`param` set to `id`. A malformed PUT body returns `invalid_body`. The
+following 400 responses include a fixed `reason`. Rule validation also
+applies when creating or editing an Event. The flags apply both to the
+rule's Session list and to individual Session writes.
+
+| `code` | `reason` | Meaning |
+|---|---|---|
+| `certificate_rule_invalid` | `unknown_rule` | The rule must be `none`, `once` or `count`. A blank rule on the Event itself still defaults to `none`. |
+| `certificate_rule_invalid` | `min_count_too_low` | The `count` threshold, when set, must be at least 1. |
+| `certificate_rule_invalid` | `ratio_read_only` | Only an Event edit may keep an existing `ratio` rule unchanged. |
+| `certificate_rule_invalid` | `ratio_out_of_range` | A retained ratio must be greater than 0 and at most 1. |
+| `certificate_flags_invalid` | `missing_flag` | The rule needs both `counted` and `required` for each listed Session. On a Session write, `certificateCounted` and `certificateRequired` may be omitted but cannot be null. |
+| `certificate_flags_invalid` | `required_not_counted` | A required Session must be counted. |
+| `session_list_invalid` | `id_required` | A listed Session needs a nonzero UUID. |
+| `session_list_invalid` | `duplicate_id` | Each Session may appear only once. |
+| `session_list_invalid` | `invalid_session` | The list must contain only current Sessions of this Event on current days. The response omits their identities and ownership. |
+
+## Event mail list
+
+`POST /v1/events/{eventId}/mail-list` with no body synchronizes the full
+Event list. A request with a body creates a separate list for the selected
+Tickets. The existing titles and HTTP statuses stay the same.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `invalid_id` | `param` is `eventId`. The path value is not a UUID. |
+| 400 | `invalid_body` | The body must contain a `ticketIds` array with 1 to 1000 UUIDs. |
+| 422 | `no_mail_recipients` | None of the selected Tickets yields a recipient. |
+| 502 | `mail_upstream_refused` | SkyNotify returned an unexpected HTTP status. |
+| 503 | `mail_unavailable` | SkyNotify or storage for selected lists is unavailable. |
+
+The 502 detail gives only SkyNotify's HTTP status. The list client has no
+verified application code to supply as `upstreamCode`. The response omits
+that field, the remote path and the remote body. A permission refusal by
+SkyNotify still returns 403.
+
+## Certificate issue and attendance finalization
+
+`POST /v1/events/{eventId}/certificates/issue` checks the request shape
+before looking up the Ticket. Only an authorized issuer can reach the
+Ticket check.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `invalid_id` | The path value is not a UUID. The response includes `param: "eventId"`. |
+| 400 | `invalid_body` | The body cannot be decoded, including a malformed `ticketId` UUID. |
+| 400 | `ticket_id_required` | The decoded request has no `ticketId`, a null value or the all-zero UUID. |
+| 400 | `ticket_invalid` | This Ticket cannot be used for the request. The response includes no Ticket, Event or owner details. |
+
+The existing `justification_required` and `justification_too_long` codes
+still apply. A missing Ticket still returns 404. A Ticket with an active
+certificate still returns 409 without a code. A draft or cancelled Event
+keeps its own 409 code.
+
+Once finalization is open under `/v1/events/{eventId}/certificates`,
+`POST /finalize` and its older name `POST /recompute` return 400
+`attendance_rule_required` when the attendance rule is `none`.
+
+## Certificate request parameters and mail retries
+
+These routes check authentication before parsing a path ID. A malformed
+path ID takes precedence over a malformed body.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `invalid_id` | `param` is `eventId` on the Event's certificate routes, including `/finalize`, `/recompute`, `/certificate-batches` and `/certificate-template`. |
+| 400 | `invalid_id` | `param` is `id` on routes for an individual batch, template, asset or font. |
+| 400 | `invalid_query` | On `GET /v1/certificate-templates`, a nonempty `eventId` must be a UUID. The response includes `param` set to `eventId`. |
+| 400 | `invalid_query` | On `GET /v1/certificate-fonts` and `GET /v1/certificate-assets/{id}/text`, a nonempty `template` must be a UUID. The response includes `param` set to `template`. |
+| 400 | `invalid_body` | The JSON for template creation, editing, preview or an Event mail retry cannot be decoded. A preview still accepts an omitted sample. |
+| 400 | `resend_scope_invalid` | On `POST /v1/events/{eventId}/certificates/mail/resend`, `scope` must be `failed` or `all`. |
+
+An unavailable mail queue still returns 503 `certificate_mail_unavailable`
+before the service checks the scope. Repeating an `all` request within
+the cooldown still returns 429 `resend_too_soon`.
+
+## Certificate template selection
+
+`POST /v1/events/{eventId}/certificate-template` and
+`PUT /v1/certificate-template-bindings` use `invalid_body` for an
+undecodable body. The last two scope checks also apply to
+`DELETE /v1/certificate-template-bindings/{scope}/{scopeKey}`.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `template_from_invalid` | The starting template's `from` must be empty, `blank`, `current` or a UUID. |
+| 400 | `template_id_required` | The binding needs a nonzero `templateId`. |
+| 400 | `template_binding_invalid` | The chosen template cannot be bound here. The response omits the template's owner. |
+| 400 | `binding_scope_invalid` | The scope must be `event` or `ownerTeam`. PUT also accepts `club`. |
+| 400 | `binding_scope_key_invalid` | An Event needs a UUID key and an Owner team needs a nonblank key. |
+
+Existing `owner_team_invalid`, `template_event_scoped` and
+`template_event_exists` responses keep their meanings. An unavailable
+source template selected by UUID still returns 404.
+
+## Competitors
+
+The Competitor routes use `invalid_id` with `param` set to `id`, `eventId`,
+`userId` or `seasonId`. An invalid `lifecycle` on `GET /v1/competitors`
+returns `invalid_query` with that parameter name. Creation and update
+return `invalid_body` when the body cannot be decoded. Creation also
+requires nonzero `userId` and `eventId` values. An update keeps either
+ID when omitted.
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 409 | `competitor_exists` | The person already has an entry in the target Event, including a withdrawn entry. |
+| 409 | `account_not_active` | Creation, update or reinstatement was refused because no active account has the entry's `userId`: it never existed, its deletion is pending, or it was deleted. An update of a pending deletion's entry is refused even when only the score changes. |
+| 409 | `event_archived` | The Event must be restored before reinstating a Competitor. |
+
+Reinstating an entry without a user link still returns 409 without a
+code. The response makes no claim about account state. The existing
+`own_competitor` (403), `event_not_published` and `event_cancelled` codes
+keep their meanings and status codes.
+
+## Competitions
+
+The Competition routes use `invalid_id` with `param` set to `eventId`,
+`id` or `entryId`. An invalid `lifecycle` on
+`GET /v1/events/{eventId}/competitions` and an invalid `checkedIn` on
+`GET /v1/competitions/{id}/entrant-candidates` return `invalid_query` with
+that parameter name. The routes that read a body return `invalid_body`
+when it cannot be decoded.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `competition_invalid` | `reason`: one of the values below | An input the organizer can correct. `detail` is a fixed Turkish sentence for `reason`; it never repeats the input. |
+| 409 | `competition_conflict` | | Another write got there first: the score row is already revoked, or the database refused a write that collided with a parallel one. Reload the Competition and check the latest change. |
+
+| `reason` | Routes | Meaning |
+|---|---|---|
+| `name_required` | create, `PATCH` | The name is empty after trimming. |
+| `name_too_long` | create, `PATCH` | The name is longer than 200 characters. |
+| `description_too_long` | create, `PATCH` | The description is longer than 5000 characters. |
+| `team_mode_unavailable` | create | `entrantMode` is `team` or `both`; only `individual` is available. |
+| `entrant_mode_invalid` | create | `entrantMode` is not a known mode. |
+| `reason_too_long` | cancel, score write, revoke | The reason is longer than 1000 characters. |
+| `ticket_list_empty` | add Entrants | `ticketIds` is empty. |
+| `too_many_tickets` | add Entrants | `ticketIds` has more than 500 Tickets. |
+| `ticket_id_required` | add Entrants | A Ticket id is the zero UUID. |
+| `duplicate_ticket` | add Entrants | The same Ticket is listed twice. |
+| `ticket_invalid` | add Entrants | A Ticket is not an active Ticket of the Competition's Event. |
+| `stage_not_manual` | score write | The stage does not take manual scores. |
+| `candidate_query_too_long` | entrant candidates | `q` is longer than 100 characters. |
+| `invalid_input` | any | Fallback for an input error without its own reason. |
+
+Character limits count characters, not bytes. The existing
+`competition_status`, `ticket_taken`, `score_changed` (409), `own_entrant`
+(403), `reason_required`, `invalid_points`, `missing_field`,
+`unknown_entrant` and `unknown_stage` (400) codes keep their meanings and
+status codes.
 
 ## Tickets and door
 

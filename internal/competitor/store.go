@@ -14,6 +14,11 @@ var (
 	ErrForbidden = errors.New("competitor: forbidden")
 	ErrInvalid   = errors.New("competitor: invalid")
 	ErrConflict  = errors.New("competitor: conflict")
+
+	ErrCreateFieldsRequired = fmt.Errorf("%w: user and event ids required", ErrInvalid)
+	ErrCompetitorExists     = fmt.Errorf("%w: competitor exists", ErrConflict)
+	ErrAccountNotActive     = fmt.Errorf("%w: account not active", ErrConflict)
+	ErrEventArchived        = fmt.Errorf("%w: event archived", ErrConflict)
 	// ErrOwnCompetitor is a score or win written on the writer's own
 	// competitor: nobody scores themselves, a Leader or Privileged neither
 	// (as the Competition ledger's own_entrant). It is an

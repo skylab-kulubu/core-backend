@@ -435,7 +435,7 @@ func (s *service) Issue(ctx context.Context, p authz.Principal, eventID, ticketI
 		return Certificate{}, mapTicketError(err)
 	}
 	if t.EventID != eventID {
-		return Certificate{}, ErrInvalid
+		return Certificate{}, invalid(CodeTicketInvalid)
 	}
 	if !t.Active() {
 		return Certificate{}, ErrNotFound

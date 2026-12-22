@@ -95,18 +95,22 @@ func (sess Session) WithCertificate(c SessionCertificate) Session {
 	return sess
 }
 
+func invalidCertificateInput(code, reason string) error {
+	return &InvalidError{Code: code, Fields: map[string]any{"reason": reason}}
+}
+
 // certificateMarks sets sess's marks from what its body sent over kept (the
 // stored marks; on create, the defaults): ErrInvalid for a null, or for a
 // required Session that is not counted.
 func (sess Session) certificateMarks(counted, required bool) (Session, error) {
 	c := sess.certificate
 	if c.Counted.Null || c.Required.Null {
-		return Session{}, ErrInvalid
+		return Session{}, invalidCertificateInput("certificate_flags_invalid", "missing_flag")
 	}
 	sess.CertificateCounted = c.Counted.Or(counted)
 	sess.CertificateRequired = c.Required.Or(required)
 	if sess.CertificateRequired && !sess.CertificateCounted {
-		return Session{}, ErrInvalid
+		return Session{}, invalidCertificateInput("certificate_flags_invalid", "required_not_counted")
 	}
 	return sess, nil
 }
@@ -245,15 +249,22 @@ func (s *service) SetCertificateRule(ctx context.Context, p authz.Principal, eve
 		in.MinCount = nil
 	case RuleCount:
 		if in.MinCount != nil && *in.MinCount < 1 {
-			return CertificateRule{}, ErrInvalid
+			return CertificateRule{}, invalidCertificateInput("certificate_rule_invalid", "min_count_too_low")
 		}
+	case RuleRatio:
+		return CertificateRule{}, invalidCertificateInput("certificate_rule_invalid", "ratio_read_only")
 	default:
-		return CertificateRule{}, ErrInvalid
+		return CertificateRule{}, invalidCertificateInput("certificate_rule_invalid", "unknown_rule")
 	}
 	seen := make(map[uuid.UUID]bool, len(in.Sessions))
 	for _, f := range in.Sessions {
-		if f.ID == uuid.Nil || seen[f.ID] || (f.Required && !f.Counted) {
-			return CertificateRule{}, ErrInvalid
+		switch {
+		case f.ID == uuid.Nil:
+			return CertificateRule{}, invalidCertificateInput("session_list_invalid", "id_required")
+		case seen[f.ID]:
+			return CertificateRule{}, invalidCertificateInput("session_list_invalid", "duplicate_id")
+		case f.Required && !f.Counted:
+			return CertificateRule{}, invalidCertificateInput("certificate_flags_invalid", "required_not_counted")
 		}
 		seen[f.ID] = true
 	}
@@ -284,21 +295,21 @@ func normalizeAttendance(in Event, existing *Event) (Event, error) {
 		return in, nil
 	case RuleCount:
 		if in.AttendanceMinCount != nil && *in.AttendanceMinCount < 1 {
-			return Event{}, ErrInvalid
+			return Event{}, invalidCertificateInput("certificate_rule_invalid", "min_count_too_low")
 		}
 		in.AttendanceRatio = nil
 		return in, nil
 	case RuleRatio:
 		if existing == nil || existing.AttendanceRule != RuleRatio || !sameRatio(existing.AttendanceRatio, in.AttendanceRatio) {
-			return Event{}, ErrInvalid
+			return Event{}, invalidCertificateInput("certificate_rule_invalid", "ratio_read_only")
 		}
 		if in.AttendanceRatio == nil || *in.AttendanceRatio <= 0 || *in.AttendanceRatio > 1 {
-			return Event{}, ErrInvalid
+			return Event{}, invalidCertificateInput("certificate_rule_invalid", "ratio_out_of_range")
 		}
 		in.AttendanceMinCount = nil
 		return in, nil
 	default:
-		return Event{}, ErrInvalid
+		return Event{}, invalidCertificateInput("certificate_rule_invalid", "unknown_rule")
 	}
 }
 

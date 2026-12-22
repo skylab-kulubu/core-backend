@@ -150,6 +150,45 @@ func TestEventUpdateWritesSentValuesAndClearsNull(t *testing.T) {
 	}
 }
 
+func TestEventUpdateProblemCodes(t *testing.T) {
+	t.Parallel()
+	app := eventApp(t, yk(), event.NewMemoryStore())
+	created := createPartialEvent(t, app)
+	path := "/v1/events/" + created["id"].(string)
+	for _, method := range []string{fiber.MethodPut, fiber.MethodPatch} {
+		got := callCoded(t, app, method, "/v1/events/bad", `{}`)
+		wantCode(t, method, got, fiber.StatusBadRequest, "invalid_id")
+		if got.body["param"] != "id" {
+			t.Fatalf("%s: %s", method, got.raw)
+		}
+		for _, tc := range []struct{ body, code, field string }{
+			{`{"name":"   "}`, "field_required", "name"},
+			{`{"location":null}`, "field_required", "location"},
+			{`{"ownerTeam":""}`, "field_required", "ownerTeam"},
+			{`{"feedbackMode":"unknown"}`, "feedback_mode_invalid", ""},
+			{`{"entryMode":"unknown"}`, "entry_mode_invalid", ""},
+			{`{"capacity":"unknown"}`, "invalid_body", ""},
+			{`{"locationLat":1,"ranked":null}`, "event_location_invalid", ""},
+		} {
+			got := callCoded(t, app, method, path, tc.body)
+			wantCode(t, method+" "+tc.body, got, fiber.StatusBadRequest, tc.code)
+			if field, _ := got.body["field"].(string); field != tc.field || got.body["detail"] != "Bad Request" {
+				t.Fatalf("%s %s: %s", method, tc.body, got.raw)
+			}
+		}
+		for _, field := range []string{
+			"ranked", "registrationClosed", "feedbackMode", "feedbackAutoSend", "attendanceAutoFinalize",
+			"waitlistEnabled", "attendanceWelcomeMail", "attendanceRecordedMail", "notifyTicketHolders", "formResponsesAutoTicket",
+		} {
+			got := callCoded(t, app, method, path, `{"`+field+`":null}`)
+			wantCode(t, method+" "+field, got, fiber.StatusBadRequest, "field_not_nullable")
+			if got.body["field"] != field {
+				t.Fatalf("%s %s: %s", method, field, got.raw)
+			}
+		}
+	}
+}
+
 func TestEventUpdateRefusesClearingARequiredField(t *testing.T) {
 	t.Parallel()
 	for _, body := range []string{

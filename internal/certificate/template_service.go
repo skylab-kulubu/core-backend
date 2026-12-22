@@ -461,8 +461,11 @@ func (s *service) SetBinding(ctx context.Context, p authz.Principal, in Binding)
 	if s.templates == nil {
 		return Binding{}, notSetUp(CodeTemplatesUnavailable)
 	}
-	if in.TemplateID == uuid.Nil || !validScope(in.Scope) {
-		return Binding{}, ErrInvalid
+	if in.TemplateID == uuid.Nil {
+		return Binding{}, invalid(CodeTemplateIDRequired)
+	}
+	if !validScope(in.Scope) {
+		return Binding{}, invalid(CodeBindingScopeInvalid)
 	}
 	item, err := s.templates.GetTemplate(ctx, in.TemplateID)
 	if err != nil {
@@ -479,7 +482,7 @@ func (s *service) SetBinding(ctx context.Context, p authz.Principal, in Binding)
 				return Binding{}, err
 			}
 			if team == "" {
-				return Binding{}, ErrInvalid
+				return Binding{}, invalid(CodeBindingScopeKeyInvalid)
 			}
 			in.ScopeKey = team
 		case err != nil:
@@ -487,6 +490,9 @@ func (s *service) SetBinding(ctx context.Context, p authz.Principal, in Binding)
 		}
 	}
 	owner, key, ev, err := s.bindingScope(ctx, p, in.Scope, in.ScopeKey)
+	if errors.Is(err, ErrInvalid) {
+		return Binding{}, invalid(CodeBindingScopeKeyInvalid)
+	}
 	if err != nil {
 		return Binding{}, err
 	}
@@ -502,7 +508,7 @@ func (s *service) SetBinding(ctx context.Context, p authz.Principal, in Binding)
 		// helper; docs/co-organizers.md), for who may read that team's
 		// templates; any other team's stays refused as before.
 		if ev == nil || !coOrganizerTeamOf(*ev, item.OwnerTeam) {
-			return Binding{}, ErrInvalid
+			return Binding{}, invalid(CodeTemplateBindingInvalid)
 		}
 		if !s.authz.Allow(p, templateResource(item.OwnerTeam), authz.Read) {
 			return Binding{}, ErrForbidden
@@ -525,9 +531,12 @@ func (s *service) ClearBinding(ctx context.Context, p authz.Principal, scope, sc
 		return notSetUp(CodeTemplatesUnavailable)
 	}
 	if !validScope(scope) || scope == ScopeClub {
-		return ErrInvalid
+		return invalid(CodeBindingScopeInvalid)
 	}
 	owner, key, ev, err := s.bindingScope(ctx, p, scope, scopeKey)
+	if errors.Is(err, ErrInvalid) {
+		return invalid(CodeBindingScopeKeyInvalid)
+	}
 	if err != nil {
 		return err
 	}

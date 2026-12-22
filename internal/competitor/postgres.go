@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
@@ -18,6 +19,17 @@ type PostgresStore struct {
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
+}
+
+// userEventKey is the UNIQUE (user_id, event_id) of competitors: one entry
+// per person and Event, a withdrawn one included.
+const userEventKey = "competitors_user_id_event_id_key"
+
+// isDuplicateEntry reports a write that lost the race for userEventKey to
+// another one after the service's own check.
+func isDuplicateEntry(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == userEventKey
 }
 
 const competitorCols = `id, user_id, event_id, score, is_winner, withdrawn_at, withdrawn_by, created_at, updated_at`
@@ -63,7 +75,10 @@ func (s *PostgresStore) Create(ctx context.Context, c Competitor) (Competitor, e
 			VALUES ($1, $2, $3, $4, $5)
 			RETURNING `+competitorCols, c.ID, c.UserID, c.EventID, c.Score, c.IsWinner))
 	if subjectlock.IsInactiveAccountReference(err) {
-		return Competitor{}, ErrConflict
+		return Competitor{}, ErrAccountNotActive
+	}
+	if isDuplicateEntry(err) {
+		return Competitor{}, ErrCompetitorExists
 	}
 	return got, err
 }
@@ -78,7 +93,10 @@ func (s *PostgresStore) Update(ctx context.Context, c Competitor) (Competitor, e
 		return Competitor{}, ErrNotFound
 	}
 	if subjectlock.IsInactiveAccountReference(err) {
-		return Competitor{}, ErrConflict
+		return Competitor{}, ErrAccountNotActive
+	}
+	if isDuplicateEntry(err) {
+		return Competitor{}, ErrCompetitorExists
 	}
 	return got, err
 }
@@ -110,7 +128,7 @@ func (s *PostgresStore) Reinstate(ctx context.Context, id uuid.UUID) error {
 				updated_at = CASE WHEN withdrawn_at IS NOT NULL THEN now() ELSE updated_at END
 			WHERE id = $1 AND user_id IS NOT NULL`, id)
 	if subjectlock.IsInactiveAccountReference(err) {
-		return ErrConflict
+		return ErrAccountNotActive
 	}
 	if err != nil {
 		return err
@@ -121,6 +139,7 @@ func (s *PostgresStore) Reinstate(ctx context.Context, id uuid.UUID) error {
 			return err
 		}
 		if exists {
+			// A missing user link alone says nothing about account state.
 			return ErrConflict
 		}
 		return ErrNotFound
