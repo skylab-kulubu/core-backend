@@ -151,8 +151,7 @@ func (p *Postgres) Finish(ctx context.Context, id uuid.UUID, outcome Outcome, er
 		if !p.tell || !othersRole || outcome != OutcomeOK {
 			return nil
 		}
-		_, err := mailoutbox.EnqueueAfter(ctx, tx, mailoutbox.KindAppRoleChanged, []uuid.UUID{id}, mailoutbox.RecordNoticeDelay)
-		return err
+		return tellAppRole(ctx, tx, id)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotPending
@@ -161,6 +160,30 @@ func (p *Postgres) Finish(ctx context.Context, id uuid.UUID, outcome Outcome, er
 		return errors.New("teamaudit: finish: " + dbErrorCode(err))
 	}
 	return nil
+}
+
+// tellAppRole queues the notice of app role change id. A change that undoes
+// the one before it, not told yet, takes that notice back instead: the person
+// learns of neither.
+func tellAppRole(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	var before uuid.UUID
+	err := tx.QueryRow(ctx, `
+		SELECT was.id FROM mail_outbox m
+		JOIN team_audit_records was ON was.id = m.ref_id
+		JOIN team_audit_records now ON now.id = $2
+		WHERE m.kind = $1 AND m.done_at IS NULL AND was.target_user_id = now.target_user_id AND was.action <> now.action
+		  AND was.after->>'client' = now.after->>'client' AND was.after->>'role' = now.after->>'role'
+		ORDER BY was.occurred_at DESC LIMIT 1`, string(mailoutbox.KindAppRoleChanged), id).Scan(&before)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if err == nil {
+		if undone, err := mailoutbox.Cancel(ctx, tx, mailoutbox.KindAppRoleChanged, before); err != nil || undone {
+			return err
+		}
+	}
+	_, err = mailoutbox.EnqueueAfter(ctx, tx, mailoutbox.KindAppRoleChanged, []uuid.UUID{id}, mailoutbox.RecordNoticeDelay)
+	return err
 }
 
 // readTimeout bounds a read of the app rows.

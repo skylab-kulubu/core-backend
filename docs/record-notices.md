@@ -34,11 +34,12 @@ command `guest-account-link -apply` queues nothing.
 
 `AppName`, `RoleName`, `Action` (`added` or `removed`), `EffectiveAt`
 (`22.12.2026`, Istanbul) and `ActorName` (empty when the account that made the
-change is not active) always go. Only the last change of a role is told: one
-given and taken back within the two minutes is told as taken back.
+change is not active) always go. A role given and taken back within the two
+minutes, or taken and given back, is told as neither.
 
 `RoleName` is the role's label in `config/app-assignments.json` (`roleLabels`),
-never its code. A role added to the catalogue without a label stops startup.
+never its code. A test refuses a role without a label; should one get through,
+core says so at startup and that role's changes are not told.
 
 A role given to a Group is not told here: its members are told of their
 membership, and ADMIN of the Group's roles
