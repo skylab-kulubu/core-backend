@@ -460,6 +460,7 @@ func TestAddressChangesRecordedNotTold(t *testing.T) {
 	r.setAddresses(id, newPrimary, "kisisel@example.test")
 	r.notices.TellAddressChanges(t.Context())
 	r.metric(`skylab_security_notices_not_told_total{reason="sign_up"} 3`)
+	r.nothing("too long ago, or signing up")
 	old := r.now.AddDate(-1, 0, 0)
 	r.change(id, func(u *identity.AccountUser) { u.CreatedAt, u.Enabled = &old, true })
 
