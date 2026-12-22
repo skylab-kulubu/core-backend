@@ -305,12 +305,16 @@ text (the panel's `TaskText`) and never renders HTML in it.
   scope now, a Leader included, and is told as of any new task. With an
   `Idempotency-Key` (up to 128 characters, a new one for each item) a
   request repeated by the same person for the meeting makes no second task
-  and no second notice: it answers the first one's task, whatever its body.
-  Core keeps the key's digest only. From there
+  and no second notice: it answers the first one's task. The same key with
+  another title, description, person or due is `409 idempotency_conflict`,
+  so a corrected request is never lost: a client takes a new key whenever
+  the body changes. Core keeps the digests of the key and of the body only,
+  for 30 days. From there
   it is a task like any other, changed and archived by the
   [task routes](#tasks). The minutes list the meeting's action items; one
-  archived after the publication stays with `archived` true, one archived
-  before it is left out. Each names who has it: those who read the minutes read those
+  archived after the publication stays with `archived` true. One archived
+  before it, or within the two minutes before its person is told, is left
+  out: opened by mistake, it shows nowhere. Each names who has it: those who read the minutes read those
   names, not whether the work is done. Minutes need not be written first.
 - **Search.** `GET /v1/workspaces/{groupId}/minutes?q=&season=` looks in
   the meetings' titles and agendas and in the notes and decisions, the
@@ -357,6 +361,7 @@ POST /v1/workspaces/7d1c…/meetings/{id}/minutes/action-items
 | 409 | `meeting_not_begun`, `meeting_cancelled` | | a write, a publication or an action item |
 | 409 | `minutes_changed` | | the write's or the publication's `version` is no longer the last |
 | 409 | `minutes_empty`, `minutes_published` | | nothing to publish, or published already |
+| 409 | `idempotency_conflict` | | the caller already used the `Idempotency-Key` for an action item with another body |
 | 409 | `task_due_passed` | | the action item's due is not ahead |
 
 ## Tasks
@@ -942,8 +947,8 @@ both checks. The down refuses while a notice waits or a person has such a
 choice; a code rollback needs no down.
 
 Migration `20261222180000_team_meeting_minutes`: `team_meeting_minutes`, one
-row per meeting, and `team_action_item_requests`, the digest of the
-`Idempotency-Key` an action item was made with. The down refuses while
+row per meeting, and `team_action_item_requests`, the digests of the
+`Idempotency-Key` and the body an action item was made with. The down refuses while
 minutes are kept; a code rollback needs no down. `20261222181000` adds
 `person_removed_at` to `team_meeting_attendance` and `team_task_assignments`:
 when the retention sweep took the person off the row.
@@ -961,7 +966,9 @@ first as every rule): `team_absence_notes` (an absence notice 30 days after
 its meeting), `team_attendance_changes_age` (a manager's change a year on),
 `team_attendance_people` (a person's attendance row loses the person once
 two Seasons after the meeting's have ended; the row stays as a count),
-`team_checkin_failures_age` (a wrong code a day on, the switch aside).
+`team_checkin_failures_age` (a wrong code a day on, the switch aside),
+`team_action_item_requests_age` (what tells a repeated action item request,
+30 days on; the task stays).
 Account erasure (`anonymize_core`): the person's absence notices and wrong
 code records go; their attendance rows and the changes about them stay
 without them; every row they created, changed, cancelled, archived,

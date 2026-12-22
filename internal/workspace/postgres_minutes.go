@@ -140,22 +140,23 @@ func (s *PostgresStore) PublishMinutes(ctx context.Context, meetingID uuid.UUID,
 }
 
 // ActionItemOf is the task the request of hash by by made from the meeting's
-// minutes; ErrNotFound for none.
-func (s *PostgresStore) ActionItemOf(ctx context.Context, meetingID, by uuid.UUID, hash string) (uuid.UUID, error) {
+// minutes, and the digest of its body; ErrNotFound for none.
+func (s *PostgresStore) ActionItemOf(ctx context.Context, meetingID, by uuid.UUID, hash string) (uuid.UUID, string, error) {
 	var id uuid.UUID
-	err := s.pool.QueryRow(ctx, `SELECT task_id FROM team_action_item_requests WHERE meeting_id = $1 AND user_id = $2 AND request_hash = $3`,
-		meetingID, by, hash).Scan(&id)
+	var body string
+	err := s.pool.QueryRow(ctx, `SELECT task_id, body_hash FROM team_action_item_requests WHERE meeting_id = $1 AND user_id = $2 AND request_hash = $3`,
+		meetingID, by, hash).Scan(&id, &body)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, ErrNotFound
+		return uuid.Nil, "", ErrNotFound
 	}
-	return id, err
+	return id, body, err
 }
 
 // CreateActionItem writes t, published, with person's assignment and its
-// notice, once for hash (no hash: every time). Nothing is written with
+// notice, once for hash (no hash: every time), kept with its body's digest. Nothing is written with
 // errErased, when person's account is being erased or is erased, or with
 // errConflict, when a request of the same hash made one.
-func (s *PostgresStore) CreateActionItem(ctx context.Context, meetingID uuid.UUID, t Task, person, by uuid.UUID, hash string, now time.Time) error {
+func (s *PostgresStore) CreateActionItem(ctx context.Context, meetingID uuid.UUID, t Task, person, by uuid.UUID, hash, body string, now time.Time) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -168,8 +169,8 @@ func (s *PostgresStore) CreateActionItem(ctx context.Context, meetingID uuid.UUI
 		return err
 	}
 	if hash != "" {
-		tag, err := tx.Exec(ctx, `INSERT INTO team_action_item_requests (meeting_id, user_id, request_hash, task_id, created_at)
-			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, meetingID, by, hash, t.ID, now)
+		tag, err := tx.Exec(ctx, `INSERT INTO team_action_item_requests (meeting_id, user_id, request_hash, body_hash, task_id, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`, meetingID, by, hash, body, t.ID, now)
 		if err != nil {
 			return err
 		}
@@ -191,7 +192,9 @@ func (s *PostgresStore) CreateActionItem(ctx context.Context, meetingID uuid.UUI
 }
 
 // ActionItems are the meeting's action items: its published tasks, by due.
-// One archived stays only in minutes that were published by then. The person
+// One archived stays only in minutes that were published by then, and only
+// once its person could be told (TaskNoticeDelay): one opened by mistake and
+// archived at once shows nowhere. The person
 // is the assignment's, gone with their account or once it no longer names one.
 func (s *PostgresStore) ActionItems(ctx context.Context, teamID, meetingID uuid.UUID) ([]ActionItem, error) {
 	rows, err := s.pool.Query(ctx, `
@@ -202,8 +205,8 @@ func (s *PostgresStore) ActionItems(ctx context.Context, teamID, meetingID uuid.
 			SELECT user_id, person_removed_at FROM team_task_assignments WHERE task_id = t.id ORDER BY created_at, id LIMIT 1
 		) a ON true
 		WHERE t.team_group_id = $1 AND t.source_meeting_id = $2 AND t.status = 'published'
-		  AND (t.archived_at IS NULL OR t.archived_at >= mn.published_at)
-		ORDER BY t.due_at, t.created_at, t.id`, teamID, meetingID)
+		  AND (t.archived_at IS NULL OR (t.archived_at >= mn.published_at AND t.archived_at >= t.published_at + make_interval(secs => $3)))
+		ORDER BY t.due_at, t.created_at, t.id`, teamID, meetingID, TaskNoticeDelay.Seconds())
 	if err != nil {
 		return nil, err
 	}

@@ -285,6 +285,11 @@ GET /v1/workspaces/7d1c…/tasks/{taskId}/assignments/{sub}
 `contentRemoved: true`: the retention removed the version's files, links and
 text a year after its Season; the version itself stays.
 
+`removed: true` (beside `erased`, on an assignment and an attendance row) is
+a record past the time it names a person: `userId` is `null` and the names
+are empty. It is not a deleted account and not a person without a name: say
+that the record no longer names a person.
+
 ## Upload and submit
 
 A `file` task takes Media ids, so the file is uploaded first:

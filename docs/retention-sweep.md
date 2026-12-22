@@ -191,6 +191,7 @@ The team workspace ([`team-workspace.md`](team-workspace.md#retention-and-erasur
 | `team_attendance_changes_age` | a `team_meeting_attendance_changes` row | `TeamAttendanceChangePeriod`, a year after `changed_at` | row deleted |
 | `team_attendance_people` | a `team_meeting_attendance` row that still names a person | once two Seasons that began after the meeting's Season (its end; a meeting without one: its start) have both ended, a day after the second's last day (`TeamAttendancePeopleSlack`); a Season without a start or an end, or archived, counts for nothing | `user_id` and `marked_by` emptied, `person_removed_at` set (v2, rule set v21); the row stays as a count |
 | `team_checkin_failures_age` | a `team_checkin_failures` row: a wrong meeting code a person entered | `TeamCheckinFailurePeriod`, a day after `failed_at`, whatever `TEAM_WORKSPACE` says (the workspace job deletes them an hour old while it runs) | row deleted |
+| `team_action_item_requests_age` | a `team_action_item_requests` row: the digests of the `Idempotency-Key` and the body a meeting's action item was made with (rule set v21) | `TeamActionItemRequestPeriod`, 30 days after `created_at` | row deleted; the task stays |
 
 Team tasks ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule set v17, [ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)):
 

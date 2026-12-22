@@ -392,6 +392,7 @@ func TestWorkspaceMinutesActionItem(t *testing.T) {
 	if got := e.minutes("cvMember", m).ActionItems; len(got) != 1 || got[0].TaskID != task.ID || got[0].Assignee.FirstName != "cvMember" {
 		t.Fatalf("action items %+v", got)
 	}
+	e.now = e.now.Add(workspace.TaskNoticeDelay)
 	wantStatus(t, "archive", e.send("leader", fiber.MethodPost, route+"/archive", ""), fiber.StatusOK, "")
 	if got := e.minutes("cvMember", m).ActionItems; len(got) != 1 || got[0].TaskID != task.ID || !got[0].Archived {
 		t.Fatalf("published minutes lose an archived action item: %+v", got)
@@ -414,6 +415,30 @@ func TestWorkspaceMinutesLeaveOutAnActionItemArchivedBefore(t *testing.T) {
 		if step == "draft" {
 			e.now = e.now.Add(time.Minute)
 			e.publish("leader", m)
+		}
+	}
+}
+
+// An action item opened by mistake on published minutes and archived before
+// its person is told shows to nobody; once they were told it stays, archived.
+func TestWorkspaceMinutesLeaveOutAnActionItemTakenBackAtOnce(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	m := e.held("leader", "Haftalık")
+	wantStatus(t, "write", e.send("leader", fiber.MethodPut, m+"/minutes", minutesText(0, "not")), fiber.StatusOK, "")
+	e.publish("leader", m)
+	for _, c := range []struct {
+		after time.Duration
+		shown int
+	}{{workspace.TaskNoticeDelay - time.Second, 0}, {workspace.TaskNoticeDelay, 1}} {
+		made := e.send("leader", fiber.MethodPost, m+"/minutes/action-items", e.actionItem("member"))
+		wantStatus(t, "an action item", made, fiber.StatusCreated, "")
+		e.now = e.now.Add(c.after)
+		wantStatus(t, "archive it", e.send("leader", fiber.MethodPost, e.ws(airlab)+"/tasks/"+decode[taskAnswer](t, made).ID+"/archive", ""), fiber.StatusOK, "")
+		for _, who := range []string{"leader", "member"} {
+			if got := e.minutes(who, m).ActionItems; len(got) != c.shown || (c.shown == 1 && !got[0].Archived) {
+				t.Fatalf("archived after %s, %s reads %+v", c.after, who, got)
+			}
 		}
 	}
 }
@@ -538,11 +563,22 @@ func TestWorkspaceMinutesActionItemOnce(t *testing.T) {
 	}
 	e.told("one action item", e.pass(), "team.task.assigned", "member")
 
-	// The answer is the first one's, whatever the body.
-	again := e.sendKeyed(leader, items, e.actionItem("outsider"), " bir ")
-	wantStatus(t, "again", again, fiber.StatusCreated, "")
-	if got := decode[taskAnswer](t, again); got.ID != ids[0] {
-		t.Errorf("again made %s", got.ID)
+	// Written another way the body is the same, and the answer the first
+	// one's; a body that asks for something else is refused, not lost.
+	due := `"dueAt":"2026-12-08T20:59:00Z"`
+	for _, body := range []string{e.actionItem("member"), strings.Replace(strings.Replace(e.actionItem("member"), due, `"dueAt":"2026-12-08T23:59:00+03:00"`, 1), "Fiyat al", " Fiyat al ", 1)} {
+		again := e.sendKeyed(leader, items, body, " bir ")
+		wantStatus(t, "again", again, fiber.StatusCreated, "")
+		if got := decode[taskAnswer](t, again); got.ID != ids[0] {
+			t.Errorf("again made %s", got.ID)
+		}
+	}
+	for name, body := range map[string]string{
+		"another person's": e.actionItem("outsider"), "another title": strings.Replace(e.actionItem("member"), "Fiyat al", "Fiyat sor", 1),
+		"another due":   strings.Replace(e.actionItem("member"), "20:59", "20:58", 1),
+		"a description": strings.Replace(e.actionItem("member"), "{", `{"description":"üç teklif",`, 1), "nothing": `{}`,
+	} {
+		wantStatus(t, name, e.sendKeyed(leader, items, body, "bir"), fiber.StatusConflict, workspace.CodeIdempotencyConflict)
 	}
 	e.told("again", e.pass(), "")
 	for name, got := range map[string]rawResponse{

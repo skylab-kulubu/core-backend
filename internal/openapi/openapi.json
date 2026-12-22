@@ -12905,7 +12905,7 @@
             "workspace.ActionItem": {
                 "properties": {
                     "archived": {
-                        "description": "Archived: the task was archived after the minutes were published.",
+                        "description": "Archived: the task was archived after the minutes were published and\nits person was told.",
                         "type": "boolean"
                     },
                     "assignee": {
@@ -54811,7 +54811,7 @@
         },
         "/workspaces/{groupId}/meetings/{meetingId}/minutes/action-items": {
             "post": {
-                "description": "Aksiyon maddesinden tek adımda yayımlanmış bir görev açar: title (1–120), userId (toplantının kapsamında şimdi olan kişi, Liderler dahil; değilse 400 people_invalid), dueAt (RFC 3339, ileride; geçmişse 409 task_due_passed), isteğe bağlı description (Markdown, en çok 10 000). Görevin kapsamı toplantınınki, teslim türü none (Tamamladım), sourceMeeting'i bu toplantıdır; kişi görev bildirimini alır. Görev bundan sonra görev uçlarıyla değişir ve arşivlenir. Toplantı başladıktan sonra (409 meeting_not_begun), iptal edilmemişse (409 meeting_cancelled); tutanağın yazılmış ya da yayımlanmış olması gerekmez. Idempotency-Key gönderilirse aynı kişinin bu toplantıda aynı anahtarla yinelediği istek ikinci görev açmaz, ilkini döner; her yeni madde yeni anahtar ister. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Aksiyon maddesinden tek adımda yayımlanmış bir görev açar: title (1–120), userId (toplantının kapsamında şimdi olan kişi, Liderler dahil; değilse 400 people_invalid), dueAt (RFC 3339, ileride; geçmişse 409 task_due_passed), isteğe bağlı description (Markdown, en çok 10 000). Görevin kapsamı toplantınınki, teslim türü none (Tamamladım), sourceMeeting'i bu toplantıdır; kişi görev bildirimini alır. Görev bundan sonra görev uçlarıyla değişir ve arşivlenir. Toplantı başladıktan sonra (409 meeting_not_begun), iptal edilmemişse (409 meeting_cancelled); tutanağın yazılmış ya da yayımlanmış olması gerekmez. Idempotency-Key gönderilirse aynı kişinin bu toplantıda aynı anahtarla yinelediği istek ikinci görev açmaz, ilkini döner; gövde ilkinden farklıysa 409 idempotency_conflict (gövde her değiştiğinde yeni anahtar üretilir). Anahtarın ve gövdenin yalnız özeti, 30 gün saklanır. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "createWorkspaceMeetingActionItem",
                 "parameters": [
                     {
@@ -54913,7 +54913,7 @@
                                 }
                             }
                         },
-                        "description": "Son tarih geçmiş (task_due_passed), toplantı başlamadı (meeting_not_begun) ya da iptal (meeting_cancelled)"
+                        "description": "Son tarih geçmiş (task_due_passed), toplantı başlamadı (meeting_not_begun), iptal (meeting_cancelled) ya da aynı anahtar farklı gövdeyle kullanılmış (idempotency_conflict)"
                     },
                     "413": {
                         "content": {
