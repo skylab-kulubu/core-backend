@@ -44,8 +44,9 @@ per app and team keeps a report from joining a notice while its first try
 freezes it. Until it is due the row is not counted as late: the backlog
 gauge reads it from its due time, or from its first try.
 
-The purge settles a waiting row 48 hours after its first report and one
-whose notice is gone, even without a team notice deliverer. It deletes a
+The purge settles a waiting row 48 hours after its first report as
+`expired`, counted as given up, and one whose notice is gone as `skipped`,
+even without a team notice deliverer. It deletes a
 notice once its row settled and, if it was tried, an hour after that try.
 The down migration refuses pending rows of this kind and removes the
 settled ones before restoring the previous kinds.

@@ -33,24 +33,6 @@ type TeamLeaders interface {
 	ProblemReportLeaderIDs(ctx context.Context, app string, owner uuid.UUID) ([]uuid.UUID, error)
 }
 
-// appNames are the names the notices show, one for every app of
-// config/problem-report-apps.json. NewTeamNoticeMailer refuses a register
-// with an app missing here: its every notice would be skipped.
-var appNames = map[string]string{"skyapp": "SkyApp"}
-
-// checkAppNames names the first app of the register without a name.
-func checkAppNames(apps []string) error {
-	if len(apps) == 0 {
-		return errors.New("no app register")
-	}
-	for _, app := range apps {
-		if appNames[app] == "" {
-			return fmt.Errorf("app %q has no name for its notices (problemreport.appNames)", app)
-		}
-	}
-	return nil
-}
-
 // NotifyTeams turns the team notice of new reports on or off.
 func (s *PostgresStore) NotifyTeams(on bool) { s.notifyTeams.Store(on) }
 

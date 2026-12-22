@@ -15,7 +15,14 @@ func TestTeamNoticesMigration(t *testing.T) {
 	}
 	const version = "20261219180000"
 	down := readDown(t, version+"_team_notices.down.sql")
-	check := func(want int) {
+	validated := func(want bool) {
+		t.Helper()
+		var got bool
+		if err := pool.QueryRow(ctx, `SELECT convalidated FROM pg_constraint WHERE conname='mail_outbox_kind_check'`).Scan(&got); err != nil || got != want {
+			t.Fatalf("kind check validated %v, want %v: %v", got, want, err)
+		}
+	}
+	rerun := func(version string, want int) {
 		t.Helper()
 		if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version=`+version); err != nil {
 			t.Fatal(err)
@@ -25,6 +32,8 @@ func TestTeamNoticesMigration(t *testing.T) {
 			t.Fatalf("wanted %d applications: %v", want, err)
 		}
 	}
+	check := func(want int) { t.Helper(); rerun(version, want) }
+	validated(true)
 	check(0)
 	notice := func(sealed bool, recipients any) error {
 		_, err := pool.Exec(ctx, `INSERT INTO problem_report_team_notices(id,app,team_group_id,report_count,sealed_at,recipients)
@@ -67,4 +76,11 @@ func TestTeamNoticesMigration(t *testing.T) {
 	}
 	check(1)
 	check(0)
+	// The wider check scans no row under the ALTER's lock: the next
+	// migration validates it.
+	const validate = "20261219181000"
+	validated(false)
+	rerun(validate, 1)
+	validated(true)
+	rerun(validate, 0)
 }

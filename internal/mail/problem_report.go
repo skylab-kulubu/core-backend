@@ -46,7 +46,7 @@ func (s *SkyNotify) ProblemReported(ctx context.Context, key string, r ProblemRe
 		}
 		recipients = append(recipients, NotificationRecipient{Sub: sub, AllowedChannels: &channels})
 	}
-	return s.Notify(ctx, kindProblemReported, key, Notification{
+	return s.notify(ctx, kindProblemReported, key, Notification{
 		Type:       ProblemReportedType,
 		Recipients: recipients,
 		Variables:  map[string]any{"AppName": r.AppName, "Count": r.Count, "PanelUrl": r.PanelURL},

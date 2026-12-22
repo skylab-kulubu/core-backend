@@ -318,10 +318,10 @@ func TestPostgresTeamNoticesPurge(t *testing.T) {
 	r.pass()
 	r.sky.take()
 	outbox := mailoutbox.NewPostgresStore(r.pool)
-	purge := func() {
+	purge := func(expired int64) {
 		t.Helper()
-		if _, err := outbox.Purge(t.Context(), mailoutbox.Retention); err != nil {
-			t.Fatal(err)
+		if n, _, err := outbox.Purge(t.Context(), mailoutbox.Retention); err != nil || n != expired {
+			t.Fatalf("purge expired %d, want %d: %v", n, expired, err)
 		}
 	}
 	count := func() (n int) {
@@ -331,7 +331,7 @@ func TestPostgresTeamNoticesPurge(t *testing.T) {
 		}
 		return n
 	}
-	purge()
+	purge(0)
 	if count() != 1 {
 		t.Fatal("the next notice can no longer be timed")
 	}
@@ -341,7 +341,7 @@ func TestPostgresTeamNoticesPurge(t *testing.T) {
 	}
 	r.exec(`UPDATE problem_report_team_notices SET sealed_at = sealed_at - interval '61 minutes' WHERE sealed_at IS NOT NULL`)
 	r.exec(`UPDATE mail_outbox SET created_at = now() - interval '49 hours' WHERE kind='problem_reported' AND done_at IS NULL`)
-	purge()
+	purge(1)
 	var expired int
 	if err := r.pool.QueryRow(t.Context(), `SELECT count(*) FROM mail_outbox WHERE kind='problem_reported' AND outcome='expired'`).Scan(&expired); err != nil || expired != 1 || count() != 0 {
 		t.Fatalf("expired %d, notices %d: %v", expired, count(), err)

@@ -249,9 +249,8 @@ the path is empty, turning the switch on logs
 `problem report team notices: OFF` and changes nothing. SkyNotify's inbox
 link for `app.problem-reported` must name the same path.
 
-Each app in the register needs the name its notices show
-(`problemreport.appNames`). An app without one keeps the switch from
-turning on, and a test checks both lists against each other.
+An app without a name in `problemreport.appNames` keeps the switch from
+turning on, as it does for answers.
 
 Notices go through the [mail outbox](mail-outbox.md#team-notices). Turning
 the switch off stops new notices. A waiting one is sent once a core with
