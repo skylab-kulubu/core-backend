@@ -54,6 +54,7 @@ func workspaceError(c fiber.Ctx, err error) error {
 	var refused *workspace.ProblemError
 	var limited *workspace.RateLimitError
 	var ambiguous *workspace.AmbiguousError
+	var invalid *workspace.InvalidError
 	switch {
 	case errors.As(err, &limited):
 		seconds := int(math.Ceil(limited.RetryAfter.Seconds()))
@@ -71,8 +72,10 @@ func workspaceError(c fiber.Ctx, err error) error {
 		return problem(c, fiber.StatusNotFound, "Not Found")
 	case errors.Is(err, workspace.ErrForbidden):
 		return problem(c, fiber.StatusForbidden, "Forbidden")
+	case errors.As(err, &invalid) && invalid.Field != "":
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "workspace_invalid", fiber.Map{"field": invalid.Field})
 	case errors.Is(err, workspace.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "workspace_invalid")
 	case errors.Is(err, workspace.ErrUnavailable):
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		c.Set(fiber.HeaderRetryAfter, "30")
@@ -208,7 +211,7 @@ func (h *WorkspaceHandler) CreateSeries(c fiber.Ctx) error {
 	}
 	var in workspace.SeriesInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	series, err := h.svc.CreateSeries(c.Context(), p, c.Params("groupId"), in)
 	if err != nil {
@@ -248,7 +251,7 @@ func (h *WorkspaceHandler) UpdateSeries(c fiber.Ctx) error {
 	}
 	var in workspace.SeriesInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	series, err := h.svc.UpdateSeries(c.Context(), p, c.Params("groupId"), id, in)
 	if err != nil {
@@ -323,7 +326,7 @@ func (h *WorkspaceHandler) ListMeetings(c fiber.Ctx) error {
 		if raw := strings.TrimSpace(c.Query(name)); raw != "" {
 			t, err := time.Parse(time.RFC3339, raw)
 			if err != nil {
-				return problem(c, fiber.StatusBadRequest, "Bad Request")
+				return badQuery(c, name)
 			}
 			*target = &t
 		}
@@ -332,7 +335,7 @@ func (h *WorkspaceHandler) ListMeetings(c fiber.Ctx) error {
 		if raw := strings.TrimSpace(c.Query(name)); raw != "" {
 			id, err := uuid.Parse(raw)
 			if err != nil {
-				return problem(c, fiber.StatusBadRequest, "Bad Request")
+				return badQuery(c, name)
 			}
 			*target = &id
 		}
@@ -344,13 +347,13 @@ func (h *WorkspaceHandler) ListMeetings(c fiber.Ctx) error {
 			case workspace.StatusScheduled, workspace.StatusOpen, workspace.StatusClosed, workspace.StatusCancelled:
 				q.Statuses = append(q.Statuses, st)
 			default:
-				return problem(c, fiber.StatusBadRequest, "Bad Request")
+				return badQuery(c, "status")
 			}
 		}
 	}
 	if raw := strings.TrimSpace(c.Query("scope")); raw != "" {
 		if _, err := uuid.Parse(raw); err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badQuery(c, "scope")
 		}
 		q.Scope = raw
 	}
@@ -388,7 +391,7 @@ func (h *WorkspaceHandler) CreateMeeting(c fiber.Ctx) error {
 	}
 	var in workspace.MeetingInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	m, err := h.svc.CreateMeeting(c.Context(), p, c.Params("groupId"), in)
 	if err != nil {
@@ -467,7 +470,7 @@ func (h *WorkspaceHandler) UpdateMeeting(c fiber.Ctx) error {
 	}
 	var in workspace.MeetingInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	m, err := h.svc.UpdateMeeting(c.Context(), p, c.Params("groupId"), id, in)
 	if err != nil {
@@ -565,7 +568,7 @@ func (h *WorkspaceHandler) CheckIn(c fiber.Ctx) error {
 	}
 	var in workspace.CheckInInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	result, err := h.svc.CheckIn(c.Context(), p, in)
 	if err != nil {
@@ -756,7 +759,7 @@ func (h *WorkspaceHandler) Mark(c fiber.Ctx) error {
 	}
 	var body markBody
 	if err := decodeStrict(c.Body(), &body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	row, err := h.svc.Mark(c.Context(), p, c.Params("groupId"), id, userID, body.Status)
 	if err != nil {
@@ -798,7 +801,7 @@ func (h *WorkspaceHandler) PutNotice(c fiber.Ctx) error {
 	var body noticeBody
 	if len(bytes.TrimSpace(requestBody(c))) > 0 {
 		if err := decodeStrict(c.Body(), &body); err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badBody(c)
 		}
 	}
 	notice, err := h.svc.PutNotice(c.Context(), p, c.Params("groupId"), id, body.Note)

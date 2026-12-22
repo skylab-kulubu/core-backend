@@ -326,6 +326,19 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 400 | `field_required` | `field`: `userId` | a handover to nobody |
 | 400 | `term_invalid` | | a handover to the person who holds the term, or in an unknown `mode` |
 
+## Team workspace
+
+The meetings, tasks and assignments of a Team (docs/team-workspace.md, which
+has their other codes; docs/sky-app-team-workspace.md for the app).
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `invalid_body` | | the body is no JSON object, or has a field the route does not know |
+| 400 | `invalid_query` | `param`: `from`, `to`, `season`, `series`, `status` or `scope` | a list's filter has a value the route does not take |
+| 400 | `workspace_invalid` | `field`: the body's field (`title`, `dueAt`, `score`, `links`, …), absent when the change of an assignment changes nothing | the field breaks its rule: missing, too long, out of range, or not for this kind of task |
+
+A path id that is no UUID is `404` here, as a record that is not there.
+
 ## Tickets and door
 
 Apply, Guest apply, the Ticket lists, Session check-ins (desk, scan, the
