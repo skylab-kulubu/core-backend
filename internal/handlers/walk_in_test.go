@@ -104,7 +104,7 @@ func TestWalkInRouteRefusals(t *testing.T) {
 	}{
 		{teamaudit.ErrUnavailable, fiber.StatusServiceUnavailable, auditUnavailableCode},
 		{&ticket.InvalidError{Code: ticket.CodePhoneInvalid}, fiber.StatusBadRequest, "phone_invalid"},
-		{ticket.ErrForbidden, fiber.StatusForbidden, ""},
+		{ticket.ErrForbidden, fiber.StatusForbidden, "forbidden"},
 		{&ticket.EventClosedError{Reason: "event_ended"}, fiber.StatusForbidden, "event_closed"},
 		{&ticket.EventFullError{WaitlistEnabled: true}, fiber.StatusConflict, "event_full"},
 		{&ticket.EntryConflictError{Name: "Ada"}, fiber.StatusConflict, "already_entered"},

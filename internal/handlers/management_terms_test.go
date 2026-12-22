@@ -132,7 +132,7 @@ func TestManagementTermRoutes(t *testing.T) {
 	} {
 		fake.err = test.err
 		status, body := termsCall(t, app, http.MethodDelete, term, "")
-		if code, _ := body["code"].(string); status != test.status || code != test.code {
+		if code, _ := body["code"].(string); status != test.status || code != codeOf(test.status, test.code) {
 			t.Errorf("%v: %d %v", test.err, status, body)
 		}
 	}

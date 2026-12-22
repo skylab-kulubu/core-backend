@@ -117,8 +117,8 @@ func TestRespondentRoutesAnswerTheContract(t *testing.T) {
 		formsfeed.ErrRespondentsEventCancelled: {fiber.StatusConflict, "event_cancelled"},
 		formsfeed.ErrRespondentsEventEnded:     {fiber.StatusConflict, "event_ended"},
 		formsfeed.ErrTicketJobNotFound:         {fiber.StatusNotFound, "ticket_job_not_found"},
-		formsfeed.ErrMappingForbidden:          {fiber.StatusForbidden, nil},
-		formsfeed.ErrMappingEventNotFound:      {fiber.StatusNotFound, nil},
+		formsfeed.ErrMappingForbidden:          {fiber.StatusForbidden, "forbidden"},
+		formsfeed.ErrMappingEventNotFound:      {fiber.StatusNotFound, "not_found"},
 		teamaudit.ErrUnavailable:               {fiber.StatusServiceUnavailable, auditUnavailableCode},
 	} {
 		stub.err = err

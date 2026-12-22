@@ -48,7 +48,7 @@ type UserDirectoryQuery struct {
 	Size   int
 	// Malformed is a page or size the route could not read: 400 once the
 	// caller may read users.
-	Malformed bool
+	Malformed string
 }
 
 // DirectoryPerson is a user directory entry: the person as GET /v1/users
@@ -80,8 +80,13 @@ func (s *service) UserDirectory(ctx context.Context, p authz.Principal, in UserD
 	if err := s.allow(p, authz.TypeUser, authz.Read); err != nil {
 		return UserDirectoryPage{}, err
 	}
-	if in.Malformed || in.Page < 1 || in.Size < 0 {
-		return UserDirectoryPage{}, ErrInvalid
+	switch {
+	case in.Malformed != "":
+		return UserDirectoryPage{}, queryInvalid(in.Malformed)
+	case in.Page < 1:
+		return UserDirectoryPage{}, queryInvalid("page")
+	case in.Size < 0:
+		return UserDirectoryPage{}, queryInvalid("size")
 	}
 	if in.Page > DirectoryMaxPage {
 		return UserDirectoryPage{}, ErrDirectoryPage
@@ -109,7 +114,7 @@ func (s *service) UserDirectory(ctx context.Context, p authz.Principal, in UserD
 		}
 		q.CreatedSince = since
 	default:
-		return UserDirectoryPage{}, ErrInvalid
+		return UserDirectoryPage{}, queryInvalid("filter")
 	}
 	if !full && (q.NoSchoolEmail || !q.CreatedSince.IsZero()) {
 		// The limited entry carries neither the school e-mail nor the

@@ -116,7 +116,7 @@ func (h *AppsHandler) Assign(c fiber.Ctx) error {
 	}
 	var in identity.AppAssignmentInput
 	if err := c.Bind().Body(&in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	row, created, err := h.svc.AssignApp(auditContext(c, p), p, c.Params("clientId"), in)
 	if err != nil {
@@ -157,7 +157,7 @@ func (h *AppsHandler) Unassign(c fiber.Ctx) error {
 	}
 	var in identity.AppAssignmentInput
 	if err := c.Bind().Body(&in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	if err := h.svc.UnassignApp(auditContext(c, p), p, c.Params("clientId"), in); err != nil {
 		return appsError(c, err)

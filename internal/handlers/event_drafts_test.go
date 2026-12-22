@@ -393,7 +393,7 @@ func TestDraftWrites(t *testing.T) {
 			}
 			got := draftCall(t, e.app(t, c.ident), tc.method, tc.path, tc.body)
 			code, reason := problemCodeOf(got)
-			if got.status != w.status || code != w.code || reason != w.reason {
+			if got.status != w.status || code != codeOf(w.status, w.code) || reason != w.reason {
 				t.Errorf("%s by %s: %d %q %q, want %d %q %q %s", tc.name, c.name, got.status, code, reason, w.status, w.code, w.reason, got.raw)
 			}
 		}
