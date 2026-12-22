@@ -55,13 +55,7 @@ The register of KVKK md. 11 data subject requests (`subject_requests`: the reque
 
 A problem report records the reporter's account ID, the app and its owning Group ID at submission, the kind and description, status, reply, responder ID and timestamps. The six client fields are app version, platform, OS version, device, locale and screen. The report stores only the digest of an optional request key. It does not copy the person's profile, IP address or user agent. Descriptions and replies are private free text and may contain personal information.
 
-**Deviation: the answer text waits in the mail queue.** The rule is that the mail queue holds identifiers only, never message text ([`mail-outbox.md`](mail-outbox.md)). A problem report's answer breaks it: each first or changed answer keeps a copy of its text in `problem_report_answer_notices` until the [outbox](mail-outbox.md#private-answers) settles that revision. The reason is that every first or changed answer is sent once, with its own text, in order. Reading the report at send time would either put a later correction under an earlier revision's idempotency key, so that a retry carries different content, or drop the earlier revision's notice. The copy carries no names, addresses or account IDs. It usually lives only until the send succeeds. Sending stops 48 hours after enqueue (`MailKeyLimit`); a copy still waiting then is deleted by the next hourly outbox cleanup, not at hour 48 itself. It is deleted:
-
-- when its outbox row is settled (`sent`, `skipped`, `refused` or `expired`), in the same transaction;
-- with the report: the retention sweep's `problem_reports_age` rule and account erasure delete the report, and its copies go with it;
-- by the hourly outbox cleanup, which settles a row past its 48 hours as `expired` and a row whose report is gone as `skipped`, even when problem reports are off. While no core runs, nothing is cleaned; the first cleanup after start catches up.
-
-The down migration refuses to run while a revision is pending.
+The notice of an answer keeps no copy of it. The [mail queue](mail-outbox.md#problem-report-answers) holds the report's ID, and the worker reads the answer from the report when it sends. A deleted report or account therefore leaves nothing to send. An unsent notice is given up 48 hours after the save that queued it at the latest, and a settled row (IDs, outcome and code) is deleted after 30 days. Once an answer is changed, Core has neither the earlier text nor a digest of it.
 
 Anonymizing an account deletes its reports in the same transaction and clears its responder ID on other people's reports. The [periodic sweep](retention-sweep.md) deletes a report once it is more than 365 days old. Closing or answering it leaves the original deadline in place.
 
