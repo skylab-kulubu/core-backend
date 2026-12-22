@@ -2900,6 +2900,25 @@ $guard$)
 	// Which way a certificate mail goes (docs/certificate-mail.md, "To the
 	// inbox").
 	20261222100000: `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'certificate_mails' AND column_name = 'via_notification'`,
+	// The mail_outbox kinds of a task's notices and the Team work choice
+	// (docs/team-workspace.md, "Task notifications").
+	20261222120000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.mail_outbox')
+			  AND conname = 'mail_outbox_kind_check' AND pg_get_constraintdef(oid) LIKE '%''task_reviewed''%')
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.communication_preferences')
+			  AND conname = 'communication_preferences_category_check' AND pg_get_constraintdef(oid) LIKE '%''calisma''%')`,
+	// The checks 20261222120000 widened NOT VALID, validated.
+	20261222121000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.mail_outbox')
+			  AND conname = 'mail_outbox_kind_check' AND convalidated AND pg_get_constraintdef(oid) LIKE '%''task_reviewed''%')
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.communication_preferences')
+			  AND conname = 'communication_preferences_category_check' AND convalidated AND pg_get_constraintdef(oid) LIKE '%''calisma''%')`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

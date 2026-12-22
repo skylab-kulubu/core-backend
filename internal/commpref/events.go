@@ -58,7 +58,8 @@ func eventSwitch(ch Channel, c Category) bool {
 }
 
 // ParseSwitch reads the category and the channel of one switch a person may
-// change: a News category on a News channel, or an Event notification's.
+// change: a News category on a News channel, an Event notification's, or a
+// Team's work.
 func ParseSwitch(category, channel string) (Category, Channel, error) {
 	for _, k := range EventKinds {
 		if c := Event(k); c.String() == category {
@@ -67,6 +68,12 @@ func ParseSwitch(category, channel string) (Category, Channel, error) {
 			}
 			return Category{}, "", ErrInvalid
 		}
+	}
+	if c, ok := parseTeamWork(category); ok {
+		if ch := Channel(channel); teamWorkSwitch(ch, c) {
+			return c, ch, nil
+		}
+		return Category{}, "", ErrInvalid
 	}
 	c, err := ParseCategory(category)
 	if err != nil {

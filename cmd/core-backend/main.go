@@ -310,6 +310,10 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	taskNotices, err := teamTaskNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// News (NEWS_WORKFLOW, docs/news-workflow.md, ADR 0099): off unless
 	// set. Its Leaders are Team managers, so on needs team delegation; a
 	// value core cannot read, or a surfaces register it cannot read, stops
@@ -1561,16 +1565,19 @@ func main() {
 		obslog.Fatalf("%s=%s needs %s=on: the workspace's Leaders are Team managers", workspace.ModeEnv, workspaceConfig.Mode, authz.TeamDelegationEnv)
 	}
 	log.Printf("team workspace: %s (%s)", workspaceConfig, workspace.ModeEnv)
+	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
 	if delegation != nil {
 		workspaceSvc, err = workspace.NewService(workspace.Options{
-			Config: workspaceConfig, Store: workspace.NewPostgresStore(pool), Dir: delegation, Authz: az, Seasons: seasons, Logf: log.Printf,
+			Config: workspaceConfig, Store: workspaceStore, Dir: delegation, Authz: az, Seasons: seasons, Logf: log.Printf,
 			// A task's submission files (docs/team-workspace.md "Tasks").
 			Files: &workspace.SubmissionFiles{Store: mediaStore, Linker: media.NewLinker(mediaStore), Links: mediaSvc},
 		})
 		if err != nil {
 			obslog.Fatal(err)
 		}
+		// Before the job, which opens assignments: they queue notices.
+		prepareTeamTaskNotices(taskNotices, workspaceConfig, workspaceStore, workspaceSvc, communicationPreferences, sky, mailDeliverers, log.Printf)
 		if workspaceConfig.Enabled() {
 			worker("team workspace series", workspaceSvc.Maintain(workers, workspace.JobInterval))
 		}

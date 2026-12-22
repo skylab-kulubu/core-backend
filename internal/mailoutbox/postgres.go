@@ -81,7 +81,8 @@ func (s *PostgresStore) Claim(ctx context.Context, kinds []Kind, limit int, leas
 //
 // A problem report's answer that SkyNotify gave no answer to keeps its lease
 // (without the token): the request may still be worked on, and a correction
-// must not overtake it. The other kinds have no row that replaces another.
+// must not overtake it. A task review's replacement waits longer than a send
+// lasts, and the other kinds have no row that replaces another.
 func (s *PostgresStore) Finish(ctx context.Context, id, token uuid.UUID, outcome Outcome, code string, retryIn time.Duration) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE mail_outbox
