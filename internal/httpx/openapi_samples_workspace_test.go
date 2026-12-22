@@ -221,3 +221,38 @@ func TestOpenAPISampleWorkspaceTasks(t *testing.T) {
 	workspaceSample(t, e, "cvLeader", fiber.MethodPost, link, linkPath, "", fiber.StatusCreated)
 	workspaceSample(t, e, "nlpMember", fiber.MethodPost, link, linkPath, "", fiber.StatusNotFound)
 }
+
+// A meeting's minutes: the draft, its publication, an action item and the
+// search.
+func TestOpenAPISampleWorkspaceMinutes(t *testing.T) {
+	e := newWorkspaceEnv(t, "pilot")
+	const (
+		minutesPath = "/workspaces/{groupId}/meetings/{meetingId}/minutes"
+		searchPath  = "/workspaces/{groupId}/minutes"
+	)
+	ahead := e.ws(airlab) + "/meetings/" + workspaceSampleField(t, workspaceSample(t, e, "leader", fiber.MethodPost, e.ws(airlab)+"/meetings",
+		"/workspaces/{groupId}/meetings", `{"title":"Yarın","startsAt":"2026-12-02T15:00:00Z","durationMinutes":60}`, fiber.StatusCreated), "id")
+	minutes := e.held("leader", "Haftalık") + "/minutes"
+	workspaceSample(t, e, "leader", fiber.MethodGet, minutes, minutesPath, "", fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodGet, minutes, minutesPath, "", fiber.StatusNotFound)
+	workspaceSample(t, e, "outsider", fiber.MethodGet, minutes, minutesPath, "", fiber.StatusForbidden)
+	workspaceSample(t, e, "", fiber.MethodGet, minutes, minutesPath, "", fiber.StatusUnauthorized)
+	write := `{"version":0,"notes":"## Notlar\nVeri kümesi hazır","decisions":["YOLO ile başlanacak"]}`
+	workspaceSample(t, e, "leader", fiber.MethodPost, minutes+"/publish", minutesPath+"/publish", "", fiber.StatusConflict)
+	workspaceSample(t, e, "member", fiber.MethodPut, minutes, minutesPath, write, fiber.StatusForbidden)
+	workspaceSample(t, e, "leader", fiber.MethodPut, minutes, minutesPath, `{"version":0}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "leader", fiber.MethodPut, ahead+"/minutes", minutesPath, write, fiber.StatusConflict)
+	workspaceSample(t, e, "leader", fiber.MethodPut, minutes, minutesPath, write, fiber.StatusOK)
+	workspaceSample(t, e, "leader", fiber.MethodPut, minutes, minutesPath, write, fiber.StatusConflict)
+	item := `{"title":"Fiyat al","userId":"` + e.people["member"].String() + `","dueAt":"2026-12-08T20:59:00Z"}`
+	workspaceSample(t, e, "leader", fiber.MethodPost, minutes+"/action-items", minutesPath+"/action-items", item, fiber.StatusCreated)
+	workspaceSample(t, e, "leader", fiber.MethodPost, minutes+"/action-items", minutesPath+"/action-items", `{"title":"Fiyat al"}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "leader", fiber.MethodPost, ahead+"/minutes/action-items", minutesPath+"/action-items", item, fiber.StatusConflict)
+	workspaceSample(t, e, "dk", fiber.MethodPost, minutes+"/action-items", minutesPath+"/action-items", item, fiber.StatusForbidden)
+	workspaceSample(t, e, "dk", fiber.MethodPost, minutes+"/publish", minutesPath+"/publish", "", fiber.StatusForbidden)
+	workspaceSample(t, e, "leader", fiber.MethodPost, minutes+"/publish", minutesPath+"/publish", "", fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodGet, minutes, minutesPath, "", fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodGet, e.ws(airlab)+"/minutes?q=yolo", searchPath, "", fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodGet, e.ws(airlab)+"/minutes?season=x", searchPath, "", fiber.StatusBadRequest)
+	workspaceSample(t, e, "outsider", fiber.MethodGet, e.ws(airlab)+"/minutes", searchPath, "", fiber.StatusForbidden)
+}

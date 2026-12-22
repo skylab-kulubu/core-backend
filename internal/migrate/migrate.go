@@ -2941,6 +2941,9 @@ $guard$)
 		WHERE conrelid=to_regclass('public.mail_outbox')
 		  AND conname='mail_outbox_kind_check' AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'`,
+	// A team meeting's minutes (docs/team-workspace.md "Minutes").
+	20261222180000: `
+		SELECT 1 WHERE to_regclass('public.team_meeting_minutes') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

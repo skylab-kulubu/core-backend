@@ -15,19 +15,28 @@ const taskColumns = `t.id, t.team_group_id, t.season_id, t.title, t.description,
 	t.max_score, t.leaders_included, t.status, t.published_at,
 	COALESCE((SELECT array_agg(sc.group_id::text ORDER BY sc.group_id) FROM team_task_scope sc WHERE sc.task_id = t.id), '{}'),
 	COALESCE((SELECT array_agg(tp.user_id::text ORDER BY tp.user_id) FROM team_task_people tp WHERE tp.task_id = t.id), '{}'),
-	t.created_by, t.created_at, t.updated_at, t.archived_at`
+	t.created_by, t.created_at, t.updated_at, t.archived_at,
+	(SELECT sm.id FROM team_meetings sm WHERE sm.id = t.source_meeting_id),
+	(SELECT sm.title FROM team_meetings sm WHERE sm.id = t.source_meeting_id),
+	(SELECT sm.starts_at FROM team_meetings sm WHERE sm.id = t.source_meeting_id)`
 
 func scanTask(row pgx.Row) (Task, error) {
 	var t Task
 	var people []string
+	var meetingID *uuid.UUID
+	var meetingTitle *string
+	var meetingStart *time.Time
 	err := row.Scan(&t.ID, &t.TeamGroupID, &t.SeasonID, &t.Title, &t.Description, &t.DueAt, &t.CloseAt, &t.SubmissionType,
 		&t.MaxScore, &t.LeadersIncluded, &t.Status, &t.PublishedAt, &t.Scope, &people,
-		&t.CreatedBy, &t.CreatedAt, &t.UpdatedAt, &t.ArchivedAt)
+		&t.CreatedBy, &t.CreatedAt, &t.UpdatedAt, &t.ArchivedAt, &meetingID, &meetingTitle, &meetingStart)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Task{}, ErrNotFound
 	}
 	if err != nil {
 		return Task{}, err
+	}
+	if meetingID != nil && meetingTitle != nil && meetingStart != nil {
+		t.SourceMeeting = &TaskMeeting{ID: *meetingID, Title: *meetingTitle, StartsAt: meetingStart.UTC()}
 	}
 	t.People = make([]uuid.UUID, 0, len(people))
 	for _, id := range people {
@@ -61,24 +70,34 @@ func (s *PostgresStore) CreateTask(ctx context.Context, t Task) (Task, error) {
 		return Task{}, err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO team_tasks (id, team_group_id, season_id, title, description, due_at, close_at, submission_type, max_score,
-			leaders_included, created_by, created_at, updated_by, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $11, $12)`,
-		t.ID, t.TeamGroupID, t.SeasonID, t.Title, t.Description, t.DueAt, t.CloseAt, t.SubmissionType, t.MaxScore,
-		t.LeadersIncluded, t.CreatedBy, t.CreatedAt); err != nil {
-		return Task{}, err
-	}
-	if err := writeScope(ctx, tx, "team_task_scope", "task_id", t.ID, t.Scope); err != nil {
-		return Task{}, err
-	}
-	if err := writePeople(ctx, tx, t.ID, t.People); err != nil {
+	if err := insertTask(ctx, tx, t); err != nil {
 		return Task{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Task{}, err
 	}
 	return s.GetTask(ctx, t.TeamGroupID, t.ID)
+}
+
+// insertTask writes t in its status with its scope, people and source
+// meeting.
+func insertTask(ctx context.Context, tx pgx.Tx, t Task) error {
+	var source *uuid.UUID
+	if t.SourceMeeting != nil {
+		source = &t.SourceMeeting.ID
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO team_tasks (id, team_group_id, season_id, title, description, due_at, close_at, submission_type, max_score,
+			leaders_included, status, published_at, source_meeting_id, created_by, created_at, updated_by, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $14, $15)`,
+		t.ID, t.TeamGroupID, t.SeasonID, t.Title, t.Description, t.DueAt, t.CloseAt, t.SubmissionType, t.MaxScore,
+		t.LeadersIncluded, t.Status, t.PublishedAt, source, t.CreatedBy, t.CreatedAt); err != nil {
+		return err
+	}
+	if err := writeScope(ctx, tx, "team_task_scope", "task_id", t.ID, t.Scope); err != nil {
+		return err
+	}
+	return writePeople(ctx, tx, t.ID, t.People)
 }
 
 // UpdateTask writes a task's fields (its scope and people too while a
