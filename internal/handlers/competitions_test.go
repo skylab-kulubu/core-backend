@@ -64,6 +64,9 @@ func (e competitionEnv) app(ident *authn.Identity) *fiber.App {
 	app.Post("/v1/competitions/:id/entries/:entryId/restore", h.RestoreEntry)
 	app.Get("/v1/competitions/:id/entries", h.Entries)
 	app.Post("/v1/competitions/:id/entries/:entryId/revoke", h.RevokeEntry)
+	app.Get("/v1/competitions/:id/adjustments", h.Adjustments)
+	app.Post("/v1/competitions/:id/adjustments", h.Adjust)
+	app.Post("/v1/competitions/:id/adjustments/:adjustmentId/revoke", h.RevokeAdjustment)
 	app.Get("/v1/competitions/:id/leaderboard", h.Leaderboard)
 	return app
 }
@@ -262,6 +265,44 @@ func TestCompetitionHTTPFlow(t *testing.T) {
 	}
 	if row := rows[0].(map[string]any); row["rank"] != 1.0 || row["score"] != 50.0 || row["displayName"] != "Ada Lovelace" || row["entryId"] == nil {
 		t.Fatalf("row %v", row)
+	}
+	// A row without adjustments does not have the field: older clients see
+	// the row they know.
+	if _, ok := rows[0].(map[string]any)["adjustments"]; ok {
+		t.Errorf("adjustments on a row without any: %s", board.raw)
+	}
+	for body, want := range map[string]struct {
+		status       int
+		code, reason string
+	}{
+		`{"entrantId":"` + entrantID + `","kind":"tiebreak","reason":"Ani ölüm"}`:         {fiber.StatusConflict, "not_tied", ""},
+		`{"entrantId":"` + entrantID + `","kind":"hint","points":1,"reason":"x"}`:         {fiber.StatusBadRequest, "competition_invalid", "adjustment_kind_invalid"},
+		`{"entrantId":"` + entrantID + `","kind":"bonus","points":-1,"reason":"x"}`:       {fiber.StatusBadRequest, "competition_invalid", "adjustment_points_invalid"},
+		`{"entrantId":"` + entrantID + `","kind":"tiebreak","points":1,"reason":"x"}`:     {fiber.StatusBadRequest, "competition_invalid", "tiebreak_points"},
+		`{"entrantId":"` + entrantID + `","kind":"penalty","points":"1","reason":"x"}`:    {fiber.StatusBadRequest, "invalid_points", ""},
+		`{"entrantId":"` + entrantID + `","kind":"penalty","points":1}`:                   {fiber.StatusBadRequest, "reason_required", ""},
+		`{"kind":"penalty","points":1,"reason":"x"}`:                                      {fiber.StatusBadRequest, "missing_field", ""},
+		`{"entrantId":"` + uuid.NewString() + `","kind":"bonus","points":1,"reason":"x"}`: {fiber.StatusBadRequest, "unknown_entrant", ""},
+	} {
+		got := competitionCall(t, app, fiber.MethodPost, base+"/adjustments", body)
+		if reason, _ := got.body["reason"].(string); got.status != want.status || got.body["code"] != want.code || reason != want.reason {
+			t.Errorf("adjust %s: %d %s", body, got.status, got.raw)
+		}
+	}
+	penalty := competitionCall(t, app, fiber.MethodPost, base+"/adjustments", `{"entrantId":"`+entrantID+`","kind":"penalty","points":7.5,"reason":"Geç teslim"}`)
+	if penalty.status != fiber.StatusCreated || penalty.body["points"] != 7.5 || penalty.body["kind"] != "penalty" {
+		t.Fatalf("penalty %d %s", penalty.status, penalty.raw)
+	}
+	board = competitionCall(t, app, fiber.MethodGet, base+"/leaderboard", "")
+	if row := board.body["rows"].([]any)[0].(map[string]any); row["score"] != 42.5 || row["adjustments"] != -7.5 {
+		t.Errorf("row after the penalty %v", row)
+	}
+	undo := base + "/adjustments/" + penalty.body["id"].(string) + "/revoke"
+	if got := competitionCall(t, app, fiber.MethodPost, undo, `{"reason":"İtiraz"}`); got.status != fiber.StatusOK || got.body["revokeReason"] != "İtiraz" {
+		t.Errorf("revoke the penalty %d %s", got.status, got.raw)
+	}
+	if got := competitionCall(t, app, fiber.MethodPost, undo, `{"reason":"İtiraz"}`); got.status != fiber.StatusConflict || got.body["code"] != "competition_conflict" {
+		t.Errorf("revoke the penalty twice %d %s", got.status, got.raw)
 	}
 	entries := competitionCall(t, app, fiber.MethodGet, base+"/entries", "")
 	if entries.status != fiber.StatusOK || len(entries.list) != 2 {

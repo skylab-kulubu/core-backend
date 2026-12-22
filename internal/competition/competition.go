@@ -153,11 +153,16 @@ type Leaderboard struct {
 // LeaderboardRow is an active Entrant's place. An Entrant without a score
 // yet has neither rank nor score and comes after the ranked ones.
 type LeaderboardRow struct {
-	Rank        *int            `json:"rank"`
-	EntrantID   uuid.UUID       `json:"entrantId"`
-	DisplayName string          `json:"displayName"`
-	Members     []Member        `json:"members"`
-	Score       *scoring.Points `json:"score"`
+	Rank        *int      `json:"rank"`
+	EntrantID   uuid.UUID `json:"entrantId"`
+	DisplayName string    `json:"displayName"`
+	Members     []Member  `json:"members"`
+	// Score has the penalties and bonuses in it.
+	Score *scoring.Points `json:"score"`
+	// Adjustments is what the Entrant's live penalties and bonuses add up
+	// to, negative when the penalties outweigh; absent without any. An
+	// Entrant without a score has them too, and they count once it has one.
+	Adjustments *scoring.Points `json:"adjustments,omitempty"`
 	// EntryID is the Entrant's live manual score in the Stage: what a
 	// correction names as replacesId, and what a revocation revokes.
 	EntryID *uuid.UUID `json:"entryId"`

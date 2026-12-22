@@ -29,6 +29,9 @@ var (
 	// writer is in: nobody scores themselves, a Leader or Privileged
 	// neither.
 	ErrOwnEntrant = errors.New("competition: the writer is in the entrant")
+	// ErrNotTied is a tiebreak for an Entrant that shares its rank with
+	// nobody.
+	ErrNotTied = errors.New("competition: the entrant is not tied")
 	// ErrEntrantStatus is a change the Entrant's status does not allow.
 	ErrEntrantStatus = errors.New("competition: not allowed in this entrant status")
 	// ErrEntrantTicket is a reinstatement of an Entrant whose Ticket was
@@ -61,6 +64,9 @@ const (
 	ErrTicketInvalid         InvalidReason = "ticket_invalid"
 	ErrStageNotManual        InvalidReason = "stage_not_manual"
 	ErrCandidateQueryTooLong InvalidReason = "candidate_query_too_long"
+	ErrAdjustmentKind        InvalidReason = "adjustment_kind_invalid"
+	ErrAdjustmentPoints      InvalidReason = "adjustment_points_invalid"
+	ErrTiebreakPoints        InvalidReason = "tiebreak_points"
 )
 
 // ScoreChangedError is ErrScoreChanged with the live score the write did
@@ -131,6 +137,18 @@ type Store interface {
 	// Entries are the Competition's ledger rows, revoked ones included,
 	// oldest first.
 	Entries(ctx context.Context, competitionID uuid.UUID) ([]Entry, error)
+	// AddAdjustment writes a, live, in the Stage; it checks the status
+	// again (ErrStatus), the write of a cancelled Competition's otherwise
+	// racing its cancellation. A tiebreak's AheadOf is filled in here, from
+	// the ranking as it is at that moment (ErrNotTied when the Entrant
+	// shares its rank with nobody).
+	AddAdjustment(ctx context.Context, stage Stage, a Adjustment) (Adjustment, error)
+	// RevokeAdjustment revokes a live adjustment (ErrConflict when it
+	// already is), with the same status check.
+	RevokeAdjustment(ctx context.Context, competitionID, adjustmentID uuid.UUID, actor *uuid.UUID, basis, reason string) (Adjustment, error)
+	// Adjustments are the Competition's, revoked ones included, oldest
+	// first.
+	Adjustments(ctx context.Context, competitionID uuid.UUID) ([]Adjustment, error)
 	// Candidates are the Tickets of the Event, oldest first, as Candidate
 	// says, the Competition's Entrants marked.
 	Candidates(ctx context.Context, competitionID, eventID uuid.UUID) ([]Candidate, error)

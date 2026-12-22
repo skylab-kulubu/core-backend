@@ -165,7 +165,19 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 		call(yk, post, one+"/scores", `{"entrantId":"`+entrantID+`","points":60}`), fiber.StatusConflict)
 	competitionsSampleStatus(t, post, "/competitions/{id}/scores",
 		call(yk, post, one+"/scores", `{"entrantId":"`+entrantID+`","points":"60"}`), fiber.StatusBadRequest)
+	fined := competitionsSampleStatus(t, post, "/competitions/{id}/adjustments",
+		call(yk, post, one+"/adjustments", `{"entrantId":"`+entrantID+`","kind":"penalty","points":10,"reason":"Geç teslim"}`), fiber.StatusCreated)
+	competitionsSampleStatus(t, post, "/competitions/{id}/adjustments",
+		call(yk, post, one+"/adjustments", `{"entrantId":"`+entrantID+`","kind":"bonus","reason":"Ek görev"}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, post, "/competitions/{id}/adjustments",
+		call(yk, post, one+"/adjustments", `{"entrantId":"`+entrantID+`","kind":"tiebreak","reason":"Ani ölüm turu"}`), fiber.StatusConflict)
 	competitionsSampleStatus(t, get, "/competitions/{id}/leaderboard", call(yk, get, one+"/leaderboard", ""), fiber.StatusOK)
+	fine := one + "/adjustments/" + competitionsSampleField(t, fined, "id") + "/revoke"
+	competitionsSampleStatus(t, post, "/competitions/{id}/adjustments/{adjustmentId}/revoke",
+		call(yk, post, fine, `{"reason":"İtiraz haklı"}`), fiber.StatusOK)
+	competitionsSampleStatus(t, post, "/competitions/{id}/adjustments/{adjustmentId}/revoke",
+		call(yk, post, fine, `{"reason":"İtiraz haklı"}`), fiber.StatusConflict)
+	competitionsSampleStatus(t, get, "/competitions/{id}/adjustments", call(yk, get, one+"/adjustments", ""), fiber.StatusOK)
 	competitionsSampleStatus(t, post, "/competitions/{id}/entries/{entryId}/revoke",
 		call(yk, post, one+"/entries/"+entryID+"/revoke", `{"reason":"Yanlış girildi"}`), fiber.StatusOK)
 	competitionsSampleStatus(t, post, "/competitions/{id}/entries/{entryId}/revoke",

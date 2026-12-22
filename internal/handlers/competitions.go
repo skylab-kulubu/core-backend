@@ -38,6 +38,9 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrDuplicateTicket:       "Aynı bileti birden fazla kez seçtiniz. Tekrarlanan biletleri kaldırın.",
 	competition.ErrTicketInvalid:         "Bilet listesini yenileyip bu etkinliğin biletlerinden seçim yapın.",
 	competition.ErrStageNotManual:        "Bu aşamada elle puan girilemiyor. Elle puan girişine açık bir aşama seçin.",
+	competition.ErrAdjustmentKind:        "Düzeltme türü geçersiz. Ceza, ek puan ya da eşitlik kararı seçin.",
+	competition.ErrAdjustmentPoints:      "Ceza ya da ek puan için sıfırdan büyük bir puan girin.",
+	competition.ErrTiebreakPoints:        "Eşitlik kararında puan girilmez. Puanı kaldırıp yeniden deneyin.",
 	competition.ErrCandidateQueryTooLong: fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxCandidateQueryRunes),
 }
 
@@ -62,6 +65,8 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemWithFields(c, fiber.StatusConflict, "Conflict", "the score changed since it was read", "score_changed", fields)
 	case errors.Is(err, competition.ErrStatus):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "the competition's status does not allow this", "competition_status")
+	case errors.Is(err, competition.ErrNotTied):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu yarışmacının derecesini paylaşan başka yarışmacı yok. Sıralamayı yenileyin.", "not_tied")
 	case errors.Is(err, competition.ErrEntrantStatus):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Yarışmacının durumu bu işleme uygun değil. Listeyi yenileyin.", "entrant_status")
 	case errors.Is(err, competition.ErrEntrantTicket):
@@ -821,10 +826,127 @@ func (h *CompetitionHandler) Entries(c fiber.Ctx) error {
 	})
 }
 
+// adjustmentBody is POST /v1/competitions/{id}/adjustments's body.
+type adjustmentBody struct {
+	EntrantID uuid.UUID       `json:"entrantId"`
+	StageID   *uuid.UUID      `json:"stageId"`
+	Kind      string          `json:"kind"`
+	Points    *scoring.Points `json:"points"`
+	Reason    string          `json:"reason"`
+}
+
+// competitionAdjustmentRequest is adjustmentBody for the document: points is
+// a JSON number (scoring.Points).
+type competitionAdjustmentRequest struct {
+	EntrantID uuid.UUID  `json:"entrantId" validate:"required"`
+	StageID   *uuid.UUID `json:"stageId"`
+	Kind      string     `json:"kind" validate:"required" enums:"penalty,bonus,tiebreak" example:"penalty"`
+	// Points is a positive number for penalty and bonus; left out for
+	// tiebreak.
+	Points *float64 `json:"points" example:"10"`
+	Reason string   `json:"reason" validate:"required" example:"Geç teslim"`
+} //	@name	CompetitionAdjustmentRequest
+
+// Adjust is POST /v1/competitions/{id}/adjustments.
+//
+//	@Summary		Ceza, ek puan ya da eşitlik kararı yaz
+//	@Description	Yarışmacıya gerekçeli bir düzeltme yazar (stageId yoksa ilk aşama). penalty points kadar düşer, bonus ekler; points sıfırdan büyük, en çok üç ondalıklı. Puanı olmayan yarışmacı sıralamaya girmez, düzeltmesi puanı yazılınca sayılır. tiebreak yarışma dışında verilmiş eşitlik kararıdır (ani ölüm turu): yarışmacıyı o an derecesini paylaştığı herkesin önüne koyar (aheadOf), puanı değiştirmez, points almaz; derecesini paylaşan yoksa 409 not_tied. Karar yalnız hâlâ eşit olanların sırasını değiştirir. Neden zorunlu (reason_required), en çok 1000 karakter. Kimse üyesi olduğu yarışmacıya düzeltme yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				addCompetitionAdjustment
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Param			body	body		CompetitionAdjustmentRequest	true	"Yarışmacı, tür, puan ve neden"
+//	@Success		201		{object}	CompetitionAdjustment
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde okunamadı (invalid_body), entrantId ya da kind yok (missing_field), puan geçersiz (invalid_points), yarışmacı etkin değil (unknown_entrant), aşama yarışmanın değil (unknown_stage), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: adjustment_kind_invalid, adjustment_points_invalid, tiebreak_points, reason_too_long)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant)"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmacının derecesini paylaşan yok (not_tied) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/competitions/{id}/adjustments [post]
+func (h *CompetitionHandler) Adjust(c fiber.Ctx) error {
+	var body adjustmentBody
+	if err := c.Bind().Body(&body); err != nil {
+		if errors.Is(err, scoring.ErrInvalidPoints) {
+			return competitionError(c, scoring.ErrInvalidPoints)
+		}
+		return badBody(c)
+	}
+	if body.EntrantID == uuid.Nil || body.Kind == "" {
+		return problemDetailCode(c, fiber.StatusBadRequest, "Bad Request", "entrantId and kind are required", "missing_field")
+	}
+	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		adjustment, err := h.svc.Adjust(c.Context(), p, id, competition.AdjustmentInput{
+			EntrantID: body.EntrantID, StageID: body.StageID, Kind: body.Kind, Points: body.Points, Reason: body.Reason,
+		})
+		return adjustment, fiber.StatusCreated, err
+	})
+}
+
+// RevokeAdjustment is POST
+// /v1/competitions/{id}/adjustments/{adjustmentId}/revoke.
+//
+//	@Summary		Düzeltmeyi geri al
+//	@Description	Canlı bir cezayı, ek puanı ya da eşitlik kararını nedeniyle geri alır; satır silinmez, sıralamada artık sayılmaz. Neden zorunlu (reason_required), en çok 1000 karakter. Zaten geri alınmışsa 409. Kimse üyesi olduğu yarışmacının düzeltmesini, onu geriye koyan eşitlik kararını da, geri alamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				revokeCompetitionAdjustment
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id				path		string						true	"Yarışma"	format(uuid)
+//	@Param			adjustmentId	path		string						true	"Düzeltme"	format(uuid)
+//	@Param			body			body		CompetitionReasonRequest	true	"Geri alma nedeni"
+//	@Success		200		{object}	CompetitionAdjustment
+//	@Failure		400		{object}	openapi.Problem	"id, adjustmentId ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da düzeltme kişinin kendi yarışmacısını etkiliyor (own_entrant)"
+//	@Failure		404		{object}	openapi.Problem	"Yarışma, etkinliği ya da düzeltme yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Düzeltme zaten geri alınmış (competition_conflict) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/competitions/{id}/adjustments/{adjustmentId}/revoke [post]
+func (h *CompetitionHandler) RevokeAdjustment(c fiber.Ctx) error {
+	adjustmentID, ok := pathID(c, "adjustmentId")
+	if !ok {
+		return badID(c, "adjustmentId")
+	}
+	var body reasonBody
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		adjustment, err := h.svc.RevokeAdjustment(c.Context(), p, id, adjustmentID, body.Reason)
+		return adjustment, fiber.StatusOK, err
+	})
+}
+
+// Adjustments is GET /v1/competitions/{id}/adjustments.
+//
+//	@Summary		Düzeltmeleri listele
+//	@Description	Yarışmanın cezaları, ek puanları ve eşitlik kararları, geri alınanlar dahil, eskiden yeniye. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				listCompetitionAdjustments
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Success		200		{array}		CompetitionAdjustment
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı okuma yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Router			/competitions/{id}/adjustments [get]
+func (h *CompetitionHandler) Adjustments(c fiber.Ctx) error {
+	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		list, err := h.svc.Adjustments(c.Context(), p, id)
+		return list, fiber.StatusOK, err
+	})
+}
+
 // Leaderboard is GET /v1/competitions/{id}/leaderboard.
 //
 //	@Summary		Sıralamayı al
-//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlılar eşitlik kararı (tiebreak) yoksa aynı dereceyi paylaşır. entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				getCompetitionLeaderboard
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -908,6 +1030,32 @@ type competitionEntryDoc struct {
 	RestoreReason string     `json:"restoreReason,omitempty"`
 } //	@name	CompetitionEntry
 
+// competitionAdjustmentDoc is competition.Adjustment for the document:
+// points is a JSON number with at most three decimals (scoring.Points).
+type competitionAdjustmentDoc struct {
+	ID            uuid.UUID `json:"id"`
+	CompetitionID uuid.UUID `json:"competitionId"`
+	StageID       uuid.UUID `json:"stageId"`
+	EntrantID     uuid.UUID `json:"entrantId"`
+	Kind          string    `json:"kind" enums:"penalty,bonus,tiebreak" example:"penalty"`
+	// Points is what a penalty takes off or a bonus adds, always positive;
+	// absent on a tiebreak.
+	Points *float64 `json:"points,omitempty" example:"10"`
+	// AheadOf are the Entrants a tiebreak puts its Entrant ahead of.
+	AheadOf    []uuid.UUID `json:"aheadOf,omitempty"`
+	Reason     string      `json:"reason" example:"Geç teslim"`
+	OccurredAt time.Time   `json:"occurredAt"`
+	RecordedAt time.Time   `json:"recordedAt"`
+	RecordedBy *uuid.UUID  `json:"recordedBy,omitempty"`
+	// Basis is its writer's authority: privileged, leader, member_setting
+	// or staff.
+	Basis        string     `json:"basis,omitempty" example:"leader"`
+	RevokedAt    *time.Time `json:"revokedAt,omitempty"`
+	RevokedBy    *uuid.UUID `json:"revokedBy,omitempty"`
+	RevokeReason string     `json:"revokeReason,omitempty"`
+	RevokedBasis string     `json:"revokedBasis,omitempty"`
+} //	@name	CompetitionAdjustment
+
 // competitionLeaderboardDoc is competition.Leaderboard for the document.
 type competitionLeaderboardDoc struct {
 	CompetitionID uuid.UUID                      `json:"competitionId"`
@@ -923,7 +1071,11 @@ type competitionLeaderboardRowDoc struct {
 	EntrantID   uuid.UUID            `json:"entrantId"`
 	DisplayName string               `json:"displayName" example:"Ayşe Işık"`
 	Members     []competition.Member `json:"members"`
-	Score       *float64             `json:"score" example:"50.5"`
+	// Score has the penalties and bonuses in it.
+	Score *float64 `json:"score" example:"50.5"`
+	// Adjustments is what the live penalties and bonuses add up to; absent
+	// without any.
+	Adjustments *float64 `json:"adjustments,omitempty" example:"-10"`
 	// EntryID is the Entrant's live manual score in the Stage.
 	EntryID *uuid.UUID `json:"entryId"`
 } //	@name	CompetitionLeaderboardRow

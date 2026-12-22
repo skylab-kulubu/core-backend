@@ -276,12 +276,18 @@ func TestPostgresWritesDoNotOutrunACancellation(t *testing.T) {
 	if _, err := f.svc.Revoke(ctx, agcLeader, c.ID, revoked.ID, "Hatalı"); err != nil {
 		t.Fatal(err)
 	}
+	bonus := pts(5)
+	adjusted, err := f.svc.Adjust(ctx, agcLeader, c.ID, competition.AdjustmentInput{EntrantID: entrant, Kind: competition.AdjustmentBonus, Points: &bonus, Reason: "Ek görev"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	third := f.guest(t, "Alan", "Turing")
 	rows := func() (n string) {
 		t.Helper()
 		if err := pool.QueryRow(ctx, `SELECT concat_ws(' ',
 			(SELECT count(*) FROM competition_entrants), (SELECT count(*) FROM competition_entrants WHERE status = 'active'),
-			(SELECT count(*) FROM competition_submissions), (SELECT count(*) FROM competition_submissions WHERE revoked_at IS NULL))`).Scan(&n); err != nil {
+			(SELECT count(*) FROM competition_submissions), (SELECT count(*) FROM competition_submissions WHERE revoked_at IS NULL),
+			(SELECT count(*) FROM competition_adjustments), (SELECT count(*) FROM competition_adjustments WHERE revoked_at IS NULL))`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -302,6 +308,14 @@ func TestPostgresWritesDoNotOutrunACancellation(t *testing.T) {
 		{"revoke", func() error { _, err := f.svc.Revoke(ctx, agcLeader, c.ID, live.ID, "x"); return err }},
 		{"restore", func() error { _, err := f.svc.RestoreEntry(ctx, agcLeader, c.ID, revoked.ID, nil, "x"); return err }},
 		{"withdraw", func() error { _, err := f.svc.Withdraw(ctx, agcLeader, c.ID, entrant, "x"); return err }},
+		{"adjust", func() error {
+			_, err := f.svc.Adjust(ctx, agcLeader, c.ID, competition.AdjustmentInput{EntrantID: entrant, Kind: competition.AdjustmentBonus, Points: &bonus, Reason: "x"})
+			return err
+		}},
+		{"revoke an adjustment", func() error {
+			_, err := f.svc.RevokeAdjustment(ctx, agcLeader, c.ID, adjusted.ID, "x")
+			return err
+		}},
 	} {
 		cancel, err := pool.Begin(ctx)
 		if err != nil {

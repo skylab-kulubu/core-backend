@@ -4,7 +4,7 @@
 append-only ledger** ([ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md), e-skylab). The Event gives it its Owner team,
 Season and Tickets; the Competition stores none of them again. This first
 slice is what AGC's weekly event needs: one Stage scored by hand
-(`manual`), individual Entrants from the Event's Tickets, guests included, and
+(`manual`), with penalties, bonuses and tie decisions, individual Entrants from the Event's Tickets, guests included, and
 the organizers' live table. Result publication and the public routes (ticket
 04), bulk scoring from attendance (03) and Series (05) come next. A person
 reads the Competitions they are in with `GET /v1/competitions/me` (**A
@@ -94,8 +94,8 @@ Adding Entrants no longer depends on the Event being active. A wrong status is
 Competitions (`404`).
 
 **A write and a cancellation at once:** adding Entrants, changing an
-Entrant's status and writing, revoking or restoring a score read the
-Competition's status again in their own transaction, holding its row. Once a
+Entrant's status, writing, revoking or restoring a score and writing or
+revoking an adjustment read the Competition's status again in their own transaction, holding its row. Once a
 cancellation (its own or the Event's) is in, no row lands after it: the write
 that waited is `409 competition_status`.
 
@@ -113,7 +113,7 @@ each time with a reason (1–1000 characters):
 - Any other change is `409 entrant_status`. A cancelled Competition takes
   none (`409 competition_status`); a closed one does.
 - One that is out is not on the leaderboard nor in the person's own list, and
-  takes no score (`400 unknown_entrant`). Its ledger rows stay as they are:
+  takes no score or adjustment (`400 unknown_entrant`). Its ledger rows stay as they are:
   reinstated, it is back with its scores.
 - Its Ticket stays the Entrant's (adding it again is `409 ticket_taken`:
   reinstate instead), but it may be cancelled
@@ -145,7 +145,10 @@ each time with a reason (1–1000 characters):
 | `POST /v1/competitions/{id}/entries/{entryId}/revoke` | `{reason}` | `200`; already revoked: `409` |
 | `POST /v1/competitions/{id}/entries/{entryId}/restore` | `{reason, replacesId?}` | `201` the new Entry; the row is not revoked: `409`. See **Bringing a score back** below |
 | `GET /v1/competitions/{id}/entries` | | `200` every row, revoked ones included, oldest first: why a score changed |
-| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, displayName, members, score, entryId}]}`; `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
+| `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first |
+| `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?}` | `201` the new adjustment. See **Penalties, bonuses and ties** below |
+| `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
+| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, displayName, members, score, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `adjustments` is what they add up to (absent without any); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
 
 Errors are RFC 9457 problem details; `400` and `409` carry a `code` where the
 panel can act on it.
@@ -243,12 +246,52 @@ read. Scores are not in it: `GET …/entries` is their record.
   calls `audit.Record` (`internal/competition/audit`) in its transaction. A
   client shows a kind it does not know without its detail.
 
+### Penalties, bonuses and ties
+
+`POST …/adjustments` writes an organizer's correction with its reason. Like a
+score it is a ledger row (only revoked, never edited), it keeps its writer's
+`basis`, it is written while the Competition is not cancelled, and nobody
+writes one for an Entrant they are in (`403 own_entrant`).
+
+| `kind` | `points` | Effect |
+|---|---|---|
+| `penalty` | above zero | taken off the score |
+| `bonus` | above zero | added to the score |
+| `tiebreak` | none | the Entrant ranks ahead of everyone it shares its rank with; the score does not change |
+
+- A penalty or bonus is not a score: an Entrant without a score stays
+  unranked, and its adjustments count once it has one. Correcting the score
+  (`POST …/scores`) leaves them in place, on top of the new score.
+- A tiebreak is a decision made outside the contest, such as a sudden death
+  round. Core fills `aheadOf` with the Entrants that share the rank at that
+  moment; when nobody does it is `409 not_tied`. For three tied Entrants the
+  winner is written first, then the second.
+- A decision only orders Entrants that are still tied: when a score changes
+  and they no longer are, it has no effect, and it never applies to an Entrant
+  not in `aheadOf`.
+- Revoking a tiebreak that put the caller's own Entrant behind is
+  `own_entrant` too.
+
+The rank is decided in this order, the same for every strategy:
+
+1. the score, the highest first;
+2. the Stage's `tieChain` (in its `config`): `higher_item`,
+   `fewer_submissions`, `shared`. Each strategy takes only the rules it has a
+   value for. `manual` has none, so it takes an empty chain or `shared`;
+3. the tiebreaks;
+4. what is still equal shares the rank: 1, 1, 3.
+
+No route sets `tieChain` yet: the first strategy with a rule of its own brings
+it. Other `400` codes: `missing_field` (`entrantId` or `kind`),
+`invalid_points`, `unknown_entrant`, `unknown_stage`, `reason_required`, and
+`competition_invalid` with `adjustment_kind_invalid`,
+`adjustment_points_invalid` or `tiebreak_points`.
+
 ## Storage
 
 Migration `20261012140000_competitions` adds `competitions`,
 `competition_stages`, `competition_entrants`, `competition_entrant_members`,
-`competition_submissions` and `competition_adjustments` (no route writes
-adjustments yet). The database keeps the rules on its own:
+`competition_submissions` and `competition_adjustments`. The database keeps the rules on its own:
 
 - a Ticket is in one Entrant of a Competition, and is a Ticket of its Event;
 - one live manual score per Entrant and Stage;
@@ -273,6 +316,11 @@ Migration `20261223100000_competition_audit` adds `competition_audit_events`
 (**History**). Its rows are only added; erasing the actor's account clears
 `actor_id`, the row and its `actor_basis` stay. They are kept as long as the
 Competition. The down migration refuses while a row exists.
+
+Migration `20261223110000_competition_adjustment_writes` adds the same two
+columns to `competition_adjustments`, and `ahead_of`, whom a tiebreak decides
+over. Nothing wrote the table before. The down migration refuses while an
+adjustment exists.
 
 Migration `20261223120000_competition_entrant_status` adds
 `status_changed_by`, `status_changed_at` and `status_basis` to
