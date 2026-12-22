@@ -816,7 +816,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 			return err
 		}
 	}
-	if err := clearTeamMinutes(ctx, tx, id, addresses, at); err != nil {
+	if err := clearTeamTexts(ctx, tx, id, addresses, at); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `

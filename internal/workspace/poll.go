@@ -58,11 +58,16 @@ const (
 	CodeOptionHasTask  = "option_has_task"
 	CodeTooManyOptions = "too_many_options"
 	CodeTooFewOptions  = "too_few_options"
+	// CodeTooManyOwnOptions: the member added as many options as one may.
+	CodeTooManyOwnOptions = "too_many_own_options"
 )
 
 // Limits of a poll's fields.
 const (
-	MaxPollOptions       = 100
+	MaxPollOptions = 100
+	// MaxOwnOptions bounds what one member adds to a poll, so nobody fills
+	// it alone; its managers are not bound by it.
+	MaxOwnOptions        = 10
 	MinPollChoices       = 2
 	MaxOptionDescription = 2000
 	MaxOutcome           = 5000
@@ -89,6 +94,26 @@ func (w Weights) valid() bool {
 		}
 	}
 	return true
+}
+
+// WeightsInput are the weights written: one left out keeps the poll's.
+type WeightsInput struct {
+	Support *int `json:"support"`
+	Neutral *int `json:"neutral"`
+	Against *int `json:"against"`
+}
+
+// over writes in over base.
+func (in WeightsInput) over(base Weights) Weights {
+	for _, f := range []struct {
+		from *int
+		to   *int
+	}{{in.Support, &base.Support}, {in.Neutral, &base.Neutral}, {in.Against, &base.Against}} {
+		if f.from != nil {
+			*f.to = *f.from
+		}
+	}
+	return base
 }
 
 // Poll is a Team's poll.
@@ -204,7 +229,7 @@ type PollInput struct {
 	Title            *string            `json:"title"`
 	Description      *string            `json:"description"`
 	Kind             *PollKind          `json:"kind"`
-	Weights          *Weights           `json:"weights"`
+	Weights          *WeightsInput      `json:"weights"`
 	MembersMayAdd    *bool              `json:"membersMayAdd"`
 	ResultVisibility *ResultVisibility  `json:"resultVisibility"`
 	ClosesAt         *time.Time         `json:"closesAt"`
@@ -232,10 +257,11 @@ func (in PollInput) applyTo(base Poll, now time.Time) (Poll, error) {
 		if out.Kind != PollIdeas {
 			return Poll{}, fieldInvalid("weights", "only an idea board has weights")
 		}
-		if !in.Weights.valid() {
+		w := in.Weights.over(weightsOf(base))
+		if !w.valid() {
 			return Poll{}, fieldInvalid("weights", "a weight is from -100 to 100")
 		}
-		out.Weights = in.Weights
+		out.Weights = &w
 	}
 	if in.MembersMayAdd != nil {
 		out.MembersMayAdd = *in.MembersMayAdd

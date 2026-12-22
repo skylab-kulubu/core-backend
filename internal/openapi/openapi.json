@@ -13920,7 +13920,7 @@
                         "type": "string"
                     },
                     "weights": {
-                        "$ref": "#/components/schemas/workspace.Weights"
+                        "$ref": "#/components/schemas/workspace.WeightsInput"
                     }
                 },
                 "type": "object"
@@ -14553,6 +14553,20 @@
                 "type": "object"
             },
             "workspace.Weights": {
+                "properties": {
+                    "against": {
+                        "type": "integer"
+                    },
+                    "neutral": {
+                        "type": "integer"
+                    },
+                    "support": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.WeightsInput": {
                 "properties": {
                     "against": {
                         "type": "integer"
@@ -50502,7 +50516,7 @@
         },
         "/users/me/work": {
             "get": {
-                "description": "Girişli kişinin İşlerim sayfası: çalışma alanı açık olan ve üyesi ya da Lideri olduğu üst ekipler (teams, oradaki rolüyle: leader, subteam_leader, member; Keycloak'tan şimdi okunur), bu ekiplerin bugün (İstanbul) ve sonraki 14 gündeki planlı ve açık toplantılarından kapsamını okuduğu toplantılar (meetings, başlangıca göre; her birinde kendi yoklaması mine ve ekibi team), kendi yoklama oranları (attendanceRates: ekip ve döneme göre Var, Geç, Mazeretli, Yok sayıları; rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null; current bugünün dönemi; yalnız kapanmış ve arşivde olmayan toplantılar) ve yayımlanmış görevlerdeki açık atamaları (tasks: assigned, submitted, returned; teslim tarihi 30 gün öncesinden sonra olanlar, kişinin kendi teslim tarihine göre; assignment'ta canSubmit ve gerekirse submitRefusal). Ekibi yoksa listeler boş. Başkasının oranını kimse görmez. Yetki: her kişi; servis hesabı 403. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Girişli kişinin İşlerim sayfası: çalışma alanı açık olan ve üyesi ya da Lideri olduğu üst ekipler (teams, oradaki rolüyle: leader, subteam_leader, member; Keycloak'tan şimdi okunur), bu ekiplerin bugün (İstanbul) ve sonraki 14 gündeki planlı ve açık toplantılarından kapsamını okuduğu toplantılar (meetings, başlangıca göre; her birinde kendi yoklaması mine ve ekibi team), kendi yoklama oranları (attendanceRates: ekip ve döneme göre Var, Geç, Mazeretli, Yok sayıları; rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null; current bugünün dönemi; yalnız kapanmış ve arşivde olmayan toplantılar) ve yayımlanmış görevlerdeki açık atamaları (tasks: assigned, submitted, returned; teslim tarihi 30 gün öncesinden sonra olanlar, kişinin kendi teslim tarihine göre; assignment'ta canSubmit ve gerekirse submitRefusal) ve oy verebileceği açık oylamalar (polls: kapanışı en yakın önce; voted kişinin oyu olup olmadığı, ekibi team). Ekibi yoksa listeler boş. Başkasının oranını kimse görmez. Yetki: her kişi; servis hesabı 403. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "getMyWork",
                 "responses": {
                     "200": {
@@ -55530,7 +55544,7 @@
                 ]
             },
             "post": {
-                "description": "Oylamayı hemen açar; kind (ideas: her fikre Destek, Nötr ya da Karşı; single, multi: tek ya da çoklu seçim), title ve closesAt zorunlu. Alanlar: title 1–120, description Markdown (en çok 10 000), closesAt RFC 3339 (ileride, en çok 366 gün), membersMayAdd (kapsamın üyeleri seçenek ekleyebilir mi), resultVisibility live (sayılar hemen) ya da after_close (kapanışa dek yalnız voters), weights support, neutral, against (−100–100; yalnız ideas), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), options (title 1–120, description en çok 2000, link http(s); en çok 100). Varsayılanlar: weights 10, 2, −5; resultVisibility live; membersMayAdd ideas'ta true, seçimde false. Üyelerin ekleyemediği seçimde en az iki seçenek gerekir (400 too_few_options). Yetki: verilen kapsamı yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage). groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Oylamayı hemen açar; kind (ideas: her fikre Destek, Nötr ya da Karşı; single, multi: tek ya da çoklu seçim), title ve closesAt zorunlu. Alanlar: title 1–120, description Markdown (en çok 10 000), closesAt RFC 3339 (ileride, en çok 366 gün), membersMayAdd (kapsamın üyeleri seçenek ekleyebilir mi), resultVisibility live (sayılar hemen) ya da after_close (kapanışa dek yalnız voters), weights support, neutral, against (−100–100; yalnız ideas; gönderilmeyen varsayılanını alır), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), options (title 1–120, description en çok 2000, link http(s); en çok 100). Varsayılanlar: weights 10, 2, −5; resultVisibility live; membersMayAdd ideas'ta true, seçimde false. Üyelerin ekleyemediği seçimde en az iki seçenek gerekir (400 too_few_options). Yetki: verilen kapsamı yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage). groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "createWorkspacePoll",
                 "parameters": [
                     {
@@ -55726,7 +55740,7 @@
                 ]
             },
             "patch": {
-                "description": "Açık oylamada gönderilen ayarları yazar, gönderilmeyen kalır: title 1–120, description Markdown (en çok 10 000), closesAt RFC 3339 (ileride, en çok 366 gün), membersMayAdd (kapsamın üyeleri seçenek ekleyebilir mi), resultVisibility live (sayılar hemen) ya da after_close (kapanışa dek yalnız voters), weights support, neutral, against (−100–100; yalnız ideas). resultVisibility ilk oydan sonra değişmez (409 poll_has_votes); kind, scope ve options burada değişmez (400 field_invalid). Kapanmış oylamada yalnız outcome (karar metni, en çok 5000) yazılır, tek başına gönderilir (açıkken 409 poll_not_closed; öteki alanlar 409 poll_closed). Yetki: oylamanın kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); oylamayı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Açık oylamada gönderilen ayarları yazar, gönderilmeyen kalır: title 1–120, description Markdown (en çok 10 000), closesAt RFC 3339 (ileride, en çok 366 gün), membersMayAdd (kapsamın üyeleri seçenek ekleyebilir mi), resultVisibility live (sayılar hemen) ya da after_close (kapanışa dek yalnız voters), weights support, neutral, against (−100–100; yalnız ideas; gönderilmeyen ağırlık kalır). resultVisibility ilk oydan sonra değişmez (409 poll_has_votes); kind, scope ve options burada değişmez (400 field_invalid). Kapanmış oylamada yalnız outcome (karar metni, en çok 5000) yazılır, tek başına gönderilir (açıkken 409 poll_not_closed; öteki alanlar 409 poll_closed). Yetki: oylamanın kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); oylamayı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "updateWorkspacePoll",
                 "parameters": [
                     {
@@ -56094,7 +56108,7 @@
         },
         "/workspaces/{groupId}/polls/{pollId}/options": {
             "post": {
-                "description": "Açık oylamaya fikir ya da seçenek ekler: title 1–120, description Markdown (en çok 2000), link http(s) adresi (en çok 500). Öneren görünür. En çok 100 seçenek (409 too_many_options). Yetki: oylamayı yöneten; membersMayAdd iken kapsamdaki kişi de (değilse 403 options_closed). Okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Açık oylamaya fikir ya da seçenek ekler: title 1–120, description Markdown (en çok 2000), link http(s) adresi (en çok 500). Öneren görünür. En çok 100 seçenek (409 too_many_options); üye kendi başına en çok 10 (409 too_many_own_options), yönetenler sınırsız. Yetki: oylamayı yöneten; membersMayAdd iken kapsamdaki kişi de (değilse 403 options_closed). Okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "addWorkspacePollOption",
                 "parameters": [
                     {
@@ -56188,7 +56202,7 @@
                                 }
                             }
                         },
-                        "description": "Oylama kapalı (poll_closed), arşivde (poll_archived) ya da dolu (too_many_options)"
+                        "description": "Oylama kapalı (poll_closed), arşivde (poll_archived) dolu (too_many_options) ya da kişi 10 seçenek eklemiş (too_many_own_options, max)"
                     },
                     "413": {
                         "content": {

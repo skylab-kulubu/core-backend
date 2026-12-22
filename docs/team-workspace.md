@@ -22,7 +22,8 @@ Contents: [switch](#switch-team_workspace) · [scopes](#a-workspace-and-its-scop
 `TEAM_WORKSPACE=off|pilot|on`, `off` when unset; any other value stops
 startup.
 
-- **off**: none of the routes below is served (404), and the
+- **off**: none of the routes below is served (404), the job only closes
+  the [polls](#polls) past their date, and the
   capabilities' `workspace` says `{"mode": "off", "teams": [],
   "clubOverview": false}`.
 - **pilot**: only the Teams `TEAM_WORKSPACE_PILOT_TEAMS` names, by code
@@ -227,7 +228,7 @@ divide. Only closed meetings that are not archived count.
   The job closes too a meeting whose workspace is no longer open: while its
   Team's Group is a top Team (the Team left the pilot) as any other, else
   (the Group deleted, or moved under another Team) with the rows it has,
-  nobody else expected. With `off` no job runs: such meetings close at its
+  nobody else expected. With `off` the job closes no meeting: they close at its
   first run after the switch opens again.
   The close decides only on what Keycloak answers for certain. A Team's or
   a scope Group that the workspace's read does not find is read again by
@@ -695,7 +696,8 @@ several options (`multi`).
   themself (`403 not_in_scope` to a manager or a Privileged person who is
   not in it). Ideas are added by its managers and, while `membersMayAdd`
   (true on a board, false on a choice unless given), by the people of the
-  scope; who proposed one is shown.
+  scope, ten each at most (`409 too_many_own_options`; the managers are not
+  bound by it); who proposed one is shown.
 - **Votes are secret.** No answer, to anybody, says who voted or how: the
   counts, how many people voted (`voters`) and one's own vote (`mine`) are
   all there is. The option is in the body of a vote, never in its address,
@@ -706,16 +708,19 @@ several options (`multi`).
   vote counts; on a single choice a new one takes the place of the one
   before, two sent at once included.
 - **Order.** An idea's `score` is its support, neutral and against counts
-  times the poll's `weights` (10, 2 and −5 unless changed); the higher score
+  times the poll's `weights` (10, 2 and −5 unless changed; one left out of a
+  write stays as it is); the higher score
   first, on a tie the more supported, then the older. The counts are always
   beside the score. A choice's score is its count.
 - **When the results show.** `live`: at once. `after_close`: until the close
   only `voters`, to its managers too (`resultsVisible` false, `result`
   null). It cannot change once somebody voted.
-- **The close.** By hand, with what was decided (`outcome`, Markdown), or at `closesAt` (within 366 days; votes stop at once, the job writes
-  the close within 15 minutes). It is final. The counts are written then, and
-  the votes go 30 days later: `mine` is null from there. `outcome` can still
-  be written.
+- **The close.** By hand, with what was decided (`outcome`, Markdown), or at
+  `closesAt` (within 366 days; votes stop at once, the job writes the close
+  within 15 minutes). The job does this with `TEAM_WORKSPACE=off` too: every
+  poll has its date, so none stays open and no vote is kept without an end.
+  It is final. The counts are written then, and the votes go 30 days later:
+  `mine` is null from there. `outcome` can still be written.
 - **To a task.** Once closed, a manager makes an option a **draft** task of
   the poll's scope (`to-task`, with its due): title, description and link
   taken from it, submitted with "Tamamladım". An option has one such task
@@ -762,6 +767,7 @@ PUT /v1/workspaces/7d1c…/polls/{id}/vote
 | 409 | `poll_archived`, `poll_not_archived` | | |
 | 409 | `poll_has_votes` | | another `resultVisibility` after a vote |
 | 409 | `too_many_options` | `max` | a 101st option |
+| 409 | `too_many_own_options` | `max` | a member's 11th option |
 | 409 | `option_has_task` | `taskId` | the option has a task that is not archived |
 | 409 | `task_due_passed` | | the task's due is not ahead |
 
@@ -1008,7 +1014,14 @@ the close); the poll, its options and counts stay as the Team's record.
 Account erasure: the person's votes go, and with them their part in the
 counts of a poll still open; a closed poll keeps its counts, which name
 nobody. The polls and options they wrote, changed, closed or archived forget
-them.
+them. The free text rule applies as to the minutes: a poll's description or
+outcome, or an option's description or link, that holds the person's address
+or full name is deleted whole; a title, which cannot be empty, becomes
+`[silindi]`.
+
+The rule is not applied to the texts of the series, the meetings (title,
+place, agenda) and the tasks (title, description): one that names a person
+stays until its writers change it.
 
 ## Industry practice
 

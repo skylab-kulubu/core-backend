@@ -2,8 +2,8 @@
 
 What sky-app (Mobile Lab) calls to show a member their team work: "İşlerim",
 the attendance code (typed or from the meeting's QR), the absence notice,
-their tasks, a file upload and a submission, the conversation under it, and
-a read link to their own file ([ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)). The rules behind
+their tasks, a file upload and a submission, the conversation under it, a
+read link to their own file, and a poll with their vote ([ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)). The rules behind
 each answer are in [team-workspace.md](team-workspace.md); this page is the
 same API seen from the app, with what the app needs to rely on. Contract
 tests: `internal/httpx/workspace_sky_app_contract_test.go` and
@@ -14,7 +14,7 @@ Contents: [sign-in](#sign-in) · [conventions](#conventions) ·
 [check-in](#check-in) · [the QR link](#the-qr-link) ·
 [absence notice](#absence-notice) · [tasks](#tasks) ·
 [upload and submit](#upload-and-submit) · [conversation](#conversation) ·
-[read link](#read-link) · [later](#later) · [contract tests](#contract-tests)
+[read link](#read-link) · [polls](#polls) · [later](#later) · [contract tests](#contract-tests)
 
 ## Sign-in
 
@@ -116,7 +116,9 @@ GET /v1/users/me/work
                                  "dueAt": "2026-12-08T20:59:00Z", "extendedDueAt": null, "closeAt": "2026-12-10T20:59:00Z",
                                  "outOfScope": false, "submittedAt": null, "late": false, "versions": 0, "score": null,
                                  "reviewedBy": null, "reviewedAt": null, "createdAt": "…", "updatedAt": "…",
-                                 "canSubmit": true}}]}
+                                 "canSubmit": true}}],
+       "polls": [{"id": "…", "title": "Sıradaki proje", "kind": "ideas", "closesAt": "2026-12-08T18:00:00Z", "voted": false,
+                  "team": {"id": "7d1c…", "code": "AIRLAB", "path": "/UYELER/ARGE/AIRLAB", "displayName": {"tr": "AIR LAB"}}}]}
 ```
 
 - `meetings`: scheduled and open meetings of today (Istanbul) and the next
@@ -141,6 +143,8 @@ GET /v1/users/me/work
   answer (`task_not_open`, `assignment_excused`, `assignment_accepted`,
   `submission_closed`, `not_in_scope`). `submitRefusal` is absent when
   `canSubmit` is `true`.
+- `polls`: the open polls they may vote in, the first to close first;
+  `voted`: they have a vote in it ([Polls](#polls)).
 
 ## Check-in
 
@@ -377,11 +381,40 @@ Open `url` as it is, without the Bearer, within five minutes; ask for a new
 one each time. Every link and every open is logged. `404` for a file that is
 not one of their versions'.
 
+## Polls
+
+```
+GET /v1/workspaces/7d1c…/polls/{pollId}
+→ 200 {"id": "…", "title": "Sıradaki proje", "description": "", "kind": "ideas", "resultVisibility": "live",
+       "closesAt": "2026-12-08T18:00:00Z", "status": "open", "closedAt": null, "outcome": "", "voters": 12, "resultsVisible": true,
+       "options": [{"id": "…", "title": "Drone", "description": "", "link": "", "proposedBy": {"userId": "…", "firstName": "Ayşe", …},
+                    "mine": 1, "result": {"support": 8, "neutral": 3, "against": 1, "score": 81}}],
+       "can": {"vote": true, "addOption": true, …}, …}
+
+PUT /v1/workspaces/7d1c…/polls/{pollId}/vote
+{"optionId": "…", "value": 1}
+→ 200 {…the poll…}
+```
+
+- `kind`: `ideas` (each option takes 1 support, 0 neutral or −1 against),
+  `single` (one option, 1) or `multi` (any number, 1 each). `value: null`
+  takes the vote back; on `single` a new vote takes the place of the one
+  before.
+- `mine` is their own vote, `null` without one and once the votes are deleted
+  30 days after the close. Nothing says who voted or how: show no such
+  thing. With few voters the counts may tell what somebody said.
+- `resultsVisible` false: `result` is `null` until the poll closes; show only
+  `voters`. `options` come in the order to show.
+- `can.vote` false: show it without the buttons. `409 poll_closed`,
+  `409 poll_archived`: read it again. `404 option_unknown`: the option was
+  taken out. `can.addOption`: `POST …/options` with `title`
+  (`description`, `link`); a member adds ten at most
+  (`409 too_many_own_options`).
+
 ## Later
 
 Not in core yet; the fields are not decided, so the app must not guess them:
 
-- **Polls** (oylama): open polls in İşlerim and voting.
 - **Module progress** (öğrenme yolu).
 - **Notifications**: the `team.*` kinds come to the
   SkyNotify inbox sky-app already reads; nothing new on core's side. The
@@ -399,7 +432,8 @@ pilot Team (`TestSkyAppContract`), and fixes:
 
 - **Fields:** each field of the capabilities' `workspace`, İşlerim (its
   teams, meetings with `can`, `mine` and `team`, rates, tasks with their
-  assignment), the check-in, the absence notice, a task in the list and
+  assignment, polls), a poll with its options, `mine` and `result`, the
+  check-in, the absence notice, a task in the list and
   alone (`can`, `counts`, `mine`), the person's own assignment with its
   versions and files, the upload's `id`, `name`, `type`, `size`, `purpose`
   and `status`, the read link and a comment, by name and JSON type (a
@@ -413,7 +447,8 @@ pilot Team (`TestSkyAppContract`), and fixes:
   codes differ, as they do but once in a million), `rate_limited` with
   `retryAfterSeconds` and `Retry-After`, `not_expected`, `meeting_closed`;
   the notice's `meeting_not_editable`; the upload's
-  `media_type_not_allowed` (`allowedTypes`); the submission's
+  `media_type_not_allowed` (`allowedTypes`); the vote's `field_invalid`
+  and `poll_closed`; the submission's
   `file_invalid`, `assignment_accepted` (and `submitRefusal`),
   `submission_closed`, `not_assigned`, `task_not_open` (a comment too); the
   read link's `media_scanning` with `retryAfterSeconds` and `Retry-After`.

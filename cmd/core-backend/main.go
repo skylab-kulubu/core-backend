@@ -1608,9 +1608,8 @@ func main() {
 		}
 		// Before the job, which opens assignments: they queue notices.
 		prepareTeamTaskNotices(taskNotices, workspaceConfig, workspaceStore, workspaceSvc, communicationPreferences, sky, mailDeliverers, log.Printf)
-		if workspaceConfig.Enabled() {
-			worker("team workspace series", workspaceSvc.Maintain(workers, workspace.JobInterval))
-		}
+		// Off too: it still closes the polls past their date.
+		worker("team workspace job", workspaceSvc.Maintain(workers, workspace.JobInterval))
 	}
 	if newsMode == news.ModeOn && !delegation.On() {
 		obslog.Fatalf("%s=%s needs %s=on: the News's Leaders are Team managers", news.ModeEnv, newsMode, authz.TeamDelegationEnv)

@@ -3,6 +3,7 @@ package httpx_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 	"sync"
@@ -211,6 +212,16 @@ func TestWorkspacePollOrder(t *testing.T) {
 	wantStatus(t, "weights", e.send("leader", fiber.MethodPatch, route, `{"weights":{"support":1,"neutral":1,"against":-1}}`), fiber.StatusOK, "")
 	if p = e.poll("member", route); p.order() != "C,B,D,A" || p.option(t, "C").Result.Score != 3 || p.option(t, "D").Result.Score != 0 {
 		t.Fatalf("new weights: %s", p.order())
+	}
+
+	// A weight left out stays as it was; a new poll's is the default.
+	wantStatus(t, "one weight", e.send("leader", fiber.MethodPatch, route, `{"weights":{"neutral":0}}`), fiber.StatusOK, "")
+	if p = e.poll("member", route); *p.Weights != (workspace.Weights{Support: 1, Neutral: 0, Against: -1}) {
+		t.Fatalf("one weight changed: %+v", *p.Weights)
+	}
+	wantStatus(t, "back", e.send("leader", fiber.MethodPatch, route, `{"weights":{"neutral":1}}`), fiber.StatusOK, "")
+	if other := e.poll("leader", e.pollOf("leader", map[string]any{"weights": map[string]int{"support": 20}})); *other.Weights != (workspace.Weights{Support: 20, Neutral: 2, Against: -5}) {
+		t.Fatalf("a new poll with one weight: %+v", *other.Weights)
 	}
 
 	// A vote changes while the poll is open, and is taken back.
@@ -480,6 +491,60 @@ func TestWorkspacePollClose(t *testing.T) {
 	}
 	wantStatus(t, "archive the task", e.send("leader", fiber.MethodPost, e.ws(airlab)+"/tasks/"+draft.ID+"/archive", ""), fiber.StatusOK, "")
 	wantStatus(t, "another after it", e.send("leader", fiber.MethodPost, task, `{"dueAt":"2026-12-20T18:00:00Z"}`), fiber.StatusCreated, "")
+}
+
+// With the switch off the job still closes a poll at its date, with its
+// counts: the votes' deletion counts from the close.
+func TestWorkspacePollClosesWithTheSwitchOff(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	route := e.pollOf("leader", map[string]any{"options": pollOptions("A")})
+	open := e.pollOf("leader", map[string]any{"title": "Sonraki", "closesAt": "2026-12-20T18:00:00Z"})
+	e.vote("member", route, e.poll("leader", route).option(t, "A").ID, 1)
+	off := e.service("off", "")
+	closedAt := func(route string) (at *time.Time, support int) {
+		t.Helper()
+		if err := e.pool.QueryRow(context.Background(), `SELECT p.closed_at, (SELECT COALESCE(sum(t.support), 0) FROM team_poll_option_totals t
+			JOIN team_poll_options o ON o.id = t.option_id WHERE o.poll_id = p.id) FROM team_polls p WHERE p.id = $1`, route[strings.LastIndex(route, "/")+1:]).
+			Scan(&at, &support); err != nil {
+			t.Fatal(err)
+		}
+		return at, support
+	}
+	off.RunOnce(context.Background())
+	if at, _ := closedAt(route); at != nil {
+		t.Fatalf("closed at %v before its date", at)
+	}
+	due := time.Date(2026, 12, 8, 18, 0, 0, 0, time.UTC)
+	e.now = due.Add(72 * time.Hour)
+	off.RunOnce(context.Background())
+	if at, support := closedAt(route); at == nil || !at.Equal(due) || support != 1 {
+		t.Fatalf("closed at %v with %d support, want %v with 1", at, support, due)
+	}
+	if at, _ := closedAt(open); at != nil {
+		t.Fatalf("a poll still to come closed at %v", at)
+	}
+}
+
+// A member adds ten options at most, so nobody fills the poll alone; one
+// taken out makes room, and the managers and the other members are not bound
+// by it.
+func TestWorkspacePollMembersOptions(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	route := e.pollOf("leader", nil)
+	add := func(as string, i int) rawResponse {
+		return e.send(as, fiber.MethodPost, route+"/options", fmt.Sprintf(`{"title":"%s %d"}`, as, i))
+	}
+	for i := range workspace.MaxOwnOptions {
+		wantStatus(t, "member adds", add("member", i), fiber.StatusCreated, "")
+		wantStatus(t, "leader adds", add("leader", i), fiber.StatusCreated, "")
+	}
+	wantStatus(t, "an eleventh", add("member", 10), fiber.StatusConflict, workspace.CodeTooManyOwnOptions)
+	wantStatus(t, "another member's", add("cvMember", 0), fiber.StatusCreated, "")
+	wantStatus(t, "the leader's eleventh", add("leader", 10), fiber.StatusCreated, "")
+	wantStatus(t, "take one out", e.send("leader", fiber.MethodDelete, route+"/options/"+e.poll("leader", route).option(t, "member 0").ID, ""), fiber.StatusNoContent, "")
+	wantStatus(t, "member adds again", add("member", 11), fiber.StatusCreated, "")
 }
 
 // A close and votes at once: a vote either counts in the totals or was

@@ -241,14 +241,19 @@ func (s *PostgresStore) AddOption(ctx context.Context, id uuid.UUID, o PollOptio
 		if !manager && !stored.MembersMayAdd {
 			return problem(http.StatusForbidden, CodeOptionsClosed, "this poll takes no option from its members")
 		}
-		var live, next int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE archived_at IS NULL), COALESCE(max(position) + 1, 0) FROM team_poll_options WHERE poll_id = $1`, id).
-			Scan(&live, &next); err != nil {
+		var live, own, next int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE archived_at IS NULL), count(*) FILTER (WHERE archived_at IS NULL AND proposed_by = $2),
+				COALESCE(max(position) + 1, 0) FROM team_poll_options WHERE poll_id = $1`, id, by).
+			Scan(&live, &own, &next); err != nil {
 			return err
 		}
 		if live >= MaxPollOptions {
 			return &ProblemError{Status: http.StatusConflict, Code: CodeTooManyOptions, Detail: "a poll holds at most 100 options",
 				Fields: map[string]any{"max": MaxPollOptions}}
+		}
+		if !manager && own >= MaxOwnOptions {
+			return &ProblemError{Status: http.StatusConflict, Code: CodeTooManyOwnOptions, Detail: "a member adds at most 10 options to a poll",
+				Fields: map[string]any{"max": MaxOwnOptions}}
 		}
 		return insertOption(ctx, tx, id, o, next, by, now)
 	})

@@ -207,7 +207,7 @@ Team polls ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
-| `team_poll_votes` | a `team_poll_votes` row: who gave which vote in a Team's poll | `TeamPollVotePeriod`, 30 days after the poll's `closed_at`; an open poll's votes are never selected | row deleted; the counts, written at the close, stay |
+| `team_poll_votes` | a `team_poll_votes` row: who gave which vote in a Team's poll | `TeamPollVotePeriod`, 30 days after the poll's `closed_at`; an open poll's votes are never selected, and the workspace job closes every poll at its date, whatever `TEAM_WORKSPACE` says | row deleted; the counts, written at the close, stay |
 
 Problem reports (rule set v18, their screenshots v20)
 
