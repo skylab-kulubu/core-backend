@@ -86,7 +86,7 @@ type refusedReinstatement struct {
 	err error
 }
 
-func (s refusedReinstatement) Reinstate(context.Context, uuid.UUID) error { return s.err }
+func (s refusedReinstatement) Reinstate(context.Context, uuid.UUID, *uuid.UUID) error { return s.err }
 
 func TestCompetitorConflictProblems(t *testing.T) {
 	t.Parallel()

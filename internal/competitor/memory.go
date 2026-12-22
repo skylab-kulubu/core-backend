@@ -107,7 +107,7 @@ func (s *MemoryStore) Withdraw(_ context.Context, id uuid.UUID, actorID *uuid.UU
 	return nil
 }
 
-func (s *MemoryStore) Reinstate(_ context.Context, id uuid.UUID) error {
+func (s *MemoryStore) Reinstate(_ context.Context, id uuid.UUID, _ *uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, ok := s.byID[id]

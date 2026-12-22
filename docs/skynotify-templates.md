@@ -118,7 +118,9 @@ optional types: every recipient carries `allowed_channels`. See
 `RECORD_NOTIFICATION=on`: guest Tickets and certificates linked to a person's
 account. `club.app-role` goes by the same setting to the person an app role was
 given to or taken from, and `core.certificate-revoked` to a revoked
-certificate's owner, by its template key to a guest's address. See [record-notices.md](record-notices.md).
+certificate's owner, by its template key to a guest's address. `competition.entry-added` and
+`competition.entry-removed` go to a person somebody else entered in a
+competition or took out. See [record-notices.md](record-notices.md).
 
 `event.reminder` too, off until `EVENT_REMINDER_NOTIFICATION=on`: at 18:00
 Istanbul time the day before a published Event starts, everyone holding an
