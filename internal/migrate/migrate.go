@@ -2919,6 +2919,28 @@ $guard$)
 		  AND EXISTS (
 			SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.communication_preferences')
 			  AND conname = 'communication_preferences_category_check' AND convalidated AND pg_get_constraintdef(oid) LIKE '%''calisma''%')`,
+	// Account security notices (docs/account-security-notices.md): the
+	// notices, the addresses they are found by and their mail_outbox kind.
+	20261222130000: `
+		SELECT 1
+		WHERE to_regclass('public.account_security_notices_user_idx') IS NOT NULL
+		  AND to_regclass('public.account_security_comparison') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+			  AND table_name='account_security_addresses' AND column_name='held_until'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.mail_outbox')
+			  AND conname='mail_outbox_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''task_reviewed''%'
+		  )`,
+	// The kind check 20261222130000 widened NOT VALID, validated.
+	20261222131000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

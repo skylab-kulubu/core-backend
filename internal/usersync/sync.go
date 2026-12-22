@@ -132,6 +132,13 @@ type GuestLinker interface {
 	LinkGuests(ctx context.Context)
 }
 
+// AddressNotices tells the people whose Primary or Personal e-mail changed
+// (securitynotice.Notices, docs/account-security-notices.md): a step of the
+// pass, under its lock. It logs its own failures.
+type AddressNotices interface {
+	TellAddressChanges(ctx context.Context)
+}
+
 // Worker runs the sync.
 type Worker struct {
 	dir      Directory
@@ -140,9 +147,10 @@ type Worker struct {
 	mailer   Mailer
 	config   Config
 	logf     func(string, ...any)
-	// guests is the pass's last step; nil for none.
-	guests GuestLinker
-	wake   chan struct{}
+	// addresses and guests are the pass's last steps; nil for none.
+	addresses AddressNotices
+	guests    GuestLinker
+	wake      chan struct{}
 	// pageDelay, opDelay and wakeGap are the package's; tests shorten them.
 	pageDelay, opDelay, wakeGap, sendTimeout time.Duration
 	now                                      func() time.Time
@@ -171,6 +179,9 @@ func New(dir Directory, accounts Accounts, rows Rows, mailer Mailer, config Conf
 		welcome: map[mail.WelcomeOutcome]int64{},
 	}
 }
+
+// SetAddressNotices makes a a step of every pass that read Keycloak.
+func (w *Worker) SetAddressNotices(a AddressNotices) { w.addresses = a }
 
 // SetGuestLinker makes l the last step of every pass that read Keycloak.
 func (w *Worker) SetGuestLinker(l GuestLinker) { w.guests = l }
@@ -358,6 +369,9 @@ func (w *Worker) Pass(ctx context.Context) (Report, error) {
 		if err := w.sendWelcome(ctx, p.ID, &report); err != nil {
 			report.Errors++
 		}
+	}
+	if w.addresses != nil && ctx.Err() == nil {
+		w.addresses.TellAddressChanges(ctx)
 	}
 	// A new account, a verified address: the guest Tickets and
 	// certificates of its addresses become its own.

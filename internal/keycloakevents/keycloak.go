@@ -66,9 +66,28 @@ type Event struct {
 	// users/<id>/groups/<id>; any other
 	// path is left out.
 	ResourcePath string `json:"resourcePath,omitempty"`
+	// CredentialType is what an UPDATE_CREDENTIAL or a REMOVE_CREDENTIAL is
+	// about: one of the credential types core knows, or CredentialOther.
+	CredentialType string `json:"credentialType,omitempty"`
 	// Failed is an event Keycloak sent with an error (…ERROR… in the routing
 	// key): nothing changed.
 	Failed bool `json:"failed,omitempty"`
+}
+
+// The credential types an event may name.
+const (
+	CredentialPassword    = "password"
+	CredentialOTP         = "otp"
+	CredentialPasskey     = "webauthn-passwordless"
+	CredentialSecurityKey = "webauthn"
+	// CredentialOther is any other type (recovery codes), or none.
+	CredentialOther = "other"
+)
+
+// CredentialChange says whether the event is a person's credential added,
+// changed (UPDATE_CREDENTIAL) or removed (REMOVE_CREDENTIAL).
+func (e Event) CredentialChange() bool {
+	return !e.Admin && (e.Type == "UPDATE_CREDENTIAL" || e.Type == "REMOVE_CREDENTIAL")
 }
 
 // keycloakBody is the provider's JSON (Keycloak's Event or AdminEvent):
@@ -85,6 +104,7 @@ type keycloakBody struct {
 	ResourceType  *string         `json:"resourceType"`
 	OperationType *string         `json:"operationType"`
 	ResourcePath  *string         `json:"resourcePath"`
+	Credential    *string         `json:"credentialType"`
 }
 
 // Decode reads an event of Keycloak's RabbitMQ provider (ADR-0071
@@ -95,7 +115,8 @@ type keycloakBody struct {
 // the same body is the same event). time, when it is Keycloak's
 // milliseconds, is kept, and so is an admin event's resourcePath when it is
 // users/<id>, groups/<id> or users/<id>/groups/<id> (any other path is left out, the event still
-// read); any other field, and every personal one (ipAddress, details,
+// read), and a credential event's credentialType (one core does not know is
+// CredentialOther); any other field, and every personal one (ipAddress, details,
 // sessionId, representation, authDetails), is left out. The realm's name is
 // read from the routing key. The AMQP content-type, when set, must be
 // application/json.
@@ -190,6 +211,14 @@ func decodeKeycloakBody(m events.Message) (events.Event, error) {
 			return events.Event{}, invalid("type is missing or not a Keycloak name")
 		}
 		event.Type = "keycloak." + strings.ToLower(kc.Type)
+		if kc.CredentialChange() {
+			switch credential := text(body.Credential); credential {
+			case CredentialPassword, CredentialOTP, CredentialPasskey, CredentialSecurityKey:
+				kc.CredentialType = credential
+			default:
+				kc.CredentialType = CredentialOther
+			}
+		}
 	}
 	switch id := text(body.ID); {
 	case id != "":
