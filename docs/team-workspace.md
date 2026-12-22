@@ -1206,8 +1206,8 @@ kullanıcı").
 Tasks (rule set v17): `team_task_files` and `team_task_submission_content`
 (a submission's files, links and text a year after the task's Season
 ended, or its due without a Season; a Season with no end date keeps them
-while it runs and has ended once it is archived; the version, its time and lateness
-stay; a file's Media is detached and purged 30 days later),
+while it runs, and until the later of its archiving and the task's due;
+the version, its time and lateness stay; a file's Media is detached and purged 30 days later),
 `team_task_people` (an assignment loses its person, reviewer and writer
 once two Seasons after the task's have ended; status and score stay as
 counts), `team_task_comments` and `team_task_named_people` (the

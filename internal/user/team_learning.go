@@ -8,9 +8,9 @@ import (
 
 // clearTeamLearning clears the texts of the courses, modules and resources,
 // archived ones too, that hold a needle; a tag that holds one goes, and so
-// does the name of a resource's file, whoever uploaded it (media's own
-// erasure clears the names of the person's uploads alone). File names are
-// read with "_", "-" and "." as blanks too (isil_oz_cv.pdf).
+// does the name of a resource's file, whoever uploaded it and whether its
+// resource still holds it (media's own erasure clears the names of the
+// person's uploads alone). File names are read with "_", "-" and "." as blanks too (isil_oz_cv.pdf).
 func clearTeamLearning(ctx context.Context, tx pgx.Tx, needles []string) error {
 	holds := func(column string) string {
 		return `EXISTS (SELECT 1 FROM unnest($1::text[]) n WHERE strpos(core_name_fold(` + column + `), n) > 0)`
@@ -30,7 +30,7 @@ func clearTeamLearning(ctx context.Context, tx pgx.Tx, needles []string) error {
 		}
 	}
 	_, err := tx.Exec(ctx, `UPDATE media SET file_name = '', updated_at = now()
-		WHERE id IN (SELECT media_id FROM team_resources WHERE media_id IS NOT NULL)
+		WHERE purpose = 'team_resource'
 		  AND (`+holds("file_name")+` OR `+holds("translate(file_name, '_-.', '   ')")+`)`, needles)
 	return err
 }

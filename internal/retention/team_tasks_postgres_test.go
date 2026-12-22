@@ -58,6 +58,12 @@ func TestTeamTaskRules(t *testing.T) {
 	running := uuid.New()
 	season(running, at(3*365*day), nil)
 	open := task(&running, at(500*day))
+	// A Season with no end archived over a year ago: the content goes a year
+	// after the later of its archiving and the task's due.
+	shelved := uuid.New()
+	season(shelved, at(3*365*day), nil)
+	exec(t, pool, `UPDATE seasons SET archived_at = $2 WHERE id = $1`, shelved, at(380*day))
+	shelvedOld, shelvedLate := task(&shelved, at(500*day)), task(&shelved, at(100*day))
 
 	now := testNow
 	s := sweeper(pool, dryRunConfig(), &now, nil)
@@ -73,7 +79,7 @@ func TestTeamTaskRules(t *testing.T) {
 		rule string
 		n    int64
 	}{
-		{"team_task_files", 2}, {"team_task_submission_content", 2},
+		{"team_task_files", 3}, {"team_task_submission_content", 3},
 		{"team_task_people", 1}, {"team_task_comments", 1}, {"team_task_named_people", 1},
 	} {
 		if r := only(retention.ModeDryRun, c.rule); r.Matched != c.n || r.Changed != 0 {
@@ -96,6 +102,8 @@ func TestTeamTaskRules(t *testing.T) {
 		{noSeason, false, true, true, true, "accepted", "detached"},
 		{recent, true, false, true, true, "accepted", "attached"},
 		{open, true, false, true, true, "accepted", "attached"},
+		{shelvedOld, false, true, true, true, "accepted", "detached"},
+		{shelvedLate, true, false, true, true, "accepted", "attached"},
 	} {
 		if got := scalar[int](t, pool, `SELECT count(*) FROM team_task_submission_files WHERE submission_id = $1`, c.m.submission) == 1; got != c.files {
 			t.Errorf("task %s: file kept %v, want %v", c.m.task, got, c.files)

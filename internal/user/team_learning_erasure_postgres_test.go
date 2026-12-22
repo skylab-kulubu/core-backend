@@ -25,7 +25,7 @@ func TestAnonymizationClearsTheCoursesAndResources(t *testing.T) {
 	if _, _, err := user.NewService(users).Ensure(ctx, person, user.Profile{Email: "isil.oz@example.test", FirstName: "Işıl", LastName: "Öz"}); err != nil {
 		t.Fatal(err)
 	}
-	course, module, media, named, unnamed := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	course, module, media, named, unnamed, left := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	file, link, note, plain := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	for _, statement := range []struct {
 		sql  string
@@ -39,7 +39,8 @@ func TestAnonymizationClearsTheCoursesAndResources(t *testing.T) {
 			VALUES ($1, 'ders.pdf', 'application/pdf', 'files/ders.pdf', 8, 'FILE', 'team_resource', 'pending', $2)`, []any{media, person}},
 		{`INSERT INTO media (id, file_name, file_type, file_url, file_size, kind, purpose, status, uploaded_by)
 			VALUES ($1, 'Isil_Oz-sunum.pdf', 'application/pdf', 'files/sunum.pdf', 8, 'FILE', 'team_resource', 'pending', NULL),
-				($2, 'isilti.pdf', 'application/pdf', 'files/isilti.pdf', 8, 'FILE', 'team_resource', 'pending', NULL)`, []any{named, unnamed}},
+				($2, 'isilti.pdf', 'application/pdf', 'files/isilti.pdf', 8, 'FILE', 'team_resource', 'pending', NULL),
+				($3, 'isil.oz.pdf', 'application/pdf', 'files/isil.oz.pdf', 8, 'FILE', 'team_resource', 'pending', NULL)`, []any{named, unnamed, left}},
 		{`INSERT INTO team_resources (id, team_group_id, kind, title, media_id, created_by) VALUES (gen_random_uuid(), gen_random_uuid(), 'file', 'Sunum', $1, $3),
 			(gen_random_uuid(), gen_random_uuid(), 'file', 'Ek', $2, $3)`, []any{named, unnamed, other}},
 		{`INSERT INTO team_resources (id, team_group_id, kind, title, media_id, tags, created_by, updated_by) VALUES ($1, gen_random_uuid(), 'file', 'Ders notu', $2, '{işıl öz,cnn}', $3, $3)`, []any{file, media, person}},
@@ -73,6 +74,7 @@ func TestAnonymizationClearsTheCoursesAndResources(t *testing.T) {
 	text("note", resource, note, "Kurulum||||"+other.String())
 	text("plain", resource, plain, "Işıl||Öz not|cnn|"+other.String())
 	text("a file named after them that is not their upload", `SELECT file_name FROM media WHERE id = $1`, named, "")
+	text("a file named after them that its resource let go", `SELECT file_name FROM media WHERE id = $1`, left, "")
 	text("a file that names nobody", `SELECT file_name FROM media WHERE id = $1`, unnamed, "isilti.pdf")
 	text("their own upload", `SELECT file_name FROM media WHERE id = $1`, media, "")
 	text("the file stays linked", `SELECT media_id::text FROM team_resources WHERE id = $1`, file, media.String())

@@ -510,10 +510,12 @@ func teamTaskSeasonsEnded(task string) string {
 
 // teamSeasonOver is when the content of a Team's record of the Season se
 // (left joined on season) starts to age: the day after the Season's last
-// day; for a Season without one, once it is archived, and never (NULL) while
-// it runs. A record without a Season ages from without.
+// day; for a Season without one, once it is archived, but not before without
+// (the task's due may come later), and never (NULL) while it runs. A record
+// without a Season ages from without.
 func teamSeasonOver(season, without string) string {
-	return `CASE WHEN ` + season + ` IS NULL THEN ` + without + ` ELSE COALESCE(se.end_date + interval '1 day', se.archived_at) END`
+	return `CASE WHEN ` + season + ` IS NULL THEN ` + without + ` ELSE COALESCE(se.end_date + interval '1 day',
+			CASE WHEN se.archived_at IS NOT NULL THEN GREATEST(se.archived_at, ` + without + `) END) END`
 }
 
 // teamTaskContentEnd is when a task's Season was over (teamSeasonOver; a
