@@ -794,6 +794,14 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		// (docs/account-security-notices.md).
 		`DELETE FROM account_security_notices WHERE user_id = $1`,
 		`DELETE FROM account_security_addresses WHERE user_id = $1`,
+		// Team invitations (docs/team-invitations.md): those the person sent
+		// and that still wait end, their addresses with them; every
+		// invitation forgets them as its inviter and as the one who joined.
+		`UPDATE team_invitations SET status = 'void', finished_at = now(), email = NULL, decline_token_sha256 = NULL,
+			mail_queued_at = NULL, mail_next_attempt_at = NULL, mail_claimed_at = NULL
+		WHERE inviter_id = $1 AND status = 'pending'`,
+		`UPDATE team_invitations SET inviter_id = NULL WHERE inviter_id = $1`,
+		`UPDATE team_invitations SET accepted_user_id = NULL WHERE accepted_user_id = $1`,
 	}
 	for _, statement := range statements {
 		if _, err := tx.Exec(ctx, statement, id); err != nil {
@@ -908,6 +916,21 @@ func clearGuestData(ctx context.Context, tx pgx.Tx, addresses []string, at time.
 			access_key = NULL, qr_version = qr_version + 1, cancel_reason = NULL, form_response_id = NULL
 		WHERE owner_id IS NULL AND guest_email <> '' AND lower(btrim(guest_email)) = ANY($1)
 	`, emails, at); err != nil {
+		return err
+	}
+	// Team invitations waiting for one of the addresses end, and the counts
+	// kept of them go (docs/team-invitations.md).
+	if _, err := tx.Exec(ctx, `
+		UPDATE team_invitations SET status = 'void', finished_at = $2, email = NULL, decline_token_sha256 = NULL,
+			mail_queued_at = NULL, mail_next_attempt_at = NULL, mail_claimed_at = NULL
+		WHERE status = 'pending' AND email = ANY($1)
+	`, emails, at); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM team_invitation_address_counts
+		WHERE email_sha256 IN (SELECT sha256(convert_to(address, 'UTF8')) FROM unnest($1::text[]) AS address)
+	`, emails); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `

@@ -60,6 +60,14 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
 			{`INSERT INTO management_term_mails (id, recipient_id, notice, occurred_at, next_attempt_at) VALUES ($1, $2, 'warning_14d', $3, $4)`,
 				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
+			// A resent mail counts from the resend; one SkyNotify took waits
+			// for nothing.
+			{`INSERT INTO team_invitations (id, group_id, group_path, email, inviter_id, created_at, expires_at, mail_queued_at, mail_next_attempt_at)
+				VALUES ($1, $2, '/UYELER/ARGE/WEBLAB', 'a@example.test', $3, $4, $5, $6, $7)`,
+				[]any{id(), id(), id(), ago(50 * time.Hour), now.Add(200 * time.Hour), ago(2 * time.Hour), now.Add(time.Hour)}},
+			{`INSERT INTO team_invitations (id, group_id, group_path, email, inviter_id, created_at, expires_at, last_sent_at)
+				VALUES ($1, $2, '/UYELER/ARGE/WEBLAB', 'b@example.test', $3, $4, $5, $4)`,
+				[]any{id(), id(), id(), ago(50 * time.Hour), now.Add(200 * time.Hour)}},
 			{`INSERT INTO event_status_mails (id, event_id, kind, created_at, next_attempt_at) VALUES ($1, $2, 'cancelled', $3, $4)`,
 				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
 			{`INSERT INTO event_status_mails (id, event_id, kind, created_at, next_attempt_at, done_at) VALUES ($1, $2, 'cancelled', $3, $3, $4)`,
@@ -182,6 +190,7 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 		TeamMembershipMails:      {2, 2 * time.Hour},
 		PrivilegeNoticeMails:     {1, 2 * time.Hour},
 		ManagementTermMails:      {1, 2 * time.Hour},
+		TeamInvitations:          {1, 2 * time.Hour},
 		EventStatusMails:         {1, 2 * time.Hour},
 		TicketNotifications:      {1, 2 * time.Hour},
 		EventUpdateNotifications: {2, 2*time.Hour - 15*time.Minute},

@@ -229,6 +229,20 @@ Character limits count characters, not bytes. The existing
 `unknown_entrant` and `unknown_stage` (400) codes keep their meanings and
 status codes.
 
+## Team invitations
+
+[Team invitations](team-invitations.md). The membership decision's own
+refusals (`protected_group`, `group_tree_mismatch`, `protection_unverified`)
+are answered as on the member routes.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `invitation_target` | | The Group is no Team or Sub-team: a Leader group, a Privileged root, an area, a permission package. |
+| 400 | `invitation_email` | | Not an address core takes, or one on the club's own domain. |
+| 409 | `invitation_team_full` | | 50 invitations already wait in the Team. |
+| 409 | `invitation_closed` | | The invitation is finished. |
+| 429 | `invitation_rate` | | A limit on invitations or resends is reached; the answer does not say which. |
+
 ## Problem reports
 
 [Problem reports](problem-reports.md) require a personal bearer token.
