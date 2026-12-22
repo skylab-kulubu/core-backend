@@ -28,17 +28,22 @@ type Seasons interface {
 const (
 	AttrLateMinutes          = identity.TeamAttrMeetingLateMinutes
 	AttrAbsenceNoticeExcused = identity.TeamAttrAbsenceNoticeExcused
+	AttrMemberResources      = identity.TeamAttrMemberResources
 )
 
 // Settings are a Team's workspace settings.
 type Settings struct {
 	LateAfterMinutes     int  `json:"lateAfterMinutes"`
 	AbsenceNoticeExcused bool `json:"absenceNoticeExcused"`
+	// MemberResources: the members add to the resource library too, not its
+	// managers alone.
+	MemberResources bool `json:"memberResources"`
 }
 
 // SettingsOf reads the settings from a Team's attributes.
 func SettingsOf(attrs map[string]string) Settings {
-	return Settings{LateAfterMinutes: identity.MeetingLateMinutesOf(attrs), AbsenceNoticeExcused: identity.AbsenceNoticeExcusedOf(attrs)}
+	return Settings{LateAfterMinutes: identity.MeetingLateMinutesOf(attrs), AbsenceNoticeExcused: identity.AbsenceNoticeExcusedOf(attrs),
+		MemberResources: identity.MemberResourcesOf(attrs)}
 }
 
 // Options wire a Service.

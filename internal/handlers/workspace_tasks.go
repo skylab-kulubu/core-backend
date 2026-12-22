@@ -55,6 +55,8 @@ type workspaceTaskBody struct {
 	LeadersIncluded *bool        `json:"leadersIncluded"`
 	Scope           *[]string    `json:"scope"`
 	People          *[]uuid.UUID `json:"people"`
+	// ModuleID links the task to a course module; null unlinks.
+	ModuleID *uuid.UUID `json:"moduleId"`
 } //	@name	WorkspaceTaskBody
 
 // workspaceAssignmentBody is PATCH
@@ -126,7 +128,7 @@ func (h *WorkspaceHandler) ListTasks(c fiber.Ctx) error {
 // CreateTask answers POST /v1/workspaces/{groupId}/tasks.
 //
 //	@Summary		Görev oluştur
-//	@Description	Taslak görev açar (status draft); title, dueAt ve submissionType zorunlu. Alanlar: title 1–120, description HTML'siz Markdown (en çok 10 000), dueAt RFC 3339 (dakika), closeAt (dueAt'ten önce olamaz; null temizler), submissionType (file, link, text, none: Tamamladım), maxScore 1–1000 (null puan yok), leadersIncluded (yalnız Lider grubunda olanlar atama alır mı; varsayılan false), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), people (kapsamdaki adı geçen kişiler, en çok 200; kapsam dışı ya da fazlası 400 people_invalid). Dönemi teslim tarihinin düştüğü dönem, yoksa etkin dönem. Kural dışı ya da bilinmeyen alan 400. Yetki: verilen kapsamı yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); üye ve Privileged okuyucu (DK, global:read) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Taslak görev açar (status draft); title, dueAt ve submissionType zorunlu. Alanlar: title 1–120, description HTML'siz Markdown (en çok 10 000), dueAt RFC 3339 (dakika), closeAt (dueAt'ten önce olamaz; null temizler), submissionType (file, link, text, none: Tamamladım), maxScore 1–1000 (null puan yok), leadersIncluded (yalnız Lider grubunda olanlar atama alır mı; varsayılan false), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), people (kapsamdaki adı geçen kişiler, en çok 200; kapsam dışı ya da fazlası 400 people_invalid), moduleId (görevin ait olduğu kurs modülü; görevle tamamlanan modül, görev kabul edilince tamamlanır; okunmayan ya da arşivdeki modül 400 module_invalid). Dönemi teslim tarihinin düştüğü dönem, yoksa etkin dönem. Kural dışı ya da bilinmeyen alan 400. Yetki: verilen kapsamı yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); üye ve Privileged okuyucu (DK, global:read) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
 //	@ID				createWorkspaceTask
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
@@ -135,7 +137,7 @@ func (h *WorkspaceHandler) ListTasks(c fiber.Ctx) error {
 //	@Param			groupId	path	string	true	"Üst ekibin Keycloak grup kimliği"
 //	@Param			body	body	workspaceTaskBody	true	"Görev"
 //	@Success		201	{object}	workspace.TaskView
-//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, alan kuralı bozuk, zorunlu alan yok, kapsam (scope_invalid) ya da kişiler (people_invalid) geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, alan kuralı bozuk, zorunlu alan yok, kapsam (scope_invalid), kişiler (people_invalid) ya da modül (module_invalid) geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
@@ -189,7 +191,7 @@ func (h *WorkspaceHandler) GetTask(c fiber.Ctx) error {
 // UpdateTask answers PATCH /v1/workspaces/{groupId}/tasks/{taskId}.
 //
 //	@Summary		Görevi değiştir
-//	@Description	Gövdede gönderilen alanları yazar; gönderilmeyen kalır. Alanlar POST'takiyle aynı: title 1–120, description HTML'siz Markdown (en çok 10 000), dueAt RFC 3339 (dakika), closeAt (dueAt'ten önce olamaz; null temizler), submissionType (file, link, text, none: Tamamladım), maxScore 1–1000 (null puan yok), leadersIncluded (yalnız Lider grubunda olanlar atama alır mı; varsayılan false), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), people (kapsamdaki adı geçen kişiler, en çok 200; kapsam dışı ya da fazlası 400 people_invalid). Taslakta her alan değişir; yayımlanmış görevde yalnız title, description, dueAt ve closeAt (öteki alanlar 409 task_not_editable); arşivlenmiş görev değişmez (409 task_not_editable). Teslim tarihi değişince dönem yeniden belirlenir. Yetki: görevin kapsamını (ve yeni kapsamı) yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Gövdede gönderilen alanları yazar; gönderilmeyen kalır. Alanlar POST'takiyle aynı: title 1–120, description HTML'siz Markdown (en çok 10 000), dueAt RFC 3339 (dakika), closeAt (dueAt'ten önce olamaz; null temizler), submissionType (file, link, text, none: Tamamladım), maxScore 1–1000 (null puan yok), leadersIncluded (yalnız Lider grubunda olanlar atama alır mı; varsayılan false), scope (ekibin alt ekipleri, en çok 20; boş bütün ekip; geçersiz 400 scope_invalid), people (kapsamdaki adı geçen kişiler, en çok 200; kapsam dışı ya da fazlası 400 people_invalid), moduleId (görevin ait olduğu kurs modülü; görevle tamamlanan modül, görev kabul edilince tamamlanır; okunmayan ya da arşivdeki modül 400 module_invalid). Taslakta her alan değişir; yayımlanmış görevde yalnız title, description, dueAt, closeAt ve moduleId (değişince görevin verdiği modül tamamlamaları da yeni modüle göre düzelir) (öteki alanlar 409 task_not_editable); arşivlenmiş görev değişmez (409 task_not_editable). Teslim tarihi değişince dönem yeniden belirlenir. Yetki: görevin kapsamını (ve yeni kapsamı) yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
 //	@ID				updateWorkspaceTask
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
@@ -199,7 +201,7 @@ func (h *WorkspaceHandler) GetTask(c fiber.Ctx) error {
 //	@Param			taskId	path	string	true	"Görev kimliği"	format(uuid)
 //	@Param			body	body	workspaceTaskBody	true	"Değişecek alanlar"
 //	@Success		200	{object}	workspace.TaskView
-//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, alan kuralı bozuk, kapsam (scope_invalid) ya da kişiler (people_invalid) geçersiz"
+//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, alan kuralı bozuk, kapsam (scope_invalid), kişiler (people_invalid) ya da modül (module_invalid) geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Görevi ya da yeni kapsamı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
 //	@Failure		404	{object}	openapi.Problem	"Görev yok, kimlik geçersiz ya da kişi görevi okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"

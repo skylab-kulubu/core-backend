@@ -110,6 +110,15 @@ const (
 	// after the poll closed; the counts were written at the close
 	// and stay.
 	TeamPollVotePeriod = 30 * day
+	// TeamResourceFilePeriod: a file in a Team's resource library
+	// (team_resources), a year after the Season it was added in ended (one
+	// added outside a Season, a year after it was added); the resource stays.
+	TeamResourceFilePeriod = 365 * day
+	// TeamModuleProgressSlack: a completed course module
+	// (team_module_progress) loses the person once two Seasons that began
+	// after it have ended; the cutoff is a day past the second's last day,
+	// as for the attendance.
+	TeamModuleProgressSlack = day
 	// ProblemReportPeriod runs from submission, even for open reports.
 	ProblemReportPeriod = 365 * day
 	// EventMessagePeriod runs from submission, including withdrawn messages.
@@ -146,6 +155,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, teamWorkspaceRules()...)
 	rules = append(rules, teamTaskRules()...)
 	rules = append(rules, teamPollRules()...)
+	rules = append(rules, teamLearningRules()...)
 	rules = append(rules, problemReportRules()...)
 	rules = append(rules, eventMessageRules()...)
 	return append(rules, auditRules(c)...)
@@ -556,6 +566,33 @@ func teamPollRules() []Rule {
 		Name: "team_poll_votes", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_poll_votes", alias: "pv", key: "ctid", Period: TeamPollVotePeriod,
 		where: `(SELECT tp.closed_at FROM team_poll_options po JOIN team_polls tp ON tp.id = po.poll_id WHERE po.id = pv.option_id) < $1`,
+	}}
+}
+
+// teamLearningRules are the learning path's and the resource library's
+// (docs/team-workspace.md "Learning", "Resources"):
+//   - team_resource_files: a resource's file goes a year after the Season it
+//     was added in ended; the resource, its title and tags stay
+//     (file_removed_at says so) and the Media is detached and purged as any
+//     detached Media.
+//   - team_module_progress_people: a completed module loses the person once
+//     two Seasons that began after it have both ended; the row stays, as a
+//     count.
+func teamLearningRules() []Rule {
+	return []Rule{{
+		Name: "team_resource_files", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "team_resources", alias: "tr", key: "id", Period: TeamResourceFilePeriod,
+		where: `tr.media_id IS NOT NULL AND COALESCE((SELECT se.end_date + interval '1 day' FROM seasons se WHERE se.id = tr.season_id), tr.created_at) < $1`,
+		set:   `media_id = NULL, file_removed_at = now()`,
+	}, {
+		Name: "team_module_progress_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "team_module_progress", alias: "mp", key: "id", Period: TeamModuleProgressSlack,
+		where: `mp.user_id IS NOT NULL AND (
+			SELECT count(*) FROM seasons ls
+			WHERE ls.archived_at IS NULL AND ls.end_date IS NOT NULL AND ls.end_date + interval '1 day' <= $1
+			  AND ls.start_date > mp.completed_at
+		) >= 2`,
+		set: `user_id = NULL`,
 	}}
 }
 

@@ -225,9 +225,9 @@ type Options struct {
 	TeamPage *TeamPageVisibility
 	// TeamWorkspace reports whether the top Team of code has its team
 	// workspace open (TEAM_WORKSPACE, workspace.Config.Opens): only such a
-	// Team's settings take and answer the workspace's two
-	// (meetingLateMinutes, absenceNoticeExcused; docs/team-workspace.md
-	// "Team settings"). Nil opens none, as TEAM_WORKSPACE=off.
+	// Team's settings take and answer the workspace's
+	// (meetingLateMinutes, absenceNoticeExcused, memberResources;
+	// docs/team-workspace.md "Team settings"). Nil opens none, as TEAM_WORKSPACE=off.
 	TeamWorkspace func(code string) bool
 	// NewsWorkflow is whether the News routes are on (NEWS_WORKFLOW,
 	// docs/news-workflow.md): only then do the Team settings take and

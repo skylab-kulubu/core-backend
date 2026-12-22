@@ -800,6 +800,20 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE team_polls SET updated_by = NULL WHERE updated_by = $1`,
 		`UPDATE team_polls SET closed_by = NULL WHERE closed_by = $1`,
 		`UPDATE team_polls SET archived_by = NULL WHERE archived_by = $1`,
+		// The learning path and the resource library (docs/team-workspace.md
+		// "Learning", "Resources"): what the person completed goes; the
+		// courses, modules and resources, files too, are the Team's and
+		// stay, without who wrote or added them.
+		`DELETE FROM team_module_progress WHERE user_id = $1`,
+		`UPDATE team_courses SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_courses SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_courses SET archived_by = NULL WHERE archived_by = $1`,
+		`UPDATE team_course_modules SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_course_modules SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_course_modules SET archived_by = NULL WHERE archived_by = $1`,
+		`UPDATE team_resources SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_resources SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_resources SET archived_by = NULL WHERE archived_by = $1`,
 		// Remove a person's reports, including their device details and
 		// replies. Other people's reports forget who answered them.
 		`DELETE FROM problem_reports WHERE reporter_id = $1`,

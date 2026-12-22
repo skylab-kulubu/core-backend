@@ -98,15 +98,15 @@ func isImage(data []byte) bool {
 }
 
 // detectContentType names the type of a file from its content: one of the
-// raster formats, PDF when the file starts with its header, DOCX (isDOCX),
-// a font by its first bytes (detectFont), SVG when an <svg element opens in
+// raster formats, PDF when the file starts with its header, DOCX or PPTX
+// (detectOffice), a font by its first bytes (detectFont), SVG when an <svg element opens in
 // its first KiB, or "" for anything else.
 // isPDF, which finds the header anywhere in the first KiB, stays the rule
 // only for Media uploaded without a purpose. An SVG for a purpose that lists
 // it is stored sanitized (sanitizeSVG).
 //
 // MP4 reaches core only by Direct upload, which tells it from its first
-// bytes (detectDirectType). A ZIP that is no DOCX is ZIP: a private
+// bytes (detectDirectType). A ZIP that is neither is ZIP: a private
 // single-step purpose may name it (a team task's submission); a public one
 // only by Direct upload (ErrCeilingZIP).
 func detectContentType(data []byte) string {
@@ -121,10 +121,10 @@ func detectContentType(data []byte) string {
 	if font := detectFont(data); font != "" {
 		return font
 	}
-	// A DOCX is a ZIP package; it is recognized before anything that looks
-	// for markup in the first KiB.
-	if isDOCX(data) {
-		return docxType
+	// A DOCX or a PPTX is a ZIP package; it is recognized before anything
+	// that looks for markup in the first KiB.
+	if office := detectOffice(data); office != "" {
+		return office
 	}
 	if isZIP(data) {
 		return zipType
@@ -146,42 +146,51 @@ func isZIP(data []byte) bool {
 	return err == nil
 }
 
-// docxMainPart is the content type [Content_Types].xml gives a Word
-// document's main part. A macro-enabled document (.docm) names another.
-const docxMainPart = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+// officeTypes are the Office packages core knows: the main part each one has
+// and the content type [Content_Types].xml gives it. A macro-enabled one
+// (.docm, .pptm) names another.
+var officeTypes = map[string]struct{ contentType, declared string }{
+	"word/document.xml":    {docxType, docxType + ".main+xml"},
+	"ppt/presentation.xml": {pptxType, pptxType + ".main+xml"},
+}
 
-// isDOCX reports whether data is a ZIP package with a Word document part
-// that its [Content_Types].xml declares as a (macro-free) Word document.
+// detectOffice answers docxType or pptxType for a ZIP package with that main
+// part, declared by its [Content_Types].xml as the macro-free one; else "".
 // Only the archive's directory and at most 1 MiB of that one entry are read,
 // so a crafted archive cannot make core inflate much.
-func isDOCX(data []byte) bool {
+func detectOffice(data []byte) string {
 	if !bytes.HasPrefix(data, []byte("PK\x03\x04")) {
-		return false
+		return ""
 	}
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return false
+		return ""
 	}
 	var types *zip.File
-	document := false
+	main := ""
 	for _, f := range archive.File {
 		switch f.Name {
 		case "[Content_Types].xml":
 			types = f
-		case "word/document.xml":
-			document = true
+		default:
+			if _, ok := officeTypes[f.Name]; ok && main == "" {
+				main = f.Name
+			}
 		}
 	}
-	if types == nil || !document {
-		return false
+	if types == nil || main == "" {
+		return ""
 	}
 	r, err := types.Open()
 	if err != nil {
-		return false
+		return ""
 	}
 	defer r.Close()
 	declared, err := io.ReadAll(io.LimitReader(r, 1<<20))
-	return err == nil && bytes.Contains(declared, []byte(docxMainPart))
+	if err != nil || !bytes.Contains(declared, []byte(officeTypes[main].declared)) {
+		return ""
+	}
+	return officeTypes[main].contentType
 }
 
 func sanitizeImage(data []byte) ([]byte, string, error) {

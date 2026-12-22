@@ -346,7 +346,8 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	want["door_undos_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	// The team workspace's rules have their own test (team_workspace_postgres_test.go).
 	for _, name := range []string{"team_absence_notes", "team_attendance_changes_age", "team_attendance_people", "team_checkin_failures_age", "team_action_item_requests_age",
-		"team_task_files", "team_task_submission_content", "team_task_people", "team_task_comments", "team_task_named_people", "team_poll_votes"} {
+		"team_task_files", "team_task_submission_content", "team_task_people", "team_task_comments", "team_task_named_people", "team_poll_votes",
+		"team_resource_files", "team_module_progress_people"} {
 		want[name] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	}
 	check(t, "dry run", dry, want)
@@ -382,7 +383,8 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	applied["linked_guest_details"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["door_undos_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	for _, name := range []string{"team_absence_notes", "team_attendance_changes_age", "team_attendance_people", "team_checkin_failures_age", "team_action_item_requests_age",
-		"team_task_files", "team_task_submission_content", "team_task_people", "team_task_comments", "team_task_named_people", "team_poll_votes"} {
+		"team_task_files", "team_task_submission_content", "team_task_people", "team_task_comments", "team_task_named_people", "team_poll_votes",
+		"team_resource_files", "team_module_progress_people"} {
 		applied[name] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	}
 	check(t, "apply", apply, applied)
@@ -477,8 +479,8 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 			t.Errorf("row id %s reached a record or a log line", id)
 		}
 	}
-	// Three runs of the 38 rules.
-	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 114 {
+	// Three runs of the 40 rules.
+	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 120 {
 		t.Fatalf("rule records %d", got)
 	}
 	if got := scalar[string](t, pool, `SELECT string_agg(mode || ':' || status || ':' || triggered_by, ',' ORDER BY started_at, mode DESC) FROM retention_runs`); got != "dry-run:ok:schedule,apply:ok:schedule,apply:ok:schedule" {

@@ -145,6 +145,7 @@ type Report struct {
 	Members    ReportMembers    `json:"members"`
 	Attendance ReportAttendance `json:"attendance"`
 	Tasks      ReportTasks      `json:"tasks"`
+	Learning   ReportLearning   `json:"learning"`
 	// Meetings are the closed meetings counted, by start: the matrix's
 	// columns.
 	Meetings []ReportMeeting `json:"meetings"`
@@ -154,7 +155,8 @@ type Report struct {
 }
 
 // ReportMembers are the scope's people now. Active are those who came to a
-// meeting of the Team or submitted a task of it since ActiveSince.
+// meeting of the Team, submitted a task of it or completed a module of its
+// courses by hand since ActiveSince.
 type ReportMembers struct {
 	Total       int       `json:"total"`
 	Active      int       `json:"active"`
@@ -203,6 +205,25 @@ type ReportTask struct {
 	TaskTally
 }
 
+// ReportLearning is how the scope's people now stand in the Team's courses:
+// of the modules begun by the period's AsOf, those each person of a course's
+// scope (its Leader groups aside) completed by then. The Season and From
+// narrow nothing here: a course is not a Season's.
+type ReportLearning struct {
+	LearningTally
+	Modules []ReportModule `json:"modules"`
+}
+
+// ReportModule is a module with its counts.
+type ReportModule struct {
+	ID       uuid.UUID `json:"id"`
+	CourseID uuid.UUID `json:"courseId"`
+	Course   string    `json:"course"`
+	Title    string    `json:"title"`
+	StartsOn *string   `json:"startsOn"`
+	LearningTally
+}
+
 // ReportPerson is a person's line. Former: they have a row or an
 // assignment but are no longer in the report's scope.
 type ReportPerson struct {
@@ -217,6 +238,9 @@ type ReportPerson struct {
 	// expected at is absent from it.
 	Meetings map[uuid.UUID]AttendanceStatus `json:"meetings"`
 	Tasks    TaskTally                      `json:"tasks"`
+	// Learning is of the modules they are expected to complete; empty for a
+	// former member.
+	Learning LearningTally `json:"learning"`
 	// Attention is why the person needs their Leader's attention, for the
 	// scope's managers and Privileged readers only; empty for none and for
 	// a former member.
@@ -250,6 +274,26 @@ type Progress struct {
 	Meetings    []ProgressMeeting    `json:"meetings"`
 	Tasks       TaskTally            `json:"tasks"`
 	Assignments []ProgressAssignment `json:"assignments"`
+	Learning    ProgressLearning     `json:"learning"`
+}
+
+// ProgressLearning is the person's modules: those begun of the courses they
+// are expected to complete, and any other they completed.
+type ProgressLearning struct {
+	LearningTally
+	Modules []ProgressLearned `json:"modules"`
+}
+
+// ProgressLearned is a module with the person's completion; null for none.
+// Expected ones alone are in the tally.
+type ProgressLearned struct {
+	ID       uuid.UUID   `json:"id"`
+	CourseID uuid.UUID   `json:"courseId"`
+	Course   string      `json:"course"`
+	Title    string      `json:"title"`
+	StartsOn *string     `json:"startsOn"`
+	Expected bool        `json:"expected"`
+	Done     *ModuleDone `json:"done"`
 }
 
 // ProgressPerson is who the card is of.
@@ -301,6 +345,65 @@ type reportData struct {
 	tasks []Task
 	// assignments are the tasks', filled at now, as the rows.
 	assignments map[uuid.UUID][]Assignment
+	learning    []learnedModule
+}
+
+// learnedModule is a module begun by the report's AsOf with who is expected
+// to complete it and who did by then.
+type learnedModule struct {
+	Module
+	course   Course
+	expected map[uuid.UUID]bool
+	done     map[uuid.UUID]ModuleDone
+}
+
+// learned reads the modules of the Team's courses begun by asOf, in order;
+// with person, their completions alone.
+func (s *Service) learned(ctx context.Context, team identity.WorkspaceGroup, asOf time.Time, person *uuid.UUID) ([]learnedModule, error) {
+	courses, err := s.store.ListCourses(ctx, uuid.MustParse(team.ID), false)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, 0, len(courses))
+	for _, course := range courses {
+		ids = append(ids, course.ID)
+	}
+	modules, err := s.store.Modules(ctx, ids, false)
+	if err != nil {
+		return nil, err
+	}
+	byCourse := map[uuid.UUID][]Module{}
+	ids = ids[:0]
+	for _, m := range modules {
+		if m.started(asOf) {
+			byCourse[m.CourseID] = append(byCourse[m.CourseID], m)
+			ids = append(ids, m.ID)
+		}
+	}
+	done, err := s.store.ModulesDone(ctx, ids, person)
+	if err != nil {
+		return nil, err
+	}
+	out := []learnedModule{}
+	for _, course := range courses {
+		if len(byCourse[course.ID]) == 0 {
+			continue
+		}
+		expected, err := s.learners(ctx, team, course.Scope)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range byCourse[course.ID] {
+			one := learnedModule{Module: m, course: course, expected: expected, done: map[uuid.UUID]ModuleDone{}}
+			for _, d := range done[m.ID] {
+				if d.userID != nil && !d.CompletedAt.After(asOf) {
+					one.done[*d.userID] = d
+				}
+			}
+			out = append(out, one)
+		}
+	}
+	return out, nil
 }
 
 // Report answers a report of groupID's Team, or of a Sub-team of it: for
@@ -573,6 +676,9 @@ func (s *Service) reportData(ctx context.Context, team identity.WorkspaceGroup, 
 		d.tasks = append(d.tasks, t)
 		d.assignments[t.ID] = kept
 	}
+	if d.learning, err = s.learned(ctx, team, period.AsOf, nil); err != nil {
+		return nil, err
+	}
 	if d.active, err = s.store.ActiveSince(ctx, uuid.MustParse(team.ID), d.activeSince()); err != nil {
 		return nil, err
 	}
@@ -587,6 +693,7 @@ func (d *reportData) report() Report {
 		Team: refOf(d.team), Period: d.period, Meetings: []ReportMeeting{},
 		Members:    ReportMembers{Total: len(d.members), ActiveSince: d.activeSince()},
 		Attendance: ReportAttendance{Weeks: []ReportWeek{}}, Tasks: ReportTasks{Items: []ReportTask{}},
+		Learning: ReportLearning{Modules: []ReportModule{}},
 	}
 	if d.scope != nil {
 		ref := refOf(*d.scope)
@@ -627,6 +734,22 @@ func (d *reportData) report() Report {
 			out.Tasks.Open++
 		}
 		out.Tasks.Items = append(out.Tasks.Items, line)
+	}
+	for _, m := range d.learning {
+		line := ReportModule{ID: m.ID, CourseID: m.CourseID, Course: m.course.Title, Title: m.Title, StartsOn: m.StartsOn}
+		for id := range d.members {
+			if !m.expected[id] {
+				continue
+			}
+			_, done := m.done[id]
+			line.add(done)
+			out.Learning.add(done)
+			people[id].Learning.add(done)
+		}
+		// A course for another Sub-team has nobody of this report.
+		if line.Total > 0 {
+			out.Learning.Modules = append(out.Learning.Modules, line)
+		}
 	}
 	for id, person := range people {
 		if person.Former {
@@ -723,20 +846,29 @@ func sortedPeople(people map[uuid.UUID]*ReportPerson) []ReportPerson {
 	for _, p := range people {
 		out = append(out, *p)
 	}
-	order := collate.New(language.Turkish, collate.IgnoreCase)
+	order := peopleOrder()
 	slices.SortFunc(out, func(a, b ReportPerson) int {
-		if a.Former != b.Former {
-			if a.Former {
+		return order(a.UserID, b.UserID, a.FirstName+" "+a.LastName, b.FirstName+" "+b.LastName, a.Former, b.Former)
+	})
+	return out
+}
+
+// peopleOrder compares two people for a table: the former ones last, then by
+// name in the Turkish order.
+func peopleOrder() func(a, b uuid.UUID, nameA, nameB string, formerA, formerB bool) int {
+	order := collate.New(language.Turkish, collate.IgnoreCase)
+	return func(a, b uuid.UUID, nameA, nameB string, formerA, formerB bool) int {
+		if formerA != formerB {
+			if formerA {
 				return 1
 			}
 			return -1
 		}
-		if n := order.CompareString(a.FirstName+" "+a.LastName, b.FirstName+" "+b.LastName); n != 0 {
+		if n := order.CompareString(nameA, nameB); n != 0 {
 			return n
 		}
-		return strings.Compare(a.UserID.String(), b.UserID.String())
-	})
-	return out
+		return strings.Compare(a.String(), b.String())
+	}
 }
 
 // Progress answers person's card: their own to everyone, anybody's to the
@@ -784,7 +916,7 @@ func (s *Service) Progress(ctx context.Context, p authz.Principal, groupID strin
 	reaches := s.reachesAny(ctx, team, led)
 	out := Progress{
 		Team: refOf(team), Period: period, Person: ProgressPerson{UserID: person, Former: at < 0},
-		Meetings: []ProgressMeeting{}, Assignments: []ProgressAssignment{},
+		Meetings: []ProgressMeeting{}, Assignments: []ProgressAssignment{}, Learning: ProgressLearning{Modules: []ProgressLearned{}},
 	}
 	ids := make([]uuid.UUID, 0, len(meetings))
 	for _, m := range meetings {
@@ -833,7 +965,30 @@ func (s *Service) Progress(ctx context.Context, p authz.Principal, groupID strin
 			SubmittedAt: a.SubmittedAt, Score: a.Score, OutOfScope: a.OutOfScope,
 		})
 	}
-	if at < 0 && len(out.Meetings) == 0 && len(out.Assignments) == 0 {
+	learned, err := s.learned(ctx, team, period.AsOf, &person)
+	if err != nil {
+		return Progress{}, err
+	}
+	for _, m := range learned {
+		line := ProgressLearned{ID: m.ID, CourseID: m.CourseID, Course: m.course.Title, Title: m.Title, StartsOn: m.StartsOn, Expected: m.expected[person]}
+		d, done := m.done[person]
+		if !line.Expected && !done {
+			continue
+		}
+		if ok, err := reaches(m.course.Scope); err != nil {
+			return Progress{}, err
+		} else if !ok {
+			continue
+		}
+		if done {
+			line.Done = &d
+		}
+		if line.Expected {
+			out.Learning.add(done)
+		}
+		out.Learning.Modules = append(out.Learning.Modules, line)
+	}
+	if at < 0 && len(out.Meetings) == 0 && len(out.Assignments) == 0 && len(out.Learning.Modules) == 0 {
 		return Progress{}, ErrNotFound
 	}
 	if at >= 0 {

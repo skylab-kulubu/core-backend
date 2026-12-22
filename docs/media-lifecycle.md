@@ -327,6 +327,7 @@ The initial entries:
 | `certificate_asset` | certificate_template_editor | PNG, JPEG, PDF | 20 MiB | private | single-step | core |
 | `certificate_font` | certificate_font_editor | TTF, OTF, WOFF2 (by the first bytes, kept as they came; [certificate-fonts.md](certificate-fonts.md)) | 10 MiB | private | single-step | core (a certificate font's file; a layout that uses it) |
 | `team_submission` | team_workspace (a person, no service account, while `TEAM_WORKSPACE` is pilot or on) | PDF, JPEG, PNG, DOCX, ZIP (a ZIP that is no DOCX; a notebook goes inside one), scanned | 50 MiB | private | single-step | core (a team task submission's files; [team-workspace.md](team-workspace.md#tasks)) |
+| `team_resource` | team_workspace | PDF, JPEG, PNG, DOCX, PPTX, ZIP (any other package), scanned | 50 MiB | private | single-step | core (a file of a Team's resource library; [team-workspace.md](team-workspace.md#resources)) |
 | `problem_report_image` | problem_reporter (a person, no service account, while `PROBLEM_REPORT_IMAGES` is on) | PNG, JPEG, re-encoded, scanned | 10 MiB | private | single-step | core (a problem report's screenshots; [problem-reports.md](problem-reports.md#screenshots)) |
 | `news_image` | news_author (a person who writes News now, while `NEWS_WORKFLOW` is on) | JPEG, PNG, WebP, GIF | 10 MiB | public | single-step | core (a News version's cover, gallery, body images and share image; [news-workflow.md](news-workflow.md#media)) |
 | `news_file` | news_author | PDF | 50 MiB | public, scanned | direct | core (a News version's attachments) |
@@ -471,8 +472,9 @@ that shows `a\u202Egnp.exe` as `aexe.png`. With a purpose,
 core checks, in order: the purpose exists, the caller may upload it, private
 Media is on if the purpose is private, it is single-step, something can attach
 it, a malware scanner is configured if the purpose needs a scan, the size, and the type detected from the content (a raster format, PDF by
-its header, or DOCX: a ZIP package whose `[Content_Types].xml` declares a
-macro-free Word document part `word/document.xml`). `POST /v1/users/me/profile-picture` always uploads
+its header, or DOCX and PPTX: a ZIP package whose `[Content_Types].xml` declares a
+macro-free main part, `word/document.xml` or `ppt/presentation.xml`; where a
+purpose takes ZIP but not PPTX, a PPTX is a ZIP). `POST /v1/users/me/profile-picture` always uploads
 as `profile_picture`: raster images up to 5 MiB, no PDF, no SVG.
 
 Media uploaded without a purpose are `legacy` and keep the rules they have
@@ -1401,6 +1403,7 @@ anonymization and maintenance SQL:
 | Published certificate template version (`layout` and `asset_manifest`) | `certificate_template_version` | `certificate_asset` |
 | A certificate font's checked file (`certificate_fonts.media_id`, migration `20261127183000`) | `certificate_font` | `certificate_font` |
 | A team task submission's files (`team_task_submission_files.media_id`, migration `20261202120000`) | `team_task_submission` | `team_submission` |
+| A team resource's file (`team_resources.media_id`, migration `20261223150000`) | `team_resource` | `team_resource` |
 | A problem report's screenshots (`problem_report_images`, migration `20261219170000`) | `problem_report` | `problem_report_image` |
 | A News version's Media (`news_version_media`, written from the version's own fields; migration `20261203183000`) | `news_version` | `news_cover`, `news_gallery`, `news_body`, `news_og` (`news_image`), `news_attachment` (`news_file`) |
 

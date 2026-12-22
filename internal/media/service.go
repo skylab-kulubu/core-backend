@@ -672,11 +672,15 @@ func purposeFile(purpose Purpose, data []byte) (storedFile, error) {
 		return storedFile{}, &PurposeRefusal{Err: ErrTooLarge, Purpose: purpose.Name, MaxBytes: purpose.MaxBytes}
 	}
 	detected := detectContentType(data)
+	if detected == pptxType && !purpose.accepts(pptxType) {
+		// A purpose that names no presentation takes one as the ZIP it is.
+		detected = zipType
+	}
 	if detected == "" || !purpose.accepts(detected) {
 		return storedFile{}, purpose.typeRefusal()
 	}
-	if detected == pdfType || detected == docxType || detected == zipType || isFontType(detected) {
-		// PDF, DOCX, ZIP and a font are kept as they came (a font is
+	if detected == pdfType || detected == docxType || detected == pptxType || detected == zipType || isFontType(detected) {
+		// PDF, DOCX, PPTX, ZIP and a font are kept as they came (a font is
 		// checked by pdf-tools before core uses it:
 		// docs/certificate-fonts.md; a ZIP is private and scanned).
 		return storedFile{body: data, ctype: detected, kind: KindFile, keyPrefix: "files/"}, nil

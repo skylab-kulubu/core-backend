@@ -54,6 +54,10 @@ const (
 	// (team_task_submission_files.media_id, migration 20261202120000;
 	// docs/team-workspace.md "Tasks"). The submission owns the link.
 	RoleTeamSubmission Role = "team_submission"
+	// RoleTeamResource is the file of a Team's resource
+	// (team_resources.media_id, migration 20261223150000;
+	// docs/team-workspace.md "Resources"). The resource owns the link.
+	RoleTeamResource Role = "team_resource"
 	// RoleProblemReportImage is one screenshot bound to one report.
 	RoleProblemReportImage Role = "problem_report_image"
 	// The roles of a News version's Media (news_version_media, migration
@@ -112,6 +116,7 @@ var rolePurposes = map[authz.Product]map[Role][]string{
 		RoleEventTicketImage:   {PurposeEventCover, PurposeEventGallery},
 		RoleCertificateFont:    {PurposeCertificateFont},
 		RoleTeamSubmission:     {PurposeTeamSubmission},
+		RoleTeamResource:       {PurposeTeamResource},
 		RoleProblemReportImage: {PurposeProblemReportImage},
 		RoleNewsCover:          {PurposeNewsImage},
 		RoleNewsGallery:        {PurposeNewsImage},
@@ -129,14 +134,14 @@ var rolePurposes = map[authz.Product]map[Role][]string{
 // purposes are sent by Direct upload (club files also scanned), which a
 // legacy upload never was, a video's poster, a video's frame, an Event's
 // map (which core makes itself), its ticket image and a certificate font
-// (checked by pdf-tools first), a team task submission's file and a News
-// version's Media. The database keeps a copy (media_roles_without_legacy,
+// (checked by pdf-tools first), a team task submission's file, a Team
+// resource's and a News version's Media. The database keeps a copy (media_roles_without_legacy,
 // migrations 20260928160000, 20260929140000, 20260929160000,
-// 20261122160000, 20261127183000, 20261127190000, 20261202120000 and
-// 20261203183000); a test keeps the two equal.
+// 20261122160000, 20261127183000, 20261127190000, 20261202120000,
+// 20261203183000 and 20261223150000); a test keeps the two equal.
 var rolesWithoutLegacy = map[authz.Product][]Role{
 	authz.ProductCore: {RoleEventFile, RoleEventVideo, RoleEventVideoPoster, RoleEventVideoFrame, RoleEventMap, RoleEventTicketImage, RoleCertificateFont,
-		RoleTeamSubmission, RoleProblemReportImage, RoleNewsCover, RoleNewsGallery, RoleNewsBody, RoleNewsOG, RoleNewsAttachment},
+		RoleTeamSubmission, RoleTeamResource, RoleProblemReportImage, RoleNewsCover, RoleNewsGallery, RoleNewsBody, RoleNewsOG, RoleNewsAttachment},
 }
 
 // fits reports whether a Media of the purpose may play the product's role.

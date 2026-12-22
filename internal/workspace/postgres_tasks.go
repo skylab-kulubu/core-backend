@@ -11,7 +11,7 @@ import (
 
 // The tasks' store (migration 20261202120000).
 
-const taskColumns = `t.id, t.team_group_id, t.season_id, t.title, t.description, t.due_at, t.close_at, t.submission_type,
+const taskColumns = `t.id, t.team_group_id, t.season_id, t.module_id, t.title, t.description, t.due_at, t.close_at, t.submission_type,
 	t.max_score, t.leaders_included, t.status, t.published_at,
 	COALESCE((SELECT array_agg(sc.group_id::text ORDER BY sc.group_id) FROM team_task_scope sc WHERE sc.task_id = t.id), '{}'),
 	COALESCE((SELECT array_agg(tp.user_id::text ORDER BY tp.user_id) FROM team_task_people tp WHERE tp.task_id = t.id), '{}'),
@@ -26,7 +26,7 @@ func scanTask(row pgx.Row) (Task, error) {
 	var meetingID *uuid.UUID
 	var meetingTitle *string
 	var meetingStart *time.Time
-	err := row.Scan(&t.ID, &t.TeamGroupID, &t.SeasonID, &t.Title, &t.Description, &t.DueAt, &t.CloseAt, &t.SubmissionType,
+	err := row.Scan(&t.ID, &t.TeamGroupID, &t.SeasonID, &t.ModuleID, &t.Title, &t.Description, &t.DueAt, &t.CloseAt, &t.SubmissionType,
 		&t.MaxScore, &t.LeadersIncluded, &t.Status, &t.PublishedAt, &t.Scope, &people,
 		&t.CreatedBy, &t.CreatedAt, &t.UpdatedAt, &t.ArchivedAt, &meetingID, &meetingTitle, &meetingStart)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -88,10 +88,10 @@ func insertTask(ctx context.Context, tx pgx.Tx, t Task) error {
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO team_tasks (id, team_group_id, season_id, title, description, due_at, close_at, submission_type, max_score,
-			leaders_included, status, published_at, source_meeting_id, created_by, created_at, updated_by, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $14, $15)`,
+			leaders_included, status, published_at, source_meeting_id, created_by, created_at, updated_by, updated_at, module_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $14, $15, $16)`,
 		t.ID, t.TeamGroupID, t.SeasonID, t.Title, t.Description, t.DueAt, t.CloseAt, t.SubmissionType, t.MaxScore,
-		t.LeadersIncluded, t.Status, t.PublishedAt, source, t.CreatedBy, t.CreatedAt); err != nil {
+		t.LeadersIncluded, t.Status, t.PublishedAt, source, t.CreatedBy, t.CreatedAt, t.ModuleID); err != nil {
 		return err
 	}
 	if err := writeScope(ctx, tx, "team_task_scope", "task_id", t.ID, t.Scope); err != nil {
@@ -109,12 +109,20 @@ func (s *PostgresStore) UpdateTask(ctx context.Context, t Task, from TaskStatus,
 		return Task{}, err
 	}
 	defer tx.Rollback(ctx)
+	var was *uuid.UUID
+	err = tx.QueryRow(ctx, `SELECT module_id FROM team_tasks WHERE id = $1 FOR NO KEY UPDATE`, t.ID).Scan(&was)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Task{}, errConflict
+	}
+	if err != nil {
+		return Task{}, err
+	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE team_tasks SET season_id = $4, title = $5, description = $6, due_at = $7, close_at = $8, submission_type = $9,
-			max_score = $10, leaders_included = $11, updated_by = $12, updated_at = $13
+			max_score = $10, leaders_included = $11, updated_by = $12, updated_at = $13, module_id = $14
 		WHERE id = $1 AND team_group_id = $2 AND status = $3 AND archived_at IS NULL`,
 		t.ID, t.TeamGroupID, from, t.SeasonID, t.Title, t.Description, t.DueAt, t.CloseAt, t.SubmissionType,
-		t.MaxScore, t.LeadersIncluded, by, now)
+		t.MaxScore, t.LeadersIncluded, by, now, t.ModuleID)
 	if err != nil {
 		return Task{}, err
 	}
@@ -126,6 +134,11 @@ func (s *PostgresStore) UpdateTask(ctx context.Context, t Task, from TaskStatus,
 			return Task{}, err
 		}
 		if err := writePeople(ctx, tx, t.ID, t.People); err != nil {
+			return Task{}, err
+		}
+	}
+	if was == nil && t.ModuleID != nil || was != nil && (t.ModuleID == nil || *was != *t.ModuleID) {
+		if err := syncModules(ctx, tx, &t.ID, was, t.ModuleID); err != nil {
 			return Task{}, err
 		}
 	}
@@ -431,14 +444,7 @@ func (s *PostgresStore) Submissions(ctx context.Context, assignmentID uuid.UUID)
 		if err := files.Scan(&submission, &f.MediaID, &f.Name, &f.Type, &f.Size, &status); err != nil {
 			return nil, err
 		}
-		switch status {
-		case "scanning":
-			f.Scan = ScanPending
-		case "rejected":
-			f.Scan = ScanRejected
-		default:
-			f.Scan = ScanClean
-		}
+		f.Scan = scanOf(status)
 		i := index[submission]
 		out[i].Files = append(out[i].Files, f)
 	}
@@ -538,6 +544,10 @@ func (s *PostgresStore) Review(ctx context.Context, assignmentID uuid.UUID, vers
 		return err
 	}
 	defer tx.Rollback(ctx)
+	task, module, err := taskModule(ctx, tx, assignmentID)
+	if err != nil {
+		return err
+	}
 	var status AssignmentStatus
 	if err := tx.QueryRow(ctx, `SELECT status FROM team_task_assignments WHERE id = $1 FOR UPDATE`, assignmentID).Scan(&status); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -575,6 +585,9 @@ func (s *PostgresStore) Review(ctx context.Context, assignmentID uuid.UUID, vers
 	if err := s.queueReviewed(ctx, tx, assignmentID); err != nil {
 		return err
 	}
+	if err := syncModules(ctx, tx, &task, module); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -587,6 +600,10 @@ func (s *PostgresStore) UpdateAssignment(ctx context.Context, assignmentID uuid.
 		return err
 	}
 	defer tx.Rollback(ctx)
+	task, module, err := taskModule(ctx, tx, assignmentID)
+	if err != nil {
+		return err
+	}
 	if due.Set {
 		if _, err := tx.Exec(ctx, `UPDATE team_task_assignments SET due_at = $2, updated_by = $3, updated_at = $4 WHERE id = $1`,
 			assignmentID, due.Value, by, now); err != nil {
@@ -603,6 +620,9 @@ func (s *PostgresStore) UpdateAssignment(ctx context.Context, assignmentID uuid.
 			reviewed_by = CASE WHEN $2 THEN NULL ELSE reviewed_by END,
 			reviewed_at = CASE WHEN $2 THEN NULL ELSE reviewed_at END, updated_by = $3, updated_at = $4
 			WHERE id = $1`, assignmentID, *excused, by, now); err != nil {
+			return err
+		}
+		if err := syncModules(ctx, tx, &task, module); err != nil {
 			return err
 		}
 	}
