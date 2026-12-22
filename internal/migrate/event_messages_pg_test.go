@@ -2,14 +2,12 @@ package migrate_test
 
 import (
 	"errors"
-	"io/fs"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/skylab-kulubu/core-backend/db"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
@@ -36,6 +34,18 @@ func TestEventMessagesMigration(t *testing.T) {
 		}
 	}
 	reapply(0)
+	// The audit checks are widened without a scan, then validated by the
+	// migration after, before they could keep an older one's fingerprint false.
+	validated := func(want int) {
+		t.Helper()
+		var got int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_constraint
+			WHERE conrelid='team_audit_records'::regclass AND convalidated
+			  AND pg_get_constraintdef(oid) LIKE '%event.message.send%'`).Scan(&got); err != nil || got != want {
+			t.Fatalf("%d validated audit checks, want %d: %v", got, want, err)
+		}
+	}
+	validated(4)
 	ev, err := event.NewPostgresStore(pool).Create(ctx, event.Event{Name: "Kulüp", Location: "Salon"})
 	if err != nil {
 		t.Fatal(err)
@@ -103,27 +113,9 @@ func TestEventMessagesMigration(t *testing.T) {
 	reapply(1)
 	reapply(0)
 
-	// The audit checks are widened without a scan, then validated by the
-	// migration after, with the event.message rows above in the record.
-	validated := func(want int) {
-		t.Helper()
-		var got int
-		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_constraint
-			WHERE conrelid='team_audit_records'::regclass AND convalidated
-			  AND pg_get_constraintdef(oid) LIKE '%event.message.send%'`).Scan(&got); err != nil || got != want {
-			t.Fatalf("%d validated audit checks, want %d: %v", got, want, err)
-		}
-	}
-	validated(4)
-	up, err := fs.ReadFile(db.UpSQL, "migrations/"+version+"_event_messages.up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, string(up)); err != nil {
-		t.Fatal(err)
-	}
+	// Run alone, it leaves the checks for the next migration to validate,
+	// here with the event.message rows above in the record.
 	validated(0)
-	reapply(0)
 	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version=20261219161000`); err != nil {
 		t.Fatal(err)
 	}
