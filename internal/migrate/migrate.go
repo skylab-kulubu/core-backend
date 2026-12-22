@@ -2897,6 +2897,9 @@ $guard$)
 		WHERE conrelid=to_regclass('public.mail_outbox')
 		  AND conname='mail_outbox_kind_check' AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''problem_reported''%'`,
+	// Which way a certificate mail goes (docs/certificate-mail.md, "To the
+	// inbox").
+	20261222100000: `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'certificate_mails' AND column_name = 'via_notification'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

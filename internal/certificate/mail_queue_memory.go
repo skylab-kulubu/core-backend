@@ -15,6 +15,8 @@ type memoryMail struct {
 	createdAt    time.Time
 	updatedAt    time.Time
 	sentAt       *time.Time
+	// bulk is resend_scope 'all' or 'failed'.
+	bulk bool
 }
 
 func (s *MemoryStore) EnqueueMail(_ context.Context, m Mail) (bool, error) {
@@ -37,7 +39,9 @@ func (s *MemoryStore) EnqueueMail(_ context.Context, m Mail) (bool, error) {
 	return true, nil
 }
 
-func (s *MemoryStore) ClaimMails(_ context.Context, limit int, lease time.Duration) ([]Mail, error) {
+// ClaimMails decides a mail's way as PostgresStore does; it knows no
+// Ticket's type, so an owner is an account's Ticket.
+func (s *MemoryStore) ClaimMails(_ context.Context, limit int, lease time.Duration, notify bool) ([]Mail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
@@ -48,6 +52,9 @@ func (s *MemoryStore) ClaimMails(_ context.Context, limit int, lease time.Durati
 		}
 		if row.Status != MailQueued || row.nextAttempt.After(now) || (row.claimedUntil != nil && row.claimedUntil.After(now)) {
 			continue
+		}
+		if row.FirstTriedAt.IsZero() || (row.ViaNotification && row.ClaimToken == uuid.Nil && (row.ErrorCode == "skynotify_409" || row.ErrorCode == "skynotify_422")) {
+			row.ViaNotification = notify && s.byID[row.CertificateID].cert.OwnerID != nil && !(row.bulk && s.inInbox(row.CertificateID))
 		}
 		until := now.Add(lease)
 		row.claimedUntil, row.ClaimToken, row.updatedAt = &until, uuid.New(), now
@@ -60,6 +67,16 @@ func (s *MemoryStore) ClaimMails(_ context.Context, limit int, lease time.Durati
 		out = append(out, claimed)
 	}
 	return out, nil
+}
+
+// inInbox reports whether a Notification of the certificate went out.
+func (s *MemoryStore) inInbox(certificateID uuid.UUID) bool {
+	for _, row := range s.mails {
+		if row.CertificateID == certificateID && row.ViaNotification && row.Status == MailSent {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *MemoryStore) RenewMailLease(_ context.Context, id, token uuid.UUID, lease time.Duration) error {
@@ -117,7 +134,7 @@ func (s *MemoryStore) ResendEventMails(_ context.Context, eventID uuid.UUID, sco
 			continue
 		}
 		m := Mail{ID: uuid.New(), CertificateID: id, EventID: eventID, Reason: MailReasonResend, Status: MailQueued, RequestedBy: by}
-		s.mails = append(s.mails, &memoryMail{Mail: m, nextAttempt: now, createdAt: now, updatedAt: now})
+		s.mails = append(s.mails, &memoryMail{Mail: m, bulk: true, nextAttempt: now, createdAt: now, updatedAt: now})
 		out.Queued++
 	}
 	return out, nil

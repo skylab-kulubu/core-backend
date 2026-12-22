@@ -97,17 +97,28 @@ func (s *service) mailAttachments(ctx context.Context, sender CertificateMailer,
 	return []mail.Attachment{mail.PDFAttachment(CertificatePDFFilename(m.Certificate.Serial), data)}
 }
 
-// postMail sends m with attachments: through CertificateMailAttachments
-// when there are any, else CertificateMail as before. A send that SkyNotify
-// took counts the PDF.
+// postMail sends m with attachments: as a Notification when its first claim
+// said so (Mail.ViaNotification), else through CertificateMailAttachments
+// when there are any and CertificateMail as before when not. A send that
+// SkyNotify took counts the PDF.
 func (s *service) postMail(ctx context.Context, sender CertificateMailer, m Mail, attachments []mail.Attachment) error {
 	c := m.Certificate
 	key := MailIdempotencyKeyPrefix + m.ID.String()
-	if len(attachments) == 0 {
+	var err error
+	switch {
+	case m.ViaNotification:
+		notifier, ok := sender.(CertificateNotifier)
+		if !ok || c.OwnerID == nil {
+			return mail.ErrTemplateUnconfigured
+		}
+		to := mail.CertificateRecipient{Sub: *c.OwnerID, Email: c.RecipientEmail, FullName: c.RecipientName}
+		err = notifier.CertificateNotification(ctx, key, to, c.ID, s.mailVars(ctx, c), attachments)
+	case len(attachments) == 0:
 		return sender.CertificateMail(ctx, key, c.RecipientEmail, c.RecipientName, s.mailVars(ctx, c))
+	default:
+		err = sender.(CertificateAttachmentMailer).CertificateMailAttachments(ctx, key, c.RecipientEmail, c.RecipientName, s.mailVars(ctx, c), attachments)
 	}
-	err := sender.(CertificateAttachmentMailer).CertificateMailAttachments(ctx, key, c.RecipientEmail, c.RecipientName, s.mailVars(ctx, c), attachments)
-	if err == nil {
+	if err == nil && len(attachments) > 0 {
 		s.mailPDF.attached.Add(1)
 	}
 	return err

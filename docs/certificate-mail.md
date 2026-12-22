@@ -21,6 +21,29 @@ The send time does not change: an automatically closed attendance (an hour after
 | no `SKYNOTIFY_URL`, no template | `failed`, `mail_unconfigured` |
 | the certificate was revoked meanwhile | `cancelled`, `revoked` (nothing is sent) |
 
+## To the inbox
+
+With `CERTIFICATE_NOTIFICATION=on` the certificate mail of an account goes as a Notification ([ADR 0070](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0070-communication-is-one-service-core-says-what-and-to-whom-the-service-picks-the-channel.md); SkyNotify `docs/notifications.md`): the same mail, its PDF included, and an item in the person's inbox (Hesap Merkezi "Bildirimlerim", sky-app). Unset or `off`, every mail goes by address, as above; another value stops core.
+
+```http
+POST /v1/notifications
+Idempotency-Key: core-certificate-mail:<certificate_mails.id>
+
+{"type": "core.certificate",
+ "recipients": [{"sub": "<the certificate's owner>", "email": "<the certificate's address>", "name": "<its name>"}],
+ "variables": {"FirstName": "Ada", "EventName": "ARTLAB", "VerifyURL": "https://skyl.app/c/<serial>", "Serial": "<serial>", "OwnerTeam": "…", "CoOrganizers": "…", "Theme": "…", "EventBannerUrl": "…"},
+ "source": {"kind": "certificate", "ref": "<certificate id>"},
+ "attachments": [{"filename": "SKY-LAB-sertifika-<serial>.pdf", "content_type": "application/pdf", "content_base64": "…"}]}
+```
+
+- **The type is the template's key** (`SKYNOTIFY_CERTIFICATE_TEMPLATE_KEY`). SkyNotify's type is required, so no `allowed_channels` goes. The variables are the mail's; the inbox text is the type's, and names the Event, not the person or the serial. Its link opens the certificate's public page. A template addressed by id alone (an empty key) stays a mail by address, and there is no `:id` fallback here.
+- **Whom.** The owner of the certificate, when its Ticket is an account's. A guest's Ticket, also one linked to an account later ([guest-account-links.md](guest-account-links.md)), stays a mail to the address the guest gave.
+- **A mail keeps its way.** The first claim decides it (`via_notification`) and every later try goes the same way under the same key: SkyNotify keeps the keys of the two endpoints apart, so a try on the other one could mail twice. A mail tried before the switch turned ends the way it began; one not tried yet goes the new way. SkyNotify's `422 notification.idempotency_key_reused` (an earlier try was taken, something the mail is made of changed since) counts as `sent`.
+- **Resend.** For one certificate it is a new Notification: mail and inbox again. For an Event (`all`, `failed`) whoever has an item already (a `sent` Notification of the certificate) gets the mail alone. A reissued certificate is a new one, with an item of its own.
+- **Revoked meanwhile:** `cancelled`, as above; nothing reaches the inbox.
+- **Turning it on:** seed the type `core.certificate` first (skynotify-frontend). Until SkyNotify knows the type or its text (`422 notification.type_unknown`, `409`) the row waits, its mail too, within `MailRetryWindow`; "yeniden gönder" with scope `failed` takes one given up. Nothing is sent for certificates already mailed.
+- **Turning it off** is the way back: a row that waits for the type then goes by address (SkyNotify holds nothing under its key); one whose answer was lost still ends as a Notification.
+
 ## PDF
 
 `CERTIFICATE_PDF_ATTACHMENT=on` (unset or `off`: off, the mail as before) sends the certificate's PDF with its mail, the queued `issued` mail and every resend alike, the way `TICKET_PDF_ATTACHMENT` sends the Ticket's (SkyNotify README "Posta eki", [ADR 0082](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0082-the-ticket-qr-is-signed-and-static-the-ticket-page-is-a-link-and-core-renders-the-pdf.md)).
@@ -51,5 +74,7 @@ Both write `resend` rows (`requested_by` is who asked, `resend_scope` `one`, `fa
 `certificate.NewService` (the synchronous embedders' contract) and any Mailer that is not a `certificate.CertificateMailer` send the mail inline as before; resend answers `400` there. With the queue, the immediate issuance writes the certificate and its issued mail in one transaction (`PostgresStore.CreateWithMail`): a certificate never exists without its mail queued, and a queue that cannot be written fails the issuance, which is tried again. Nothing is sent inline as a fallback (sector alignment audit 2026-12, M10).
 
 ## Release
+
+`via_notification` (migration `20261222100000`) is added with `false`; the release before leaves it alone. Rolling core back to that release while a Notification whose answer was lost waits sends it by address, a second time: turn the switch off first and let `skylab_outbox_pending{outbox="certificate_mails"}` reach 0.
 
 The release before this one reads and writes none of the table. Certificates issued before it have no row. Rolling back drops the table (the down migration): mails waiting in it are not sent.

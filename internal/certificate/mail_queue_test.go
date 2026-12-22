@@ -78,8 +78,8 @@ func mailSetup(t *testing.T) mailFixture {
 	return mailSetupWith(t, &queueMailer{}, &recRender{}, certificate.Options{})
 }
 
-// mailSetupWith is mailSetup with mailer, render and the options' MailPDF
-// and Artifacts.
+// mailSetupWith is mailSetup with mailer, render and the options' MailPDF,
+// MailNotification and Artifacts.
 func mailSetupWith(t *testing.T, mailer certificate.Mailer, render *recRender, opts certificate.Options) mailFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -91,7 +91,7 @@ func mailSetupWith(t *testing.T, mailer certificate.Mailer, render *recRender, o
 	ticketService := ticket.NewService(tickets, events, authorizer, users)
 	svc := certificate.NewServiceWithOptions(store, tickets, events, users, authorizer, render, mailer, certificate.Options{
 		PublicAPIOrigin: "https://api.example.test", VerifyOrigin: "https://skyl.app/c", Templates: store, Jobs: store,
-		MailPDF: opts.MailPDF, Artifacts: opts.Artifacts,
+		MailPDF: opts.MailPDF, MailNotification: opts.MailNotification, Artifacts: opts.Artifacts,
 	})
 	start, end := time.Now().Add(-3*time.Hour), time.Now().Add(time.Hour)
 	ev, err := events.Create(ctx, event.Event{Name: "ARTLAB", Location: "YTÜ", OwnerTeam: "ARTLAB", AttendanceRule: certificate.RuleOnce, StartDate: &start, EndDate: &end})
