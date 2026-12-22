@@ -25,6 +25,10 @@ func (c toldCounts) RecordNotice(_ context.Context, typ, _ string, person uuid.U
 	return nil
 }
 
+func (toldCounts) RecordMail(context.Context, string, string, string, string, map[string]string) error {
+	return &mail.SendError{Status: 400}
+}
+
 func (w *world) link(t *testing.T, source ticket.LinkSource) {
 	t.Helper()
 	if _, err := guestlink.Run(t.Context(), w.store, w.addrs, source, true); err != nil {

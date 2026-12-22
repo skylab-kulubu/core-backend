@@ -1,12 +1,14 @@
 // Package recordnotice tells a person what others did to their own records
 // (docs/record-notices.md): guest Tickets and certificates linked to their
-// account, an app role given to them or taken back. The change queues the notice in its own transaction (mail_outbox);
+// account, an app role given to them or taken back, their certificate
+// revoked. The change queues the notice in its own transaction (mail_outbox);
 // a Deliverer of each kind reads here what it says when it is sent.
 package recordnotice
 
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 	_ "time/tzdata" // A notice's dates are Istanbul's whatever the image carries.
 
@@ -14,19 +16,24 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
+	"github.com/skylab-kulubu/core-backend/internal/organizer"
 )
 
 // Mailer posts a notice (mail.SkyNotify).
 type Mailer interface {
 	RecordNotice(ctx context.Context, typ, key string, person uuid.UUID, vars map[string]any) error
+	// RecordMail reaches a guest by address.
+	RecordMail(ctx context.Context, typ, key, email, fullName string, vars map[string]string) error
 }
 
 // Notices sends the notices of people's own records.
 type Notices struct {
 	pool     *pgxpool.Pool
 	mail     Mailer
+	events   *event.PostgresStore
 	apps     []authz.App
 	location *time.Location
 }
@@ -44,14 +51,15 @@ func New(pool *pgxpool.Pool, sender Mailer) (*Notices, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Notices{pool: pool, mail: sender, apps: apps, location: location}, nil
+	return &Notices{pool: pool, mail: sender, events: event.NewPostgresStore(pool), apps: apps, location: location}, nil
 }
 
 // Deliverers are the senders, by the kind each one sends.
 func (n *Notices) Deliverers() map[mailoutbox.Kind]mailoutbox.Deliverer {
 	return map[mailoutbox.Kind]mailoutbox.Deliverer{
-		mailoutbox.KindGuestItemsLinked: deliver(n.guestItemsLinked),
-		mailoutbox.KindAppRoleChanged:   deliver(n.appRoleChanged),
+		mailoutbox.KindGuestItemsLinked:   deliver(n.guestItemsLinked),
+		mailoutbox.KindAppRoleChanged:     deliver(n.appRoleChanged),
+		mailoutbox.KindCertificateRevoked: deliver(n.certificateRevoked),
 	}
 }
 
@@ -127,4 +135,53 @@ func (n *Notices) appRoleChanged(ctx context.Context, ref uuid.UUID, key string)
 		"AppName": app.Name, "RoleName": label, "Action": action,
 		"EffectiveAt": at.In(n.location).Format("02.01.2006"), "ActorName": actor,
 	})
+}
+
+// certificateRevoked tells whose certificate ref was that it is revoked: its
+// owner, as the certificate's own mail reaches them, and by address the guest
+// of a guest Ticket, one linked to an account too. Nothing goes once another
+// certificate was issued for the same Ticket.
+func (n *Notices) certificateRevoked(ctx context.Context, ref uuid.UUID, key string) error {
+	var owner *uuid.UUID
+	var guest bool
+	var eventID uuid.UUID
+	var name, email, eventName, serial, team string
+	err := n.pool.QueryRow(ctx, `
+		SELECT c.owner_id, t.ticket_type = 'GUEST', c.event_id, c.recipient_name, btrim(c.recipient_email), c.event_name, c.serial, c.owner_team
+		FROM certificates c
+		JOIN tickets t ON t.id = c.ticket_id
+		LEFT JOIN users u ON u.id = c.owner_id
+		WHERE c.id = $1 AND c.revoked_at IS NOT NULL
+		  AND (c.owner_id IS NULL OR u.account_state = 'active'
+			AND NOT EXISTS (SELECT 1 FROM account_deletion_requests d WHERE d.subject_id = c.owner_id))
+		  AND NOT EXISTS (SELECT 1 FROM certificates newer WHERE newer.ticket_id = c.ticket_id AND newer.id <> c.id AND newer.issued_at >= c.revoked_at)`,
+		ref).Scan(&owner, &guest, &eventID, &name, &email, &eventName, &serial, &team)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && (guest || owner == nil) && email == "" {
+		return mailoutbox.ErrNothingToSend
+	}
+	if err != nil {
+		return err
+	}
+	ev, err := n.events.GetIncludingArchived(ctx, eventID)
+	if err != nil && !errors.Is(err, event.ErrNotFound) {
+		return err
+	}
+	first := ""
+	if parts := strings.Fields(name); len(parts) > 0 {
+		first = parts[0]
+	}
+	vars := event.WithMailLook(map[string]string{"FirstName": first, "EventName": eventName, "Serial": serial, "OwnerTeam": organizer.Name(team)}, ev)
+	return n.tell(ctx, mail.CertificateRevokedType, key, owner, guest, email, name, vars)
+}
+
+// tell sends typ to an account, or by address to a guest.
+func (n *Notices) tell(ctx context.Context, typ, key string, owner *uuid.UUID, guest bool, email, name string, vars map[string]string) error {
+	if guest || owner == nil {
+		return n.mail.RecordMail(ctx, typ, key, email, name, vars)
+	}
+	variables := make(map[string]any, len(vars))
+	for k, v := range vars {
+		variables[k] = v
+	}
+	return n.mail.RecordNotice(ctx, typ, key, *owner, variables)
 }

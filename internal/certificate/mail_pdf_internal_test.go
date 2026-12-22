@@ -43,7 +43,7 @@ func TestMailAttachmentsReadAFreshRow(t *testing.T) {
 	if got := svc.mailAttachments(ctx, mailer, claimed); len(got) != 1 || got[0].Filename != "SKY-LAB-sertifika-0A1B2C.pdf" {
 		t.Fatalf("active certificate: %+v", got)
 	}
-	if _, err := store.Revoke(ctx, cert.Serial); err != nil {
+	if _, err := store.Revoke(ctx, cert.Serial, uuid.Nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := svc.mailAttachments(ctx, mailer, claimed); got != nil {
