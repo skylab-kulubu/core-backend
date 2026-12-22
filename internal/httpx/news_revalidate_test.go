@@ -139,9 +139,56 @@ func TestNewsRevalidationTellsTheSurfacesSites(t *testing.T) {
 	}
 }
 
+// A removal is worth more tries than a change: five over an hour.
+func TestNewsRevalidationInsistsOnARemoval(t *testing.T) {
+	t.Parallel()
+	e, _, _ := newsPublishingEnv(t)
+	site := newNewsSite(t, "ana site secret")
+	e.hooks = map[string]news.RevalidateHook{"ana-site": site.hook}
+	id := e.livePublished(newsAirlab, fullHaber)
+	e.publish(0)
+	if r := e.revalidate(0); r.Sent != 1 {
+		t.Fatalf("published %+v", r)
+	}
+	site.take()
+	site.answer(http.StatusBadGateway)
+	e.mustAction("leader", id, "unpublish", `{"note":"geri çekildi"}`)
+	e.publish(0)
+
+	retried, early := news.RevalidateReport{Retried: 1}, news.RevalidateReport{}
+	for _, step := range []struct {
+		at   time.Duration
+		want news.RevalidateReport
+	}{
+		{0, retried},
+		{30 * time.Second, early},
+		{2 * time.Minute, retried},
+		{6 * time.Minute, early},
+		{8 * time.Minute, retried},
+		{22 * time.Minute, early},
+		{24 * time.Minute, retried},
+		{63 * time.Minute, early},
+		{65 * time.Minute, news.RevalidateReport{GaveUp: 1}},
+		{3 * time.Hour, early},
+	} {
+		if r := e.revalidate(step.at); r != step.want {
+			t.Errorf("after %s: %+v, want %+v", step.at, r, step.want)
+		}
+	}
+	told, ids := site.take()
+	if len(told) != 5 {
+		t.Fatalf("told %q", told)
+	}
+	for i := range told {
+		if !strings.HasPrefix(told[i], "ana-site removed ") || ids[i] != ids[0] {
+			t.Errorf("attempt %d: %q, id %q, want id %q", i+1, told[i], ids[i], ids[0])
+		}
+	}
+}
+
 // A site that fails does not delay the publication nor the other sites; its
-// message goes three times under one id, then core gives up, says so and
-// counts it, the secret in no line. A newer change starts over.
+// message of a change goes three times under one id, then core gives up, says
+// so and counts it, the secret in no line. A newer change starts over.
 func TestNewsRevalidationGivesUpOnASite(t *testing.T) {
 	t.Parallel()
 	e, fake, _ := newsPublishingEnv(t)

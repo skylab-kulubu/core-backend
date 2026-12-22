@@ -668,9 +668,11 @@ export async function POST(request: Request) {
 answer; a worker of its own sends them every 10 seconds, so a site that does
 not answer never delays a publication. One message per News and surface
 waits: a later change replaces it. The site has 5 seconds; anything but a
-`2xx` (a redirect too, not followed) is tried again after a minute and after
-two more, with the same `webhook-id`; after the third core gives up, with a
-log line and `skylab_outbox_given_up_total{outbox="news_revalidations",reason="expired"}`,
+`2xx` (a redirect too, not followed) is tried again with the same
+`webhook-id`: `published` after a minute and after two more, three attempts
+in all; `removed`, whose page should no longer be read, after 1, 5, 15 and 40
+minutes, five attempts over an hour. Then core gives up, with a log line and
+`skylab_outbox_given_up_total{outbox="news_revalidations",reason="expired"}`,
 and the page refreshes with the site's own cache time. A site that fails
 does not hold up the others. `skylab_news_revalidations_total{outcome}`
 counts `sent`, `retried` and `given_up`.

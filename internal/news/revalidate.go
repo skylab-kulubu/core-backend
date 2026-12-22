@@ -34,9 +34,6 @@ const (
 	revalidateTimeout = 5 * time.Second
 	// revalidateLease is how long a core holds a message it took.
 	revalidateLease = time.Minute
-	// revalidateAttempts is how often a message is sent before core gives
-	// up on it: the site's own cache time refreshes the page then.
-	revalidateAttempts = 3
 	// revalidateBatch is how many messages one pass takes at most.
 	revalidateBatch = 100
 	// RevalidateSecretEnvPrefix begins the name of a surface's signing
@@ -49,6 +46,22 @@ const (
 	RevalidatePublished = "published"
 	RevalidateRemoved   = "removed"
 )
+
+// revalidateRetryAfter is the pause before a message is sent again after
+// attempts tries, false when core gives up on it: the site's own cache time
+// refreshes the page then. A change is tried three times. A News taken off a
+// surface is still being read there, so its message is tried five times over
+// an hour, past a site's deploy or short outage.
+func revalidateRetryAfter(what string, attempts int) (time.Duration, bool) {
+	pauses := []time.Duration{time.Minute, 2 * time.Minute}
+	if what == RevalidateRemoved {
+		pauses = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, 40 * time.Minute}
+	}
+	if attempts > len(pauses) {
+		return 0, false
+	}
+	return pauses[max(attempts, 1)-1], true
+}
 
 // RevalidateSecretEnv is the variable holding the secret core signs the
 // messages to surface key with: ana-site's is
@@ -181,7 +194,8 @@ func (s *Service) RevalidatePass(ctx context.Context) (RevalidateReport, error) 
 			continue
 		}
 		skip = append(skip, r.Surface)
-		if r.Attempts >= revalidateAttempts {
+		pause, again := revalidateRetryAfter(r.Event, r.Attempts)
+		if !again {
 			report.GaveUp++
 			outbox.GaveUp(outbox.NewsRevalidations, outbox.Expired, 1)
 			s.logf("news revalidation: gave up on telling %s about %s after %d attempts (%s)", r.Surface, r.Slug, r.Attempts, problem)
@@ -191,7 +205,7 @@ func (s *Service) RevalidatePass(ctx context.Context) (RevalidateReport, error) 
 			continue
 		}
 		report.Retried++
-		if err := s.store.retryRevalidation(ctx, r.ID, now.Add(retryAfter(r.Attempts))); err != nil {
+		if err := s.store.retryRevalidation(ctx, r.ID, now.Add(pause)); err != nil {
 			return report, err
 		}
 	}
