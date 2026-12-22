@@ -333,6 +333,7 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	want["feedback_mails_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["tracking_changes_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["subject_requests_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	want["problem_reports_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["management_terms_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["event_change_notices_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["co_organizer_people"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
@@ -371,6 +372,7 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	applied["feedback_mails_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["tracking_changes_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["subject_requests_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["problem_reports_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["management_terms_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["event_change_notices_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["co_organizer_people"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
@@ -473,8 +475,8 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 			t.Errorf("row id %s reached a record or a log line", id)
 		}
 	}
-	// Three runs of the 34 rules.
-	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 102 {
+	// Three runs of the 35 rules.
+	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 105 {
 		t.Fatalf("rule records %d", got)
 	}
 	if got := scalar[string](t, pool, `SELECT string_agg(mode || ':' || status || ':' || triggered_by, ',' ORDER BY started_at, mode DESC) FROM retention_runs`); got != "dry-run:ok:schedule,apply:ok:schedule,apply:ok:schedule" {

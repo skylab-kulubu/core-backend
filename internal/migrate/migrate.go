@@ -2668,6 +2668,54 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			  AND ((conname = 'communication_preferences_channel_check' AND pg_get_constraintdef(oid) LIKE '%''push''%')
 				OR (conname = 'communication_preferences_category_check' AND pg_get_constraintdef(oid) LIKE '%''event''%'))
 		) = 2`,
+	20261219150000: `
+		SELECT 1
+		WHERE to_regclass('public.problem_reports') IS NOT NULL
+		  AND to_regclass('public.problem_reports_mine_idx') IS NOT NULL
+		  AND to_regclass('public.problem_reports_age_idx') IS NOT NULL
+		  AND to_regclass('public.problem_reports_responder_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.problem_reports')
+			  AND contype = 'u' AND pg_get_constraintdef(oid) = 'UNIQUE (reporter_id, request_hash)'
+		  )
+		  -- Deleting an account row deletes its reports and forgets it as a
+		  -- responder on everyone else's.
+		  AND 2 = (
+			SELECT count(*) FROM (VALUES
+				('problem_reports_reporter_id_fkey', 'FOREIGN KEY (reporter_id) REFERENCES users(id) ON DELETE CASCADE'),
+				('problem_reports_answered_by_fkey', 'FOREIGN KEY (answered_by) REFERENCES users(id) ON DELETE SET NULL')
+			) expected(constraint_name, definition)
+			JOIN pg_constraint actual
+			  ON actual.conrelid = to_regclass('public.problem_reports')
+			 AND actual.conname = expected.constraint_name
+			WHERE actual.contype = 'f' AND actual.convalidated
+			  AND pg_get_constraintdef(actual.oid) = expected.definition
+		  )
+		  AND 2 = (
+			SELECT count(*) FROM (VALUES
+				('problem_reports_reporter', 'reporter_id'),
+				('problem_reports_responder', 'answered_by')
+			) expected(trigger_name, column_name)
+			JOIN pg_trigger actual ON actual.tgname = expected.trigger_name
+			JOIN pg_attribute attribute
+			  ON attribute.attrelid = actual.tgrelid AND attribute.attname = expected.column_name
+			WHERE actual.tgrelid = to_regclass('public.problem_reports')
+			  AND actual.tgtype = 23
+			  AND actual.tgenabled = 'O' AND NOT actual.tgisinternal
+			  AND actual.tgqual IS NULL
+			  AND actual.tgfoid = to_regprocedure('public.require_active_account_reference()')
+			  AND actual.tgattr::text = attribute.attnum::text
+			  AND encode(actual.tgargs, 'hex') = encode(convert_to(expected.column_name, 'UTF8'), 'hex') || '00'
+		  )`,
+	20261219151000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.mail_outbox')
+			  AND conname='mail_outbox_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''problem_answered''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''consent_confirmation''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''certificate_auto_finalized''%'
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

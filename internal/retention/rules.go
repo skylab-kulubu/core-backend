@@ -102,6 +102,8 @@ const (
 	// Seasons after the task's have ended (ADR 0096); the cutoff
 	// is a day past that Season's last day, as for the attendance.
 	TeamTaskPeopleSlack = day
+	// ProblemReportPeriod runs from submission, even for open reports.
+	ProblemReportPeriod = 365 * day
 )
 
 // Schema is what a run reads from the database before it builds the rules.
@@ -133,6 +135,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, doorUndoRules()...)
 	rules = append(rules, teamWorkspaceRules()...)
 	rules = append(rules, teamTaskRules()...)
+	rules = append(rules, problemReportRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -550,6 +553,15 @@ func feedbackRules() []Rule {
 		Name: "feedback_mails_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "feedback_mails", alias: "fm", key: "id", Period: FeedbackMailPeriod,
 		where: `COALESCE(fm.done_at, fm.created_at) < $1`,
+	}}
+}
+
+// A reply or status change never extends the lifetime of private reports.
+func problemReportRules() []Rule {
+	return []Rule{{
+		Name: "problem_reports_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "problem_reports", alias: "pr", key: "id", Period: ProblemReportPeriod,
+		where: `pr.created_at < $1`,
 	}}
 }
 

@@ -134,13 +134,13 @@ func TestPostgresStoreClaimFinishPurge(t *testing.T) {
 		t.Fatal("a row of another kind was touched")
 	}
 
-	if n, err := store.Purge(ctx, time.Hour); err != nil || n != 0 {
+	if expired, n, err := store.Purge(ctx, time.Hour); err != nil || n != 0 || expired != 0 {
 		t.Fatalf("purged a fresh row: %d %v", n, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE mail_outbox SET done_at = now() - interval '2 hours' WHERE done_at IS NOT NULL`); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := store.Purge(ctx, time.Hour); err != nil || n != 1 || count(t, pool, `true`) != 1 {
+	if expired, n, err := store.Purge(ctx, time.Hour); err != nil || n != 1 || expired != 0 || count(t, pool, `true`) != 1 {
 		t.Fatalf("purge %d %v", n, err)
 	}
 }

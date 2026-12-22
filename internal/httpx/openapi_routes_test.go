@@ -20,6 +20,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/openapi"
+	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
@@ -83,6 +84,8 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	}
 	deps.Raffles = unusedRaffles{}
 	deps.TicketImages = &ticketimage.Service{}
+	deps.ProblemReports = &problemreport.Service{}
+	deps.ProblemReportTeams = &problemreport.TeamService{}
 	deps.MapRegions = &mapregion.Service{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
 	deps.SelfDeletion = unusedSelfDeletion{}

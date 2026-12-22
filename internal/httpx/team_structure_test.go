@@ -243,8 +243,10 @@ func TestTeamCodeChange(t *testing.T) {
 	if e.idOf("/UYELER/ARGE/WEBLAB/FRONTEND") == "" || e.idOf("/UYELER/ARGE/WEBLAB") == "" {
 		t.Error("a refused change renamed")
 	}
-	wantStatus(t, "YK on a top Team", e.changeCode("yk", "/UYELER/ARGE/MOBILAB", "MOBILE"), fiber.StatusOK, "")
-	wantStatus(t, "YK on a Leader group", e.changeCode("yk", "/UYELER/ARGE/MOBILE/LIDERLER", "LEADX"), fiber.StatusBadRequest, "")
+	e.put("/UYELER/ORGANIZASYON/ETKINLIK")
+	e.put("/UYELER/ORGANIZASYON/ETKINLIK/LIDERLER")
+	wantStatus(t, "YK on a top Team", e.changeCode("yk", "/UYELER/ORGANIZASYON/ETKINLIK", "ETKINLIKX"), fiber.StatusOK, "")
+	wantStatus(t, "YK on a Leader group", e.changeCode("yk", "/UYELER/ORGANIZASYON/ETKINLIKX/LIDERLER", "LEADX"), fiber.StatusBadRequest, "")
 	wantStatus(t, "YK on an area", e.changeCode("yk", "/UYELER/ARGE", "ARGEX"), fiber.StatusBadRequest, "")
 
 	before = len(e.audit.Rows())
@@ -297,6 +299,34 @@ func TestGroupRenameCodeInUse(t *testing.T) {
 		t.Errorf("a refused rename renamed or retired: %v", e.codes.Retired())
 	}
 	wantStatus(t, "a change of case", rename("/UYELER/YK/sekreter", "SEKRETER"), fiber.StatusOK, "")
+}
+
+// The problem report app register names its owner Team's code, whatever
+// PROBLEM_REPORTS says: renaming or deleting that Team is code_in_use on
+// every route, as for core's records.
+func TestTeamCodeOfAProblemReportAppInUse(t *testing.T) {
+	t.Parallel()
+	for _, reports := range []bool{false, true} {
+		e := newDelegationEnv(t, delegationSetup{on: true, leaderCodes: true, problemReports: reports})
+		const owner = "/UYELER/ARGE/MOBILAB"
+		id := e.idOf(owner)
+		inUse := func(name string, got rawResponse) {
+			t.Helper()
+			wantStatus(t, name, got, fiber.StatusConflict, "code_in_use")
+			if records, _ := got.problem()["records"].([]any); len(records) != 1 || records[0] != identity.RecordProblemReportApp {
+				t.Errorf("%s: records %v", name, got.problem()["records"])
+			}
+		}
+		inUse("code change", e.changeCode("yk", owner, "MOBILE"))
+		inUse("rename", e.send(e.token("yk"), fiber.MethodPatch, "/v1/groups/"+id, `{"name":"MOBILE"}`))
+		if err := e.dir.DeleteGroup(t.Context(), e.idOf(owner+"/LIDERLER")); err != nil {
+			t.Fatal(err)
+		}
+		inUse("delete", e.send(e.token("yk"), fiber.MethodDelete, "/v1/groups/"+id, ""))
+		if e.idOf(owner) != id || len(e.codes.Retired()) != 0 {
+			t.Errorf("a refused change renamed, deleted or retired: %v", e.codes.Retired())
+		}
+	}
 }
 
 // A code an Event names as one of its Co-organizer teams is a record of

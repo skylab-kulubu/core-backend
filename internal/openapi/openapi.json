@@ -2442,6 +2442,68 @@
                 },
                 "type": "object"
             },
+            "ProblemReportPatch": {
+                "additionalProperties": false,
+                "minProperties": 2,
+                "properties": {
+                    "answer": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "example": "2026-12-19T20:50:00.123456Z",
+                        "format": "date-time",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "updatedAt"
+                ],
+                "type": "object"
+            },
+            "ProblemReportReceipt": {
+                "properties": {
+                    "answer": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "ProfilePictureUpload": {
                 "properties": {
                     "file": {
@@ -3023,6 +3085,13 @@
                         "type": "integer"
                     },
                     "newsMemberAuthoring": {
+                        "enum": [
+                            "leaders",
+                            "members"
+                        ],
+                        "type": "string"
+                    },
+                    "problemReportAccess": {
                         "enum": [
                             "leaders",
                             "members"
@@ -8065,6 +8134,14 @@
                     "newsMemberAuthoring": {
                         "description": "NewsMemberAuthoring is who writes the Team's News (\"Haber\nyazabilenler\", TeamAttrNewsMemberAuthoring; docs/news-workflow.md,\nADR 0099 karar 6): NewsAuthoringLeaders, the default, or\nNewsAuthoringMembers. nil (left out) while NEWS_WORKFLOW is off\n(Options.NewsWorkflow), as the workspace's settings are.",
                         "type": "string"
+                    },
+                    "problemReportAccess": {
+                        "description": "ProblemReportAccess is leaders by default. Only an app's owner Team\nhas this setting, and only while PROBLEM_REPORTS is on. Omitted\nunless this request sets it.",
+                        "enum": [
+                            "leaders",
+                            "members"
+                        ],
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -10250,6 +10327,246 @@
                         "type": "string"
                     },
                     "path": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.DeviceContext": {
+                "properties": {
+                    "appVersion": {
+                        "example": "0.2.0+14",
+                        "maxLength": 100,
+                        "type": "string"
+                    },
+                    "device": {
+                        "example": "iPhone15,3",
+                        "maxLength": 100,
+                        "type": "string"
+                    },
+                    "locale": {
+                        "example": "tr-TR",
+                        "maxLength": 100,
+                        "type": "string"
+                    },
+                    "osVersion": {
+                        "example": "18.6",
+                        "maxLength": 100,
+                        "type": "string"
+                    },
+                    "platform": {
+                        "example": "ios",
+                        "maxLength": 100,
+                        "type": "string"
+                    },
+                    "screen": {
+                        "example": "/calendar",
+                        "maxLength": 100,
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.Input": {
+                "properties": {
+                    "app": {
+                        "example": "skyapp",
+                        "type": "string"
+                    },
+                    "context": {
+                        "$ref": "#/components/schemas/problemreport.DeviceContext"
+                    },
+                    "description": {
+                        "maxLength": 2000,
+                        "minLength": 10,
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
+                        "type": "string"
+                    },
+                    "mediaIds": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "app",
+                    "description",
+                    "kind"
+                ],
+                "type": "object"
+            },
+            "problemreport.Report": {
+                "properties": {
+                    "answer": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "app": {
+                        "type": "string"
+                    },
+                    "context": {
+                        "$ref": "#/components/schemas/problemreport.DeviceContext"
+                    },
+                    "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.Reporter": {
+                "properties": {
+                    "displayName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.TeamDetail": {
+                "properties": {
+                    "answer": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "app": {
+                        "type": "string"
+                    },
+                    "context": {
+                        "$ref": "#/components/schemas/problemreport.DeviceContext"
+                    },
+                    "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
+                        "type": "string"
+                    },
+                    "reporter": {
+                        "$ref": "#/components/schemas/problemreport.Reporter"
+                    },
+                    "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.TeamPage": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/problemreport.TeamSummary"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "nextCursor": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.TeamSummary": {
+                "properties": {
+                    "app": {
+                        "type": "string"
+                    },
+                    "appVersion": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
+                        "type": "string"
+                    },
+                    "platform": {
+                        "type": "string"
+                    },
+                    "preview": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
                         "type": "string"
                     }
                 },
@@ -31405,7 +31722,7 @@
         },
         "/groups/{groupId}": {
             "delete": {
-                "description": "Boş grubu siler. Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken bir ekip altındaki bütün gruplarla birlikte silinir: hepsi alt ekip ya da Lider grubu olmalı, hiçbirinde üye olmamalı (409 not_empty; members ve children alanlarında sayılar), hiçbiri rol taşımamalı (403 group_delete_protected) ya da korunan olmamalı (403 protected_group), core kayıtları kodlarından birini anmamalı (409 code_in_use; records alanında kayıt türleri: event, certificate, certificate_template, certificate_template_binding, event_co_organizer, certificate_font). Kapalıyken altında grup olan ekip 409 not_empty. Yapı, rol ya da Lider grupları ve bunların altı 403 group_delete_protected; Privileged kök, üstü ya da altı 409 privileged_root; ağaç doğrulanamazsa 409 group_tree_mismatch; rol eşlemeleri okunamazsa 503 protection_unverified (Retry-After). Bırakılan kodlar emekli edilir. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de siler (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "description": "Boş grubu siler. Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken bir ekip altındaki bütün gruplarla birlikte silinir: hepsi alt ekip ya da Lider grubu olmalı, hiçbirinde üye olmamalı (409 not_empty; members ve children alanlarında sayılar), hiçbiri rol taşımamalı (403 group_delete_protected) ya da korunan olmamalı (403 protected_group), core kayıtları ya da sorun bildirimi uygulama kaydı kodlarından birini anmamalı (409 code_in_use; records alanında kayıt türleri: event, certificate, certificate_template, certificate_template_binding, event_co_organizer, certificate_font, problem_report_app). Kapalıyken altında grup olan ekip 409 not_empty. Yapı, rol ya da Lider grupları ve bunların altı 403 group_delete_protected; Privileged kök, üstü ya da altı 409 privileged_root; ağaç doğrulanamazsa 409 group_tree_mismatch; rol eşlemeleri okunamazsa 503 protection_unverified (Retry-After). Bırakılan kodlar emekli edilir. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de siler (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
                 "operationId": "deleteGroup",
                 "parameters": [
                     {
@@ -31580,7 +31897,7 @@
                 ]
             },
             "patch": {
-                "description": "Grubun adını ve özniteliklerini yazar. attributes verilirse grubun özniteliklerinin tamamının yerine geçer; verilmezse öznitelikler kalır. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.",
+                "description": "Grubun adını ve özniteliklerini yazar. attributes verilirse team_problem_report_access dışındaki özniteliklerin yerine geçer. Verilmezse öznitelikler kalır. Sorun bildirimlerine erişim yalnız ekip ayarlarından değiştirilir. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.",
                 "operationId": "updateGroup",
                 "parameters": [
                     {
@@ -32035,7 +32352,7 @@
         },
         "/groups/{groupId}/code": {
             "put": {
-                "description": "Ekibin kodunu (Keycloak'taki adını) değiştirir; altındaki bütün gruplar onunla taşınır ve eski kod emekli edilir (renamed). Yalnız ekip (öteki gruplar 400). Aynı kod değişiklik yapmadan 200. Kod Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root); daha uzun yollar yapı sınırını aşarsa 409 depth_limit. core kayıtları eski kodu anıyorsa 409 code_in_use (records alanında kayıt türleri). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu değiştiremez). Lider varsayılan olarak 403 team_code_privileged_only alır; TEAM_DELEGATION_LEADER_CODES açıkken alt ekibi kesin yöneten Lider değiştirir (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "description": "Ekibin kodunu (Keycloak'taki adını) değiştirir; altındaki bütün gruplar onunla taşınır ve eski kod emekli edilir (renamed). Yalnız ekip (öteki gruplar 400). Aynı kod değişiklik yapmadan 200. Kod Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root); daha uzun yollar yapı sınırını aşarsa 409 depth_limit. core kayıtları ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa 409 code_in_use (records alanında kayıt türleri). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu değiştiremez). Lider varsayılan olarak 403 team_code_privileged_only alır; TEAM_DELEGATION_LEADER_CODES açıkken alt ekibi kesin yöneten Lider değiştirir (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
                 "operationId": "changeTeamCode",
                 "parameters": [
                     {
@@ -33275,7 +33592,7 @@
         },
         "/groups/{groupId}/settings": {
             "put": {
-                "description": "Ekibin kendi ayarlarını grubun özniteliklerine yazar ve hepsini döner. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. meetingLateMinutes (0–240) ve absenceNoticeExcused ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "description": "Ekibin kendi ayarlarını grubun özniteliklerine yazar. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. problemReportAccess yalnız PROBLEM_REPORTS açıkken uygulamanın sahibi ekipte alınır. İstekte verilmezse kayıtlı seçim korunur ve bu alan yanıtta yer almaz. leaders (varsayılan) lider ve koordinatörlere, members tüm ekibe sorun bildirimlerini okuma, yanıtlama ve kapatma yetkisi verir. Başka bir ekip veya kapalı özellik için bu alanı içeren istek 400 döner. Sahip ekip o an okunamazsa hiçbir şey yazılmaz ve 503 problem_report_unavailable döner. meetingLateMinutes (0–240) ve absenceNoticeExcused ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
                 "operationId": "setTeamSettings",
                 "parameters": [
                     {
@@ -33389,7 +33706,7 @@
                                 }
                             }
                         },
-                        "description": "Denetim kaydı açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+                        "description": "Denetim kaydı açılamadı (audit_unavailable), koruma doğrulanamadı (protection_unverified) ya da sorun bildirimi sahibi ekip okunamadı (problem_report_unavailable)"
                     }
                 },
                 "security": [
@@ -39405,6 +39722,585 @@
                 "summary": "Sahip olabilecek ekipleri listele",
                 "tags": [
                     "Ekipler"
+                ]
+            }
+        },
+        "/problem-reports": {
+            "get": {
+                "description": "Erişim her sayfada güncel ekip üyeliği ve ayarına göre denetlenir. Önce açık bildirimler, aynı durumda en yeni bildirimler gelir. Boş sonuçta items boş dizidir. Son sayfada nextCursor boş metindir. Yanıt önbelleğe alınmaz.",
+                "operationId": "listTeamProblemReports",
+                "parameters": [
+                    {
+                        "description": "Uygulama adı. Atlanırsa erişilebilen tüm uygulamalar",
+                        "in": "query",
+                        "name": "app",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Durum",
+                        "in": "query",
+                        "name": "status",
+                        "schema": {
+                            "enum": [
+                                "open",
+                                "closed"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Önceki sayfanın nextCursor değeri",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sayfadaki en fazla kayıt sayısı",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 50,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/problemreport.TeamPage"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz süzgeç veya sayfa (problem_report_invalid, fields) ya da bilinmeyen uygulama (problem_report_app_unknown)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Listeye erişim yok (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "PROBLEM_REPORTS kapalı"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yetkili olduğun uygulamalardaki sorun bildirimlerini listele",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            },
+            "post": {
+                "description": "Bildiren kişi oturumdan belirlenir. app yapılandırılmış uygulama adı, kind bug, suggestion veya other olmalıdır. description baş ve sondaki boşluklar çıkarılınca 10–2000 karakter olmalıdır. context içindeki her alan en fazla 100 karakter olabilir. mediaIds atlanır veya boş dizi gönderilir. Alan adları büyük ve küçük harfe duyarlıdır. Ek alanlar, yinelenen adlar ve null değerler reddedilir.\nKişi tüm uygulamalarda son 24 saatte en fazla beş yeni bildirim oluşturabilir. Aynı anahtar ve içerikle tekrar gönderim yeni kayıt oluşturmadan güncel özeti döndürür. İlk kayıtta answer null olur. Yanıt önbelleğe alınmaz.",
+                "operationId": "createProblemReport",
+                "parameters": [
+                    {
+                        "description": "Kişiye özel tekrar anahtarı, en fazla 128 bayt",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/problemreport.Input",
+                                "description": "Sorun bildirimi"
+                            }
+                        }
+                    },
+                    "description": "Sorun bildirimi",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemReportReceipt"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz alanlar (problem_report_invalid, fields) veya bilinmeyen uygulama (problem_report_app_unknown)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişisel hesap gerekli (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "PROBLEM_REPORTS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Aynı anahtar farklı içerikle kullanılmış (idempotency_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB sınırını aşıyor (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "24 saatlik kota doldu (problem_report_rate_limited, retryAfterSeconds)",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Yeniden denemeden önce beklenecek saniye",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sorun bildir",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            }
+        },
+        "/problem-reports/me": {
+            "get": {
+                "description": "Yalnızca oturumdaki kişinin bildirimleri ve cevapları, en yeniden en eskiye sıralanır. Kayıt yoksa boş dizi döner. Cevap verilmemişse answer null olur. Yanıt önbelleğe alınmaz.",
+                "operationId": "listMyProblemReports",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/problemreport.Report"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişisel hesap gerekli (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "PROBLEM_REPORTS kapalı"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi sorun bildirimlerini getir",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            }
+        },
+        "/problem-reports/{id}": {
+            "get": {
+                "description": "Bildiren kişi kendi kaydını görür. Diğer okuyucuların erişimi kaydın uygulaması ve sahibi olan ekip üzerinden yeniden denetlenir. Yalnız bu okuyuculara reporter içinde bildirenin kimliği ve adı döner. Cevap verilmemişse answer null olur. Yanıt önbelleğe alınmaz.",
+                "operationId": "getProblemReport",
+                "parameters": [
+                    {
+                        "description": "Bildirim kimliği (UUID)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/problemreport.TeamDetail"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz bildirim kimliği (problem_report_invalid, fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirime erişim yok (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirim bulunamadı (problem_report_not_found) veya PROBLEM_REPORTS kapalı"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sorun bildiriminin ayrıntılarını getir",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            },
+            "patch": {
+                "description": "İlgili kayıtta güncel problemReport.manage yetkisi gerekir. DK salt okurdur. Son okunan updatedAt ile birlikte status veya answer alanlarından en az birini gönderin. Ek alanlar, yinelenen adlar ve null değerler reddedilir.\nYalnız durum değişirse yanıt korunur. Kapalı bir kaydın yanıtını değiştirmek için status alanında open gönderin. Yanıtın başındaki ve sonundaki boşluklar karşılaştırmada dikkate alınmaz. Boş yanıt kabul edilmez. Değişiklik yoksa updatedAt korunur. Eski sürümde önce güncel kaydı okuyun.",
+                "operationId": "patchProblemReport",
+                "parameters": [
+                    {
+                        "description": "Bildirim kimliği (UUID)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ProblemReportPatch",
+                                "description": "Son okunan sürüm ve değişiklikler"
+                            }
+                        }
+                    },
+                    "description": "Son okunan sürüm ve değişiklikler",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/problemreport.TeamDetail"
+                                }
+                            }
+                        },
+                        "description": "Güncel bildirim ayrıntıları"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz kimlik, alan veya durum geçişi (problem_report_invalid, fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kaydı yönetme yetkisi yok (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirim bulunamadı (problem_report_not_found) veya PROBLEM_REPORTS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kayıt değişmiş (problem_report_changed)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB sınırını aşıyor (body_too_large, max)"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi veya değişiklik kaydedilemedi"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sorun bildirimini yanıtla, kapat veya yeniden aç",
+                "tags": [
+                    "Sorun bildirimleri"
                 ]
             }
         },
@@ -47405,7 +48301,7 @@
         },
         "/users/me/capabilities": {
             "get": {
-                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.",
+                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
                 "operationId": "getMyCapabilities",
                 "responses": {
                     "200": {
@@ -54307,6 +55203,10 @@
         {
             "description": "KVKK md. 11 veri sahibi başvurularının defteri.",
             "name": "Veri sahibi başvuruları"
+        },
+        {
+            "description": "Kişinin uygulamadaki bir sorunu bildirmesi ve kendi bildirimlerini görmesi.",
+            "name": "Sorun bildirimleri"
         },
         {
             "description": "Kişinin kendi hesabını silmesi ve silmenin durumu.",

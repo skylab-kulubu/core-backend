@@ -42,6 +42,10 @@ const (
 	// attendance closed by itself (docs/certificate-rule.md); the row's
 	// ref is the finalization's batch id.
 	KindCertificateAutoFinalized Kind = "certificate_auto_finalized"
+	// KindProblemAnswered sends a problem report's answer to its reporter
+	// (docs/problem-reports.md); the row's ref is the report. The answer is
+	// read when it is sent; a changed answer replaces the row (Replace).
+	KindProblemAnswered Kind = "problem_answered"
 )
 
 // Outcome is how a row ended.
@@ -51,7 +55,8 @@ const (
 	// Sent: SkyNotify took the mail (or had taken it under the same key).
 	Sent Outcome = "sent"
 	// Skipped: nothing is owed any more (the consent confirmed, ended or
-	// erased; the publisher gone), or the mail is turned off.
+	// erased; the publisher gone; the answer changed), or the mail is
+	// turned off.
 	Skipped Outcome = "skipped"
 	// Refused: SkyNotify refused the request for good (400, 422).
 	Refused Outcome = "refused"
@@ -102,6 +107,13 @@ var ErrUnconfigured = mail.ErrTemplateUnconfigured
 // ErrLeaseLost: the row is not claimed under the token any more.
 var ErrLeaseLost = errors.New("mailoutbox: lease lost")
 
+// ErrSuperseded: the row was replaced while it was being sent (Replace).
+var ErrSuperseded = errors.New("mailoutbox: row superseded")
+
+// noAnswer is the code of a try SkyNotify did not answer: it may have taken
+// the mail, or still be working on it.
+const noAnswer = "skynotify_unreachable"
+
 // Deliverer sends one kind's mail for ref under key. It returns nil once
 // SkyNotify took it, ErrNothingToSend when nothing is owed any more,
 // mail.ErrTemplateUnconfigured when the mail is turned off, a *mail.SendError
@@ -129,6 +141,27 @@ func Enqueue(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID) (bool, er
 	return tag.RowsAffected() == 1, nil
 }
 
+// Replace is Enqueue for a ref whose mail now says something else. The row
+// still waiting is settled as skipped, code superseded, and a new one takes
+// its place. SkyNotify keeps one body a key, so a new text needs a new row:
+// the old key may already have carried the old one. A worker sending the old
+// row keeps its claim on it, and no other row of this kind and ref is
+// claimed until that send has ended, or its lease has if SkyNotify gave no
+// answer. Call it in the transaction that changes what the mail reads, so a
+// row never stands for two texts.
+func Replace(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `
+		UPDATE mail_outbox SET done_at = now(), outcome = 'skipped', error_code = 'superseded'
+		WHERE kind = $1 AND ref_id = $2 AND done_at IS NULL`, string(kind), ref); err != nil {
+		return err
+	}
+	added, err := Enqueue(ctx, tx, kind, ref)
+	if err == nil && !added {
+		err = errors.New("mailoutbox: replacement not written")
+	}
+	return err
+}
+
 // Row is a claimed row.
 type Row struct {
 	ID           uuid.UUID
@@ -141,6 +174,12 @@ type Row struct {
 	// the key limit are read against it, as first_tried_at was written by
 	// it, so the application's clock never shifts them.
 	ClaimedAt time.Time
+	// Only for a problem report's answer. The database's remaining time at
+	// Claim, carried on a monotonic clock so time spent on earlier rows counts.
+	answerDeadline time.Time
+	// Losing a lease leaves the row for another worker. Only the answer
+	// deadline above expires it.
+	answerLeaseDeadline time.Time
 }
 
 // Store keeps the rows (PostgresStore).
@@ -149,10 +188,12 @@ type Store interface {
 	Claim(ctx context.Context, kinds []Kind, limit int, lease time.Duration) ([]Row, error)
 	// Finish settles a claimed row with outcome, or with outcome "" makes
 	// it due again retryIn from the database's now. ErrLeaseLost unless it
-	// is still claimed under token.
+	// is still claimed under token, ErrSuperseded when it was replaced.
 	Finish(ctx context.Context, id, token uuid.UUID, outcome Outcome, code string, retryIn time.Duration) error
-	// Purge deletes the rows settled longer than olderThan ago.
-	Purge(ctx context.Context, olderThan time.Duration) (int64, error)
+	// Purge deletes the rows settled longer than olderThan ago, once it has
+	// settled the problem report answers that can no longer go: expired is
+	// how many of those had waited too long.
+	Purge(ctx context.Context, olderThan time.Duration) (expired, deleted int64, err error)
 }
 
 // Worker sends the rows of the kinds it has a Deliverer for.
@@ -171,7 +212,7 @@ type Worker struct {
 // takes a line with no address, name or variable.
 func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
 	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
-	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized} {
+	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered} {
 		if d, ok := deliverers[kind]; ok && d != nil {
 			w.deliverers[kind] = d
 			w.kinds = append(w.kinds, kind)
@@ -221,21 +262,45 @@ func (w *Worker) Pass(ctx context.Context, limit int) (int, error) {
 			break
 		}
 		outcome, code, retryIn := w.deliver(ctx, row)
+		if row.Kind == KindProblemAnswered && (outcome == leaseLost || time.Until(row.answerLeaseDeadline) <= 0) {
+			continue
+		}
 		// The send is done; its result is written even while stopping.
 		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		err := w.store.Finish(finishCtx, row.ID, row.ClaimToken, outcome, code, retryIn)
 		cancel()
-		if err != nil && !errors.Is(err, ErrLeaseLost) {
+		switch {
+		case err == nil:
+			// Counted once settled, by the worker that settled it. A row
+			// replaced during its send is not: the new one owes the mail.
+			gaveUp(outcome, 1)
+		case !errors.Is(err, ErrLeaseLost) && !errors.Is(err, ErrSuperseded):
 			w.logf("ERROR mail outbox %s %s: not settled, it waits for its lease to run out (%s)", row.Kind, row.ID, errorClass(err))
 		}
 	}
 	return len(rows), nil
 }
 
+// gaveUp counts n rows settled as outcome, when that is a giving up.
+func gaveUp(outcome Outcome, n int) {
+	switch outcome {
+	case Expired:
+		outbox.GaveUp(outbox.MailOutbox, outbox.Expired, n)
+	case Refused:
+		outbox.GaveUp(outbox.MailOutbox, outbox.Refused, n)
+	}
+}
+
+// leaseLost is local to a worker. Never persist it as an outcome.
+const leaseLost Outcome = "lease_lost"
+
 // deliver sends one claimed row and says how it ends: an outcome, or ""
 // and how long until it is tried again. Every time it compares is the
 // database's (ClaimedAt, FirstTriedAt).
 func (w *Worker) deliver(ctx context.Context, row Row) (Outcome, string, time.Duration) {
+	if row.Kind == KindProblemAnswered && time.Until(row.answerLeaseDeadline) <= 0 {
+		return leaseLost, "", 0
+	}
 	now := row.ClaimedAt
 	first := row.FirstTriedAt
 	if first.IsZero() {
@@ -243,15 +308,27 @@ func (w *Worker) deliver(ctx context.Context, row Row) (Outcome, string, time.Du
 	}
 	if now.After(first.Add(MailKeyLimit)) {
 		// SkyNotify may have forgotten the key: a try could mail twice.
-		outbox.GaveUp(outbox.MailOutbox, outbox.Expired, 1)
 		w.logf("WARN mail outbox %s %s: expired before it went", row.Kind, row.ID)
 		return Expired, "expired", 0
 	}
-	sendCtx, cancel := context.WithTimeout(ctx, SendTimeout)
+	timeout := SendTimeout
+	if row.Kind == KindProblemAnswered {
+		timeout = min(timeout, time.Until(row.answerDeadline))
+		if timeout <= 0 {
+			return Expired, "expired", 0
+		}
+		timeout = min(timeout, time.Until(row.answerLeaseDeadline))
+		if timeout <= 0 {
+			return leaseLost, "", 0
+		}
+	}
+	sendCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	err := w.deliverers[row.Kind].DeliverMail(sendCtx, row.Ref, IdempotencyKey(row.Kind, row.ID))
 	var refused *mail.SendError
 	switch {
+	case row.Kind == KindProblemAnswered && errors.Is(err, ErrLeaseLost):
+		return leaseLost, "", 0
 	case err == nil:
 		return Sent, "", 0
 	case errors.Is(err, ErrNothingToSend):
@@ -264,21 +341,19 @@ func (w *Worker) deliver(ctx context.Context, row Row) (Outcome, string, time.Du
 		// differ (an Event renamed), and SkyNotify keeps one body a key.
 		return Sent, "key_reused", 0
 	case errors.As(err, &refused) && refused.Permanent():
-		outbox.GaveUp(outbox.MailOutbox, outbox.Refused, 1)
 		code := "skynotify_" + strconv.Itoa(refused.Status)
 		w.logf("WARN mail outbox %s %s: SkyNotify refused it (%s)", row.Kind, row.ID, code)
 		return Refused, code, 0
 	}
 	code := "failed"
 	if errors.As(err, &refused) {
-		code = "skynotify_unreachable"
+		code = noAnswer
 		if refused.Status != 0 {
 			code = "skynotify_" + strconv.Itoa(refused.Status)
 		}
 	}
 	wait := backoff(row.Attempts)
 	if now.Add(wait).After(first.Add(MailRetryWindow)) {
-		outbox.GaveUp(outbox.MailOutbox, outbox.Expired, 1)
 		w.logf("WARN mail outbox %s %s: given up after %d tries (%s)", row.Kind, row.ID, row.Attempts, code)
 		return Expired, code, 0
 	}
@@ -304,7 +379,12 @@ func (w *Worker) purge(ctx context.Context) {
 	if !due {
 		return
 	}
-	if _, err := w.store.Purge(ctx, Retention); err != nil {
+	expired, _, err := w.store.Purge(ctx, Retention)
+	if expired > 0 {
+		gaveUp(Expired, int(expired))
+		w.logf("WARN mail outbox %s: %d expired before they went, settled by the clean-up", KindProblemAnswered, expired)
+	}
+	if err != nil {
 		w.logf("ERROR mail outbox: settled rows not purged (%s)", errorClass(err))
 	}
 }
@@ -329,6 +409,8 @@ func (w *Worker) Run(ctx context.Context, interval time.Duration) <-chan struct{
 			}
 			for {
 				n, err := w.Pass(ctx, Batch)
+				// Check the hourly schedule even when the queue never drains.
+				w.purge(ctx)
 				if err != nil {
 					w.logf("ERROR mail outbox: claim failed (%s)", errorClass(err))
 					break
@@ -337,7 +419,6 @@ func (w *Worker) Run(ctx context.Context, interval time.Duration) <-chan struct{
 					break
 				}
 			}
-			w.purge(ctx)
 		}
 	}()
 	return done

@@ -68,6 +68,11 @@ func firstAttrs(raw *map[string][]string) map[string]string {
 	}
 	out := map[string]string{}
 	for k, vals := range *raw {
+		// Multiple choices are ambiguous. Never grant access on the strength
+		// of just the first value.
+		if k == TeamAttrProblemReportAccess && len(vals) != 1 {
+			continue
+		}
 		if len(vals) > 0 {
 			out[k] = vals[0]
 		}

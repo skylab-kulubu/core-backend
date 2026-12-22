@@ -129,6 +129,7 @@ type service struct {
 	teamPage              *TeamPageVisibility
 	teamWorkspace         func(code string) bool
 	newsWorkflow          bool
+	problemReportApps     *ProblemReportApps
 	clock                 func() time.Time
 }
 
@@ -233,6 +234,9 @@ type Options struct {
 	// answer newsMemberAuthoring. Off, as the workspace's settings with
 	// TEAM_WORKSPACE off.
 	NewsWorkflow bool
+	// ProblemReportApps enables the report access setting on owner Teams.
+	// Nil while PROBLEM_REPORTS is off.
+	ProblemReportApps *ProblemReportApps
 }
 
 // MembershipNotifier hears of membership changes made through the service.
@@ -325,6 +329,7 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 		teamPage:              options.TeamPage,
 		teamWorkspace:         options.TeamWorkspace,
 		newsWorkflow:          options.NewsWorkflow,
+		problemReportApps:     options.ProblemReportApps,
 		clock:                 options.Now,
 	}
 	if shared, ok := options.GroupCache.(*SharedGroupCache); ok {
@@ -345,6 +350,8 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 	if s.codes == nil {
 		s.codes = teamcode.NewMemoryLedger()
 	}
+	// The problem report app register names owner codes, too.
+	s.codes = registerLedger{s.codes}
 	if s.privilegedRoots == nil {
 		s.privilegedRoots = authz.DefaultPrivilegedRoots()
 	}
@@ -462,7 +469,6 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 	if attrs != nil {
 		// A Team's settings are attributes too (team_settings.go)
 		defer s.forgetTeamTree()
-		g.Attributes = attrs
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || name == strings.TrimSpace(g.Name) {
@@ -473,7 +479,7 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 		// the one Keycloak has stays.
 		return s.lockedAttributes(ctx, g.ID, func(fresh Group) Group {
 			if attrs != nil {
-				fresh.Attributes = attrs
+				fresh.Attributes = preserveReportAccess(fresh.Attributes, attrs)
 			}
 			return fresh
 		})
@@ -491,7 +497,7 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 			return err
 		}
 		if attrs != nil {
-			fresh.Attributes = attrs
+			fresh.Attributes = preserveReportAccess(fresh.Attributes, attrs)
 		}
 		updated, err = s.renameGroup(ctx, records, fresh, name)
 		return err

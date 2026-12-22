@@ -76,7 +76,8 @@ scheduled row (`feedback_mails`, `door_staff_notifications`,
 `reason` is one of:
 
 - `expired`: the worker's age limit, retry window or key limit ran out
-  before the delivery went (the limits in the table above);
+  before the delivery went (the limits in the table above), or
+  `mail_outbox`'s hourly clean-up found a problem report's answer past it;
 - `refused`: the receiver refused it for good: SkyNotify's 400 or 422 (not
   `notification.type_unknown`, which is tried again), Cloudflare's refusal,
   inscribed's refusal that stops the news job (unauthorized after a fresh
@@ -92,7 +93,8 @@ Not counted, as designed endings: a preference or a kind switched off
 (no address, account erased or blocked), the thing deleted or no longer
 news (Event cancelled, archived, moved or over, Ticket cancelled), a row
 superseded by a newer one (an opposite membership change, a newer news
-job), a cancellation undone, a guest mail whose answer was lost
+job, a changed answer to a problem report, even if SkyNotify refuses the
+old one), a cancellation undone, a guest mail whose answer was lost
 (`uncertain`: the mail may have gone). A row of a kind switched off keeps
 waiting and counts as pending until its kind is on again.
 

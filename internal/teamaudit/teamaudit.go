@@ -352,7 +352,7 @@ func (r Record) withVia(ctx context.Context) Record {
 var RecordedAttributes = []string{
 	"display_name_tr", "display_name_en", "description_tr", "description_en", "logo_media_id",
 	"public_listing", "public_leaders", "team_door_scan", "members_manage_competitors",
-	"team_competition_manage", "team_news_member_authoring",
+	"team_competition_manage", "team_news_member_authoring", "team_problem_report_access",
 }
 
 // State is a Group's side of a change: what it was (Record.Before) or is to
@@ -795,6 +795,11 @@ func (s *State) normalize() *State {
 	}
 	for _, name := range RecordedAttributes {
 		if v, ok := s.Attributes[name]; ok {
+			// Only the two choices belong in the record, never arbitrary text
+			// left in a malformed directory attribute.
+			if name == "team_problem_report_access" && v != "members" {
+				v = "leaders"
+			}
 			if out.Attributes == nil {
 				out.Attributes = map[string]string{}
 			}

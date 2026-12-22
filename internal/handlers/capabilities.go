@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"maps"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -14,6 +15,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/obslog"
+	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
 	"github.com/skylab-kulubu/skykit-go/obs"
 )
@@ -44,7 +46,15 @@ type CapabilitiesHandler struct {
 	attendance AttendanceMailSource
 	workspace  WorkspaceCapabilitiesSource
 	news       NewsCapabilitiesSource
+	reports    ProblemReportTeams
 	logger     *log.Logger
+}
+
+// WithProblemReports adds the panel's two problemReport keys only while
+// the feature is on. These decisions never authorize a later request.
+func (h *CapabilitiesHandler) WithProblemReports(source ProblemReportTeams) *CapabilitiesHandler {
+	h.reports = source
+	return h
 }
 
 // WithNews answers the news field from source (docs/news-workflow.md);
@@ -152,6 +162,7 @@ type capabilitiesAnswer struct {
 //
 //	@Summary		Yeteneklerimi getir
 //	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
+//	@Description	PROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.
 //	@ID				getMyCapabilities
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -168,8 +179,20 @@ func (h *CapabilitiesHandler) Get(c fiber.Ctx) error {
 		return err
 	}
 	c.Set(fiber.HeaderCacheControl, "no-store")
+	caps := h.az.Capabilities(p)
+	if h.reports != nil {
+		access, err := h.reports.CapabilitiesFor(c.Context(), p)
+		if err != nil && !errors.Is(err, problemreport.ErrForbidden) {
+			h.logRead(c, "problem_report_teams", "teams", 0, problemreport.ErrUnavailable)
+		}
+		can := map[string]bool{}
+		maps.Copy(can, caps.Can)
+		can["problemReport.read"] = err == nil && access.Read
+		can["problemReport.manage"] = err == nil && access.Manage
+		caps.Can = can
+	}
 	return c.JSON(capabilitiesAnswer{
-		Capabilities: h.az.Capabilities(p), EditableSites: h.editableSites(c, p), ManagedTeams: h.managedTeams(c, p),
+		Capabilities: caps, EditableSites: h.editableSites(c, p), ManagedTeams: h.managedTeams(c, p),
 		ExpiredManagementMemberships: h.expiredMemberships(c, p), Features: h.features(), Workspace: h.workspaceOf(c, p),
 		News: h.newsOf(c, p),
 	})

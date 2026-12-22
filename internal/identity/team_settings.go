@@ -20,6 +20,10 @@ type TeamSettings struct {
 	// CompetitionManagersLeaders, the default,
 	// or CompetitionManagersMembers.
 	CompetitionManagers string `json:"competitionManagers"`
+	// ProblemReportAccess is leaders by default. Only an app's owner Team
+	// has this setting, and only while PROBLEM_REPORTS is on. Omitted
+	// unless this request sets it.
+	ProblemReportAccess *string `json:"problemReportAccess,omitempty" enums:"leaders,members"`
 	// NewsMemberAuthoring is who writes the Team's News ("Haber
 	// yazabilenler", TeamAttrNewsMemberAuthoring; docs/news-workflow.md,
 	// ADR 0099 karar 6): NewsAuthoringLeaders, the default, or
@@ -37,6 +41,32 @@ type TeamSettings struct {
 	// at a team meeting's close (TeamAttrAbsenceNoticeExcused): on by
 	// default; off, the Leader decides each one.
 	AbsenceNoticeExcused *bool `json:"absenceNoticeExcused,omitempty"`
+}
+
+const (
+	TeamAttrProblemReportAccess = "team_problem_report_access"
+	ProblemReportLeaders        = "leaders"
+	ProblemReportMembers        = "members"
+)
+
+// ProblemReportAccessOf widens access only for the exact stored choice.
+func ProblemReportAccessOf(attrs map[string]string) string {
+	if attrs[TeamAttrProblemReportAccess] == ProblemReportMembers {
+		return ProblemReportMembers
+	}
+	return ProblemReportLeaders
+}
+
+// Only the settings route writes this attribute. A generic Group update
+// replaces the others, keeping this one from the read inside the lock.
+func preserveReportAccess(current, next map[string]string) map[string]string {
+	attrs := maps.Clone(next)
+	if access, ok := current[TeamAttrProblemReportAccess]; ok {
+		attrs[TeamAttrProblemReportAccess] = access
+	} else {
+		delete(attrs, TeamAttrProblemReportAccess)
+	}
+	return attrs
 }
 
 // The team workspace's Team settings (docs/team-workspace.md "Team
@@ -103,6 +133,7 @@ const (
 // someone else's competitor) is neither read nor written.
 type TeamSettingsChange struct {
 	CompetitionManagers  *string
+	ProblemReportAccess  *string
 	NewsMemberAuthoring  *string
 	MeetingLateMinutes   *int
 	AbsenceNoticeExcused *bool
@@ -110,13 +141,17 @@ type TeamSettingsChange struct {
 
 // TeamSettingsOf are the settings g's attributes hold; workspace adds the
 // team workspace's (a top Team whose workspace is open), news the News
-// setting (NEWS_WORKFLOW on).
-func TeamSettingsOf(g Group, workspace, news bool) TeamSettings {
+// setting (NEWS_WORKFLOW on), reports the owner Team's report setting.
+func TeamSettingsOf(g Group, workspace, news, reports bool) TeamSettings {
 	managers := CompetitionManagersLeaders
 	if authz.CompetitionManageValue(g.Attributes[authz.TeamAttrCompetitionManage]) {
 		managers = CompetitionManagersMembers
 	}
 	out := TeamSettings{CompetitionManagers: managers}
+	if reports {
+		access := ProblemReportAccessOf(g.Attributes)
+		out.ProblemReportAccess = &access
+	}
 	if news {
 		authoring := NewsMemberAuthoringOf(g.Attributes)
 		out.NewsMemberAuthoring = &authoring
@@ -130,7 +165,7 @@ func TeamSettingsOf(g Group, workspace, news bool) TeamSettings {
 
 // sets reports whether the change sets anything.
 func (c TeamSettingsChange) sets() bool {
-	return c.CompetitionManagers != nil || c.NewsMemberAuthoring != nil || c.MeetingLateMinutes != nil || c.AbsenceNoticeExcused != nil
+	return c.ProblemReportAccess != nil || c.CompetitionManagers != nil || c.NewsMemberAuthoring != nil || c.MeetingLateMinutes != nil || c.AbsenceNoticeExcused != nil
 }
 
 // valid reports whether the change sets something, and only known values.
@@ -139,6 +174,9 @@ func (c TeamSettingsChange) valid() bool {
 		return false
 	}
 	if c.MeetingLateMinutes != nil && (*c.MeetingLateMinutes < 0 || *c.MeetingLateMinutes > MaxMeetingLateMinutes) {
+		return false
+	}
+	if c.ProblemReportAccess != nil && *c.ProblemReportAccess != ProblemReportLeaders && *c.ProblemReportAccess != ProblemReportMembers {
 		return false
 	}
 	if c.NewsMemberAuthoring != nil && *c.NewsMemberAuthoring != NewsAuthoringLeaders && *c.NewsMemberAuthoring != NewsAuthoringMembers {
@@ -152,6 +190,9 @@ func (c TeamSettingsChange) valid() bool {
 func (c TeamSettingsChange) writeTo(attrs map[string]string) {
 	if c.CompetitionManagers != nil {
 		attrs[authz.TeamAttrCompetitionManage] = strconv.FormatBool(*c.CompetitionManagers == CompetitionManagersMembers)
+	}
+	if c.ProblemReportAccess != nil {
+		attrs[TeamAttrProblemReportAccess] = *c.ProblemReportAccess
 	}
 	if c.NewsMemberAuthoring != nil {
 		attrs[TeamAttrNewsMemberAuthoring] = *c.NewsMemberAuthoring
@@ -178,7 +219,8 @@ func (c TeamSettingsChange) writeTo(attrs map[string]string) {
 // elsewhere (the switch off, a Team outside the pilot, a Sub-team) they
 // are ignored and left out of the answer, and a change of nothing else is
 // 400 too. The News setting is taken and answered only while
-// NEWS_WORKFLOW is on, the same way.
+// NEWS_WORKFLOW is on, the same way. A report access choice outside its
+// owner Team or when disabled rejects the whole change.
 // The kept Owner team tree is forgotten, so the decisions follow at once in
 // this process and, told through Postgres, at the next decision in the
 // others (within a minute if they did not hear it).
@@ -189,6 +231,18 @@ func (s *service) SetTeamSettings(ctx context.Context, p authz.Principal, groupR
 	apply := func(ctx context.Context, g Group) (TeamSettings, error) {
 		if !s.isTeam(g.Path) {
 			return TeamSettings{}, ErrInvalid
+		}
+		// Only a report access change requires a fresh, unique owner.
+		// Unrelated settings never depend on a realm-wide directory read.
+		reports := change.ProblemReportAccess != nil
+		if reports {
+			owner, err := s.problemReportApps.owns(ctx, g)
+			if err != nil {
+				return TeamSettings{}, err
+			}
+			if !owner {
+				return TeamSettings{}, ErrInvalid
+			}
 		}
 		workspace := s.workspaceTeam(g)
 		change := change
@@ -218,7 +272,7 @@ func (s *service) SetTeamSettings(ctx context.Context, p authz.Principal, groupR
 		if err != nil {
 			return TeamSettings{}, err
 		}
-		return TeamSettingsOf(updated, workspace, s.newsWorkflow), nil
+		return TeamSettingsOf(updated, workspace, s.newsWorkflow, reports), nil
 	}
 	var out TeamSettings
 	if err := s.allow(p, authz.TypeGroup, authz.Update); err == nil {

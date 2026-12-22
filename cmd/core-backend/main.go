@@ -65,6 +65,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
+	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 	"github.com/skylab-kulubu/core-backend/internal/season"
@@ -677,6 +678,17 @@ func main() {
 	// above an Event's Owner team leads it too (ADR-0065 decision 2,
 	// ekip-yetkileri ticket 12). The realm's Groups are kept a minute.
 	teamTree := identity.NewTeamTree(dir, identity.TeamTreeOptions{Logf: log.Printf})
+	problemReports, err := onOff(os.Getenv, "PROBLEM_REPORTS")
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	reportApps, err := identity.LoadProblemReportApps(dir)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	if !problemReports {
+		reportApps = nil
+	}
 	// The same Groups carry the Teams' own settings (team_competition_manage).
 	az := authz.NewAuthorizer(authzPolicy, authz.WithRoleMetrics(authzRoleMetrics), authz.WithTeamTree(teamTree),
 		authz.WithTeamSettings(teamTree))
@@ -1280,14 +1292,14 @@ func main() {
 	worker("certificate auto finalize", certificate.MaintainAutoFinalize(workers, certSvc, time.Minute, func(err error) {
 		log.Printf("certificate auto finalize: %v", err)
 	}))
-	// The mail outbox (docs/mail-outbox.md): the contact consent's confirm
-	// link and the auto-finalized mail are written in the transaction that
-	// makes them owed and sent from here under an Idempotency-Key, retried
-	// while SkyNotify is down. A grant that wrote one kicks the worker.
+	// The mail outbox (docs/mail-outbox.md): confirmations, automatic
+	// finalization and report answers are queued in the transaction that
+	// makes them owed and sent here under an Idempotency-Key.
 	mailDeliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{mailoutbox.KindConsentConfirmation: consents}
 	if d, ok := certSvc.(mailoutbox.Deliverer); ok {
 		mailDeliverers[mailoutbox.KindCertificateAutoFinalized] = d
 	}
+	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	mailWorker := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(pool), mailDeliverers, log.Printf)
 	consents.SetKick(mailWorker.Kick)
 	worker("mail outbox", mailWorker.Run(workers, mailoutbox.DefaultInterval))
@@ -1570,7 +1582,15 @@ func main() {
 		TeamPage:              &identity.TeamPageVisibility{Consents: consents},
 		TeamWorkspace:         workspaceConfig.Opens,
 		NewsWorkflow:          newsMode == news.ModeOn,
+		ProblemReportApps:     reportApps,
 	})
+	var personalReports *problemreport.Service
+	var reportTeams handlers.ProblemReportTeams
+	if reportStore != nil {
+		personalReports = problemreport.NewService(reportStore, reportApps)
+		access := problemreport.NewAuthorizer(reportApps, identityService, delegation, authzPolicy)
+		reportTeams = problemreport.NewTeamService(reportStore, access)
+	}
 	terms.UseMemberships(identityService)
 	// Keycloak's console changes in the same record (docs/console-audit.md,
 	// KEYCLOAK_CONSOLE_AUDIT): read back from Keycloak's admin events and
@@ -1636,6 +1656,8 @@ func main() {
 		}),
 		Seasons:                season.NewService(seasons, az),
 		SubjectRequests:        subjectrequest.NewService(subjectrequest.NewPostgresStore(pool), az, nil),
+		ProblemReports:         personalReports,
+		ProblemReportTeams:     reportTeams,
 		Tickets:                ticketSvc,
 		Competitors:            competitor.NewService(competitors, events, az),
 		Media:                  mediaSvc,
@@ -1884,6 +1906,28 @@ func accountErasureWorkerEnabled(getenv func(string) string) (bool, error) {
 	default:
 		return false, fmt.Errorf("ACCOUNT_ERASURE_WORKER_ENABLED must be true or false")
 	}
+}
+
+// prepareProblemReports shares one store with the HTTP services. Register
+// before NewWorker copies the senders. Without a gateway, or with a
+// registered app that has no notice name, the routes stay available, but
+// this worker leaves pending answers unclaimed.
+func prepareProblemReports(enabled bool, pool *pgxpool.Pool, sky *mail.SkyNotify, apps []string,
+	deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) *problemreport.PostgresStore {
+	if !enabled {
+		return nil
+	}
+	store := problemreport.NewPostgresStore(pool)
+	sender, err := problemreport.NewAnswerMailer(store, sky, apps)
+	if err != nil {
+		logf("problem reports: on (answer delivery OFF, %v)", err)
+		return store
+	}
+	if sender != nil {
+		deliverers[mailoutbox.KindProblemAnswered] = sender
+	}
+	logf("problem reports: on (answer delivery %s)", onOffWord(sender != nil))
+	return store
 }
 
 // skyNotifyTimeout bounds each request core makes for a mail: the token request
