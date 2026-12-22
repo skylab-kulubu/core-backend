@@ -3241,7 +3241,7 @@
                         "anyOf": [
                             {
                                 "example": "Builds the club's web products.",
-                                "maxLength": 280,
+                                "maxLength": 255,
                                 "type": "string"
                             },
                             {
@@ -3253,7 +3253,7 @@
                         "anyOf": [
                             {
                                 "example": "Kulübün web ürünlerini geliştirir.",
-                                "maxLength": 280,
+                                "maxLength": 255,
                                 "type": "string"
                             },
                             {
@@ -32601,7 +32601,7 @@
                 ]
             },
             "patch": {
-                "description": "Grubun adını ve özniteliklerini yazar. attributes verilirse team_problem_report_access dışındaki özniteliklerin yerine geçer. Verilmezse öznitelikler kalır. Sorun bildirimlerine erişim yalnız ekip ayarlarından değiştirilir. logo_media_id değişiyorsa yeni logo çağıranın kendi yüklediği kare bir team_logo Medyası olmalıdır (422 media_not_linkable, media_purpose_mismatch, media_not_square); verilmezse logo kalkar. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.",
+                "description": "Grubun adını ve özniteliklerini yazar. attributes verilirse team_problem_report_access dışındaki özniteliklerin yerine geçer. Verilmezse öznitelikler kalır. Bir öznitelik değeri en çok 255 karakterdir (400 group_attribute_too_long; attribute, max). Sorun bildirimlerine erişim yalnız ekip ayarlarından değiştirilir. logo_media_id değişiyorsa yeni logo çağıranın kendi yüklediği kare bir team_logo Medyası olmalıdır (422 media_not_linkable, media_purpose_mismatch, media_not_square); verilmezse logo kalkar. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.",
                 "operationId": "updateGroup",
                 "parameters": [
                     {
@@ -32645,7 +32645,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde okunamadı ya da Keycloak değişikliği reddetti"
+                        "description": "Gövde okunamadı, bir öznitelik değeri uzun (group_attribute_too_long; attribute, max) ya da Keycloak değişikliği reddetti"
                     },
                     "401": {
                         "content": {
@@ -34296,7 +34296,7 @@
         },
         "/groups/{groupId}/profile": {
             "patch": {
-                "description": "Ekibin görünen adını, kısa açıklamasını ve logosunu grubun özniteliklerine yazar. Verilmeyen alan kalır; null ya da boş metin alanı boşaltır (logoMediaId null logoyu kaldırır); en az bir alan verilir; bilinmeyen alan 400 (public_listing, public_leaders ve team_door_scan gibi Privileged'ın öznitelikleri burada yazılmaz ve değişmez). Ad en çok 64, açıklama en çok 280 karakterdir; baştaki ve sondaki boşluk atılır; satır sonu, denetim karakteri ve < > alınmaz (400 team_profile_invalid; field, reason too_long ya da invalid_characters, max). Logo önce POST /media ile team_logo amacıyla yüklenir (kare PNG ya da WebP, en çok 1 MiB); yalnız çağıranın kendi yüklediği logo bağlanır, Privileged için de (başkasınınki, olmayan, silinen ya da süresi geçen Medya 422 media_not_linkable; başka amaçla yüklenen 422 media_purpose_mismatch; kare olmayan 422 media_not_square). Ekibin bugünkü logosu, kim yüklediyse, yeniden gönderilebilir. Bırakılan logo hiçbir yerde kullanılmıyorsa 30 gün sonra silinir. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına team.profile olarak eski ve yeni değerleriyle (logo için Medya kimliğiyle) yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Hiçbir şeyi değiştirmeyen istek yazmaz ve kayıt bırakmaz. Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "description": "Ekibin görünen adını, kısa açıklamasını ve logosunu grubun özniteliklerine yazar. Verilmeyen alan kalır; null ya da boş metin alanı boşaltır (logoMediaId null logoyu kaldırır); en az bir alan verilir; bilinmeyen alan 400 (public_listing, public_leaders ve team_door_scan gibi Privileged'ın öznitelikleri burada yazılmaz ve değişmez). Ad en çok 64, açıklama en çok 255 karakterdir; baştaki ve sondaki boşluk atılır; bugünkü değerle aynı gönderilen metin denetlenmez, olduğu gibi kalır; satır sonu, denetim karakteri ve < > alınmaz (400 team_profile_invalid; field, reason too_long ya da invalid_characters, max). Logo önce POST /media ile team_logo amacıyla yüklenir (kare PNG ya da WebP, en çok 1 MiB); yalnız çağıranın kendi yüklediği logo bağlanır, Privileged için de (başkasınınki, olmayan, silinen ya da süresi geçen Medya 422 media_not_linkable; başka amaçla yüklenen 422 media_purpose_mismatch; kare olmayan 422 media_not_square). Ekibin bugünkü logosu, kim yüklediyse, yeniden gönderilebilir. Bırakılan logo hiçbir yerde kullanılmıyorsa 30 gün sonra silinir. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına team.profile olarak eski ve yeni değerleriyle (logo için Medya kimliğiyle) yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Hiçbir şeyi değiştirmeyen istek yazmaz ve kayıt bırakmaz. Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
                 "operationId": "setTeamProfile",
                 "parameters": [
                     {

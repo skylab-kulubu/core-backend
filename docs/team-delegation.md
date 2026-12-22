@@ -306,7 +306,7 @@ it, as its Group's attributes:
 | Field | Attribute | Rule |
 |---|---|---|
 | `displayNameTr`, `displayNameEn` | `display_name_tr`, `display_name_en` | at most 64 characters |
-| `descriptionTr`, `descriptionEn` | `description_tr`, `description_en` | at most 280 characters |
+| `descriptionTr`, `descriptionEn` | `description_tr`, `description_en` | at most 255 characters, what Keycloak stores of a Group attribute |
 | `logoMediaId` | `logo_media_id` | a `team_logo` Media the caller uploaded |
 
 ```
@@ -335,7 +335,9 @@ PATCH /v1/groups/{id}/profile
   break, a control character, one that turns the writing direction or an
   angle bracket is `400 team_profile_invalid` (`field`, `reason`
   `invalid_characters`), as is a text past its length (`reason` `too_long`,
-  `max`). A Sub-team is still opened with a name of up to 80 characters
+  `max`). A text sent as it is stored is not checked and stays as it is, so
+  an older value that breaks a rule does not refuse a change of another
+  field. A Sub-team is still opened with a name of up to 80 characters
   ([Team structure](#team-structure)); such a name stays until someone
   changes it here.
 - **Record.** A change is a `team.profile` row with the old and new values

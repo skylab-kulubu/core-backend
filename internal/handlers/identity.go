@@ -113,8 +113,8 @@ type teamSettingsBody struct {
 type teamProfileBody struct {
 	DisplayNameTr *string    `json:"displayNameTr" maxLength:"64" example:"Web Laboratuvarı"`
 	DisplayNameEn *string    `json:"displayNameEn" maxLength:"64" example:"Web Lab"`
-	DescriptionTr *string    `json:"descriptionTr" maxLength:"280" example:"Kulübün web ürünlerini geliştirir."`
-	DescriptionEn *string    `json:"descriptionEn" maxLength:"280" example:"Builds the club's web products."`
+	DescriptionTr *string    `json:"descriptionTr" maxLength:"255" example:"Kulübün web ürünlerini geliştirir."`
+	DescriptionEn *string    `json:"descriptionEn" maxLength:"255" example:"Builds the club's web products."`
 	LogoMediaID   *uuid.UUID `json:"logoMediaId"`
 } //	@name	TeamProfileChange
 
@@ -203,6 +203,7 @@ func identityError(c fiber.Ctx, err error) error {
 		return answer
 	}
 	var profile *identity.TeamProfileError
+	var attribute *identity.GroupAttributeError
 	var deletion *identity.GroupDeleteError
 	var name *teamcode.Error
 	var refused *identity.DelegationError
@@ -215,6 +216,9 @@ func identityError(c fiber.Ctx, err error) error {
 			fields["max"] = profile.Max
 		}
 		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "A profile text cannot be stored.", "team_profile_invalid", fields)
+	case errors.As(err, &attribute):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "An attribute value is too long to store.", "group_attribute_too_long",
+			fiber.Map{"attribute": attribute.Attribute, "max": identity.MaxGroupAttribute})
 	case errors.As(err, &deletion):
 		if deletion.Status == fiber.StatusServiceUnavailable {
 			c.Set(fiber.HeaderCacheControl, "no-store")
@@ -419,7 +423,7 @@ func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 // UpdateGroup answers PATCH /v1/groups/{groupId} {name, attributes}.
 //
 //	@Summary		Grubu değiştir
-//	@Description	Grubun adını ve özniteliklerini yazar. attributes verilirse team_problem_report_access dışındaki özniteliklerin yerine geçer. Verilmezse öznitelikler kalır. Sorun bildirimlerine erişim yalnız ekip ayarlarından değiştirilir. logo_media_id değişiyorsa yeni logo çağıranın kendi yüklediği kare bir team_logo Medyası olmalıdır (422 media_not_linkable, media_purpose_mismatch, media_not_square); verilmezse logo kalkar. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.
+//	@Description	Grubun adını ve özniteliklerini yazar. attributes verilirse team_problem_report_access dışındaki özniteliklerin yerine geçer. Verilmezse öznitelikler kalır. Bir öznitelik değeri en çok 255 karakterdir (400 group_attribute_too_long; attribute, max). Sorun bildirimlerine erişim yalnız ekip ayarlarından değiştirilir. logo_media_id değişiyorsa yeni logo çağıranın kendi yüklediği kare bir team_logo Medyası olmalıdır (422 media_not_linkable, media_purpose_mismatch, media_not_square); verilmezse logo kalkar. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.
 //	@ID				updateGroup
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -428,7 +432,7 @@ func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 //	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
 //	@Param			body	body	groupUpdateBody	true	"Yeni ad ve öznitelikler"
 //	@Success		200	{object}	identity.Group
-//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı ya da Keycloak değişikliği reddetti"
+//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, bir öznitelik değeri uzun (group_attribute_too_long; attribute, max) ya da Keycloak değişikliği reddetti"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
@@ -866,7 +870,7 @@ func (h *IdentityHandler) SetTeamSettings(c fiber.Ctx) error {
 // 400: no other attribute of the Group is written here.
 //
 //	@Summary		Ekibin profilini yaz
-//	@Description	Ekibin görünen adını, kısa açıklamasını ve logosunu grubun özniteliklerine yazar. Verilmeyen alan kalır; null ya da boş metin alanı boşaltır (logoMediaId null logoyu kaldırır); en az bir alan verilir; bilinmeyen alan 400 (public_listing, public_leaders ve team_door_scan gibi Privileged'ın öznitelikleri burada yazılmaz ve değişmez). Ad en çok 64, açıklama en çok 280 karakterdir; baştaki ve sondaki boşluk atılır; satır sonu, denetim karakteri ve < > alınmaz (400 team_profile_invalid; field, reason too_long ya da invalid_characters, max). Logo önce POST /media ile team_logo amacıyla yüklenir (kare PNG ya da WebP, en çok 1 MiB); yalnız çağıranın kendi yüklediği logo bağlanır, Privileged için de (başkasınınki, olmayan, silinen ya da süresi geçen Medya 422 media_not_linkable; başka amaçla yüklenen 422 media_purpose_mismatch; kare olmayan 422 media_not_square). Ekibin bugünkü logosu, kim yüklediyse, yeniden gönderilebilir. Bırakılan logo hiçbir yerde kullanılmıyorsa 30 gün sonra silinir. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına team.profile olarak eski ve yeni değerleriyle (logo için Medya kimliğiyle) yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Hiçbir şeyi değiştirmeyen istek yazmaz ve kayıt bırakmaz. Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Ekibin görünen adını, kısa açıklamasını ve logosunu grubun özniteliklerine yazar. Verilmeyen alan kalır; null ya da boş metin alanı boşaltır (logoMediaId null logoyu kaldırır); en az bir alan verilir; bilinmeyen alan 400 (public_listing, public_leaders ve team_door_scan gibi Privileged'ın öznitelikleri burada yazılmaz ve değişmez). Ad en çok 64, açıklama en çok 255 karakterdir; baştaki ve sondaki boşluk atılır; bugünkü değerle aynı gönderilen metin denetlenmez, olduğu gibi kalır; satır sonu, denetim karakteri ve < > alınmaz (400 team_profile_invalid; field, reason too_long ya da invalid_characters, max). Logo önce POST /media ile team_logo amacıyla yüklenir (kare PNG ya da WebP, en çok 1 MiB); yalnız çağıranın kendi yüklediği logo bağlanır, Privileged için de (başkasınınki, olmayan, silinen ya da süresi geçen Medya 422 media_not_linkable; başka amaçla yüklenen 422 media_purpose_mismatch; kare olmayan 422 media_not_square). Ekibin bugünkü logosu, kim yüklediyse, yeniden gönderilebilir. Bırakılan logo hiçbir yerde kullanılmıyorsa 30 gün sonra silinir. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına team.profile olarak eski ve yeni değerleriyle (logo için Medya kimliğiyle) yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Hiçbir şeyi değiştirmeyen istek yazmaz ve kayıt bırakmaz. Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
 //	@ID				setTeamProfile
 //	@Tags			Gruplar
 //	@Security		keycloak

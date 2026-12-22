@@ -262,6 +262,7 @@ The delegated writes' other codes are in the same document.
 | Status | `code` | Extension | Meaning |
 |---|---|---|---|
 | 400 | `team_profile_invalid` | `field`; `reason`: `too_long` (with `max`) or `invalid_characters` | a name or a description cannot be stored |
+| 400 | `group_attribute_too_long` | `attribute`, `max` | `PATCH /v1/groups/{groupId}` only: an attribute value is longer than Keycloak stores (255 characters) |
 | 422 | `media_not_linkable` | `mediaId`, `role` | the logo does not exist, is archived or expired, or someone else uploaded it |
 | 422 | `media_purpose_mismatch` | `mediaId`, `role`, `purpose` | the caller's own upload, but not a `team_logo` |
 | 422 | `media_not_square` | `mediaId`, `role` | the logo is not as wide as it is high |

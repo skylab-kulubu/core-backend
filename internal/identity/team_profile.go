@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -25,11 +26,37 @@ const (
 	TeamAttrLogo          = "logo_media_id"
 )
 
+// MaxGroupAttribute is the most characters (not bytes) one attribute value
+// of a Group may have: Keycloak keeps it in a varchar(255) and answers a
+// longer one with a server error.
+const MaxGroupAttribute = 255
+
 // The most characters a profile's name and description may have.
 const (
 	MaxProfileName        = 64
-	MaxProfileDescription = 280
+	MaxProfileDescription = MaxGroupAttribute
 )
+
+// GroupAttributeError is an attribute value longer than MaxGroupAttribute.
+// It is an ErrInvalid.
+type GroupAttributeError struct{ Attribute string }
+
+func (e *GroupAttributeError) Error() string {
+	return "identity: group attribute " + e.Attribute + " is too long"
+}
+
+func (e *GroupAttributeError) Unwrap() error { return ErrInvalid }
+
+// checkAttributes refuses attrs when Keycloak cannot store one of their
+// values, naming the first by name.
+func checkAttributes(attrs map[string]string) error {
+	for _, name := range slices.Sorted(maps.Keys(attrs)) {
+		if utf8.RuneCountInString(attrs[name]) > MaxGroupAttribute {
+			return &GroupAttributeError{Attribute: name}
+		}
+	}
+	return nil
+}
 
 // TeamProfile is what a Team's page and lists say of it
 // (docs/team-delegation.md "Team profile"). A text the Team has none of is
@@ -75,26 +102,29 @@ func (e *TeamProfileError) Error() string {
 
 func (e *TeamProfileError) Unwrap() error { return ErrInvalid }
 
-// checked is the change with the blanks around its texts gone, or why one of
-// them cannot be stored.
-func (c TeamProfileChange) checked() (TeamProfileChange, error) {
-	if c == (TeamProfileChange{}) {
-		return c, ErrInvalid
-	}
+// checked is the change over attrs, the Group's own, with the blanks around
+// its texts gone, or why one of them cannot be stored. A text that is the
+// stored one keeps it as it is, whatever rule it predates: a form that sends
+// the whole profile is not refused for a field nobody changed.
+func (c TeamProfileChange) checked(attrs map[string]string) (TeamProfileChange, error) {
 	for _, field := range []struct {
-		name  string
-		value **string
-		max   int
+		name, attr string
+		value      **string
+		max        int
 	}{
-		{"displayNameTr", &c.DisplayNameTr, MaxProfileName},
-		{"displayNameEn", &c.DisplayNameEn, MaxProfileName},
-		{"descriptionTr", &c.DescriptionTr, MaxProfileDescription},
-		{"descriptionEn", &c.DescriptionEn, MaxProfileDescription},
+		{"displayNameTr", TeamAttrDisplayNameTr, &c.DisplayNameTr, MaxProfileName},
+		{"displayNameEn", TeamAttrDisplayNameEn, &c.DisplayNameEn, MaxProfileName},
+		{"descriptionTr", TeamAttrDescriptionTr, &c.DescriptionTr, MaxProfileDescription},
+		{"descriptionEn", TeamAttrDescriptionEn, &c.DescriptionEn, MaxProfileDescription},
 	} {
 		if *field.value == nil {
 			continue
 		}
 		text := strings.TrimSpace(**field.value)
+		if text != "" && text == strings.TrimSpace(attrs[field.attr]) {
+			*field.value = nil
+			continue
+		}
 		if utf8.RuneCountInString(text) > field.max {
 			return c, &TeamProfileError{Field: field.name, Reason: ProfileTooLong, Max: field.max}
 		}
@@ -152,13 +182,16 @@ func (c TeamProfileChange) writeTo(attrs map[string]string) {
 // neither. Only a Team has a profile (not a Leader group, an area or a
 // root): 400 (ErrInvalid).
 func (s *service) SetTeamProfile(ctx context.Context, p authz.Principal, groupRef string, change TeamProfileChange) (TeamProfile, error) {
-	change, err := change.checked()
-	if err != nil {
-		return TeamProfile{}, err
+	if change == (TeamProfileChange{}) {
+		return TeamProfile{}, ErrInvalid
 	}
 	apply := func(ctx context.Context, g Group) (TeamProfile, error) {
 		if !s.isTeam(g.Path) {
 			return TeamProfile{}, ErrInvalid
+		}
+		change, err := change.checked(g.Attributes)
+		if err != nil {
+			return TeamProfile{}, err
 		}
 		attrs := maps.Clone(g.Attributes)
 		if attrs == nil {
@@ -203,7 +236,7 @@ func (s *service) SetTeamProfile(ctx context.Context, p authz.Principal, groupRe
 		})
 		return out, err
 	}
-	err = s.delegatedWrite(ctx, p, teamaudit.ActionTeamProfile, groupRef, uuid.Nil, authz.Policy.Manages,
+	err := s.delegatedWrite(ctx, p, teamaudit.ActionTeamProfile, groupRef, uuid.Nil, authz.Policy.Manages,
 		func(ctx context.Context, m authz.TeamManager, target authz.ManagedGroup, g Group) error {
 			d := s.delegation.policy.Manages(m, target)
 			if !d.Allowed {

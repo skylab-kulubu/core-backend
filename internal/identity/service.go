@@ -470,6 +470,9 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 	if err := s.allow(p, authz.TypeGroup, authz.Update); err != nil {
 		return Group{}, err
 	}
+	if err := checkAttributes(attrs); err != nil {
+		return Group{}, err
+	}
 	g, err := s.dir.GetGroup(ctx, groupRef)
 	if err != nil {
 		return Group{}, err

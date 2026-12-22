@@ -155,8 +155,8 @@ func TestTeamProfileTexts(t *testing.T) {
 	}{
 		{"displayNameTr", strings.Repeat("ş", 65), identity.ProfileTooLong, 64},
 		{"displayNameEn", strings.Repeat("a", 65), identity.ProfileTooLong, 64},
-		{"descriptionTr", strings.Repeat("ş", 281), identity.ProfileTooLong, 280},
-		{"descriptionEn", strings.Repeat("a", 281), identity.ProfileTooLong, 280},
+		{"descriptionTr", strings.Repeat("ş", 256), identity.ProfileTooLong, 255},
+		{"descriptionEn", strings.Repeat("a", 256), identity.ProfileTooLong, 255},
 		{"displayNameTr", "Web<b>Lab</b>", identity.ProfileInvalidCharacters, 0},
 		{"descriptionTr", "iki\nsatır", identity.ProfileInvalidCharacters, 0},
 		{"descriptionEn", "nul\x00", identity.ProfileInvalidCharacters, 0},
@@ -173,12 +173,61 @@ func TestTeamProfileTexts(t *testing.T) {
 			t.Errorf("%s: %s", tc.field, got.body)
 		}
 	}
-	name, about := strings.Repeat("ş", 64), strings.Repeat("ğ", 280)
+	name, about := strings.Repeat("ş", 64), strings.Repeat("ğ", 255)
 	got := e.profile("webLeader", profileWeb, `{"displayNameTr":"  `+name+` ","descriptionTr":"`+about+`"}`)
 	wantStatus(t, "the longest", got, fiber.StatusOK, "")
 	if attrs := e.attributes(profileWeb); attrs["display_name_tr"] != name || attrs["description_tr"] != about {
 		t.Errorf("stored %v", attrs)
 	}
+}
+
+// A text sent as it is stored is not checked: a value older than the rules
+// does not refuse a logo sent along with it, and stays as it is.
+func TestTeamProfileKeepsAnOlderText(t *testing.T) {
+	t.Parallel()
+	e := newDelegationEnv(t, delegationSetup{on: true})
+	older := map[string]string{"display_name_tr": strings.Repeat("ş", 70), "description_tr": " iki\nsatır "}
+	for name, value := range older {
+		e.setAttribute(profileWeb, name, value)
+	}
+	body := func(name, about string, logo uuid.UUID) string {
+		b, err := json.Marshal(map[string]any{"displayNameTr": name, "descriptionTr": about, "logoMediaId": logo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	logo := e.logo("webLeader", nil)
+	wantStatus(t, "a new older-style text", e.profile("webLeader", profileWeb, body(older["display_name_tr"], "üç\nsatır", logo)),
+		fiber.StatusBadRequest, "team_profile_invalid")
+	if attrs := e.attributes(profileWeb); attrs["logo_media_id"] != "" || e.mediaStatus(logo) == media.StatusAttached {
+		t.Fatalf("a 400 linked the logo: %v", attrs)
+	}
+	wantStatus(t, "the whole form with a new logo", e.profile("webLeader", profileWeb, body(older["display_name_tr"], "iki\nsatır", logo)), fiber.StatusOK, "")
+	attrs := e.attributes(profileWeb)
+	if attrs["logo_media_id"] != logo.String() || attrs["display_name_tr"] != older["display_name_tr"] || attrs["description_tr"] != older["description_tr"] {
+		t.Errorf("attributes %v", attrs)
+	}
+}
+
+// Keycloak stores 255 characters of an attribute value, bytes aside: a
+// longer one in the whole map is a 400 that names it, with no row.
+func TestGroupAttributeTooLong(t *testing.T) {
+	t.Parallel()
+	e := newDelegationEnv(t, delegationSetup{on: true})
+	before, rows := e.attributes(profileWeb), len(e.audit.Rows())
+	send := func(value string) rawResponse {
+		return e.send(e.token("yk"), fiber.MethodPatch, e.group(profileWeb), `{"attributes":{"note":"`+value+`"}}`)
+	}
+	got := send(strings.Repeat("ş", 256))
+	wantStatus(t, "256 characters", got, fiber.StatusBadRequest, "group_attribute_too_long")
+	if problem := got.problem(); problem["attribute"] != "note" || problem["max"] != float64(255) {
+		t.Errorf("problem %s", got.body)
+	}
+	if !maps.Equal(before, e.attributes(profileWeb)) || len(e.audit.Rows()) != rows {
+		t.Error("a 400 wrote")
+	}
+	wantStatus(t, "255 characters", send(strings.Repeat("ş", 255)), fiber.StatusOK, "")
 }
 
 // A write keeps every attribute it does not name, clears what null or ""
