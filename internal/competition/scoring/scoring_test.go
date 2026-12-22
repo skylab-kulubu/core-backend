@@ -64,12 +64,13 @@ func TestLookupKnowsOnlyManualYet(t *testing.T) {
 
 func TestManualValidate(t *testing.T) {
 	t.Parallel()
-	for _, ok := range []string{``, `null`, `{}`, ` { } `} {
+	for _, ok := range []string{``, `null`, `{}`, ` { } `, `{"tieChain":[]}`, `{"tieChain":["shared"]}`} {
 		if err := (Manual{}).Validate(json.RawMessage(ok)); err != nil {
 			t.Errorf("Validate(%q) = %v", ok, err)
 		}
 	}
-	for _, bad := range []string{`[]`, `{"columns":["Tur 1"]}`, `3`, `{`} {
+	for _, bad := range []string{`[]`, `{"columns":["Tur 1"]}`, `3`, `{`, `{"tieChain":["higher_item"]}`,
+		`{"tieChain":["coin_flip"]}`, `{"tieChain":["shared","shared"]}`, `{"tieChain":"shared"}`} {
 		if err := (Manual{}).Validate(json.RawMessage(bad)); !errors.Is(err, ErrInvalidConfig) {
 			t.Errorf("Validate(%q) = %v, want ErrInvalidConfig", bad, err)
 		}
@@ -156,7 +157,7 @@ func TestRankSharesRankOnEqualScores(t *testing.T) {
 		{EntrantID: e[2], Score: 60_000},
 		{EntrantID: e[3], Score: 50_000},
 		{EntrantID: e[4], Score: 30_000},
-	})
+	}, nil, nil)
 	ranks := make([]int, len(got))
 	scores := make([]Points, len(got))
 	for i, r := range got {
@@ -167,16 +168,97 @@ func TestRankSharesRankOnEqualScores(t *testing.T) {
 	}
 }
 
-func TestRankReadsTieKeysAfterTheScore(t *testing.T) {
+// ranksOf are the ranks of ids in got, in ids' order.
+func ranksOf(got []Ranked, ids []uuid.UUID) []int {
+	out := make([]int, len(ids))
+	for i, id := range ids {
+		for _, r := range got {
+			if r.EntrantID == id {
+				out[i] = r.Rank
+			}
+		}
+	}
+	return out
+}
+
+func TestRankReadsTheTieChainAfterTheScore(t *testing.T) {
 	t.Parallel()
-	e := ids(3)
-	got := Rank([]Standing{
-		{EntrantID: e[0], Score: 3, TieKeys: []int64{120, 50}},
-		{EntrantID: e[1], Score: 3, TieKeys: []int64{100, 90}},
-		{EntrantID: e[2], Score: 3, TieKeys: []int64{120, 50}},
-	})
-	if got[0].EntrantID != e[1] || got[0].Rank != 1 || got[1].Rank != 2 || got[2].Rank != 2 {
-		t.Fatalf("ranked %+v", got)
+	e := ids(4)
+	standings := []Standing{
+		{EntrantID: e[0], Score: 3, TieKeys: map[TieRule]int64{HigherItem: -120, FewerSubmissions: 5}},
+		{EntrantID: e[1], Score: 3, TieKeys: map[TieRule]int64{HigherItem: -100, FewerSubmissions: 1}},
+		{EntrantID: e[2], Score: 3, TieKeys: map[TieRule]int64{HigherItem: -120, FewerSubmissions: 5}},
+		{EntrantID: e[3], Score: 2, TieKeys: map[TieRule]int64{HigherItem: -900}},
+	}
+	for name, tc := range map[string]struct {
+		chain []TieRule
+		want  []int
+	}{
+		"empty":                 {nil, []int{1, 1, 1, 4}},
+		"shared":                {[]TieRule{Shared}, []int{1, 1, 1, 4}},
+		"higher item":           {[]TieRule{HigherItem, FewerSubmissions}, []int{1, 3, 1, 4}},
+		"fewer submissions":     {[]TieRule{FewerSubmissions, HigherItem}, []int{2, 1, 2, 4}},
+		"higher item, no other": {[]TieRule{HigherItem, Shared}, []int{1, 3, 1, 4}},
+	} {
+		if got := ranksOf(Rank(standings, tc.chain, nil), e); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: ranks %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// A decision orders only Entrants that are tied, after the chain.
+func TestRankAppliesDecisionsToTiesOnly(t *testing.T) {
+	t.Parallel()
+	e := ids(4)
+	a, b, c, d := e[0], e[1], e[2], e[3]
+	tied := []Standing{{EntrantID: a, Score: 60}, {EntrantID: b, Score: 60}, {EntrantID: c, Score: 60}, {EntrantID: d, Score: 50}}
+	over := func(w uuid.UUID, o ...uuid.UUID) TieDecision { return TieDecision{Winner: w, Over: o} }
+	for name, tc := range map[string]struct {
+		decisions []TieDecision
+		want      []int
+	}{
+		"none":                       {nil, []int{1, 1, 1, 4}},
+		"b won":                      {[]TieDecision{over(b, a, c)}, []int{2, 1, 2, 4}},
+		"b won, then c":              {[]TieDecision{over(b, a, c), over(c, a)}, []int{3, 1, 2, 4}},
+		"in any order":               {[]TieDecision{over(c, a), over(b, a, c)}, []int{3, 1, 2, 4}},
+		"through a third":            {[]TieDecision{over(b, c), over(c, a)}, []int{3, 1, 2, 4}},
+		"never past another score":   {[]TieDecision{over(d, a, b, c)}, []int{1, 1, 1, 4}},
+		"contradicting ones are off": {[]TieDecision{over(a, b), over(b, c), over(c, a)}, []int{1, 1, 1, 4}},
+		"one not in the standings":   {[]TieDecision{over(uuid.New(), a), over(a, uuid.New())}, []int{1, 1, 1, 4}},
+	} {
+		if got := ranksOf(Rank(tied, nil, tc.decisions), e); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: ranks %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+func TestManualAddsBonusesAndPenalties(t *testing.T) {
+	t.Parallel()
+	e := ids(4)
+	at := time.Date(2026, 10, 12, 18, 0, 0, 0, time.UTC)
+	in := Input{
+		Entrants: e[:3],
+		AsOf:     at,
+		Entries: []Entry{
+			{EntrantID: e[0], Source: SourceManual, Value: 60_000, OccurredAt: at},
+			{EntrantID: e[1], Source: SourceManual, Value: 50_000, OccurredAt: at},
+			{EntrantID: e[3], Source: SourceManual, Value: 90_000, OccurredAt: at},
+		},
+		Adjustments: []Adjustment{
+			{EntrantID: e[0], Value: -20_000, OccurredAt: at},
+			{EntrantID: e[1], Value: 5_500, OccurredAt: at},
+			{EntrantID: e[1], Value: 1_000, OccurredAt: at.Add(time.Second)}, // after AsOf
+			{EntrantID: e[2], Value: 10_000, OccurredAt: at},                 // no score yet
+			{EntrantID: e[3], Value: 10_000, OccurredAt: at},                 // not active
+		},
+	}
+	standings, err := Manual{}.Standings(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Rank(standings, nil, nil)
+	if len(got) != 2 || got[0].EntrantID != e[1] || got[0].Score != 55_500 || got[1].EntrantID != e[0] || got[1].Score != 40_000 {
+		t.Fatalf("the penalty did not change the order: %+v", got)
 	}
 }
 
@@ -192,7 +274,7 @@ func TestRankAndManualDoNotDependOnInputOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantRanked := Rank(want)
+	wantRanked := Rank(want, nil, nil)
 	r := rand.New(rand.NewPCG(1, 2))
 	for range 20 {
 		shuffledE := slices.Clone(e)
@@ -203,7 +285,7 @@ func TestRankAndManualDoNotDependOnInputOrder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		gotRanked := Rank(got)
+		gotRanked := Rank(got, nil, nil)
 		if len(gotRanked) != len(wantRanked) {
 			t.Fatalf("len %d want %d", len(gotRanked), len(wantRanked))
 		}

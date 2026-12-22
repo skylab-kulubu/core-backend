@@ -2941,6 +2941,20 @@ $guard$)
 		WHERE conrelid=to_regclass('public.mail_outbox')
 		  AND conname='mail_outbox_kind_check' AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'`,
+	// What a Competition's adjustment rests on: its writer's and revoker's
+	// basis, and whom a tiebreak decides over.
+	20261223110000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competition_adjustments'
+			  AND column_name IN ('actor_basis', 'revoked_basis', 'ahead_of')
+		  ) = 3
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_adjustments')
+			  AND conname = 'competition_adjustments_revoked_basis_revoked'
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

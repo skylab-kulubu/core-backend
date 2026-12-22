@@ -303,8 +303,18 @@ func (s *PostgresStore) AddIndividuals(ctx context.Context, competitionID uuid.U
 	return ids, nil
 }
 
+// querier is the pool, or a transaction that reads what it is about to
+// change.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
 func (s *PostgresStore) Entrants(ctx context.Context, competitionID uuid.UUID) ([]Entrant, error) {
-	rows, err := s.pool.Query(ctx, `
+	return queryEntrants(ctx, s.pool, competitionID)
+}
+
+func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]Entrant, error) {
+	rows, err := q.Query(ctx, `
 		SELECT e.id, e.competition_id, e.kind, e.team_name, e.status, e.status_reason, e.created_at,
 			m.ticket_id, t.ticket_type, u.account_state, COALESCE(u.first_name, ''), COALESCE(u.last_name, ''),
 			t.guest_first_name, t.guest_last_name, t.owner_id
@@ -517,7 +527,11 @@ func (s *PostgresStore) Revoke(ctx context.Context, competitionID, entryID uuid.
 }
 
 func (s *PostgresStore) Entries(ctx context.Context, competitionID uuid.UUID) ([]Entry, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+entryCols+` FROM competition_submissions
+	return queryEntries(ctx, s.pool, competitionID)
+}
+
+func queryEntries(ctx context.Context, q querier, competitionID uuid.UUID) ([]Entry, error) {
+	rows, err := q.Query(ctx, `SELECT `+entryCols+` FROM competition_submissions
 		WHERE competition_id = $1 ORDER BY recorded_at, id`, competitionID)
 	if err != nil {
 		return nil, err
