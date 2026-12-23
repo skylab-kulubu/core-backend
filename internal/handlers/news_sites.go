@@ -93,7 +93,7 @@ func (h *NewsHandler) SiteRequestPreview(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem	"Başka ekibin sitesi (news_site_not_allowed)"
 //	@Failure		404		{object}	openapi.Problem	"Haber bu siteyi istemiyor; surface bir ekibin sitesi değil"
 //	@Failure		409		{object}	openapi.Problem	"Sürüm artık YK kararı beklemiyor (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
-//	@Failure		413		{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422		{object}	openapi.Problem	"note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
 //	@Failure		503		{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/surface-requests/{surface}/accept [post]
@@ -118,7 +118,7 @@ func (h *NewsHandler) AcceptSurface(c fiber.Ctx) error { return h.answerSurface(
 //	@Failure		403		{object}	openapi.Problem	"Başka ekibin sitesi (news_site_not_allowed)"
 //	@Failure		404		{object}	openapi.Problem	"Haber bu siteyi istemiyor; surface bir ekibin sitesi değil"
 //	@Failure		409		{object}	openapi.Problem	"Sürüm artık YK kararı beklemiyor (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
-//	@Failure		413		{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422		{object}	openapi.Problem	"Gerekçe yok (news_note_required, field); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
 //	@Failure		503		{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/surface-requests/{surface}/decline [post]
@@ -132,9 +132,6 @@ func (h *NewsHandler) answerSurface(c fiber.Ctx, accept bool) error {
 	id, err := newsID(c)
 	if err != nil {
 		return newsError(c, err)
-	}
-	if newsBodyTooLarge(c) {
-		return tooLarge(c)
 	}
 	var in news.DecisionInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
@@ -202,7 +199,7 @@ func (h *NewsHandler) SiteNews(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Başka ekibin sitesi (news_site_not_allowed)"
 //	@Failure		404		{object}	openapi.Problem	"Haber bu sitede değil; surface bir ekibin sitesi değil"
-//	@Failure		413		{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422		{object}	openapi.Problem	"note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
 //	@Failure		503		{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/surfaces/{surface}/remove [post]
@@ -214,9 +211,6 @@ func (h *NewsHandler) RemoveFromSite(c fiber.Ctx) error {
 	id, err := newsID(c)
 	if err != nil {
 		return newsError(c, err)
-	}
-	if newsBodyTooLarge(c) {
-		return tooLarge(c)
 	}
 	var in news.OffInput
 	if bodyLen(c) > 0 {
@@ -243,7 +237,6 @@ func (h *NewsHandler) RemoveFromSite(c fiber.Ctx) error {
 //	@Success		200		{object}	news.PinnedList
 //	@Header			200		{string}	ETag	"Yanıtın etiketi"
 //	@Failure		400		{object}	openapi.Problem	"surface yok ya da bir ekibin sitesi değil (invalid_query, param)"
-//	@Failure		401		{object}	openapi.Problem	"Gönderilen token geçersiz"
 //	@Failure		429		{object}	openapi.Problem	"İstemci adresinin bütçesi bitti (rate_limited; Retry-After)"
 //	@Router			/news/pinned [get]
 func (h *NewsHandler) Pinned(c fiber.Ctx) error {
@@ -273,7 +266,7 @@ func (h *NewsHandler) Pinned(c fiber.Ctx) error {
 //	@Failure		403		{object}	openapi.Problem	"Başka ekibin sitesi (news_site_not_allowed)"
 //	@Failure		404		{object}	openapi.Problem	"Haber sitede yayında değil; surface bir ekibin sitesi değil"
 //	@Failure		409		{object}	openapi.Problem	"Sitede 3 sabit haber var (news_pin_limit)"
-//	@Failure		413		{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422		{object}	openapi.Problem	"until yok, geçmişte ya da 30 günden ileri (news_schedule_invalid, field)"
 //	@Failure		503		{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/surfaces/{surface}/pin [put]
@@ -285,9 +278,6 @@ func (h *NewsHandler) PinOnSite(c fiber.Ctx) error {
 	id, err := newsID(c)
 	if err != nil {
 		return newsError(c, err)
-	}
-	if newsBodyTooLarge(c) {
-		return tooLarge(c)
 	}
 	var in news.PinInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
@@ -315,6 +305,7 @@ func (h *NewsHandler) PinOnSite(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Başka ekibin sitesi (news_site_not_allowed)"
 //	@Failure		404		{object}	openapi.Problem	"Haber sitede sabitlenmiş değil; surface bir ekibin sitesi değil"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/surfaces/{surface}/pin [delete]
 func (h *NewsHandler) UnpinOnSite(c fiber.Ctx) error {

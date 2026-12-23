@@ -49723,16 +49723,6 @@
                         },
                         "description": "surface yok ya da bir ekibin sitesi değil (invalid_query, param)"
                     },
-                    "401": {
-                        "content": {
-                            "application/problem+json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Problem"
-                                }
-                            }
-                        },
-                        "description": "Gönderilen token geçersiz"
-                    },
                     "429": {
                         "content": {
                             "application/problem+json": {
@@ -52283,7 +52273,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -52423,7 +52413,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -52624,6 +52614,16 @@
                         },
                         "description": "Haber sitede sabitlenmiş değil; surface bir ekibin sitesi değil"
                     },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
                     "503": {
                         "content": {
                             "application/problem+json": {
@@ -52743,7 +52743,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {
@@ -52865,7 +52865,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "422": {
                         "content": {

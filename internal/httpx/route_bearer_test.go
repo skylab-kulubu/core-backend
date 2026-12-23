@@ -67,6 +67,8 @@ var routesAheadOfBearer = []string{
 	"GET /v1/public/series/:slug",
 	"GET /v1/public/series/:slug/leaderboard",
 	"GET /v1/public/series/:slug/competitions",
+	// What a Team pinned on its own site (docs/news-workflow.md).
+	"GET /v1/news/pinned",
 	"GET /v1/skypass/jwks",
 	"GET /v1/door/jwks",
 	"POST /v1/account-deletion-requests/self",
