@@ -42,7 +42,7 @@ Every `USER_SYNC_INTERVAL` (5 minutes), and soon after a wake, one core replica:
 6. with `SECURITY_NOTIFICATION=on`, compares every account's Primary and Personal
    e-mail with the recorded ones and tells the people whose changed
    ([account-security-notices.md](account-security-notices.md)). A failure there is
-   logged and left to the next pass.
+   logged, counted and left to the next pass.
 7. while guest account links are on, reads the verified-address directory
    anew and links the guest Tickets and certificates of the addresses an
    account now holds verified ([guest-account-links.md](guest-account-links.md)).

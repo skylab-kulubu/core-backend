@@ -46,14 +46,17 @@ type Notices struct {
 	pool      *pgxpool.Pool
 	directory Directory
 	sky       *mail.SkyNotify
+	on        bool
 	logf      func(string, ...any)
 	now       func() time.Time
 	istanbul  *time.Location
 	counters
 }
 
-// New needs everything it takes; the error says what is missing.
-func New(pool *pgxpool.Pool, directory Directory, sky *mail.SkyNotify, logf func(string, ...any)) (*Notices, error) {
+// New needs everything it takes; the error says what is missing. on is
+// whether changes are told; off, the notices queued before are still sent.
+// Only the metrics read it: the caller does not register what tells.
+func New(pool *pgxpool.Pool, directory Directory, sky *mail.SkyNotify, on bool, logf func(string, ...any)) (*Notices, error) {
 	switch {
 	case pool == nil:
 		return nil, errors.New("no database")
@@ -66,7 +69,7 @@ func New(pool *pgxpool.Pool, directory Directory, sky *mail.SkyNotify, logf func
 	if err != nil {
 		return nil, err
 	}
-	return &Notices{pool: pool, directory: directory, sky: sky, logf: logf, now: time.Now, istanbul: istanbul}, nil
+	return &Notices{pool: pool, directory: directory, sky: sky, on: on, logf: logf, now: time.Now, istanbul: istanbul}, nil
 }
 
 // credentialChanges are what a credential event is told as, by the
@@ -122,9 +125,9 @@ func signingUp(created *time.Time, at time.Time) bool {
 }
 
 // AccountChanged queues what an administrator changed on person's account
-// through core, after the change is made. With addresses it also records
-// them, so that the comparison finds nothing to tell. It does not follow the
-// request's end: the change is made.
+// through core, after the change is made. With addresses it also records the
+// ones they changed, so that the comparison does not tell them again. It does
+// not follow the request's end: the change is made.
 func (n *Notices) AccountChanged(ctx context.Context, person uuid.UUID, what identity.AccountChange, addresses *identity.AddressChange) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
 	defer cancel()
@@ -137,10 +140,29 @@ func (n *Notices) AccountChanged(ctx context.Context, person uuid.UUID, what ide
 			return nil
 		}
 		before, after := recordOf(person, addresses.Before), recordOf(person, addresses.After)
+		recorded, err := n.recorded(ctx, tx, person, before)
+		if err != nil {
+			return err
+		}
 		if err := n.queuePrevious(ctx, tx, person, before, after, now); err != nil {
 			return err
 		}
-		return n.record(ctx, tx, person, after)
+		// Keycloak may already have held a change of the person's own that
+		// the comparison has not told: the address before that one is told
+		// here, and what the administrator left alone stays as recorded, for
+		// the comparison to tell.
+		if before.primary != after.primary {
+			if recorded.primary != "" && recorded.primary != before.primary {
+				if err := n.queuePrevious(ctx, tx, person, recorded, after, now); err != nil {
+					return err
+				}
+			}
+			recorded.primary = after.primary
+		}
+		if before.personalDigest != after.personalDigest {
+			recorded.personalDigest = after.personalDigest
+		}
+		return n.record(ctx, tx, person, recorded)
 	})
 	if err != nil {
 		n.notTold(notQueued)
